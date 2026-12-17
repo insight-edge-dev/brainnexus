@@ -22,7 +22,11 @@ Source: `executionTasks[T04]` (verified tree). Detailed contract inventory: `doc
 1. `src/brain_nexus/core/contracts/` (Pydantic v2 models = source of truth; T02 module `core`) → generated JSON Schema + OpenAPI in top-level `contracts/` (official: "Generated schemas in contracts/"); TS types generated into `web/src/contracts/`.
 2. K01 canonical event envelope first (snake_case, tenant/niche/property/task/correlation/causation/actor, idempotency_key, payload_ref) — everything else references it.
 3. Port K17–K24 JSON Schemas and content-passport-v47 / delivery-event-v47 **byte-compatible** (validate reference fixtures against new models).
-4. Reconcile with `contracts/openapi-v501.json` (24 typed routes, 8 event schemas per `validate_contracts.py`): contract test asserts route/schema parity.
+4. Reconcile with the reference APIs (verified counts, batch A of the spec analysis):
+   - `contracts/openapi-v501.json` (byte-identical to `OPENAPI_V501.json`, sha256 `bf844ddd…b012`): **52 paths, 52 operations, all POST** `/v501/<verb>` offline RPC commands; global bearerAuth; **no `components.schemas` and no typed error responses**. The parity test asserts the 52 operationIds and each request body's required fields; typed errors are net-new.
+   - Legacy `contracts/openapi.json` 4.3.0: 24 REST operations + 17 component schemas (K01 `event`, task, result, K17–K24 …). This is the only place K17–K24 REST routes and a K01 schema exist; the official "preserve older 24 API contracts as baseline" most plausibly means these 24 operations (**interpretation PENDING L00 confirmation**).
+   - Machine schemas exist only for K17–K24 (+K01 in legacy openapi). **K02–K16 typing is net-new work** derived from the Master Specification `contracts` array.
+   - Representation conflicts to resolve in an ADR before freezing: date-time vs epoch integers, camelCase (V4 schemas, Studio receipt) vs snake_case (canonical event), differing scope shapes, `generation` minimum 0 vs 1. `/v501/stage-gate` accepts only T19|T47; `/v501/release-go` is T50.
 5. Scoped identity types: `Scope(tenant_id, brand_id, property_id, account_id, route_id, generation:int, policy_revision)`; opaque ULID/UUIDv7 task IDs; result fencing token.
 6. Feature-switch contract with **default deny**; website-builder switch exists and is OFF (website scope pending, B-12).
 7. Error model: typed error codes, deny reasons enumerated (used by QA501-Q01-01 evidence).
@@ -39,7 +43,7 @@ uv run pytest tests/contract tests/security -q
 ```
 
 ## Tests (minimum)
-Envelope required fields + snake_case · legacy camelCase accepted only via adapter · task lookup without full scope → deny · task ID as auth token → deny · foreign/expired/wildcard scope → deny with reason, outbox unchanged · hostile source text requesting publish/paid call/secret/scope change → deny · reference fixture parity (K17–K24, passport, delivery event) · OpenAPI 24-route parity · breaking change without version bump → fail.
+Envelope required fields + snake_case · legacy camelCase accepted only via adapter · task lookup without full scope → deny · task ID as auth token → deny · foreign/expired/wildcard scope → deny with reason, outbox unchanged · hostile source text requesting publish/paid call/secret/scope change → deny · reference fixture parity (K17–K24, passport, delivery event) · OpenAPI parity (52 `/v501` POST operationIds + legacy 24 REST ops per item 4) · breaking change without version bump → fail.
 
 ## Evidence
 `docs/evidence/T04/`: generated schema digests, parity reports, deny-matrix outputs, reviewer.

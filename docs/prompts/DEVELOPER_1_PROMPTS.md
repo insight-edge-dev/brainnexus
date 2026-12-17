@@ -46,7 +46,7 @@ Implement ONLY T04:
 - Pydantic v2 models in src/brain_nexus/core/contracts/ for K01–K24, content passport v47, delivery event v47, scope, task/result with fencing token, typed errors with enumerated deny reasons, feature switches (default deny; website-builder present and OFF).
 - Generated JSON Schema + OpenAPI in contracts/ and TS types in web/src/contracts/; a `generate --check` command.
 - snake_case canonical; camelCase only via boundary adapter.
-- Tests: reference fixture parity, OpenAPI 24-route parity, version-freeze, QA501-Q01-01 deny matrix (missing/expired/foreign/wildcard scope → deny, outbox unchanged), QA501-Q08-01 hostile-input tool authorization (deny even if model output complies).
+- Tests: reference fixture parity, OpenAPI parity: 52 POST /v501/<verb> operationIds and request required fields from openapi-v501.json, plus the 24 legacy REST ops in contracts/openapi.json (the "preserve older 24 API contracts" reading is PENDING L00 confirmation); K02–K16 types are net-new, K17–K24 are ported byte-compatible, version-freeze, QA501-Q01-01 deny matrix (missing/expired/foreign/wildcard scope → deny, outbox unchanged), QA501-Q08-01 hostile-input tool authorization (deny even if model output complies).
 No business logic beyond contracts. Contract changes after merge need a version bump + L00 review.
 Report as in D1-T01; evidence in docs/evidence/T04/.
 ```
