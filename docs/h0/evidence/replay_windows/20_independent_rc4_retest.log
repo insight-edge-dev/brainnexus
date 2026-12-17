@@ -1,0 +1,22 @@
+generic-reset RESET_OFFLINE_NEW_APPROVAL_REQUIRED {'intent': 'CORRECTION_HOLD', 'asset': 'RECALL_REQUIRED'} [{'intent': 'delivery', 'asset': 'b88fbecacc3801ee84868c257b5550c99a17e922230497d43a84b43e9cb145e7', 'reason': 'generic_scope_incident_hold', 'state': 'RECONCILIATION_REQUIRED', 'created': 1000.0}]
+migrated native alias result [{'series': '720c52bdf4b9871fa85de2a48ae405d6eef9ff1e459e0179ec602232dbe7ba8d', 'observation': 'o4', 'route': {'account': 'account', 'brand': 'brand', 'format': 'text', 'platform': 'whatsapp', 'property': 'property', 'tenant': 'tenant'}, 'generation': 1, 'metric': 'views', 'source_type': 'native', 'start': 950, 'end': 990, 'observed_at': 996, 'projection_as_of': 1000, 'availability': 'restricted', 'value': None, 'revision': None, 'nonadditive': True}]
+meter under generic incident hold METERED_SYNTHETIC_ONLY
+migrated receipt still present 1
+numeric series aliases [{'series': '720c52bdf4b9871fa85de2a48ae405d6eef9ff1e459e0179ec602232dbe7ba8d', 'observation': 'o4', 'route': {'account': 'account', 'brand': 'brand', 'format': 'text', 'platform': 'whatsapp', 'property': 'property', 'tenant': 'tenant'}, 'generation': 1, 'metric': 'views', 'source_type': 'native', 'start': 950.0, 'end': 990.0, 'observed_at': 996, 'projection_as_of': 1000, 'availability': 'reported', 'value': 6, 'revision': 2, 'nonadditive': True}]
+legacy generic reset reconciled {'state': 'RECONCILED_OFFLINE', 'recalled': ['delivery'], 'external_effect': False} {'intent': 'CORRECTION_HOLD', 'asset': 'RECALL_REQUIRED'}
+reserve proof invalidated proof-5
+independent_correction_outbox_revocation (__main__.Independent.independent_correction_outbox_revocation) ... ok
+independent_generic_incident_reset (__main__.Independent.independent_generic_incident_reset) ... ok
+independent_legacy_alias_restricted (__main__.Independent.independent_legacy_alias_restricted) ... ok
+independent_meter_after_incident (__main__.Independent.independent_meter_after_incident) ... ok
+independent_migrated_receipt_expiry (__main__.Independent.independent_migrated_receipt_expiry) ... ok
+independent_native_number_series (__main__.Independent.independent_native_number_series) ... ok
+independent_persisted_generic_reset (__main__.Independent.independent_persisted_generic_reset) ... ok
+independent_reservation_authority_revoked (__main__.Independent.independent_reservation_authority_revoked) ... ok
+independent_revoked_native_revision (__main__.Independent.independent_revoked_native_revision) ... ok
+independent_typed_api (__main__.Independent.independent_typed_api) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 2.188s
+
+OK

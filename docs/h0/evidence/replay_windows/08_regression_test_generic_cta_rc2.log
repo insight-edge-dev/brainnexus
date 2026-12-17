@@ -1,0 +1,16 @@
+test_generic_approval_generation (__main__.GenericCTA.test_generic_approval_generation) ... ok
+test_generic_approval_policy (__main__.GenericCTA.test_generic_approval_policy) ... ok
+test_generic_approved_cta_dispatch_receipt (__main__.GenericCTA.test_generic_approved_cta_dispatch_receipt) ... ok
+test_generic_health_generation (__main__.GenericCTA.test_generic_health_generation) ... ok
+test_generic_health_policy (__main__.GenericCTA.test_generic_health_policy) ... ok
+test_generic_health_unreachable (__main__.GenericCTA.test_generic_health_unreachable) ... ok
+test_generic_health_url (__main__.GenericCTA.test_generic_health_url) ... ok
+test_generic_health_version (__main__.GenericCTA.test_generic_health_version) ... ok
+test_generic_missing_health_wrong_policy_generation (__main__.GenericCTA.test_generic_missing_health_wrong_policy_generation) ... ok
+test_generic_revoked_health_after_approval_denied (__main__.GenericCTA.test_generic_revoked_health_after_approval_denied) ... ok
+test_generic_revoked_health_after_dispatch_receipt_held (__main__.GenericCTA.test_generic_revoked_health_after_dispatch_receipt_held) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.895s
+
+OK

@@ -1,0 +1,72 @@
+### $ docker context ls  (2026-12-17T09:16:04Z)
+NAME              DESCRIPTION                               DOCKER ENDPOINT                             ERROR
+default           Current DOCKER_HOST based configuration   npipe:////./pipe/docker_engine              
+desktop-linux *   Docker Desktop                            npipe:////./pipe/dockerDesktopLinuxEngine   
+### exit=0
+### $ docker version  (2026-12-17T09:16:04Z)
+Client: Docker Engine - Community
+ Version:           29.10.2
+ API version:       1.57
+ Go version:        go1.27.5
+ Git commit:        57d3ebd
+ Built:             Thu Dec 10 20:28:42 2026
+ OS/Arch:           windows/amd64
+ Context:           desktop-linux
+
+Server: Docker Desktop 4.103.0 (249122)
+ Engine:
+  Version:          29.10.2
+  API version:      1.57 (minimum version 1.40)
+  Go version:       go1.27.5
+  Git commit:       d47b472
+  Built:            Thu Dec 10 20:26:38 2026
+  OS/Arch:          linux/amd64
+  Experimental:     false
+ containerd:
+  Version:          v2.4.2
+  GitCommit:        b7a25261e029d68978bbf290df0a62fc819b3c51
+ runc:
+  Version:          1.5.3
+  GitCommit:        v1.5.3-0-g46365c62
+ docker-init:
+  Version:          0.19.0
+  GitCommit:        de40ad0
+### exit=0
+### $ docker info --format {{.OperatingSystem}}|{{.KernelVersion}}|CPUs={{.NCPU}}|Mem={{.MemTotal}}|Root={{.DockerRootDir}}|Driver={{.Driver}}  (2026-12-17T09:16:05Z)
+Docker Desktop|6.18.58.1-microsoft-standard-WSL2|CPUs=24|Mem=16725786624|Root=/var/lib/docker|Driver=overlayfs
+### exit=0
+### $ docker compose version  (2026-12-17T09:16:06Z)
+Docker Compose version v5.8.1
+### exit=0
+### $ docker run --rm hello-world  (2026-12-17T09:16:06Z)
+Unable to find image 'hello-world:latest' locally
+latest: Pulling from library/hello-world
+4f55086f7dd0: Pulling fs layer
+4f55086f7dd0: Download complete
+4f55086f7dd0: Pull complete
+d5e71e642bf5: Download complete
+Digest: sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1
+Status: Downloaded newer image for hello-world:latest
+
+Hello from Docker!
+This message shows that your installation appears to be working correctly.
+
+To generate this message, Docker took the following steps:
+ 1. The Docker client contacted the Docker daemon.
+ 2. The Docker daemon pulled the "hello-world" image from the Docker Hub.
+    (amd64)
+ 3. The Docker daemon created a new container from that image which runs the
+    executable that produces the output you are currently reading.
+ 4. The Docker daemon streamed that output to the Docker client, which sent it
+    to your terminal.
+
+To try something more ambitious, you can run an Ubuntu container with:
+ $ docker run -it ubuntu bash
+
+Share images, automate workflows, and more with a free Docker ID:
+ https://hub.docker.com/
+
+For more examples and ideas, visit:
+ https://docs.docker.com/get-started/
+
+### exit=0

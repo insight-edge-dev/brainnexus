@@ -1,0 +1,44 @@
+# BRAIN NEXUS — rules for every AI coding agent
+
+Release **5.0.2-RC4** (frozen engineering reference) · Engineering **GO** · Production **HOLD** · Live/paid **OFF**.
+Read `CURRENT_STATUS.md` and `TASK_QUEUE.md` first in every session. Details live in `docs/`; keep this file short.
+
+## Sources of truth (precedence, highest first)
+1. `reference/current_handoff/` status + scope records (only distribution/device/client-planning wording).
+2. `reference/frozen_rc4/RC4_CORRECTIVE_OVERLAY/` (closeout, gate status, requirements index).
+3. `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json` — all 627 requirements and embedded registries.
+4. `…/V501_LOCKED_BASELINE/` V5.0.1 files (`executionV501.json`, `buildTicketsV501.json`, `contracts/openapi-v501.json`, `AI_CODING_AGENT_PROMPTS_V501.md`, `MASTER_PRD_V501.md`).
+Older editions are history. **Never edit anything under `reference/` or the ZIPs.** Machine views: `docs/h0/*.json|csv`.
+
+## Hard prohibitions
+- No real provider/API call, paid usage, trial activation, purchase, server provisioning, or external publication. Real adapters ship disabled.
+- No secrets, tokens, account IDs or client data in Git, logs, tests or docs. Use `.env` (ignored) + vault references.
+- Never mark synthetic/mock output as real evidence; synthetic receipts carry `"synthetic": true` and cannot satisfy a gate.
+- Never invent requirement/task/ticket IDs, commands, owners, approvals, timestamps or test results. Unknown → `PENDING`/`HELD`.
+- Do not modify tests to hide failures. Do not push, force-push, merge to protected branches or create remotes without human approval.
+- Do not add dependencies without a reason tied to a requirement; pin exact versions.
+- AI review never replaces the required independent human review.
+
+## Architecture rules (see `ARCHITECTURE.md`, `DECISIONS.md`)
+- Modular monolith; Bible T02 modules: `core agents prompt_registry workflows memory connectors media publishing analytics web infra tests config`.
+- Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 + Alembic, PostgreSQL 16 + pgvector with **forced RLS**.
+- **Temporal is the sole durable scheduler/state authority.** LangGraph only for bounded graphs *inside* an activity. No Celery.
+- Deterministic code (never an LLM) decides: authN/authZ, tenant/brand scope, cost reservation, idempotency, approvals, publish authorization.
+- Agents are registry data (65 roles, 185 capabilities) run by one shared engine; each keeps its identity, tool allowlist and acceptance tests.
+- Every event uses the K01 canonical envelope (tenant_id, property_id, task_id, correlation_id, idempotency_key …).
+- Per-brand memory by default; cross-brand sharing disabled; untrusted input quarantined.
+- One publisher per physical account through the sole delivery gateway; disabled platforms must provably deny.
+
+## Workflow
+- Branch `feat/<TASK-ID>-<slug>` in its own worktree; one agent per worktree; never edit files owned by another active task.
+- Change shared contracts only in a dedicated PR reviewed by L00.
+- Commit messages reference task/ticket IDs. PR body: requirements covered, files, decisions, test output, security notes, limitations, rollback, required reviewer.
+
+## Definition of Done (per task)
+Code + mapped requirement IDs + passing unit/contract/negative/isolation tests + docs + evidence file + rollback steps + **named independent reviewer sign-off**. Status values: NOT_STARTED, IN_PROGRESS, IMPLEMENTED, TESTED, REVIEW_PENDING, VERIFIED, BLOCKED, HELD, DEFERRED. VERIFIED requires independent evidence. Update `CURRENT_STATUS.md`, `TASK_QUEUE.md` and `docs/h0/TASK_ALLOCATION.csv` when status changes.
+
+## Must-test invariants
+Disabled platforms cannot publish · cross-brand memory access denied · unauthorized actor denied · unapproved paid call denied · unapproved production action denied · duplicate execution never double-publishes · synthetic evidence rejected by gates · failed tasks recover per contract.
+
+## Production gate
+T19 staging → T47 independent gate → T50 named human GO → T51 single exact canary; T48 later. No deadline overrides this.

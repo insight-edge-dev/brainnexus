@@ -1,0 +1,15 @@
+Tampered completion T-0842 2 5 Saved demo data was invalid and safely reset to all routes OFF. Held
+[
+  {
+    "id": "IR10-UI1",
+    "type": "guard",
+    "desc": "Orphan completed status on a pre-final step without exact output should not hydrate",
+    "result": "PASS"
+  },
+  {
+    "id": "IR10-UI2",
+    "type": "guard",
+    "desc": "Previous step accepted record must not display without exact output or known history",
+    "result": "PASS"
+  }
+]

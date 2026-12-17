@@ -1,0 +1,12 @@
+lane,official_responsibility_summary,mandatory_tasks,post_launch_tasks,mandatory_count,proposed_lead,proposed_independent_reviewer,signoff_status,notes
+L00,Integration lead: integrate QA groups; T50/T51 semantics; capacity slots; single canary; evidence separation,T00 T01 T02 T04 T49,,5,PENDING (proposal: Developer 1),PENDING (proposal: Developer 2),UNSIGNED,L00 must acknowledge H0 start; owns H0 report
+L01,Infra + Guardian: transactional DB/outbox/backup; provider account mapping; stale-worker watchdog; artifact store,T11 T13 T20 T21 T22 T23 T24 T25 T26 T27 T28,,11,PENDING (proposal: Developer 2 for T20-T28; Developer 1 for T11 T13),PENDING (the other developer),UNSIGNED,Largest lane; split proposed to balance load
+L02,Core + security + ledger (parent of L02-A/B/C),(via sublanes),,0,PENDING (proposal: Developer 1),PENDING,UNSIGNED,Coordinates sublanes
+L02-A,Core protocol/memory/Agent DNA/tenant security,T03 T05 T06 T09 T10 T42,T18,6,PENDING (proposal: Developer 1),PENDING (proposal: Developer 2),UNSIGNED,Freeze shared interfaces before B/C
+L02-B,Metering/rates/cost reconciliation,T29 T30 T31 T32 T33,T46,5,PENDING (proposal: Developer 1),PENDING (proposal: Developer 2),UNSIGNED,
+L02-C,Credits/reservations/settlement/commercial privacy,T34 T35 T36 T37,T38 T39 T40,4,PENDING (proposal: Developer 1),PENDING (proposal: Developer 2),UNSIGNED,
+L03,Data/API integration: authorized adapters; native metrics; entitlements,T07,,1,PENDING (proposal: Developer 2),PENDING (proposal: Developer 1),UNSIGNED,
+L04,Content/media: formats; native constraints; audio rights; playback proof,T08 T12,,2,PENDING (proposal: Developer 2),PENDING (proposal: Developer 1),UNSIGNED,
+L05,Dashboard/clients: scoped UI; manual takeover; toggles; attribution,T15 T16 T17 T44 T45,T41 T43,5,PENDING (proposal: Developer 2),PENDING (proposal: Developer 1),UNSIGNED,
+L06,Independent QA/release: run all requirements; verify old routes denied; rollback,T14 T19 T47 T50 T51,T48,5,PENDING - CANNOT be satisfied independently by 2 developers,PENDING - needs 3rd distinct human (second independent reviewer for L06 artifacts),UNSIGNED,BLOCKER B-04: L06 gates verify work authored by both developers
+RELEASE_APPROVER,Separate human production approver (T50 GO) + backup,,,,PENDING (owner/founder),n/a,UNSIGNED,Must be separate from implementers

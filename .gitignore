@@ -1,0 +1,27 @@
+# Frozen reference material: never committed, re-extract from the digest-verified ZIP
+reference/
+reference_runs/
+*.zip
+*.zip.sha256
+
+# Environments and secrets
+.venv*/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Node
+__pycache__/
+*.pyc
+node_modules/
+.pytest_cache/
+dist/
+build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

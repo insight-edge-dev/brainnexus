@@ -1,0 +1,3 @@
+PASS 5.0.2-RC4: 490 directory files (manifest + 489 hashed)
+PASS 5.0.2-RC3: 446 directory files (manifest + 445 hashed)
+PASS exact RC4 disposable candidate: 302 files; 2 RC3 replacements, 0 additions; production HOLD.

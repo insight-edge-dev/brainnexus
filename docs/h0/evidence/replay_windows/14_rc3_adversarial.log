@@ -1,0 +1,9 @@
+challenge_invalid_start_work_revoked (__main__.Challenge.challenge_invalid_start_work_revoked) ... ok
+challenge_outbox_restart_and_foreign_scope (__main__.Challenge.challenge_outbox_restart_and_foreign_scope) ... ok
+challenge_projection_revoked_proof (__main__.Challenge.challenge_projection_revoked_proof) ... ok
+challenge_start_cancel_race (__main__.Challenge.challenge_start_cancel_race) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 2.444s
+
+OK

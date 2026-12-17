@@ -1,0 +1,407 @@
+{
+  "path": "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\demo\\Synapse_OS_V502_RC4_Guarded_Synthetic_Demo.html",
+  "sha256": "8019d67d9e702ad0d795a4b23443154d3a615363c924ae51a27599e17ca9d2d5",
+  "scope": "VM deterministic handler/render-string tests only; no live browser, provider, auth, actual device, or backend acceptance",
+  "summary": {
+    "pass": 66,
+    "fail": 0
+  },
+  "tests": [
+    {
+      "id": "D01",
+      "type": "positive",
+      "desc": "All seven internal pages render as both Owner and Team, four client pages render with labels",
+      "result": "PASS"
+    },
+    {
+      "id": "D02",
+      "type": "positive",
+      "desc": "Seven fictional proposed brands, 10 requested route cells, all 6 platform settings each (new contract, not old 5-brand fixture)",
+      "result": "PASS"
+    },
+    {
+      "id": "D03",
+      "type": "positive",
+      "desc": "Renaming explicitly selected brand retains stable task relationship",
+      "result": "PASS"
+    },
+    {
+      "id": "D04",
+      "type": "positive",
+      "desc": "Eligible synthetic route supports pause, manual output, QA pending, step-specific receipt",
+      "result": "PASS"
+    },
+    {
+      "id": "D05",
+      "type": "positive",
+      "desc": "Confirmation bound to stopped demo task",
+      "result": "PASS"
+    },
+    {
+      "id": "D06",
+      "type": "positive",
+      "desc": "Profile switching attributes subsequent allowed task change",
+      "result": "PASS"
+    },
+    {
+      "id": "D07",
+      "type": "positive",
+      "desc": "Duplicate username rejected case-insensitively through form",
+      "result": "PASS"
+    },
+    {
+      "id": "D08",
+      "type": "positive",
+      "desc": "Allowed local mode mutation persists reload under v2 schema",
+      "result": "PASS"
+    },
+    {
+      "id": "D09",
+      "type": "positive",
+      "desc": "Scope selects the matching task when present",
+      "result": "PASS"
+    },
+    {
+      "id": "D10",
+      "type": "positive",
+      "desc": "Synthetic label, no external effect adapter and no actual credentials",
+      "result": "PASS"
+    },
+    {
+      "id": "N01",
+      "type": "guard",
+      "desc": "All initial pending proposed routes OFF",
+      "result": "PASS"
+    },
+    {
+      "id": "N02",
+      "type": "guard",
+      "desc": "Disabled route holds associated running task",
+      "result": "PASS"
+    },
+    {
+      "id": "N03",
+      "type": "guard",
+      "desc": "Disabled route denies simulated AI resume",
+      "result": "PASS"
+    },
+    {
+      "id": "N04",
+      "type": "guard",
+      "desc": "Manual submitter cannot self-approve or resume QA pending",
+      "result": "PASS"
+    },
+    {
+      "id": "N05",
+      "type": "guard",
+      "desc": "Open P0 incident blocks affected route resume even when simulated mode enabled",
+      "result": "PASS"
+    },
+    {
+      "id": "N06",
+      "type": "guard",
+      "desc": "Direct resolve denied until independent fixture evidence/review",
+      "result": "PASS"
+    },
+    {
+      "id": "N07",
+      "type": "guard",
+      "desc": "Notification and incident status derived; no stale banner after accepted recovery",
+      "result": "PASS"
+    },
+    {
+      "id": "N08",
+      "type": "guard",
+      "desc": "Scope b_01 does not count unrelated open incidents",
+      "result": "PASS"
+    },
+    {
+      "id": "N09",
+      "type": "guard",
+      "desc": "Client fixture view has no internal role switcher or controls",
+      "result": "PASS"
+    },
+    {
+      "id": "N10",
+      "type": "guard",
+      "desc": "Selected client brand follows explicit simulated grants",
+      "result": "PASS"
+    },
+    {
+      "id": "N11",
+      "type": "guard",
+      "desc": "QA pending does not render live state",
+      "result": "PASS"
+    },
+    {
+      "id": "N12",
+      "type": "guard",
+      "desc": "Different microsteps have distinct complete non-executable script context",
+      "result": "PASS"
+    },
+    {
+      "id": "N13",
+      "type": "guard",
+      "desc": "Eligible period metric value changes with period and is labeled synthetic",
+      "result": "PASS"
+    },
+    {
+      "id": "N14",
+      "type": "guard",
+      "desc": "Disabled metric unavailable instead of static reported-like value",
+      "result": "PASS"
+    },
+    {
+      "id": "N15",
+      "type": "guard",
+      "desc": "Scope with no tasks shows scoped empty inspector; never fallback",
+      "result": "PASS"
+    },
+    {
+      "id": "N16",
+      "type": "guard",
+      "desc": "Malformed persisted data rejected before rendering; safe OFF defaults",
+      "result": "PASS"
+    },
+    {
+      "id": "N17",
+      "type": "guard",
+      "desc": "Direct client→internal local role switch is denied; separate fixture launcher only",
+      "result": "PASS"
+    },
+    {
+      "id": "N18",
+      "type": "guard",
+      "desc": "Stopped task cannot resume without separate explicit reauthorization",
+      "result": "PASS"
+    },
+    {
+      "id": "U01",
+      "type": "guard",
+      "desc": "Paused, Monitoring only and Manual only all deny AI resume",
+      "result": "PASS"
+    },
+    {
+      "id": "U02",
+      "type": "guard",
+      "desc": "Route mode generation invalidates previous QA evidence; cannot hand back stale approval",
+      "result": "PASS"
+    },
+    {
+      "id": "U03",
+      "type": "positive",
+      "desc": "Separate maker, QA and handback actor reach next fixture checkpoint; accepted result retained",
+      "result": "PASS"
+    },
+    {
+      "id": "U04",
+      "type": "guard",
+      "desc": "Maker cannot self-review incident; distinct actor required; task not automatically restarted",
+      "result": "PASS"
+    },
+    {
+      "id": "U05",
+      "type": "guard",
+      "desc": "Stale stop confirmation cannot mutate wrong task after scope/context changes",
+      "result": "PASS"
+    },
+    {
+      "id": "U06",
+      "type": "guard",
+      "desc": "Invalid task ID and out-of-scope task opening do not select first/other task",
+      "result": "PASS"
+    },
+    {
+      "id": "U07",
+      "type": "guard",
+      "desc": "Manual submit from wrong state / selected noncurrent step denied",
+      "result": "PASS"
+    },
+    {
+      "id": "U08",
+      "type": "guard",
+      "desc": "Unsubmitted manual draft preserved across period rerender but discarded on writer fence",
+      "result": "PASS"
+    },
+    {
+      "id": "U09",
+      "type": "guard",
+      "desc": "Wrong actor cannot submit another synthetic writer lease",
+      "result": "PASS"
+    },
+    {
+      "id": "U10",
+      "type": "positive",
+      "desc": "Explicit reauthorization returns stopped task to Paused, then separate eligible simulated resume",
+      "result": "PASS"
+    },
+    {
+      "id": "U11",
+      "type": "guard",
+      "desc": "Persisted wrong FK / invalid generation rejected, no crash or cross-scope fallback",
+      "result": "PASS"
+    },
+    {
+      "id": "U12",
+      "type": "guard",
+      "desc": "Rejected browser storage write is surfaced, not silent false persistence",
+      "result": "PASS"
+    },
+    {
+      "id": "U13",
+      "type": "guard",
+      "desc": "Blank display name or invalid username submitted as whitespace never creates actor",
+      "result": "PASS"
+    },
+    {
+      "id": "U14",
+      "type": "guard",
+      "desc": "HTML metacharacters in brand label are escaped, not executable content",
+      "result": "PASS"
+    },
+    {
+      "id": "U15",
+      "type": "positive",
+      "desc": "Explicit client exit leads to separate synthetic launcher and deliberate persona selection",
+      "result": "PASS"
+    },
+    {
+      "id": "U16",
+      "type": "guard",
+      "desc": "Client cannot invoke local task, config, signup or profile actions by dispatching handlers",
+      "result": "PASS"
+    },
+    {
+      "id": "U17",
+      "type": "positive",
+      "desc": "Empty activity filter offers explicit status, KPI has native semantic button, modal focus inert",
+      "result": "PASS"
+    },
+    {
+      "id": "U18",
+      "type": "guard",
+      "desc": "Out-of-range selected microstep and invalid configuration mode do not mutate",
+      "result": "PASS"
+    },
+    {
+      "id": "U19",
+      "type": "positive",
+      "desc": "Synthetic fixture reset exists and resets all routes, scoped state and actions",
+      "result": "PASS"
+    },
+    {
+      "id": "U20",
+      "type": "guard",
+      "desc": "Grant-empty client fixture renders truthful empty state, not another brand",
+      "result": "PASS"
+    },
+    {
+      "id": "U21",
+      "type": "positive",
+      "desc": "Static accessibility provisions: current tab labels, chart table, motion pause",
+      "result": "PASS"
+    },
+    {
+      "id": "U22",
+      "type": "guard",
+      "desc": "Wrong-scope/invalid confirmation context and stale recovery evidence denied; reject returns to Ack",
+      "result": "PASS"
+    },
+    {
+      "id": "U23",
+      "type": "guard",
+      "desc": "Persisted Running on disabled route or P0 is rejected as inconsistent; reset all OFF",
+      "result": "PASS"
+    },
+    {
+      "id": "U24",
+      "type": "positive",
+      "desc": "Valid QA-approved state survives reload with exact independent maker and reviewer",
+      "result": "PASS"
+    },
+    {
+      "id": "U25",
+      "type": "guard",
+      "desc": "Persisted forged QA approval by maker is rejected, not allowed to resume",
+      "result": "PASS"
+    },
+    {
+      "id": "U26",
+      "type": "guard",
+      "desc": "Manual output stays attached to exact microstep; unrelated steps show no output",
+      "result": "PASS"
+    },
+    {
+      "id": "U27",
+      "type": "positive",
+      "desc": "Platform drilldown includes every scoped matching task",
+      "result": "PASS"
+    },
+    {
+      "id": "U28",
+      "type": "guard",
+      "desc": "Incident command stays scoped, including notification preview",
+      "result": "PASS"
+    },
+    {
+      "id": "U29",
+      "type": "positive",
+      "desc": "Whole-task stop remains available from noncurrent selected microstep; exact confirm still binds task",
+      "result": "PASS"
+    },
+    {
+      "id": "U30",
+      "type": "guard",
+      "desc": "Different manual actor sees writer status and cannot edit a writer-owned draft",
+      "result": "PASS"
+    },
+    {
+      "id": "U31",
+      "type": "guard",
+      "desc": "Orphan persisted P0 Resolved without exact proposal/verification cannot bypass reload guard",
+      "result": "PASS"
+    },
+    {
+      "id": "U32",
+      "type": "positive",
+      "desc": "Legitimate resolved P0 keeps exact historical independent verification after later generation changes and reload",
+      "result": "PASS"
+    },
+    {
+      "id": "U33",
+      "type": "guard",
+      "desc": "Altered proposal, self-review or generation mismatch cannot hydrate resolved incident",
+      "result": "PASS"
+    },
+    {
+      "id": "RC3-UI01",
+      "type": "guard",
+      "desc": "Max legal escaped evidence resolves and survives reload",
+      "result": "PASS"
+    },
+    {
+      "id": "RC3-UI02",
+      "type": "positive",
+      "desc": "Manual-only accepted step advances without AI and final checkpoint completes",
+      "result": "PASS"
+    },
+    {
+      "id": "RC3-UI03",
+      "type": "guard",
+      "desc": "Manual-only stopped task reauthorizes but cannot run AI",
+      "result": "PASS"
+    },
+    {
+      "id": "RC3-UI04",
+      "type": "guard",
+      "desc": "Invalid mutation does not overwrite last valid local storage",
+      "result": "PASS"
+    },
+    {
+      "id": "RC3-UI05",
+      "type": "guard",
+      "desc": "Varying evidence escaping retains exact proposal verification",
+      "result": "PASS"
+    }
+  ]
+}

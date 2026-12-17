@@ -1,0 +1,18 @@
+✔ mixed corrupt and valid rows survive owner load; unsafe rows do not expose exportable data (8.7603ms)
+✔ direct verification rejects corrupt or stale row, including its matching corrupt quote digest (7.5152ms)
+✔ stale verification digest is quarantined without overwriting evidence (3.1397ms)
+✔ historical noncanonical cursor tuple preserves rows across page boundary (8.1228ms)
+✔ JSON raw duplicate keys incl escaped key spellings are rejected, strings not misclassified (14.1839ms)
+✔ unknown fields denied; submitted reference trims before export; UTF16 max remains unchanged (1.5623ms)
+✔ serialized mismatch cannot hide non-finite numeric tokens; raw current storage is authoritative (1.2405ms)
+✔ impossible historical sort key returns page with explicit incomplete status, not generic crash (10.2597ms)
+✔ RC3 canonical case collision quarantined across pages and corroboration denied (49.4588ms)
+✔ RC3 post-verification collision does not surface prior corroboration (2.4455ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 283.7818

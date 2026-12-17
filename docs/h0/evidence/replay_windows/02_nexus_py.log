@@ -1,0 +1,18 @@
+{
+  "mode": "sandbox-only",
+  "portfolio": [
+    {
+      "availability": "unavailable",
+      "value": null,
+      "brand": "alpha"
+    },
+    {
+      "availability": "unavailable",
+      "value": null,
+      "brand": "beta"
+    }
+  ],
+  "restricted": [
+    "alpha"
+  ]
+}

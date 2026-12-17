@@ -1,0 +1,45 @@
+test_QA01_brief_hash (test_release_v49.ReleaseTests.test_QA01_brief_hash) ... ok
+test_QA01_immutable_original_mutation_and_CAS_corruption (test_release_v49.ReleaseTests.test_QA01_immutable_original_mutation_and_CAS_corruption) ... ok
+test_QA02_account_alias (test_release_v49.ReleaseTests.test_QA02_account_alias) ... ok
+test_QA02_concurrent_dispatch_single_writer (test_release_v49.ReleaseTests.test_QA02_concurrent_dispatch_single_writer) ... ok
+test_QA02_duplicate_cadence_and_unknown (test_release_v49.ReleaseTests.test_QA02_duplicate_cadence_and_unknown) ... ok
+test_QA03_CTA_off_and_revoked_rights (test_release_v49.ReleaseTests.test_QA03_CTA_off_and_revoked_rights) ... ok
+test_QA04_role_scope_and_recall (test_release_v49.ReleaseTests.test_QA04_role_scope_and_recall) ... ok
+test_QA05_legacy_path_and_worker (test_release_v49.ReleaseTests.test_QA05_legacy_path_and_worker) ... ok
+test_QA06_exact_canary_scope (test_release_v49.ReleaseTests.test_QA06_exact_canary_scope) ... ok
+test_QA07_stale_source_and_reporting_only (test_release_v49.ReleaseTests.test_QA07_stale_source_and_reporting_only) ... ok
+test_QA08_upload_and_persisted_manual_takeover (test_release_v49.ReleaseTests.test_QA08_upload_and_persisted_manual_takeover) ... ok
+test_QA09_metric_semantics_history (test_release_v49.ReleaseTests.test_QA09_metric_semantics_history) ... ok
+test_QA10_confounded_or_underpowered_experiment (test_release_v49.ReleaseTests.test_QA10_confounded_or_underpowered_experiment) ... ok
+test_QA10_conversion_dedup_and_reversal (test_release_v49.ReleaseTests.test_QA10_conversion_dedup_and_reversal) ... ok
+test_QA11_registry_exact_content (test_release_v49.ReleaseTests.test_QA11_registry_exact_content) ... ok
+test_QA12_resource_capacity (test_release_v49.ReleaseTests.test_QA12_resource_capacity) ... ok
+test_QA13_partial_withdrawal (test_release_v49.ReleaseTests.test_QA13_partial_withdrawal) ... ok
+test_QA14_unsafe_reference (test_release_v49.ReleaseTests.test_QA14_unsafe_reference) ... ok
+test_QA15_api_contract_route_parity (test_release_v49.ReleaseTests.test_QA15_api_contract_route_parity) ... ok
+test_QA16_all_30_structured_profiles (test_release_v49.ReleaseTests.test_QA16_all_30_structured_profiles) ... ok
+test_QA16_every_native_profile_approval_dispatch_and_receipt (test_release_v49.ReleaseTests.test_QA16_every_native_profile_approval_dispatch_and_receipt) ... ok
+test_QA16_wrong_mime_missing_caption_link (test_release_v49.ReleaseTests.test_QA16_wrong_mime_missing_caption_link) ... ok
+test_QA17_expired_tasks_recovery_pressure (test_release_v49.ReleaseTests.test_QA17_expired_tasks_recovery_pressure) ... ok
+test_QA19_cost_unknown_and_duplicate (test_release_v49.ReleaseTests.test_QA19_cost_unknown_and_duplicate) ... ok
+test_QA21_archive_not_live_authority (test_release_v49.ReleaseTests.test_QA21_archive_not_live_authority) ... ok
+test_R49_account_alias_cadence_longer_than_window (test_release_v49.ReleaseTests.test_R49_account_alias_cadence_longer_than_window) ... ok
+test_R49_cadence_longer_than_window_and_exact_boundary (test_release_v49.ReleaseTests.test_R49_cadence_longer_than_window_and_exact_boundary) ... ok
+test_R49_concurrent_upload_same_revision_atomic (test_release_v49.ReleaseTests.test_R49_concurrent_upload_same_revision_atomic) ... ok
+test_R49_expired_final_reviewer (test_release_v49.ReleaseTests.test_R49_expired_final_reviewer) ... ok
+test_R49_expired_manual_handback_and_recovery (test_release_v49.ReleaseTests.test_R49_expired_manual_handback_and_recovery) ... ok
+test_R49_limit_remains_independent (test_release_v49.ReleaseTests.test_R49_limit_remains_independent) ... ok
+test_R49_malformed_nested_api_matrix (test_release_v49.ReleaseTests.test_R49_malformed_nested_api_matrix) ... ok
+test_R49_no_raw_input_error_other_record_types (test_release_v49.ReleaseTests.test_R49_no_raw_input_error_other_record_types) ... ok
+test_R49_reject_legacy_control_plane (test_release_v49.ReleaseTests.test_R49_reject_legacy_control_plane) ... ok
+test_R49_reviewer_revoked_during_send_receipt_is_held (test_release_v49.ReleaseTests.test_R49_reviewer_revoked_during_send_receipt_is_held) ... ok
+test_R49_revoked_final_reviewer (test_release_v49.ReleaseTests.test_R49_revoked_final_reviewer) ... ok
+test_R49_unknown_legacy_gateway_denied (test_release_v49.ReleaseTests.test_R49_unknown_legacy_gateway_denied) ... ok
+test_R49_upload_stale_revision_atomic_and_success (test_release_v49.ReleaseTests.test_R49_upload_stale_revision_atomic_and_success) ... ok
+test_R49_upload_stale_update_keeps_prior_reference (test_release_v49.ReleaseTests.test_R49_upload_stale_update_keeps_prior_reference) ... ok
+test_R49_valid_observation_and_conversion (test_release_v49.ReleaseTests.test_R49_valid_observation_and_conversion) ... ok
+
+----------------------------------------------------------------------
+Ran 40 tests in 13.778s
+
+OK

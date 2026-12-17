@@ -1,0 +1,38 @@
+{
+  "requirements_total": 627,
+  "inherited_574": {
+    "acceptances": 465,
+    "roles": 65,
+    "growth": 24,
+    "delivery": 20
+  },
+  "team_query_leaves": 53,
+  "tasks": 52,
+  "tasks_mandatory_launch": 44,
+  "tasks_post_launch": 8,
+  "tickets": 185,
+  "agents": 65,
+  "capabilities": 185,
+  "workflows": 34,
+  "contracts": 24,
+  "role_mappings": 504,
+  "ui_criteria": 46,
+  "trace_requirements": 129,
+  "workflow_step_owners": 191,
+  "decisions": 10,
+  "registry_declared_counts": {
+    "teamDecisions": 10,
+    "teamLeaves": 53,
+    "inheritedAcceptance": 574,
+    "tasks": 52,
+    "tickets": 185,
+    "agents": 65,
+    "capabilities": 185,
+    "workflows": 34,
+    "contracts": 24,
+    "roleMappings": 504,
+    "uiCriteria": 46,
+    "traceRequirements": 129,
+    "workflowStepOwners": 191
+  }
+}

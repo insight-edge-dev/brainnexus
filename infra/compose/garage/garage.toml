@@ -1,0 +1,18 @@
+# Garage single-node dev config. Secrets come from GARAGE_RPC_SECRET / GARAGE_ADMIN_TOKEN env vars.
+# After first start, bootstrap once (documented in DEVELOPMENT_GUIDE.md):
+#   garage status ; garage layout assign -z dev -c 10G <node_id> ; garage layout apply --version 1
+#   garage bucket create bn-artifacts ; garage key create bn-dev ; garage bucket allow --read --write bn-artifacts --key bn-dev
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+
+[admin]
+api_bind_addr = "[::]:3903"

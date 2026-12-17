@@ -1,0 +1,19 @@
+test_rl08_attestation_authority_recall (__main__.IntelRecall.test_rl08_attestation_authority_recall) ... ok
+test_rl08_claim_authority_recall (__main__.IntelRecall.test_rl08_claim_authority_recall) ... ok
+test_rl08_expired_authority_denies_read_without_side_effect (__main__.IntelRecall.test_rl08_expired_authority_denies_read_without_side_effect) ... ok
+test_rl08_expiry_denies_release_read_without_side_effect (__main__.IntelRecall.test_rl08_expiry_denies_release_read_without_side_effect) ... ok
+test_rl08_grant_revocation_recalls_recipient_not_origin (__main__.IntelRecall.test_rl08_grant_revocation_recalls_recipient_not_origin) ... ok
+test_rl08_memory_authority_recall (__main__.IntelRecall.test_rl08_memory_authority_recall) ... ok
+test_rl08_origin_source_revocation_recalls_recipient_and_origin (__main__.IntelRecall.test_rl08_origin_source_revocation_recalls_recipient_and_origin) ... ok
+test_rl08_principal_revoke_recall (__main__.IntelRecall.test_rl08_principal_revoke_recall) ... ok
+test_rl08_source_authority_recall (__main__.IntelRecall.test_rl08_source_authority_recall) ... ok
+test_rl08_valid_unrelated_and_wrong_scope_not_recalled (__main__.IntelRecall.test_rl08_valid_unrelated_and_wrong_scope_not_recalled) ... ok
+test_rl08_approved_intent_held_immediately (__main__.IntelRecallRelease.test_rl08_approved_intent_held_immediately) ... ok
+test_rl08_foreign_asset_same_intent_id_cannot_modify_release (__main__.IntelRecallRelease.test_rl08_foreign_asset_same_intent_id_cannot_modify_release) ... ok
+test_rl08_inflight_receipt_reconciles_held (__main__.IntelRecallRelease.test_rl08_inflight_receipt_reconciles_held) ... ok
+test_rl08_verified_effect_retained_as_correction_hold (__main__.IntelRecallRelease.test_rl08_verified_effect_retained_as_correction_hold) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 1.878s
+
+OK

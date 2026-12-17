@@ -1,0 +1,38 @@
+test_bad_estimate (test_v50.Config.test_bad_estimate) ... ok
+test_bad_id (test_v50.Config.test_bad_id) ... ok
+test_bad_pricing (test_v50.Config.test_bad_pricing) ... ok
+test_bad_property_total (test_v50.Config.test_bad_property_total) ... ok
+test_bad_terms (test_v50.Config.test_bad_terms) ... ok
+test_bad_tier (test_v50.Config.test_bad_tier) ... ok
+test_bad_time (test_v50.Config.test_bad_time) ... ok
+test_billing_data_not_projected (test_v50.Config.test_billing_data_not_projected) ... ok
+test_default_counts (test_v50.Config.test_default_counts) ... ok
+test_each_platform_id_exact (test_v50.Config.test_each_platform_id_exact) ... ok
+test_empty_scope (test_v50.Config.test_empty_scope) ... ok
+test_future_shape_reject (test_v50.Config.test_future_shape_reject) ... ok
+test_injected_activation (test_v50.Config.test_injected_activation) ... ok
+test_injected_cap (test_v50.Config.test_injected_cap) ... ok
+test_no_activation (test_v50.Config.test_no_activation) ... ok
+test_off_no_targets (test_v50.Config.test_off_no_targets) ... ok
+test_planning_volumes (test_v50.Config.test_planning_volumes) ... ok
+test_replay_conflict (test_v50.Config.test_replay_conflict) ... ok
+test_replay_idempotent (test_v50.Config.test_replay_idempotent) ... ok
+test_revision_distinct_draft (test_v50.Config.test_revision_distinct_draft) ... ok
+test_saved_draft_immutable (test_v50.Config.test_saved_draft_immutable) ... ok
+test_wrong_columns (test_v50.Config.test_wrong_columns) ... ok
+test_wrong_row_count (test_v50.Config.test_wrong_row_count) ... ok
+test_all_master_sections (test_v50.Integrity.test_all_master_sections) ... ok
+test_current_prompts_and_sublanes (test_v50.Integrity.test_current_prompts_and_sublanes) ... ok
+test_decisions_actual_pending (test_v50.Integrity.test_decisions_actual_pending) ... ok
+test_links_in_prompt_to_actual_files (test_v50.Integrity.test_links_in_prompt_to_actual_files) ... ok
+test_original_bytes (test_v50.Integrity.test_original_bytes) ... ok
+test_procurement_every_item_held (test_v50.Integrity.test_procurement_every_item_held) ... ok
+test_proposed_not_live (test_v50.Integrity.test_proposed_not_live) ... ok
+test_queries_all_linked (test_v50.Integrity.test_queries_all_linked) ... ok
+test_release_gate_order (test_v50.Integrity.test_release_gate_order) ... ok
+test_task_identity_unchanged (test_v50.Integrity.test_task_identity_unchanged) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 0.104s
+
+OK

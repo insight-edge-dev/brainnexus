@@ -1,0 +1,1193 @@
+{
+  "source": "RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json",
+  "source_sha256": "10b8dd0bc7a33fcee50a63fa9876198445649f1b7889a2fee5ff05969f0db985",
+  "weighting": "UNIT (task count). Real minutes are PENDING L00 H0 estimates; recompute then.",
+  "nodes": [
+    {
+      "id": "T00",
+      "name": "Private readiness intake",
+      "lane": "L00",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 0,
+      "dependencies": [],
+      "dependents": [
+        "T01",
+        "T02",
+        "T22",
+        "T49"
+      ]
+    },
+    {
+      "id": "T01",
+      "name": "Technology lock",
+      "lane": "L00",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 1,
+      "dependencies": [
+        "T00"
+      ],
+      "dependents": [
+        "T13"
+      ]
+    },
+    {
+      "id": "T02",
+      "name": "Repository and bootstrap",
+      "lane": "L00",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 1,
+      "dependencies": [
+        "T00"
+      ],
+      "dependents": [
+        "T03",
+        "T04",
+        "T13",
+        "T22"
+      ]
+    },
+    {
+      "id": "T03",
+      "name": "Agent handoff protocol",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 2,
+      "dependencies": [
+        "T02"
+      ],
+      "dependents": [
+        "T06",
+        "T09",
+        "T10",
+        "T20",
+        "T21",
+        "T23",
+        "T24"
+      ]
+    },
+    {
+      "id": "T04",
+      "name": "Canonical API contracts",
+      "lane": "L00",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 2,
+      "dependencies": [
+        "T02"
+      ],
+      "dependents": [
+        "T05",
+        "T06",
+        "T07",
+        "T14",
+        "T15",
+        "T29",
+        "T30",
+        "T31",
+        "T32",
+        "T33",
+        "T34",
+        "T35",
+        "T37",
+        "T42"
+      ]
+    },
+    {
+      "id": "T05",
+      "name": "Database and memory",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 3,
+      "dependencies": [
+        "T04"
+      ],
+      "dependents": [
+        "T07",
+        "T09",
+        "T11",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T20",
+        "T21",
+        "T23",
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T28",
+        "T29",
+        "T30",
+        "T31",
+        "T32",
+        "T33",
+        "T34",
+        "T35",
+        "T37",
+        "T38",
+        "T39",
+        "T40",
+        "T41",
+        "T42",
+        "T43"
+      ]
+    },
+    {
+      "id": "T06",
+      "name": "Prompt execution",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 3,
+      "dependencies": [
+        "T03",
+        "T04"
+      ],
+      "dependents": [
+        "T08",
+        "T12",
+        "T29",
+        "T30",
+        "T31",
+        "T32",
+        "T33"
+      ]
+    },
+    {
+      "id": "T07",
+      "name": "Connector factory",
+      "lane": "L03",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 5,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T42"
+      ],
+      "dependents": [
+        "T08",
+        "T16"
+      ]
+    },
+    {
+      "id": "T08",
+      "name": "Content production SOPs",
+      "lane": "L04",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T06",
+        "T07"
+      ],
+      "dependents": [
+        "T12",
+        "T19"
+      ]
+    },
+    {
+      "id": "T09",
+      "name": "Workload manager",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T03",
+        "T05"
+      ],
+      "dependents": [
+        "T10"
+      ]
+    },
+    {
+      "id": "T10",
+      "name": "Anti-deadlock policies",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 5,
+      "dependencies": [
+        "T03",
+        "T09"
+      ],
+      "dependents": [
+        "T11"
+      ]
+    },
+    {
+      "id": "T11",
+      "name": "Failure recovery",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T05",
+        "T10"
+      ],
+      "dependents": [
+        "T19",
+        "T20",
+        "T21",
+        "T23",
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T28"
+      ]
+    },
+    {
+      "id": "T12",
+      "name": "Quality calibration",
+      "lane": "L04",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T06",
+        "T08"
+      ],
+      "dependents": [
+        "T18",
+        "T19"
+      ]
+    },
+    {
+      "id": "T13",
+      "name": "Infrastructure deployment",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T01",
+        "T02",
+        "T05"
+      ],
+      "dependents": [
+        "T19",
+        "T25",
+        "T26",
+        "T27",
+        "T28"
+      ]
+    },
+    {
+      "id": "T14",
+      "name": "Automated test factory",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T04",
+        "T05"
+      ],
+      "dependents": [
+        "T18",
+        "T19"
+      ]
+    },
+    {
+      "id": "T15",
+      "name": "Human decision OS",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T04",
+        "T05"
+      ],
+      "dependents": [
+        "T18",
+        "T19",
+        "T44",
+        "T45",
+        "T46"
+      ]
+    },
+    {
+      "id": "T16",
+      "name": "Brand launch wizard",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T05",
+        "T07"
+      ],
+      "dependents": [
+        "T17",
+        "T19",
+        "T41",
+        "T43"
+      ]
+    },
+    {
+      "id": "T17",
+      "name": "Private multi-brand client portal",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T05",
+        "T16",
+        "T42"
+      ],
+      "dependents": [
+        "T19",
+        "T38",
+        "T39",
+        "T40",
+        "T41",
+        "T43",
+        "T44",
+        "T45",
+        "T46"
+      ]
+    },
+    {
+      "id": "T18",
+      "name": "Self-evolution and regression",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": false,
+      "phase": "POST_LAUNCH",
+      "depth": 8,
+      "dependencies": [
+        "T12",
+        "T14",
+        "T15"
+      ],
+      "dependents": []
+    },
+    {
+      "id": "T19",
+      "name": "Prepare independent staging release evidence",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 8,
+      "dependencies": [
+        "T08",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T24",
+        "T42"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T20",
+      "name": "Provider error classification",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T03",
+        "T05",
+        "T11"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T21",
+      "name": "Credit runway and billing health",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T03",
+        "T05",
+        "T11"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T22",
+      "name": "Independent watchdog and incident fanout",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 2,
+      "dependencies": [
+        "T00",
+        "T02"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T23",
+      "name": "Provider failover and safe recovery",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T03",
+        "T05",
+        "T11"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T24",
+      "name": "Backup, disaster recovery and security incidents",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T03",
+        "T05",
+        "T11"
+      ],
+      "dependents": [
+        "T19",
+        "T47"
+      ]
+    },
+    {
+      "id": "T25",
+      "name": "Digital asset and renewal inventory",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T05",
+        "T11",
+        "T13"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T26",
+      "name": "TLS, DNS and endpoint availability",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T05",
+        "T11",
+        "T13"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T27",
+      "name": "Credential, permission and subscription lifecycle",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T05",
+        "T11",
+        "T13"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T28",
+      "name": "Capacity and silent failures",
+      "lane": "L01",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T05",
+        "T11",
+        "T13"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T29",
+      "name": "Raw provider usage capture",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T06"
+      ],
+      "dependents": [
+        "T31",
+        "T32",
+        "T34",
+        "T35",
+        "T37",
+        "T44",
+        "T45",
+        "T46",
+        "T47"
+      ]
+    },
+    {
+      "id": "T30",
+      "name": "Versioned rate and INR conversion",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T06"
+      ],
+      "dependents": [
+        "T31",
+        "T32",
+        "T47"
+      ]
+    },
+    {
+      "id": "T31",
+      "name": "Task and content cost DNA",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 5,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T06",
+        "T29",
+        "T30"
+      ],
+      "dependents": [
+        "T33",
+        "T44",
+        "T45",
+        "T47"
+      ]
+    },
+    {
+      "id": "T32",
+      "name": "Shared-resource allocation",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 5,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T06",
+        "T29",
+        "T30"
+      ],
+      "dependents": [
+        "T33",
+        "T47"
+      ]
+    },
+    {
+      "id": "T33",
+      "name": "Provider invoice reconciliation",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T06",
+        "T31",
+        "T32"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T34",
+      "name": "Universal credit definition and price book",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 5,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T29"
+      ],
+      "dependents": [
+        "T35",
+        "T37",
+        "T38",
+        "T39",
+        "T40",
+        "T47"
+      ]
+    },
+    {
+      "id": "T35",
+      "name": "Atomic credit wallet and reservations",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T29",
+        "T34"
+      ],
+      "dependents": [
+        "T36",
+        "T44",
+        "T45",
+        "T46",
+        "T47"
+      ]
+    },
+    {
+      "id": "T36",
+      "name": "Settlement, cancellation and adjustment",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 7,
+      "dependencies": [
+        "T35"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T37",
+      "name": "Commercial privacy and pricing review",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 6,
+      "dependencies": [
+        "T04",
+        "T05",
+        "T29",
+        "T34",
+        "T42"
+      ],
+      "dependents": [
+        "T44",
+        "T45",
+        "T47"
+      ]
+    },
+    {
+      "id": "T38",
+      "name": "Subscription and plan entitlements",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T05",
+        "T17",
+        "T34"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T39",
+      "name": "Payment gateway and webhook boundary",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T05",
+        "T17",
+        "T34"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T40",
+      "name": "Invoice, credits and lifecycle state",
+      "lane": "L02",
+      "sublane": "L02-C",
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T05",
+        "T17",
+        "T34"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T41",
+      "name": "Configuration-driven self-service onboarding",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T05",
+        "T16",
+        "T17"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T42",
+      "name": "Tenant isolation and resource fairness",
+      "lane": "L02",
+      "sublane": "L02-A",
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 4,
+      "dependencies": [
+        "T04",
+        "T05"
+      ],
+      "dependents": [
+        "T07",
+        "T17",
+        "T19",
+        "T37",
+        "T44",
+        "T45",
+        "T47"
+      ]
+    },
+    {
+      "id": "T43",
+      "name": "Privacy lifecycle and product portability",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T05",
+        "T16",
+        "T17"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T44",
+      "name": "Guardian and commercial founder cockpit",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 8,
+      "dependencies": [
+        "T15",
+        "T17",
+        "T29",
+        "T35",
+        "T31",
+        "T37",
+        "T42"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T45",
+      "name": "Client and team operational views",
+      "lane": "L05",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 8,
+      "dependencies": [
+        "T15",
+        "T17",
+        "T29",
+        "T35",
+        "T31",
+        "T37",
+        "T42"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T46",
+      "name": "Consumption efficiency and quality optimization",
+      "lane": "L02",
+      "sublane": "L02-B",
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 8,
+      "dependencies": [
+        "T15",
+        "T17",
+        "T29",
+        "T35"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    },
+    {
+      "id": "T47",
+      "name": "Mission 72 mandatory Guardian and meter gate",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 9,
+      "dependencies": [
+        "T19",
+        "T20",
+        "T21",
+        "T22",
+        "T23",
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T28",
+        "T29",
+        "T30",
+        "T31",
+        "T32",
+        "T33",
+        "T34",
+        "T35",
+        "T36",
+        "T37",
+        "T42",
+        "T49",
+        "T44",
+        "T45"
+      ],
+      "dependents": [
+        "T50"
+      ]
+    },
+    {
+      "id": "T48",
+      "name": "Commercial beta certification",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": false,
+      "phase": "POST_LAUNCH_COMMERCIAL_REQUIRED",
+      "depth": 12,
+      "dependencies": [
+        "T51",
+        "T38",
+        "T39",
+        "T40",
+        "T41",
+        "T43",
+        "T46"
+      ],
+      "dependents": []
+    },
+    {
+      "id": "T49",
+      "name": "Decision closure and migration",
+      "lane": "L00",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 1,
+      "dependencies": [
+        "T00"
+      ],
+      "dependents": [
+        "T47"
+      ]
+    },
+    {
+      "id": "T50",
+      "name": "Human pre-canary go/no-go",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 10,
+      "dependencies": [
+        "T47"
+      ],
+      "dependents": [
+        "T51"
+      ]
+    },
+    {
+      "id": "T51",
+      "name": "Post-canary certification and controlled replication",
+      "lane": "L06",
+      "sublane": null,
+      "mandatory": true,
+      "phase": "MISSION_72",
+      "depth": 11,
+      "dependencies": [
+        "T50"
+      ],
+      "dependents": [
+        "T48"
+      ]
+    }
+  ],
+  "topological_order": [
+    "T00",
+    "T01",
+    "T02",
+    "T49",
+    "T03",
+    "T04",
+    "T22",
+    "T05",
+    "T06",
+    "T09",
+    "T13",
+    "T14",
+    "T15",
+    "T29",
+    "T30",
+    "T42",
+    "T07",
+    "T10",
+    "T31",
+    "T32",
+    "T34",
+    "T08",
+    "T11",
+    "T16",
+    "T33",
+    "T35",
+    "T37",
+    "T12",
+    "T17",
+    "T20",
+    "T21",
+    "T23",
+    "T24",
+    "T25",
+    "T26",
+    "T27",
+    "T28",
+    "T36",
+    "T18",
+    "T19",
+    "T38",
+    "T39",
+    "T40",
+    "T41",
+    "T43",
+    "T44",
+    "T45",
+    "T46",
+    "T47",
+    "T50",
+    "T51",
+    "T48"
+  ],
+  "levels": {
+    "0": [
+      "T00"
+    ],
+    "1": [
+      "T01",
+      "T02",
+      "T49"
+    ],
+    "2": [
+      "T03",
+      "T04",
+      "T22"
+    ],
+    "3": [
+      "T05",
+      "T06"
+    ],
+    "4": [
+      "T09",
+      "T13",
+      "T14",
+      "T15",
+      "T29",
+      "T30",
+      "T42"
+    ],
+    "5": [
+      "T07",
+      "T10",
+      "T31",
+      "T32",
+      "T34"
+    ],
+    "6": [
+      "T08",
+      "T11",
+      "T16",
+      "T33",
+      "T35",
+      "T37"
+    ],
+    "7": [
+      "T12",
+      "T17",
+      "T20",
+      "T21",
+      "T23",
+      "T24",
+      "T25",
+      "T26",
+      "T27",
+      "T28",
+      "T36"
+    ],
+    "8": [
+      "T18",
+      "T19",
+      "T38",
+      "T39",
+      "T40",
+      "T41",
+      "T43",
+      "T44",
+      "T45",
+      "T46"
+    ],
+    "9": [
+      "T47"
+    ],
+    "10": [
+      "T50"
+    ],
+    "11": [
+      "T51"
+    ],
+    "12": [
+      "T48"
+    ]
+  },
+  "critical_path_to_T51": [
+    "T00",
+    "T02",
+    "T04",
+    "T05",
+    "T42",
+    "T07",
+    "T08",
+    "T12",
+    "T19",
+    "T47",
+    "T50",
+    "T51"
+  ],
+  "critical_path_to_T47": [
+    "T00",
+    "T02",
+    "T04",
+    "T05",
+    "T42",
+    "T07",
+    "T08",
+    "T12",
+    "T19",
+    "T47"
+  ],
+  "production_sequence": [
+    "T19",
+    "T47",
+    "T50",
+    "T51",
+    "T48 (post-launch)"
+  ]
+}

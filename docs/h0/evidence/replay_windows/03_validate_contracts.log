@@ -1,0 +1,2 @@
+PASS: 8 event schemas match OpenAPI; 24 typed routes; release and metric positive/negative fixtures.
+PASS: V4.5 usage, credit, grant, scoped metric and result fixtures; all local schema references resolve.

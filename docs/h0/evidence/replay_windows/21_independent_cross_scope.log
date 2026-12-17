@@ -1,0 +1,9 @@
+causal cross-scope grant recall RECALL_REQUIRED independent foreign asset VERIFIED
+unrelated S revoke must not mutate expired B asset VERIFIED VERIFIED
+probe_grant_revocation_cascades (__main__.ScopeProbe.probe_grant_revocation_cascades) ... ok
+probe_unrelated_revoke_sweep (__main__.ScopeProbe.probe_unrelated_revoke_sweep) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.013s
+
+OK

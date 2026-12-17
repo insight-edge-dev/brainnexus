@@ -1,0 +1,19 @@
+test_rc3_asof (__main__.Probe.test_rc3_asof) ... ok
+test_rc3_cancel_start_and_budget (__main__.Probe.test_rc3_cancel_start_and_budget) ... ok
+test_rc3_canonical_receipt (__main__.Probe.test_rc3_canonical_receipt) ... ok
+test_rc3_expiry (__main__.Probe.test_rc3_expiry) ... ok
+test_rc3_final_held_receipt_queue (__main__.Probe.test_rc3_final_held_receipt_queue) ... ok
+test_rc3_incident (__main__.Probe.test_rc3_incident) ... ok
+test_rc3_manual_recall_queue (__main__.Probe.test_rc3_manual_recall_queue) ... ok
+test_rc3_native_projection (__main__.Probe.test_rc3_native_projection) ... ok
+test_rc3_negative_adjustment (__main__.Probe.test_rc3_negative_adjustment) ... ok
+test_rc3_negative_only_after_revocation (__main__.Probe.test_rc3_negative_only_after_revocation) ... ok
+test_rc3_release_authority_expiry_before_sweep (__main__.Probe.test_rc3_release_authority_expiry_before_sweep) ... ok
+test_rc3_revocation (__main__.Probe.test_rc3_revocation) ... ok
+test_rc3_typed (__main__.Probe.test_rc3_typed) ... ok
+test_rc3_unmapped_work (__main__.Probe.test_rc3_unmapped_work) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 4.199s
+
+OK

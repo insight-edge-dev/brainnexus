@@ -1,0 +1,33 @@
+node:internal/child_process:1176
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+Error: spawnSync python EOF
+    at Object.spawnSync (node:internal/child_process:1176:20)
+    at spawnSync (node:child_process:985:24)
+    at file:///D:/BRAIN%20NEXUS/reference_runs/rc4-candidate/runtime/verify_client_studio_v501.mjs:23:9
+    at #evaluateSync (node:internal/modules/esm/module_job:702:24)
+    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
+    at node:internal/modules/esm/loader:383:11
+    at TracingChannel.traceSync (node:diagnostics_channel:557:14)
+    at ModuleLoader.importForEntryPoint (node:internal/modules/esm/loader:372:21)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:184:34)
+    at node:internal/main/run_main_module:33:47 {
+  errno: -4095,
+  code: 'EOF',
+  syscall: 'spawnSync python',
+  path: 'python',
+  spawnargs: [
+    '-c',
+    'import sys,json\n' +
+      'from client_config_v501 import _canonical,estimate_for\n' +
+      'samples=json.load(sys.stdin)\n' +
+      'for i,d in enumerate(samples):\n' +
+      '    if _canonical(estimate_for(d["selection"]))!=_canonical(d["estimate"]):\n' +
+      '        raise AssertionError(f"Full estimate differs for case {i}")\n' +
+      'assert len(samples)==101\n' +
+      'print(f"{len(samples)} cross-language canonical full estimates match exact pinned Studio source")'
+  ]
+}
+
+Node.js v26.15.0

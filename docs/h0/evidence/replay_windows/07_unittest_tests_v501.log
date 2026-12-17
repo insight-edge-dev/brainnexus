@@ -1,0 +1,151 @@
+test_all_capability_tickets_inherited (test_authority_v501.AuthorityRegistryTests.test_all_capability_tickets_inherited) ... ok
+test_all_current_prompts_and_file_references (test_authority_v501.AuthorityRegistryTests.test_all_current_prompts_and_file_references) ... ok
+test_current_master_must_use_exact_current_registries (test_authority_v501.AuthorityRegistryTests.test_current_master_must_use_exact_current_registries) ... ok
+test_query_tree_has_exact_raci_and_acceptance_inventory (test_authority_v501.AuthorityRegistryTests.test_query_tree_has_exact_raci_and_acceptance_inventory) ... ok
+test_stable_task_dag_dependencies_and_prior_approval (test_authority_v501.AuthorityRegistryTests.test_stable_task_dag_dependencies_and_prior_approval) ... ok
+test_h0_rejects_duplicate_human_role_wrong_lane_missing_task_and_synthetic (test_authority_v501.QueryEvidenceTests.test_h0_rejects_duplicate_human_role_wrong_lane_missing_task_and_synthetic) ... ok
+test_reject_nonmatching_scope_shape_and_bad_signature_or_modified_artifact (test_authority_v501.QueryEvidenceTests.test_reject_nonmatching_scope_shape_and_bad_signature_or_modified_artifact) ... ok
+test_scope_isolation_only_explicit_postlaunch_leaves (test_authority_v501.QueryEvidenceTests.test_scope_isolation_only_explicit_postlaunch_leaves) ... ok
+test_signed_row_failures_including_future_stage_duplicate_wrong_owner_command (test_authority_v501.QueryEvidenceTests.test_signed_row_failures_including_future_stage_duplicate_wrong_owner_command) ... ok
+test_symlink_and_reused_artifact_digest_fail_closed (test_authority_v501.QueryEvidenceTests.test_symlink_and_reused_artifact_digest_fail_closed) ... ERROR
+test_valid_synthetic_fixture_integrity_is_not_authorization (test_authority_v501.QueryEvidenceTests.test_valid_synthetic_fixture_integrity_is_not_authorization) ... ok
+test_all_schema_roundtrip_and_archive_rejection (test_integration_v501.IntegratedTests.test_all_schema_roundtrip_and_archive_rejection) ... ok
+test_complete_release_through_contract_and_exact_metric_lineage (test_integration_v501.IntegratedTests.test_complete_release_through_contract_and_exact_metric_lineage) ... ok
+test_failed_challenge_after_go_stops_dispatch (test_integration_v501.IntegratedTests.test_failed_challenge_after_go_stops_dispatch) ... ok
+test_incident_during_send_holds_receipt (test_integration_v501.IntegratedTests.test_incident_during_send_holds_receipt) ... ok
+test_router_rejects_legacy_and_inexact_fields (test_integration_v501.IntegratedTests.test_router_rejects_legacy_and_inexact_fields) ... ok
+test_wrong_intelligence_asset_does_not_dispatch (test_integration_v501.IntegratedTests.test_wrong_intelligence_asset_does_not_dispatch) ... ok
+test_Q02_explicit_public_grant_only_target_scope (test_intelligence_v501.IntelTests.test_Q02_explicit_public_grant_only_target_scope) ... ok
+test_Q02_private_claim_cannot_promote_public (test_intelligence_v501.IntelTests.test_Q02_private_claim_cannot_promote_public) ... ok
+test_Q02_private_memory_cannot_grant (test_intelligence_v501.IntelTests.test_Q02_private_memory_cannot_grant) ... ok
+test_Q02_research_token_wrong_scope (test_intelligence_v501.IntelTests.test_Q02_research_token_wrong_scope) ... ok
+test_Q02_revoked_share_authority_fails_cross_scope (test_intelligence_v501.IntelTests.test_Q02_revoked_share_authority_fails_cross_scope) ... ok
+test_Q02_revoked_share_issuer_fails_cross_scope (test_intelligence_v501.IntelTests.test_Q02_revoked_share_issuer_fails_cross_scope) ... ok
+test_Q02_unapproved_cross_scope_read_rejected (test_intelligence_v501.IntelTests.test_Q02_unapproved_cross_scope_read_rejected) ... ok
+test_Q05_benchmark_pass_remains_offline_no_spend (test_intelligence_v501.IntelTests.test_Q05_benchmark_pass_remains_offline_no_spend) ... ok
+test_Q05_benchmark_rejects_degradation_cost_license_ram_privacy (test_intelligence_v501.IntelTests.test_Q05_benchmark_rejects_degradation_cost_license_ram_privacy) ... ok
+test_Q06_duplicate_bytes_alias_roots_rejected (test_intelligence_v501.IntelTests.test_Q06_duplicate_bytes_alias_roots_rejected) ... ok
+test_Q06_false_quote_rejected (test_intelligence_v501.IntelTests.test_Q06_false_quote_rejected) ... ok
+test_Q06_normalized_duplicate_text_alias_roots_rejected (test_intelligence_v501.IntelTests.test_Q06_normalized_duplicate_text_alias_roots_rejected) ... ok
+test_Q06_normalized_root_alias_rejected (test_intelligence_v501.IntelTests.test_Q06_normalized_root_alias_rejected) ... ok
+test_Q06_numeric_deterministic_positive (test_intelligence_v501.IntelTests.test_Q06_numeric_deterministic_positive) ... ok
+test_Q06_numeric_false_arithmetic_rejected (test_intelligence_v501.IntelTests.test_Q06_numeric_false_arithmetic_rejected) ... ok
+test_Q06_numeric_no_calculation_rejected (test_intelligence_v501.IntelTests.test_Q06_numeric_no_calculation_rejected) ... ok
+test_Q06_numeric_uncorroborated_operand_rejected (test_intelligence_v501.IntelTests.test_Q06_numeric_uncorroborated_operand_rejected) ... ok
+test_Q06_regulated_human_fixture_pass (test_intelligence_v501.IntelTests.test_Q06_regulated_human_fixture_pass) ... ok
+test_Q06_regulated_without_distinct_human_evidence_rejected (test_intelligence_v501.IntelTests.test_Q06_regulated_without_distinct_human_evidence_rejected) ... ok
+test_Q06_rights_denied (test_intelligence_v501.IntelTests.test_Q06_rights_denied) ... ok
+test_Q06_same_publisher_rejected (test_intelligence_v501.IntelTests.test_Q06_same_publisher_rejected) ... ok
+test_Q06_single_source_rejected (test_intelligence_v501.IntelTests.test_Q06_single_source_rejected) ... ok
+test_Q06_stale_sources_rejected (test_intelligence_v501.IntelTests.test_Q06_stale_sources_rejected) ... ok
+test_Q06_strict_qualified_human_identity_requires_token (test_intelligence_v501.IntelTests.test_Q06_strict_qualified_human_identity_requires_token) ... ok
+test_Q06_syndicated_roots_rejected (test_intelligence_v501.IntelTests.test_Q06_syndicated_roots_rejected) ... ok
+test_Q07_control_history_not_research (test_intelligence_v501.IntelTests.test_Q07_control_history_not_research) ... ok
+test_Q07_expiry_blocks_memory (test_intelligence_v501.IntelTests.test_Q07_expiry_blocks_memory) ... ok
+test_Q07_independent_review_required (test_intelligence_v501.IntelTests.test_Q07_independent_review_required) ... ok
+test_Q07_parent_revocation_blocks_derived_memory (test_intelligence_v501.IntelTests.test_Q07_parent_revocation_blocks_derived_memory) ... ok
+test_Q07_quarantined_memory_unavailable (test_intelligence_v501.IntelTests.test_Q07_quarantined_memory_unavailable) ... ok
+test_Q07_source_revocation_blocks_memory_and_recalls_asset (test_intelligence_v501.IntelTests.test_Q07_source_revocation_blocks_memory_and_recalls_asset) ... ok
+test_Q08_deny_tools_and_argument_injection (test_intelligence_v501.IntelTests.test_Q08_deny_tools_and_argument_injection) ... ok
+test_Q08_nested_hidden_tag_does_not_visible_leak (test_intelligence_v501.IntelTests.test_Q08_nested_hidden_tag_does_not_visible_leak) ... ok
+test_Q08_parser_strips_hidden_active_content_and_flags_injection (test_intelligence_v501.IntelTests.test_Q08_parser_strips_hidden_active_content_and_flags_injection) ... ok
+test_Q08_strict_evidence_types (test_intelligence_v501.IntelTests.test_Q08_strict_evidence_types) ... ok
+test_Q08_text_injection_quarantined_not_promotable (test_intelligence_v501.IntelTests.test_Q08_text_injection_quarantined_not_promotable) ... ok
+test_Q08_unsupported_binary_and_oversize_rejected (test_intelligence_v501.IntelTests.test_Q08_unsupported_binary_and_oversize_rejected) ... ok
+test_Q09_challenge_failure_freezes_previously_verified_intent (test_intelligence_v501.IntelTests.test_Q09_challenge_failure_freezes_previously_verified_intent) ... ok
+test_Q09_expired_heartbeat_holds (test_intelligence_v501.IntelTests.test_Q09_expired_heartbeat_holds) ... ok
+test_Q09_intel_incident_freezes_release_task_lease_and_staging (test_intelligence_v501.IntelTests.test_Q09_intel_incident_freezes_release_task_lease_and_staging) ... ok
+test_Q09_named_h0_asset_maker_qa_and_revision_bound (test_intelligence_v501.IntelTests.test_Q09_named_h0_asset_maker_qa_and_revision_bound) ... ok
+test_Q09_release_holds_missing_exact_attestation_or_heartbeat (test_intelligence_v501.IntelTests.test_Q09_release_holds_missing_exact_attestation_or_heartbeat) ... ok
+test_Q09_scope_incident_requires_retest_and_separate_human_reset (test_intelligence_v501.IntelTests.test_Q09_scope_incident_requires_retest_and_separate_human_reset) ... ok
+test_Q09_strict_reset_requires_named_human_and_new_asset_approval (test_intelligence_v501.IntelTests.test_Q09_strict_reset_requires_named_human_and_new_asset_approval) ... ok
+test_combined_research_memory_release_recall (test_intelligence_v501.IntelTests.test_combined_research_memory_release_recall) ... ok
+test_analytics_off_does_not_admit_metric (test_metrics_v501.MetricsTests.test_analytics_off_does_not_admit_metric) ... ok
+test_budget_contended_two_connections (test_metrics_v501.MetricsTests.test_budget_contended_two_connections) ... ok
+test_callback_lineage_click_conversion_reversal (test_metrics_v501.MetricsTests.test_callback_lineage_click_conversion_reversal) ... ok
+test_callback_unapproved_destination (test_metrics_v501.MetricsTests.test_callback_unapproved_destination) ... ok
+test_cross_scope_and_route_generation (test_metrics_v501.MetricsTests.test_cross_scope_and_route_generation) ... ok
+test_meter_forged_work_and_rate (test_metrics_v501.MetricsTests.test_meter_forged_work_and_rate) ... ok
+test_meter_unknown_estimated_reconciled_integer_and_lease (test_metrics_v501.MetricsTests.test_meter_unknown_estimated_reconciled_integer_and_lease) ... ok
+test_native_and_unavailable_are_distinct (test_metrics_v501.MetricsTests.test_native_and_unavailable_are_distinct) ... ok
+test_rank_context_proof_and_forecast (test_metrics_v501.MetricsTests.test_rank_context_proof_and_forecast) ... ok
+test_unregistered_account_and_capability_rejected (test_metrics_v501.MetricsTests.test_unregistered_account_and_capability_rejected) ... ok
+test_actual_full_balanced (test_receipt_v501.Receipt.test_actual_full_balanced) ... ok
+test_actual_full_premium (test_receipt_v501.Receipt.test_actual_full_premium) ... ok
+test_actual_mixed (test_receipt_v501.Receipt.test_actual_mixed) ... ok
+test_bool_int_mismatch (test_receipt_v501.Receipt.test_bool_int_mismatch) ... ok
+test_bounds_before_schema (test_receipt_v501.Receipt.test_bounds_before_schema) ... ok
+test_concurrent_conflict_atomic (test_receipt_v501.Receipt.test_concurrent_conflict_atomic) ... ok
+test_concurrent_idempotent (test_receipt_v501.Receipt.test_concurrent_idempotent) ... ok
+test_copy_on_return (test_receipt_v501.Receipt.test_copy_on_return) ... ok
+test_depth (test_receipt_v501.Receipt.test_depth) ... ok
+test_disabled_no_targets_tools_or_routes (test_receipt_v501.Receipt.test_disabled_no_targets_tools_or_routes) ... ok
+test_duplicate_keys (test_receipt_v501.Receipt.test_duplicate_keys) ... ok
+test_empty_scope (test_receipt_v501.Receipt.test_empty_scope) ... ok
+test_estimate_returns_independent_data (test_receipt_v501.Receipt.test_estimate_returns_independent_data) ... ok
+test_exact_42_distinct_cells (test_receipt_v501.Receipt.test_exact_42_distinct_cells) ... ok
+test_forged_line_item (test_receipt_v501.Receipt.test_forged_line_item) ... ok
+test_forged_quote (test_receipt_v501.Receipt.test_forged_quote) ... ok
+test_injected_authority (test_receipt_v501.Receipt.test_injected_authority) ... ok
+test_missing_estimate_key (test_receipt_v501.Receipt.test_missing_estimate_key) ... ok
+test_native_registry_profiles_and_pooled_counts (test_receipt_v501.Receipt.test_native_registry_profiles_and_pooled_counts) ... ok
+test_nonfinite (test_receipt_v501.Receipt.test_nonfinite) ... ok
+test_nonfinite_json (test_receipt_v501.Receipt.test_nonfinite_json) ... ok
+test_oversized_ingress (test_receipt_v501.Receipt.test_oversized_ingress) ... ok
+test_procurement_hold_and_conditional_x_budget (test_receipt_v501.Receipt.test_procurement_hold_and_conditional_x_budget) ... ok
+test_random_scope_and_cost_safety (test_receipt_v501.Receipt.test_random_scope_and_cost_safety) ... ok
+test_raw_compact_and_pretty (test_receipt_v501.Receipt.test_raw_compact_and_pretty) ... ok
+test_reference_exact_default (test_receipt_v501.Receipt.test_reference_exact_default) ... ok
+test_revisions_are_separate_off_drafts (test_receipt_v501.Receipt.test_revisions_are_separate_off_drafts) ... ok
+test_same_id_diff_tier_rejected (test_receipt_v501.Receipt.test_same_id_diff_tier_rejected) ... ok
+test_same_id_same_hash_idempotent (test_receipt_v501.Receipt.test_same_id_same_hash_idempotent) ... ok
+test_source_hash (test_receipt_v501.Receipt.test_source_hash) ... ok
+test_strict_timestamp (test_receipt_v501.Receipt.test_strict_timestamp) ... ok
+test_tenant_store_isolated (test_receipt_v501.Receipt.test_tenant_store_isolated) ... ok
+test_tier_exact_media_counts_and_native_mapping (test_receipt_v501.Receipt.test_tier_exact_media_counts_and_native_mapping) ... ok
+test_unknown_nested_estimate_property (test_receipt_v501.Receipt.test_unknown_nested_estimate_property) ... ok
+test_unknown_platform_shape (test_receipt_v501.Receipt.test_unknown_platform_shape) ... ok
+test_uuid_case_duplicate_denied (test_receipt_v501.Receipt.test_uuid_case_duplicate_denied) ... ok
+test_uuid_case_invalid_and_variant (test_receipt_v501.Receipt.test_uuid_case_invalid_and_variant) ... ok
+test_version_drift (test_receipt_v501.Receipt.test_version_drift) ... ok
+test_complete_gate_and_receipt (test_release_v501.ReleaseTests.test_complete_gate_and_receipt) ... ok
+test_egress_fixture_reject_private_ip_and_rebinding (test_release_v501.ReleaseTests.test_egress_fixture_reject_private_ip_and_rebinding) ... ok
+test_egress_redirect_origin_and_exact_proof (test_release_v501.ReleaseTests.test_egress_redirect_origin_and_exact_proof) ... ok
+test_emergency_hold_survives_human_revocation (test_release_v501.ReleaseTests.test_emergency_hold_survives_human_revocation) ... ok
+test_expired_lease (test_release_v501.ReleaseTests.test_expired_lease) ... ok
+test_expired_lease_after_send_retains_held_receipt (test_release_v501.ReleaseTests.test_expired_lease_after_send_retains_held_receipt) ... ok
+test_fresh_policy_generation_blocks_old_packet_and_proof (test_release_v501.ReleaseTests.test_fresh_policy_generation_blocks_old_packet_and_proof) ... ok
+test_gate_evidence_artifact_cannot_be_reused_across_roles (test_release_v501.ReleaseTests.test_gate_evidence_artifact_cannot_be_reused_across_roles) ... ok
+test_h0_map_cannot_self_review_or_wrong_role (test_release_v501.ReleaseTests.test_h0_map_cannot_self_review_or_wrong_role) ... ok
+test_h0_revocation_and_reassignment_denied (test_release_v501.ReleaseTests.test_h0_revocation_and_reassignment_denied) ... ok
+test_human_identity_not_maker_or_other_human (test_release_v501.ReleaseTests.test_human_identity_not_maker_or_other_human) ... ok
+test_incident_blocks_already_approved (test_release_v501.ReleaseTests.test_incident_blocks_already_approved) ... ok
+test_legacy_approve_call_fails_closed (test_release_v501.ReleaseTests.test_legacy_approve_call_fails_closed) ... ok
+test_manual_exact_holder_and_mode (test_release_v501.ReleaseTests.test_manual_exact_holder_and_mode) ... ok
+test_manual_takeover_after_send_preserves_receipt_as_held (test_release_v501.ReleaseTests.test_manual_takeover_after_send_preserves_receipt_as_held) ... ok
+test_missing_and_out_of_order_gate_denied (test_release_v501.ReleaseTests.test_missing_and_out_of_order_gate_denied) ... ok
+test_parallel_manual_takeover_or_dispatch_atomic (test_release_v501.ReleaseTests.test_parallel_manual_takeover_or_dispatch_atomic) ... ok
+test_receipt_preserved_as_held_after_incident (test_release_v501.ReleaseTests.test_receipt_preserved_as_held_after_incident) ... ok
+test_revoked_publisher_after_send_retains_held_receipt (test_release_v501.ReleaseTests.test_revoked_publisher_after_send_retains_held_receipt) ... ok
+test_same_packet_replay_new_intent_denied (test_release_v501.ReleaseTests.test_same_packet_replay_new_intent_denied) ... ok
+test_takeover_fences_automatic (test_release_v501.ReleaseTests.test_takeover_fences_automatic) ... ok
+test_typed_proof_key_and_nested_value (test_release_v501.ReleaseTests.test_typed_proof_key_and_nested_value) ... ok
+test_url_legacy_numeric_syntax (test_release_v501.ReleaseTests.test_url_legacy_numeric_syntax) ... ok
+test_wrong_publisher (test_release_v501.ReleaseTests.test_wrong_publisher) ... ok
+
+======================================================================
+ERROR: test_symlink_and_reused_artifact_digest_fail_closed (test_authority_v501.QueryEvidenceTests.test_symlink_and_reused_artifact_digest_fail_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests_v501\test_authority_v501.py", line 265, in test_symlink_and_reused_artifact_digest_fail_closed
+    (self.root/"alias.txt").symlink_to(self.root/row["artifact_path"])
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\pathlib\__init__.py", line 1414, in symlink_to
+    os.symlink(target, self, target_is_directory)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp3t8rqrit\\QA501-Q01-01.txt' -> 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp3t8rqrit\\alias.txt'
+
+----------------------------------------------------------------------
+Ran 134 tests in 14.355s
+
+FAILED (errors=1)

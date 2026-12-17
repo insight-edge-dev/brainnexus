@@ -1,0 +1,32 @@
+test_casefold (__main__.ManifestTest.test_casefold) ... ok
+test_casefold_dir (__main__.ManifestTest.test_casefold_dir) ... ok
+test_duplicate (__main__.ManifestTest.test_duplicate) ... ok
+test_file_dir_conflict (__main__.ManifestTest.test_file_dir_conflict) ... ok
+test_injected (__main__.ManifestTest.test_injected) ... ok
+test_injected_dir (__main__.ManifestTest.test_injected_dir) ... ok
+test_manifest_duplicate (__main__.ManifestTest.test_manifest_duplicate) ... ok
+test_missing (__main__.ManifestTest.test_missing) ... ok
+test_symlink_dir (__main__.ManifestTest.test_symlink_dir) ... ERROR
+test_tampered (__main__.ManifestTest.test_tampered) ... ok
+test_tampered_dir (__main__.ManifestTest.test_tampered_dir) ... ok
+test_traversal (__main__.ManifestTest.test_traversal) ... ok
+test_valid (__main__.ManifestTest.test_valid) ... ok
+test_wrong_outer_hash (__main__.ManifestTest.test_wrong_outer_hash) ... ok
+test_zip_symlink (__main__.ManifestTest.test_zip_symlink) ... ok
+
+======================================================================
+ERROR: test_symlink_dir (__main__.ManifestTest.test_symlink_dir)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference\frozen_rc4\RC4_CORRECTIVE_OVERLAY\evidence\test_release_integrity_rc3.py", line 76, in test_symlink_dir
+    (self.stage/'symlink').symlink_to('/etc/passwd')
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\pathlib\__init__.py", line 1414, in symlink_to
+    os.symlink(target, self, target_is_directory)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 1314] A required privilege is not held by the client: '/etc/passwd' -> 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp0e3xcphy\\stage\\symlink'
+
+----------------------------------------------------------------------
+Ran 15 tests in 2.534s
+
+FAILED (errors=1)

@@ -1,0 +1,4478 @@
+{
+ "status": "PROPOSAL_UNSIGNED - requires L00 + independent reviewer + release owner signoff (signed 574+53 applicability per H0_KICKOFF)",
+ "scope_basis": "CLIENT_SCOPE_CONFIRMATION.json (owner-reported verbal; Premium; WA x7, YT x3; SEO/X/IG/Telegram OFF; Facebook EXCLUDED)",
+ "rule": "Disabled/excluded routes are NOT removed: they require approved isolation evidence (deny-state proof). Website is not explicitly listed OFF in the scope JSON; START_HERE says all other channels OFF -> confirm.",
+ "summary": [
+  {
+   "group": "inherited.acceptances",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE",
+   "count": 22
+  },
+  {
+   "group": "inherited.acceptances",
+   "proposed": "PROPOSED_APPLICABLE_SHARED",
+   "count": 386
+  },
+  {
+   "group": "inherited.acceptances",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED",
+   "count": 41
+  },
+  {
+   "group": "inherited.acceptances",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF",
+   "count": 10
+  },
+  {
+   "group": "inherited.acceptances",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED",
+   "count": 6
+  },
+  {
+   "group": "inherited.delivery",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE",
+   "count": 5
+  },
+  {
+   "group": "inherited.delivery",
+   "proposed": "PROPOSED_APPLICABLE_SHARED",
+   "count": 9
+  },
+  {
+   "group": "inherited.delivery",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED",
+   "count": 3
+  },
+  {
+   "group": "inherited.delivery",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF",
+   "count": 2
+  },
+  {
+   "group": "inherited.delivery",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED",
+   "count": 1
+  },
+  {
+   "group": "inherited.growth",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE",
+   "count": 4
+  },
+  {
+   "group": "inherited.growth",
+   "proposed": "PROPOSED_APPLICABLE_SHARED",
+   "count": 13
+  },
+  {
+   "group": "inherited.growth",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED",
+   "count": 5
+  },
+  {
+   "group": "inherited.growth",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF",
+   "count": 2
+  },
+  {
+   "group": "inherited.roles",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE",
+   "count": 65
+  },
+  {
+   "group": "team_query_leaf",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION",
+   "count": 53
+  }
+ ],
+ "rows": [
+  {
+   "id": "T001",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T002",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T003",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T004",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T005",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T006",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T007",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T008",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T009",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T010",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T011",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T012",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T013",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T014",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T015",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T016",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T017",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T018",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T019",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T020",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T021",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T022",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T023",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T024",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T025",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T026",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T027",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T028",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T029",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T030",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T031",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T032",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T033",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T034",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T035",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T036",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T037",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T038",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T039",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T040",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T041",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T042",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T043",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T044",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T045",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T046",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T047",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T048",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T049",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T050",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T051",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T052",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T053",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T054",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T055",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T056",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T057",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T058",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T059",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T060",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T061",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T062",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T063",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T064",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T065",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T066",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T067",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T068",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T069",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T070",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T071",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T072",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T073",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T074",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T075",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T076",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T077",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T078",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T079",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T080",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T081",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T082",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T083",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T084",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T085",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T086",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T087",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "T088",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA08",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA09",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA10",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA11",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA12",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA13",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA14",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA15",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA16",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA17",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA18",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA19",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA20",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA21",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA22",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA23",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA24",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA25",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA26",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA27",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA28",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA29",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA30",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA31",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA32",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA33",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA34",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA35",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA36",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA37",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA38",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA39",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA40",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA41",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA42",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA43",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA44",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA45",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA46",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA47",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA48",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA49",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA50",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA51",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA52",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA53",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA54",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA55",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA56",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA57",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA58",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA59",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA60",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA61",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA62",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA63",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA64",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TA65",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR01-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR02-07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR03-07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR04-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR05-07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR06-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR06-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR06-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR06-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR06-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR07-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR08-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR08-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR08-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR08-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR09-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR09-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR09-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR09-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR09-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR10-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR10-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR10-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR10-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR10-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR11-07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR12-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR12-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR12-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR12-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR12-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR13-06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR14-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR14-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR14-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR15-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR15-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR15-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR16-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR16-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR16-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR17-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR17-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR17-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR18-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR18-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR18-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR19-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR19-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR19-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR20-01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR20-02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "TR20-03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST01",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST02",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST03",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST04",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST05",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST06",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST07",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST08",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST09",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST10",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST11",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST12",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST13",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST14",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST15",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST16",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST17",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST18",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST19",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST20",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST21",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST22",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST23",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST24",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST25",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST26",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST27",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST28",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST29",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "V4TEST30",
+   "group": "inherited.acceptances.original",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C001",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C002",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C003",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C004",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C005",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C006",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C007",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C008",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C009",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C010",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C011",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C012",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C013",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C014",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C015",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C016",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C017",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C018",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C019",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C020",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C021",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C022",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C023",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C024",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C025",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C026",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C027",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C028",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C029",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C030",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C031",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C032",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C033",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C034",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C035",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C036",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C037",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C038",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C039",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C040",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C041",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C042",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C043",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C044",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C045",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C046",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C047",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C048",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C049",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C050",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-C051",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C052",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C053",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C054",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C055",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C056",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C057",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C058",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C059",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C060",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C061",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C062",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C063",
+   "group": "inherited.acceptances.capability",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C064",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C065",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C066",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C067",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C068",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C069",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C070",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C071",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C072",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C073",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C074",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C075",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C076",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C077",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C078",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C079",
+   "group": "inherited.acceptances.capability",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C080",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C081",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C082",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C083",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C084",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C085",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C086",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C087",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C088",
+   "group": "inherited.acceptances.capability",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C089",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C090",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C091",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C092",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C093",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C094",
+   "group": "inherited.acceptances.capability",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C095",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C096",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C097",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C098",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C099",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C100",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C101",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C102",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C103",
+   "group": "inherited.acceptances.capability",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "CA44-C104",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C105",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C106",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C107",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C108",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C109",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C110",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C111",
+   "group": "inherited.acceptances.capability",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C112",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C113",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C114",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C115",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C116",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C117",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C118",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C119",
+   "group": "inherited.acceptances.capability",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "CA44-C120",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C121",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C122",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C123",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C124",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C125",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C126",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C127",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C128",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-C129",
+   "group": "inherited.acceptances.capability",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "CA44-O01",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O02",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O03",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O04",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O27",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O40",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O41",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O46",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O47",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O49",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O50",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O51",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O52",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O53",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O54",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O55",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O56",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O57",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O58",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O59",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O60",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O61",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O62",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O63",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O64",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-O65",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C01",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C02",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C03",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C04",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C05",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C06",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C07",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C08",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C09",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C10",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C11",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C12",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C13",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C14",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C15",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C16",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C17",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C18",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C19",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C20",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C21",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C22",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C23",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C24",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C25",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C26",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C27",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C28",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C29",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "DEFERRED_POST_LAUNCH",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "CA44-V4C30",
+   "group": "inherited.acceptances.capability",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "A01",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A02",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A03",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A04",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A05",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A06",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A07",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A08",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A09",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A10",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A11",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A12",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A13",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A14",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A15",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A16",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A17",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A18",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A19",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A20",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A21",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A22",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A23",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A24",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A25",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A26",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A27",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A28",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A29",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A30",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A31",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A32",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A33",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A34",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A35",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A36",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A37",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A38",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A39",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A40",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A41",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A42",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A43",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A44",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A45",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A46",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A47",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A48",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A49",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A50",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A51",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A52",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A53",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A54",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A55",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A56",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A57",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A58",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A59",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A60",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A61",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A62",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A63",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A64",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "A65",
+   "group": "inherited.roles",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE"
+  },
+  {
+   "id": "G46-01",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-02",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-03",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-04",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-05",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-06",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-07",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-08",
+   "group": "inherited.growth",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "G46-09",
+   "group": "inherited.growth",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "G46-10",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-11",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-12",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-13",
+   "group": "inherited.growth",
+   "platform": "whatsapp_channels",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "G46-14",
+   "group": "inherited.growth",
+   "platform": "whatsapp_channels",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "G46-15",
+   "group": "inherited.growth",
+   "platform": "whatsapp_channels",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "G46-16",
+   "group": "inherited.growth",
+   "platform": "whatsapp_channels",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "G46-17",
+   "group": "inherited.growth",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "G46-18",
+   "group": "inherited.growth",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "G46-19",
+   "group": "inherited.growth",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "G46-20",
+   "group": "inherited.growth",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "G46-21",
+   "group": "inherited.growth",
+   "platform": "google_seo",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "G46-22",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-23",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "G46-24",
+   "group": "inherited.growth",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-01",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-02",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-03",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-04",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-05",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-06",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-07",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-08",
+   "group": "inherited.delivery",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "D47-09",
+   "group": "inherited.delivery",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "D47-10",
+   "group": "inherited.delivery",
+   "platform": "youtube",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "D47-11",
+   "group": "inherited.delivery",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "D47-12",
+   "group": "inherited.delivery",
+   "platform": "whatsapp",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_ENABLED_ROUTE"
+  },
+  {
+   "id": "D47-13",
+   "group": "inherited.delivery",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "D47-14",
+   "group": "inherited.delivery",
+   "platform": "website",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED__CONFIRM_WEBSITE_OFF"
+  },
+  {
+   "id": "D47-15",
+   "group": "inherited.delivery",
+   "platform": "x",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "D47-16",
+   "group": "inherited.delivery",
+   "platform": "telegram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "D47-17",
+   "group": "inherited.delivery",
+   "platform": "instagram",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "D47-18",
+   "group": "inherited.delivery",
+   "platform": "facebook",
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_EXCLUDED_ISOLATION_PROOF_REQUIRED"
+  },
+  {
+   "id": "D47-19",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "D47-20",
+   "group": "inherited.delivery",
+   "platform": null,
+   "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
+   "proposed": "PROPOSED_APPLICABLE_SHARED"
+  },
+  {
+   "id": "QA501-Q01-01",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q01-02",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q01-03",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q01-04",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q01-05",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q01-06",
+   "group": "team_query_leaf.Q01",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q02-01",
+   "group": "team_query_leaf.Q02",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q02-02",
+   "group": "team_query_leaf.Q02",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q02-03",
+   "group": "team_query_leaf.Q02",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q02-04",
+   "group": "team_query_leaf.Q02",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-01",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-02",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-03",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-04",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-05",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-06",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q03-07",
+   "group": "team_query_leaf.Q03",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q04-01",
+   "group": "team_query_leaf.Q04",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q04-02",
+   "group": "team_query_leaf.Q04",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q04-03",
+   "group": "team_query_leaf.Q04",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q05-01",
+   "group": "team_query_leaf.Q05",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q05-02",
+   "group": "team_query_leaf.Q05",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q05-03",
+   "group": "team_query_leaf.Q05",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q05-04",
+   "group": "team_query_leaf.Q05",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q05-05",
+   "group": "team_query_leaf.Q05",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q06-01",
+   "group": "team_query_leaf.Q06",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q06-02",
+   "group": "team_query_leaf.Q06",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q06-03",
+   "group": "team_query_leaf.Q06",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q06-04",
+   "group": "team_query_leaf.Q06",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q06-05",
+   "group": "team_query_leaf.Q06",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-01",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-02",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-03",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-04",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-05",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q07-06",
+   "group": "team_query_leaf.Q07",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-01",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-02",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-03",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-04",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-05",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q08-06",
+   "group": "team_query_leaf.Q08",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-01",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-02",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-03",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-04",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-05",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-06",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q09-07",
+   "group": "team_query_leaf.Q09",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q10-01",
+   "group": "team_query_leaf.Q10",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q10-02",
+   "group": "team_query_leaf.Q10",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q10-03",
+   "group": "team_query_leaf.Q10",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  },
+  {
+   "id": "QA501-Q10-04",
+   "group": "team_query_leaf.Q10",
+   "platform": null,
+   "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS",
+   "proposed": "APPLICABLE_PASS_OR_APPROVED_ISOLATION"
+  }
+ ]
+}

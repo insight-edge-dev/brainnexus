@@ -1,0 +1,7 @@
+reservation time 1000 explicit start 1010 claimed usage time 1005
+probe_usage_cannot_predate_explicit_start (__main__.ChronologyProbe.probe_usage_cannot_predate_explicit_start) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.197s
+
+OK

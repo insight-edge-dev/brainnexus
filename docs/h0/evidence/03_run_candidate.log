@@ -1,0 +1,709 @@
+PASS 5.0.2-RC4: 490 directory files (manifest + 489 hashed)
+PASS 5.0.2-RC3: 446 directory files (manifest + 445 hashed)
+PASS exact RC4 disposable candidate: 302 files; 2 RC3 replacements, 0 additions; production HOLD.
+test_all_get_routes_exact_parameters (test_contract_v45.ContractV45Tests.test_all_get_routes_exact_parameters) ... ok
+test_canonical_event_and_source_rights (test_contract_v45.ContractV45Tests.test_canonical_event_and_source_rights) ... ok
+test_credit_operation_exact_policy_and_approval (test_contract_v45.ContractV45Tests.test_credit_operation_exact_policy_and_approval) ... ok
+test_current_worker_lease_and_result_outcome (test_contract_v45.ContractV45Tests.test_current_worker_lease_and_result_outcome) ... ok
+test_decision_and_release_proof_outcomes (test_contract_v45.ContractV45Tests.test_decision_and_release_proof_outcomes) ... ok
+test_entitlement_payment_and_nonpaid_state (test_contract_v45.ContractV45Tests.test_entitlement_payment_and_nonpaid_state) ... ok
+test_exact_task_admission_and_capability (test_contract_v45.ContractV45Tests.test_exact_task_admission_and_capability) ... ok
+test_grant_revocation_exact_existing_binding (test_contract_v45.ContractV45Tests.test_grant_revocation_exact_existing_binding) ... ok
+test_guardian_resolution_and_resource_lifecycle (test_contract_v45.ContractV45Tests.test_guardian_resolution_and_resource_lifecycle) ... ok
+test_human_go_then_distinct_production_receipt (test_contract_v45.ContractV45Tests.test_human_go_then_distinct_production_receipt) ... ok
+test_live_publication_exact_route (test_contract_v45.ContractV45Tests.test_live_publication_exact_route) ... ok
+test_meter_verified_arithmetic (test_contract_v45.ContractV45Tests.test_meter_verified_arithmetic) ... ok
+test_metrics_explicit_view_scope_and_provenance (test_contract_v45.ContractV45Tests.test_metrics_explicit_view_scope_and_provenance) ... ok
+test_opportunity_observation_claim (test_contract_v45.ContractV45Tests.test_opportunity_observation_claim) ... ok
+test_bare_approval_arbitrary_reviewer_forbidden (test_core_v44.Core44.test_bare_approval_arbitrary_reviewer_forbidden) ... ok
+test_deep_graph_and_invalid_graph (test_core_v44.Core44.test_deep_graph_and_invalid_graph) ... ok
+test_freshness_and_replay (test_core_v44.Core44.test_freshness_and_replay) ... ok
+test_legacy_notes_not_authoritative_and_deep_inputs (test_core_v44.Core44.test_legacy_notes_not_authoritative_and_deep_inputs) ... ok
+test_mode_mixing_denied (test_core_v44.Core44.test_mode_mixing_denied) ... ERROR
+test_negative_lease_legacy_quarantine (test_core_v44.Core44.test_negative_lease_legacy_quarantine) ... ok
+test_property_and_corrupt_grant_isolation (test_core_v44.Core44.test_property_and_corrupt_grant_isolation) ... ok
+test_scoped_typed_metric (test_core_v44.Core44.test_scoped_typed_metric) ... ok
+test_source_and_unsafe_metrics (test_core_v44.Core44.test_source_and_unsafe_metrics) ... ok
+test_stage_missing_dna_denied (test_core_v44.Core44.test_stage_missing_dna_denied) ... ok
+test_strict_legacy_task_api_denied (test_core_v44.Core44.test_strict_legacy_task_api_denied) ... ok
+test_actual_w06_complete_publication (test_core_v44.Publication44.test_actual_w06_complete_publication) ... C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\json\decoder.py:374: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EAF86EA0>
+  obj, end = self.scan_once(s, idx)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_actual_w12_complete_publication (test_core_v44.Publication44.test_actual_w12_complete_publication) ... ok
+test_current_versions_recheck_before_receipt (test_core_v44.Publication44.test_current_versions_recheck_before_receipt) ... ok
+test_out_of_order_predicted_hash_chain_rejected (test_core_v44.Publication44.test_out_of_order_predicted_hash_chain_rejected) ... ok
+test_parallel_strict_publication (test_core_v44.Publication44.test_parallel_strict_publication) ... ok
+test_policy_hold_rejected (test_core_v44.Publication44.test_policy_hold_rejected) ... ok
+test_remove_required_stage_and_cross_account_rejected (test_core_v44.Publication44.test_remove_required_stage_and_cross_account_rejected) ... ok
+test_revoked_reviewer_or_route_blocks_publish (test_core_v44.Publication44.test_revoked_reviewer_or_route_blocks_publish) ... ok
+test_wrong_lineage_rejected (test_core_v44.Publication44.test_wrong_lineage_rejected) ... ok
+test_grant_reinstatement_does_not_restore_approval (test_core_v45.Epoch45.test_grant_reinstatement_does_not_restore_approval) ... ok
+test_route_revision_requires_new_review (test_core_v45.Epoch45.test_route_revision_requires_new_review) ... ok
+test_unrelated_brand_epoch_isolated (test_core_v45.Epoch45.test_unrelated_brand_epoch_isolated) ... ok
+test_unchanged_balance_reads_do_not_rescan_history (test_core_v45.Ledger45.test_unchanged_balance_reads_do_not_rescan_history) ... ok
+test_wallet_local_quarantine_and_revision_revalidation (test_core_v45.Ledger45.test_wallet_local_quarantine_and_revision_revalidation) ... ok
+test_exact_counts_and_internal_metrics (test_core_v45.Metric45.test_exact_counts_and_internal_metrics) ... ok
+test_actual_bytes_corruption (test_delivery_v47.DeliveryTests.test_actual_bytes_corruption) ... ok
+test_all_30_profiles_actual_byte_digests (test_delivery_v47.DeliveryTests.test_all_30_profiles_actual_byte_digests) ... ok
+test_all_missing_quality_gates (test_delivery_v47.DeliveryTests.test_all_missing_quality_gates) ... ok
+test_approval_mode_bound (test_delivery_v47.DeliveryTests.test_approval_mode_bound) ... ok
+test_approve_first_api (test_delivery_v47.DeliveryTests.test_approve_first_api) ... ok
+test_artifact_traversal (test_delivery_v47.DeliveryTests.test_artifact_traversal) ... ok
+test_correction_hold_preserves_receipt (test_delivery_v47.DeliveryTests.test_correction_hold_preserves_receipt) ... ok
+test_cross_account_and_scope_reuse (test_delivery_v47.DeliveryTests.test_cross_account_and_scope_reuse) ... ok
+test_cross_intent_approval_reuse (test_delivery_v47.DeliveryTests.test_cross_intent_approval_reuse) ... ok
+test_cross_platform_approval_reuse (test_delivery_v47.DeliveryTests.test_cross_platform_approval_reuse) ... ok
+test_definitive_absence_requires_fresh_intent (test_delivery_v47.DeliveryTests.test_definitive_absence_requires_fresh_intent) ... ok
+test_fake_video_with_valid_hash_rejected (test_delivery_v47.DeliveryTests.test_fake_video_with_valid_hash_rejected) ... ok
+test_missing_video_caption_thumbnail (test_delivery_v47.DeliveryTests.test_missing_video_caption_thumbnail) ... ok
+test_parallel_formats_share_unknown_account_hold (test_delivery_v47.DeliveryTests.test_parallel_formats_share_unknown_account_hold) ... ok
+test_policy_rotation_requires_fresh_approval (test_delivery_v47.DeliveryTests.test_policy_rotation_requires_fresh_approval) ... ok
+test_receipt_duplicate_across_assets (test_delivery_v47.DeliveryTests.test_receipt_duplicate_across_assets) ... ok
+test_restart_unknown_blocks_new_intent (test_delivery_v47.DeliveryTests.test_restart_unknown_blocks_new_intent) ... ok
+test_self_review_and_stale_metadata (test_delivery_v47.DeliveryTests.test_self_review_and_stale_metadata) ... ok
+test_shorts_link_and_test_guard (test_delivery_v47.DeliveryTests.test_shorts_link_and_test_guard) ... ok
+test_source_rights_and_expiry (test_delivery_v47.DeliveryTests.test_source_rights_and_expiry) ... ok
+test_switch_off_after_prepare (test_delivery_v47.DeliveryTests.test_switch_off_after_prepare) ... ok
+test_switch_off_after_send_preserves_held_receipt (test_delivery_v47.DeliveryTests.test_switch_off_after_send_preserves_held_receipt) ... ok
+test_switch_off_stale_config_and_receipt (test_delivery_v47.DeliveryTests.test_switch_off_stale_config_and_receipt) ... ok
+test_thread_partial_and_receipt_replay (test_delivery_v47.DeliveryTests.test_thread_partial_and_receipt_replay) ... ok
+test_unknown_format (test_delivery_v47.DeliveryTests.test_unknown_format) ... ok
+test_whatsapp_requires_manual (test_delivery_v47.DeliveryTests.test_whatsapp_requires_manual) ... ok
+test_wrong_media_mime (test_delivery_v47.DeliveryTests.test_wrong_media_mime) ... ok
+test_wrong_website_origin_render_hash_and_canonical (test_delivery_v47.DeliveryTests.test_wrong_website_origin_render_hash_and_canonical) ... ok
+test_x_trend_auto_block (test_delivery_v47.DeliveryTests.test_x_trend_auto_block) ... ok
+test_youtube_privacy_disclosure_required (test_delivery_v47.DeliveryTests.test_youtube_privacy_disclosure_required) ... ok
+test_delivery_gate_disabled (test_delivery_v47.Scope47.test_delivery_gate_disabled) ... ok
+test_inactive_format_can_disable (test_delivery_v47.Scope47.test_inactive_format_can_disable) ... ok
+test_missing_delivery_disposition (test_delivery_v47.Scope47.test_missing_delivery_disposition) ... ok
+test_other_platform_specific_capability_required (test_delivery_v47.Scope47.test_other_platform_specific_capability_required) ... ok
+test_platform_boolean_mismatch (test_delivery_v47.Scope47.test_platform_boolean_mismatch) ... ok
+test_required_original_format_test_cannot_disable (test_delivery_v47.Scope47.test_required_original_format_test_cannot_disable) ... ok
+test_typed_gate_claims_same_route (test_delivery_v47.Scope47.test_typed_gate_claims_same_route) ... ok
+test_unsupported_format_or_wa_unauthorized_auto (test_delivery_v47.Scope47.test_unsupported_format_or_wa_unauthorized_auto) ... ok
+test_wa_c102_must_be_active (test_delivery_v47.Scope47.test_wa_c102_must_be_active) ... ok
+test_website_seo_route_feature_flags (test_delivery_v47.Scope47.test_website_seo_route_feature_flags) ... ok
+test_batch_proofs_and_checkpoint_tamper (test_dna.TestDNADeep.test_batch_proofs_and_checkpoint_tamper) ... ok
+test_checkpoint_corruption_fails_closed (test_dna.TestDNADeep.test_checkpoint_corruption_fails_closed) ... ok
+test_context_cursor_outbox_coordinated_tamper_denied (test_dna.TestDNADeep.test_context_cursor_outbox_coordinated_tamper_denied) ... ok
+test_dna_30_independent_connections_single_winner (test_dna.TestDNADeep.test_dna_30_independent_connections_single_winner) ... ok
+test_drain_finishes_existing_lease_only (test_dna.TestDNADeep.test_drain_finishes_existing_lease_only) ... ok
+test_expired_lease_boundaries_and_dead_letter (test_dna.TestDNADeep.test_expired_lease_boundaries_and_dead_letter) ... ok
+test_expired_proposal_and_reviewer_revoke (test_dna.TestDNADeep.test_expired_proposal_and_reviewer_revoke) ... ok
+test_history_corruption_denies_new_worker_hydration (test_dna.TestDNADeep.test_history_corruption_denies_new_worker_hydration) ... ok
+test_lease_renewal_and_stale_heartbeat (test_dna.TestDNADeep.test_lease_renewal_and_stale_heartbeat) ... ok
+test_ordered_batch_uses_actual_commit_chronology (test_dna.TestDNADeep.test_ordered_batch_uses_actual_commit_chronology) ... ok
+test_outbox_tamper_and_transaction_rollback (test_dna.TestDNADeep.test_outbox_tamper_and_transaction_rollback) ... ok
+test_payload_scope_smuggling_rejected (test_dna.TestDNADeep.test_payload_scope_smuggling_rejected) ... ok
+test_same_version_stale_memory_invalidates_checkpoint (test_dna.TestDNADeep.test_same_version_stale_memory_invalidates_checkpoint) ... ok
+test_scale_disabled_default (test_dna.TestDNADeep.test_scale_disabled_default) ... ok
+test_scale_down_after_drain (test_dna.TestDNADeep.test_scale_down_after_drain) ... ok
+test_scope_hold_denies_hydration_and_evidence (test_dna.TestDNADeep.test_scope_hold_denies_hydration_and_evidence) ... ok
+test_stale_checkpoint_version_drift_requires_independent_reset (test_dna.TestDNADeep.test_stale_checkpoint_version_drift_requires_independent_reset) ... ok
+test_submitting_deep_untrusted_payload_rejected (test_dna.TestDNADeep.test_submitting_deep_untrusted_payload_rejected) ... ok
+test_tenant_brand_property_niche_and_role_independently_isolated (test_dna.TestDNADeep.test_tenant_brand_property_niche_and_role_independently_isolated) ... ok
+test_version_rollout_holds_inflight_write_and_stale_completed_proof (test_dna.TestDNADeep.test_version_rollout_holds_inflight_write_and_stale_completed_proof) ... ok
+test_wrong_owner_cannot_reopen_or_write (test_dna.TestDNADeep.test_wrong_owner_cannot_reopen_or_write) ... ERROR
+test_role_A01 (test_dna.TestEveryRole.test_role_A01) ... C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\json\decoder.py:374: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB842CE0>
+  obj, end = self.scan_once(s, idx)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_role_A02 (test_dna.TestEveryRole.test_role_A02) ... ok
+test_role_A03 (test_dna.TestEveryRole.test_role_A03) ... ok
+test_role_A04 (test_dna.TestEveryRole.test_role_A04) ... ok
+test_role_A05 (test_dna.TestEveryRole.test_role_A05) ... ok
+test_role_A06 (test_dna.TestEveryRole.test_role_A06) ... ok
+test_role_A07 (test_dna.TestEveryRole.test_role_A07) ... ok
+test_role_A08 (test_dna.TestEveryRole.test_role_A08) ... ok
+test_role_A09 (test_dna.TestEveryRole.test_role_A09) ... ok
+test_role_A10 (test_dna.TestEveryRole.test_role_A10) ... ok
+test_role_A11 (test_dna.TestEveryRole.test_role_A11) ... ok
+test_role_A12 (test_dna.TestEveryRole.test_role_A12) ... ok
+test_role_A13 (test_dna.TestEveryRole.test_role_A13) ... ok
+test_role_A14 (test_dna.TestEveryRole.test_role_A14) ... ok
+test_role_A15 (test_dna.TestEveryRole.test_role_A15) ... ok
+test_role_A16 (test_dna.TestEveryRole.test_role_A16) ... ok
+test_role_A17 (test_dna.TestEveryRole.test_role_A17) ... ok
+test_role_A18 (test_dna.TestEveryRole.test_role_A18) ... ok
+test_role_A19 (test_dna.TestEveryRole.test_role_A19) ... ok
+test_role_A20 (test_dna.TestEveryRole.test_role_A20) ... ok
+test_role_A21 (test_dna.TestEveryRole.test_role_A21) ... ok
+test_role_A22 (test_dna.TestEveryRole.test_role_A22) ... ok
+test_role_A23 (test_dna.TestEveryRole.test_role_A23) ... ok
+test_role_A24 (test_dna.TestEveryRole.test_role_A24) ... ok
+test_role_A25 (test_dna.TestEveryRole.test_role_A25) ... ok
+test_role_A26 (test_dna.TestEveryRole.test_role_A26) ... ok
+test_role_A27 (test_dna.TestEveryRole.test_role_A27) ... ok
+test_role_A28 (test_dna.TestEveryRole.test_role_A28) ... ok
+test_role_A29 (test_dna.TestEveryRole.test_role_A29) ... ok
+test_role_A30 (test_dna.TestEveryRole.test_role_A30) ... ok
+test_role_A31 (test_dna.TestEveryRole.test_role_A31) ... ok
+test_role_A32 (test_dna.TestEveryRole.test_role_A32) ... ok
+test_role_A33 (test_dna.TestEveryRole.test_role_A33) ... ok
+test_role_A34 (test_dna.TestEveryRole.test_role_A34) ... ok
+test_role_A35 (test_dna.TestEveryRole.test_role_A35) ... ok
+test_role_A36 (test_dna.TestEveryRole.test_role_A36) ... ok
+test_role_A37 (test_dna.TestEveryRole.test_role_A37) ... ok
+test_role_A38 (test_dna.TestEveryRole.test_role_A38) ... ok
+test_role_A39 (test_dna.TestEveryRole.test_role_A39) ... ok
+test_role_A40 (test_dna.TestEveryRole.test_role_A40) ... ok
+test_role_A41 (test_dna.TestEveryRole.test_role_A41) ... ok
+test_role_A42 (test_dna.TestEveryRole.test_role_A42) ... ok
+test_role_A43 (test_dna.TestEveryRole.test_role_A43) ... ok
+test_role_A44 (test_dna.TestEveryRole.test_role_A44) ... ok
+test_role_A45 (test_dna.TestEveryRole.test_role_A45) ... ok
+test_role_A46 (test_dna.TestEveryRole.test_role_A46) ... ok
+test_role_A47 (test_dna.TestEveryRole.test_role_A47) ... ok
+test_role_A48 (test_dna.TestEveryRole.test_role_A48) ... ok
+test_role_A49 (test_dna.TestEveryRole.test_role_A49) ... ok
+test_role_A50 (test_dna.TestEveryRole.test_role_A50) ... ok
+test_role_A51 (test_dna.TestEveryRole.test_role_A51) ... ok
+test_role_A52 (test_dna.TestEveryRole.test_role_A52) ... ok
+test_role_A53 (test_dna.TestEveryRole.test_role_A53) ... ok
+test_role_A54 (test_dna.TestEveryRole.test_role_A54) ... ok
+test_role_A55 (test_dna.TestEveryRole.test_role_A55) ... ok
+test_role_A56 (test_dna.TestEveryRole.test_role_A56) ... ok
+test_role_A57 (test_dna.TestEveryRole.test_role_A57) ... ok
+test_role_A58 (test_dna.TestEveryRole.test_role_A58) ... ok
+test_role_A59 (test_dna.TestEveryRole.test_role_A59) ... ok
+test_role_A60 (test_dna.TestEveryRole.test_role_A60) ... ok
+test_role_A61 (test_dna.TestEveryRole.test_role_A61) ... ok
+test_role_A62 (test_dna.TestEveryRole.test_role_A62) ... ok
+test_role_A63 (test_dna.TestEveryRole.test_role_A63) ... ok
+test_role_A64 (test_dna.TestEveryRole.test_role_A64) ... ok
+test_role_A65 (test_dna.TestEveryRole.test_role_A65) ... ok
+test_actual_strict_w06_w12_publication (test_dna_v45.DNA45Tests.test_actual_strict_w06_w12_publication) ... ok
+test_all_capability_workflow_grants_and_global_task_identity (test_dna_v45.DNA45Tests.test_all_capability_workflow_grants_and_global_task_identity) ... ok
+test_bounded_memory_and_reviewed_snapshot_without_history_loss (test_dna_v45.DNA45Tests.test_bounded_memory_and_reviewed_snapshot_without_history_loss) ... ok
+test_checkpoint_takeover_after_other_completion (test_dna_v45.DNA45Tests.test_checkpoint_takeover_after_other_completion) ... ok
+test_control_epoch_prevents_policy_revert_resurrection (test_dna_v45.DNA45Tests.test_control_epoch_prevents_policy_revert_resurrection) ... ok
+test_default_current_canonical_is_strict (test_dna_v45.DNA45Tests.test_default_current_canonical_is_strict) ... ok
+test_four_concurrent_same_role_sizes (test_dna_v45.DNA45Tests.test_four_concurrent_same_role_sizes) ... ok
+test_invalid_inputs_are_controlled_failures (test_dna_v45.DNA45Tests.test_invalid_inputs_are_controlled_failures) ... ok
+test_legacy_schema_explicit_hold (test_dna_v45.DNA45Tests.test_legacy_schema_explicit_hold) ... ok
+test_manifest_tamper_rejected (test_dna_v45.DNA45Tests.test_manifest_tamper_rejected) ... ok
+test_retired_idempotency_and_reviewed_resume (test_dna_v45.DNA45Tests.test_retired_idempotency_and_reviewed_resume) ... ok
+test_reviewed_dead_letter_requeue_monotonic_fence (test_dna_v45.DNA45Tests.test_reviewed_dead_letter_requeue_monotonic_fence) ... ok
+test_routine_window_does_not_revoke_old_proof (test_dna_v45.DNA45Tests.test_routine_window_does_not_revoke_old_proof) ... ok
+test_actual_receipt_after_approval_before_expiry (test_execution_v45.ExecutionChronologyTests.test_actual_receipt_after_approval_before_expiry) ... ok
+test_candidate_and_authorization_matches (test_execution_v45.ExecutionChronologyTests.test_candidate_and_authorization_matches) ... ok
+test_complete_positive_and_partial_staging (test_execution_v45.ExecutionChronologyTests.test_complete_positive_and_partial_staging) ... ok
+test_gate_stages_and_all_mandatory_precanary (test_execution_v45.ExecutionChronologyTests.test_gate_stages_and_all_mandatory_precanary) ... ok
+test_intake_platform_and_spend_limit_binding (test_execution_v45.ExecutionChronologyTests.test_intake_platform_and_spend_limit_binding) ... ok
+test_live_intake_scope_and_named_roles (test_execution_v45.ExecutionChronologyTests.test_live_intake_scope_and_named_roles) ... ok
+test_manifest_and_sublanes_parity (test_execution_v45.ExecutionChronologyTests.test_manifest_and_sublanes_parity) ... ok
+test_missing_gate_claim_and_manifest (test_execution_v45.ExecutionChronologyTests.test_missing_gate_claim_and_manifest) ... ok
+test_no_self_or_nonhuman_approval (test_execution_v45.ExecutionChronologyTests.test_no_self_or_nonhuman_approval) ... ok
+test_order_of_independently_signed_artifacts (test_execution_v45.ExecutionChronologyTests.test_order_of_independently_signed_artifacts) ... ok
+test_full_cert_no_role_waiver (test_execution_v46.ApplicabilityRegression.test_full_cert_no_role_waiver) ... ok
+test_growth_scope_exact_and_disabled_feature_isolation (test_execution_v46.ApplicabilityRegression.test_growth_scope_exact_and_disabled_feature_isolation) ... ok
+test_inventory_preserves_465_and_65 (test_execution_v46.ApplicabilityRegression.test_inventory_preserves_465_and_65) ... ok
+test_missing_duplicate_disabled_core_and_no_deferral_of_active_requirements (test_execution_v46.ApplicabilityRegression.test_missing_duplicate_disabled_core_and_no_deferral_of_active_requirements) ... ok
+test_blocker_metadata (test_execution_v46.H0Regression.test_blocker_metadata) ... ok
+test_complete_discovery_and_full_intake (test_execution_v46.H0Regression.test_complete_discovery_and_full_intake) ... ok
+test_h0_map_rejects_missing_duplicates_cross_owner_unknown_or_slow (test_execution_v46.H0Regression.test_h0_map_rejects_missing_duplicates_cross_owner_unknown_or_slow) ... ok
+test_h0_works_before_future_evidence (test_execution_v46.H0Regression.test_h0_works_before_future_evidence) ... ok
+test_archive_cannot_authorize_pending_or_rewritten_release (test_execution_v46.HistoricalRegression.test_archive_cannot_authorize_pending_or_rewritten_release) ... ok
+test_final_scope_manifest_mandatory_when_requested (test_execution_v46.HistoricalRegression.test_final_scope_manifest_mandatory_when_requested) ... ok
+test_historic_completion_remains_after_freshness_window (test_execution_v46.HistoricalRegression.test_historic_completion_remains_after_freshness_window) ... ok
+test_content_dependency_and_semantic_links (test_growth_v46.ContentAndVisibility.test_content_dependency_and_semantic_links) ... ok
+test_identity_rejects_false_affiliation_transactions (test_growth_v46.ContentAndVisibility.test_identity_rejects_false_affiliation_transactions) ... ok
+test_native_missing_metrics (test_growth_v46.ContentAndVisibility.test_native_missing_metrics) ... ok
+test_packaging_first_frame_no_fake_tests (test_growth_v46.ContentAndVisibility.test_packaging_first_frame_no_fake_tests) ... ok
+test_visibility_observation_never_universal (test_growth_v46.ContentAndVisibility.test_visibility_observation_never_universal) ... ok
+test_registry_traceability (test_growth_v46.HumanManualControl.test_registry_traceability) ... ok
+test_simultaneous_manual_takeover_one_owner (test_growth_v46.HumanManualControl.test_simultaneous_manual_takeover_one_owner) ... ok
+test_takeover_invalidates_prior_fence_and_approval (test_growth_v46.HumanManualControl.test_takeover_invalidates_prior_fence_and_approval) ... ok
+test_takeover_requires_scope_authorization_and_known_effect (test_growth_v46.HumanManualControl.test_takeover_requires_scope_authorization_and_known_effect) ... ok
+test_32_same_intent_candidates_have_one_admission (test_growth_v46.PolicyAndCadence.test_32_same_intent_candidates_have_one_admission) ... ok
+test_approval_binding_and_independence (test_growth_v46.PolicyAndCadence.test_approval_binding_and_independence) ... ok
+test_disabled_config_preserves_independent_research (test_growth_v46.PolicyAndCadence.test_disabled_config_preserves_independent_research) ... ok
+test_entitlement_scope_and_time (test_growth_v46.PolicyAndCadence.test_entitlement_scope_and_time) ... ok
+test_manual_native_and_automation_mismatch (test_growth_v46.PolicyAndCadence.test_manual_native_and_automation_mismatch) ... ok
+test_policy_state_family (test_growth_v46.PolicyAndCadence.test_policy_state_family) ... ok
+test_reenable_version_requires_fresh_ref (test_growth_v46.PolicyAndCadence.test_reenable_version_requires_fresh_ref) ... ok
+test_scope_isolation (test_growth_v46.PolicyAndCadence.test_scope_isolation) ... ok
+test_unknown_receipt_is_hold_and_duplicate_conflict (test_growth_v46.PolicyAndCadence.test_unknown_receipt_is_hold_and_duplicate_conflict) ... ok
+test_builder_receipt_scope_and_independence (test_growth_v46.WebsiteAndCTA.test_builder_receipt_scope_and_independence) ... ok
+test_builder_rejects_transaction_scope_and_no_approval (test_growth_v46.WebsiteAndCTA.test_builder_rejects_transaction_scope_and_no_approval) ... ok
+test_builder_request_idempotency_and_unknown (test_growth_v46.WebsiteAndCTA.test_builder_request_idempotency_and_unknown) ... ok
+test_cta_disabled_without_implicit_fallback (test_growth_v46.WebsiteAndCTA.test_cta_disabled_without_implicit_fallback) ... ok
+test_cta_optional_and_scope_bound (test_growth_v46.WebsiteAndCTA.test_cta_optional_and_scope_bound) ... ok
+test_seo_standalone_content_and_index_distinctions (test_growth_v46.WebsiteAndCTA.test_seo_standalone_content_and_index_distinctions) ... ok
+test_video_index_not_inferred_from_page (test_growth_v46.WebsiteAndCTA.test_video_index_not_inferred_from_page) ... ok
+test_QA05_11_17_actual_dna_schema_scope_and_replacement (test_hardening_v48.DNA48Tests.test_QA05_11_17_actual_dna_schema_scope_and_replacement) ... ERROR
+test_QA01_brief_hash (test_hardening_v48.HardeningTests.test_QA01_brief_hash) ... ok
+test_QA01_immutable_original_mutation_and_CAS_corruption (test_hardening_v48.HardeningTests.test_QA01_immutable_original_mutation_and_CAS_corruption) ... ok
+test_QA02_account_alias (test_hardening_v48.HardeningTests.test_QA02_account_alias) ... ok
+test_QA02_concurrent_dispatch_single_writer (test_hardening_v48.HardeningTests.test_QA02_concurrent_dispatch_single_writer) ... ok
+test_QA02_duplicate_cadence_and_unknown (test_hardening_v48.HardeningTests.test_QA02_duplicate_cadence_and_unknown) ... ok
+test_QA03_CTA_off_and_revoked_rights (test_hardening_v48.HardeningTests.test_QA03_CTA_off_and_revoked_rights) ... ok
+test_QA04_role_scope_and_recall (test_hardening_v48.HardeningTests.test_QA04_role_scope_and_recall) ... ok
+test_QA05_legacy_path_and_worker (test_hardening_v48.HardeningTests.test_QA05_legacy_path_and_worker) ... ok
+test_QA06_exact_canary_scope (test_hardening_v48.HardeningTests.test_QA06_exact_canary_scope) ... ok
+test_QA07_stale_source_and_reporting_only (test_hardening_v48.HardeningTests.test_QA07_stale_source_and_reporting_only) ... ok
+test_QA08_upload_and_persisted_manual_takeover (test_hardening_v48.HardeningTests.test_QA08_upload_and_persisted_manual_takeover) ... ok
+test_QA09_metric_semantics_history (test_hardening_v48.HardeningTests.test_QA09_metric_semantics_history) ... ok
+test_QA10_confounded_or_underpowered_experiment (test_hardening_v48.HardeningTests.test_QA10_confounded_or_underpowered_experiment) ... ok
+test_QA10_conversion_dedup_and_reversal (test_hardening_v48.HardeningTests.test_QA10_conversion_dedup_and_reversal) ... ok
+test_QA11_registry_exact_content (test_hardening_v48.HardeningTests.test_QA11_registry_exact_content) ... ok
+test_QA12_resource_capacity (test_hardening_v48.HardeningTests.test_QA12_resource_capacity) ... ok
+test_QA13_partial_withdrawal (test_hardening_v48.HardeningTests.test_QA13_partial_withdrawal) ... ok
+test_QA14_unsafe_reference (test_hardening_v48.HardeningTests.test_QA14_unsafe_reference) ... ok
+test_QA15_api_contract_route_parity (test_hardening_v48.HardeningTests.test_QA15_api_contract_route_parity) ... ok
+test_QA16_all_30_structured_profiles (test_hardening_v48.HardeningTests.test_QA16_all_30_structured_profiles) ... ok
+test_QA16_every_native_profile_approval_dispatch_and_receipt (test_hardening_v48.HardeningTests.test_QA16_every_native_profile_approval_dispatch_and_receipt) ... ok
+test_QA16_wrong_mime_missing_caption_link (test_hardening_v48.HardeningTests.test_QA16_wrong_mime_missing_caption_link) ... ok
+test_QA17_expired_tasks_recovery_pressure (test_hardening_v48.HardeningTests.test_QA17_expired_tasks_recovery_pressure) ... ok
+test_QA19_cost_unknown_and_duplicate (test_hardening_v48.HardeningTests.test_QA19_cost_unknown_and_duplicate) ... ok
+test_QA21_archive_not_live_authority (test_hardening_v48.HardeningTests.test_QA21_archive_not_live_authority) ... ok
+test_QA18_all_role_capability_workflow_triggers (test_hardening_v48.MappingTests.test_QA18_all_role_capability_workflow_triggers) ... C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\json\decoder.py:374: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB81FE60>
+  obj, end = self.scan_once(s, idx)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_fallback_requires_simultaneous_obligations_and_exact_provider (test_heal_v45.GuardianV45.test_fallback_requires_simultaneous_obligations_and_exact_provider) ... ok
+test_incomplete_provider_and_chronology_fail_closed (test_heal_v45.GuardianV45.test_incomplete_provider_and_chronology_fail_closed) ... ok
+test_expansion_after_depth_hold (test_heal_v45.HealV45.test_expansion_after_depth_hold) ... ok
+test_held_budget_resumes_only_with_two_distinct_authorities (test_heal_v45.HealV45.test_held_budget_resumes_only_with_two_distinct_authorities) ... ok
+test_policy_resume_invalidates_previous_verified_candidate (test_heal_v45.HealV45.test_policy_resume_invalidates_previous_verified_candidate) ... ok
+test_prior_resume_request_cannot_replay_on_new_hold (test_heal_v45.HealV45.test_prior_resume_request_cannot_replay_on_new_hold) ... ok
+test_rollback_lane_enforced_and_fresh_repair_only (test_heal_v45.HealV45.test_rollback_lane_enforced_and_fresh_repair_only) ... ok
+test_scope_caps_and_dedupe_under_amplification (test_heal_v45.HealV45.test_scope_caps_and_dedupe_under_amplification) ... ok
+test_tampered_lane_and_policy_denied (test_heal_v45.HealV45.test_tampered_lane_and_policy_denied) ... ok
+test_unknown_family_not_silently_cleared_after_related_repair (test_heal_v45.HealV45.test_unknown_family_not_silently_cleared_after_related_repair) ... ok
+test_verifier_credential_cannot_sign_release_event (test_heal_v45.HealV45.test_verifier_credential_cannot_sign_release_event) ... ok
+test_duplicate_reference_parent_child (test_intake_v44.EvidenceTests.test_duplicate_reference_parent_child) ... ok
+test_evidence_family (test_intake_v44.EvidenceTests.test_evidence_family) ... ok
+test_separate_sandbox_and_live (test_intake_v44.EvidenceTests.test_separate_sandbox_and_live) ... ok
+test_signed_staging_evidence (test_intake_v44.EvidenceTests.test_signed_staging_evidence) ... ok
+test_tampering_and_artifact_change (test_intake_v44.EvidenceTests.test_tampering_and_artifact_change) ... ok
+test_trusted_owner_and_duplicate_artifact_digest (test_intake_v44.EvidenceTests.test_trusted_owner_and_duplicate_artifact_digest) ... ok
+test_capacity_watchdog_family (test_intake_v44.IntakeTests.test_capacity_watchdog_family) ... ok
+test_data_gap_explicit (test_intake_v44.IntakeTests.test_data_gap_explicit) ... ok
+test_good_api_manual (test_intake_v44.IntakeTests.test_good_api_manual) ... ok
+test_manual_failure_tree (test_intake_v44.IntakeTests.test_manual_failure_tree) ... ok
+test_provider_failure_tree (test_intake_v44.IntakeTests.test_provider_failure_tree) ... ok
+test_scope_and_rate_variants (test_intake_v44.IntakeTests.test_scope_and_rate_variants) ... ok
+test_api_scope_family (test_intake_v44.SemanticsTests.test_api_scope_family) ... ok
+test_approval_family (test_intake_v44.SemanticsTests.test_approval_family) ... ok
+test_entitlement_family (test_intake_v44.SemanticsTests.test_entitlement_family) ... ok
+test_estimated_usage_family (test_intake_v44.SemanticsTests.test_estimated_usage_family) ... ok
+test_grant_family (test_intake_v44.SemanticsTests.test_grant_family) ... ok
+test_metric_family (test_intake_v44.SemanticsTests.test_metric_family) ... ok
+test_publication_requires_typed_claims (test_intake_v44.SemanticsTests.test_publication_requires_typed_claims) ... ok
+test_release_and_decision_claim_bindings (test_intake_v44.SemanticsTests.test_release_and_decision_claim_bindings) ... ok
+test_known_response_codes_even_transport_success (test_ledger_guardian_v44.GuardianImmunity.test_known_response_codes_even_transport_success) ... ok
+test_provider_health_cartesian_100 (test_ledger_guardian_v44.GuardianImmunity.test_provider_health_cartesian_100) ... ok
+test_simultaneous_obligations_and_ambiguous (test_ledger_guardian_v44.GuardianImmunity.test_simultaneous_obligations_and_ambiguous) ... ok
+test_stale_observations_and_missing_initial (test_ledger_guardian_v44.GuardianImmunity.test_stale_observations_and_missing_initial) ... ok
+test_unknown_and_malformed_provider_body_family (test_ledger_guardian_v44.GuardianImmunity.test_unknown_and_malformed_provider_body_family) ... ok
+test_corrupt_evidence_family (test_ledger_guardian_v44.LedgerImmunity.test_corrupt_evidence_family) ... ok
+test_corrupt_reservation_family (test_ledger_guardian_v44.LedgerImmunity.test_corrupt_reservation_family) ... ok
+test_legacy_migration_orphan_is_atomic (test_ledger_guardian_v44.LedgerImmunity.test_legacy_migration_orphan_is_atomic) ... ok
+test_settlement_evidence_corrupted_after_success (test_ledger_guardian_v44.LedgerImmunity.test_settlement_evidence_corrupted_after_success) ... ok
+test_valid_settle_and_cancel_boundaries (test_ledger_guardian_v44.LedgerImmunity.test_valid_settle_and_cancel_boundaries) ... ok
+test_exact_aggregate_handles_larger_than_sqlite_sum_and_replay (test_metrics_ledger_v46.Ledger46.test_exact_aggregate_handles_larger_than_sqlite_sum_and_replay) ... ok
+test_known_appends_and_other_tenant_writes_do_not_scan_validated_history (test_metrics_ledger_v46.Ledger46.test_known_appends_and_other_tenant_writes_do_not_scan_validated_history) ... ok
+test_schema_revision_rejects_untracked_trigger_change (test_metrics_ledger_v46.Ledger46.test_schema_revision_rejects_untracked_trigger_change) ... ok
+test_scope_revision_raw_updates_and_global_orphans_fail_closed (test_metrics_ledger_v46.Ledger46.test_scope_revision_raw_updates_and_global_orphans_fail_closed) ... ok
+test_current_transport_requires_shared_units_policy_and_freshness (test_metrics_ledger_v46.Metric46.test_current_transport_requires_shared_units_policy_and_freshness) ... ok
+test_explicit_reclassification_requires_independent_current_role (test_metrics_ledger_v46.Metric46.test_explicit_reclassification_requires_independent_current_role) ... ok
+test_metric_precision_shared_ingest_and_reader (test_metrics_ledger_v46.Metric46.test_metric_precision_shared_ingest_and_reader) ... ok
+test_old_metric_marked_stale_not_resurrected (test_metrics_ledger_v46.Metric46.test_old_metric_marked_stale_not_resurrected) ... ok
+test_reenable_requires_fresh_observation_survives_restart (test_metrics_ledger_v46.Metric46.test_reenable_requires_fresh_observation_survives_restart) ... ok
+test_refresh_preserves_internal_and_client_portfolio (test_metrics_ledger_v46.Metric46.test_refresh_preserves_internal_and_client_portfolio) ... ok
+test_parallel_10 (test_parallel_v44.ParallelRoleWorkloads.test_parallel_10) ... ok
+test_parallel_20 (test_parallel_v44.ParallelRoleWorkloads.test_parallel_20) ... ok
+test_parallel_30 (test_parallel_v44.ParallelRoleWorkloads.test_parallel_30) ... ok
+test_parallel_65 (test_parallel_v44.ParallelRoleWorkloads.test_parallel_65) ... ok
+test_each_resilience_dependency_holds (test_preflight_v45.ResilienceIntake45.test_each_resilience_dependency_holds) ... ok
+test_resilience_evidence_structure_only (test_preflight_v45.ResilienceIntake45.test_resilience_evidence_structure_only) ... ok
+test_cached_history_corruption_detected_across_connections (test_recovery_v46.DNA46.test_cached_history_corruption_detected_across_connections) ... ERROR
+test_expired_draining_replacement_preserves_checkpoint_and_fence (test_recovery_v46.DNA46.test_expired_draining_replacement_preserves_checkpoint_and_fence) ... C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\json\decoder.py:374: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144E913A960>
+  obj, end = self.scan_once(s, idx)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_incremental_context_no_full_rescan_and_scope_isolation (test_recovery_v46.DNA46.test_incremental_context_no_full_rescan_and_scope_isolation) ... ok
+test_replace_historical_row_invalidates_same_scope_cache (test_recovery_v46.DNA46.test_replace_historical_row_invalidates_same_scope_cache) ... ERROR
+test_incident_budget_held_even_after_clean_repair_and_reopen (test_recovery_v46.Recovery46.test_incident_budget_held_even_after_clean_repair_and_reopen) ... ok
+test_known_unreproduced_hold_and_independent_disposition (test_recovery_v46.Recovery46.test_known_unreproduced_hold_and_independent_disposition) ... ok
+test_monotonic_generation_invalidates_policy_restore (test_recovery_v46.Recovery46.test_monotonic_generation_invalidates_policy_restore) ... ok
+test_overflow_on_scan_commits_even_when_report_fails (test_recovery_v46.Recovery46.test_overflow_on_scan_commits_even_when_report_fails) ... ok
+test_related_repair_cannot_clear_unresolved_case (test_recovery_v46.Recovery46.test_related_repair_cannot_clear_unresolved_case) ... ok
+test_unknown_cannot_be_disposed_by_fixture_review (test_recovery_v46.Recovery46.test_unknown_cannot_be_disposed_by_fixture_review) ... ok
+test_changed_asset (test_runtime.TestRuntime.test_changed_asset) ... ok
+test_cross_tenant (test_runtime.TestRuntime.test_cross_tenant) ... ok
+test_cycle (test_runtime.TestRuntime.test_cycle) ... ok
+test_default_deny_new_brand (test_runtime.TestRuntime.test_default_deny_new_brand) ... ok
+test_direct_brand (test_runtime.TestRuntime.test_direct_brand) ... ok
+test_idempotent_task (test_runtime.TestRuntime.test_idempotent_task) ... ok
+test_lease_exclusive (test_runtime.TestRuntime.test_lease_exclusive) ... ok
+test_missing_metric (test_runtime.TestRuntime.test_missing_metric) ... ok
+test_mock_publish (test_runtime.TestRuntime.test_mock_publish) ... ok
+test_multi_brand (test_runtime.TestRuntime.test_multi_brand) ... ok
+test_no_approval (test_runtime.TestRuntime.test_no_approval) ... ok
+test_portfolio_scope (test_runtime.TestRuntime.test_portfolio_scope) ... ok
+test_retry_bound (test_runtime.TestRuntime.test_retry_bound) ... ok
+test_revocation (test_runtime.TestRuntime.test_revocation) ... ok
+test_revoked_approver (test_runtime.TestRuntime.test_revoked_approver) ... ok
+test_self_approval (test_runtime.TestRuntime.test_self_approval) ... ok
+test_subset (test_runtime.TestRuntime.test_subset) ... ok
+test_valid_dag (test_runtime.TestRuntime.test_valid_dag) ... ok
+test_viewer_write_denied (test_runtime.TestRuntime.test_viewer_write_denied) ... ok
+test_active_meta_tamper_detection (test_self_heal_v44.SelfHealingTests.test_active_meta_tamper_detection) ... ok
+test_automatic_scan_detects_and_rescan_clears (test_self_heal_v44.SelfHealingTests.test_automatic_scan_detects_and_rescan_clears) ... ok
+test_case_status_tamper_detection (test_self_heal_v44.SelfHealingTests.test_case_status_tamper_detection) ... ok
+test_concurrent_dedupe_and_one_release (test_self_heal_v44.SelfHealingTests.test_concurrent_dedupe_and_one_release) ... C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144E913A960>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2EA0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E18C0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E1700>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E0200>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E3140>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2DC0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2340>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E33E0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E3D80>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2F80>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E3BC0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2500>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E1C40>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E0900>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E3840>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E1000>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E2A40>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E0AC0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\threading.py:299: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x00000144EB1E20A0>
+  if hasattr(lock, '_is_owned'):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_cycle_safe_tree (test_self_heal_v44.SelfHealingTests.test_cycle_safe_tree) ... ok
+test_depth_budget_holds (test_self_heal_v44.SelfHealingTests.test_depth_budget_holds) ... ok
+test_every_scenario_has_reproducible_negative_and_fix (test_self_heal_v44.SelfHealingTests.test_every_scenario_has_reproducible_negative_and_fix) ... ok
+test_forged_public_hash_verifier_append_rejected (test_self_heal_v44.SelfHealingTests.test_forged_public_hash_verifier_append_rejected) ... ok
+test_full_recursive_repair_and_persistent_passport (test_self_heal_v44.SelfHealingTests.test_full_recursive_repair_and_persistent_passport) ... ok
+test_immutable_evidence_and_tamper_detection (test_self_heal_v44.SelfHealingTests.test_immutable_evidence_and_tamper_detection) ... ok
+test_independent_reopen_and_no_duplicate_proposal (test_self_heal_v44.SelfHealingTests.test_independent_reopen_and_no_duplicate_proposal) ... ok
+test_independent_verifier_detects_changed_behavior (test_self_heal_v44.SelfHealingTests.test_independent_verifier_detects_changed_behavior) ... ok
+test_invalid_configuration_and_roles (test_self_heal_v44.SelfHealingTests.test_invalid_configuration_and_roles) ... ok
+test_no_reproduction_holds (test_self_heal_v44.SelfHealingTests.test_no_reproduction_holds) ... ok
+test_node_budget_holds (test_self_heal_v44.SelfHealingTests.test_node_budget_holds) ... ok
+test_occurrence_tamper_detection (test_self_heal_v44.SelfHealingTests.test_occurrence_tamper_detection) ... ok
+test_proposal_regression_never_changes_active (test_self_heal_v44.SelfHealingTests.test_proposal_regression_never_changes_active) ... ok
+test_refuse_unrelated_db (test_self_heal_v44.SelfHealingTests.test_refuse_unrelated_db) ... ERROR
+test_release_rechecks_behavior (test_self_heal_v44.SelfHealingTests.test_release_rechecks_behavior) ... ok
+test_repair_budget_holds (test_self_heal_v44.SelfHealingTests.test_repair_budget_holds) ... ok
+test_retry_and_side_effect_variants (test_self_heal_v44.SelfHealingTests.test_retry_and_side_effect_variants) ... ok
+test_role_independence_and_evidence_binding (test_self_heal_v44.SelfHealingTests.test_role_independence_and_evidence_binding) ... ok
+test_rollback_is_explicit_and_quarantines (test_self_heal_v44.SelfHealingTests.test_rollback_is_explicit_and_quarantines) ... ok
+test_scope_and_policy_binding_on_reopen (test_self_heal_v44.SelfHealingTests.test_scope_and_policy_binding_on_reopen) ... ok
+test_stale_independent_candidate_held (test_self_heal_v44.SelfHealingTests.test_stale_independent_candidate_held) ... ok
+test_unauthorized_patch_holds (test_self_heal_v44.SelfHealingTests.test_unauthorized_patch_holds) ... ok
+test_unknown_detection_never_runs_code (test_self_heal_v44.SelfHealingTests.test_unknown_detection_never_runs_code) ... ok
+test_ambiguous (test_v4.GuardianTests.test_ambiguous) ... ok
+test_auth (test_v4.GuardianTests.test_auth) ... ok
+test_credit_exhaustion (test_v4.GuardianTests.test_credit_exhaustion) ... ok
+test_expired (test_v4.GuardianTests.test_expired) ... ok
+test_expiry_warning (test_v4.GuardianTests.test_expiry_warning) ... ok
+test_fallback_denied (test_v4.GuardianTests.test_fallback_denied) ... ok
+test_fallback_success (test_v4.GuardianTests.test_fallback_success) ... ok
+test_rate (test_v4.GuardianTests.test_rate) ... ok
+test_runway (test_v4.GuardianTests.test_runway) ... ok
+test_stale_balance (test_v4.GuardianTests.test_stale_balance) ... ok
+test_unknown_429 (test_v4.GuardianTests.test_unknown_429) ... ok
+test_unknown_balance (test_v4.GuardianTests.test_unknown_balance) ... ok
+test_watchdog (test_v4.GuardianTests.test_watchdog) ... ok
+test_cancel (test_v4.LedgerTests.test_cancel) ... ok
+test_concurrent (test_v4.LedgerTests.test_concurrent) ... ok
+test_credit_idempotent (test_v4.LedgerTests.test_credit_idempotent) ... ok
+test_cross_brand_settle (test_v4.LedgerTests.test_cross_brand_settle) ... ok
+test_cross_client (test_v4.LedgerTests.test_cross_client) ... ok
+test_isolation (test_v4.LedgerTests.test_isolation) ... ok
+test_over_reservation (test_v4.LedgerTests.test_over_reservation) ... ok
+test_over_settle (test_v4.LedgerTests.test_over_settle) ... ok
+test_price_version_locked (test_v4.LedgerTests.test_price_version_locked) ... ok
+test_reservation (test_v4.LedgerTests.test_reservation) ... ok
+test_settle (test_v4.LedgerTests.test_settle) ... ok
+test_usage_conflict (test_v4.LedgerTests.test_usage_conflict) ... ok
+test_usage_dedup (test_v4.LedgerTests.test_usage_dedup) ... ok
+test_usage_unknown (test_v4.LedgerTests.test_usage_unknown) ... ok
+test_independent_connection_races_100 (test_v41.CriticalRegression.test_independent_connection_races_100) ... ok
+test_initial_heartbeat (test_v41.CriticalRegression.test_initial_heartbeat) ... ok
+test_legacy_usage_migration (test_v41.CriticalRegression.test_legacy_usage_migration) ... ok
+test_meter_lines_and_replay (test_v41.CriticalRegression.test_meter_lines_and_replay) ... ok
+test_rollback_on_conflict (test_v41.CriticalRegression.test_rollback_on_conflict) ... ok
+test_100_atomic_lease_races (test_v42.Hardening.test_100_atomic_lease_races) ... ok
+test_100_receipt_and_approval_races (test_v42.Hardening.test_100_receipt_and_approval_races) ... ok
+test_approval_changed (test_v42.Hardening.test_approval_changed) ... ok
+test_brand_scope_same_task (test_v42.Hardening.test_brand_scope_same_task) ... ok
+test_fence (test_v42.Hardening.test_fence) ... ok
+test_guardian_malformed (test_v42.Hardening.test_guardian_malformed) ... ok
+test_migrate_reservation_preserves_balance (test_v42.Hardening.test_migrate_reservation_preserves_balance) ... ok
+test_revocation_portfolio (test_v42.Hardening.test_revocation_portfolio) ... ok
+test_bad_approval_expiry (test_v43.IntegrityTests.test_bad_approval_expiry) ... ok
+test_blank_or_duplicate_approval_identity (test_v43.IntegrityTests.test_blank_or_duplicate_approval_identity) ... ok
+test_cross_brand_note_quarantine (test_v43.IntegrityTests.test_cross_brand_note_quarantine) ... ok
+test_empty_intake (test_v43.IntegrityTests.test_empty_intake) ... ok
+test_guardian_ambiguous (test_v43.IntegrityTests.test_guardian_ambiguous) ... ok
+test_guardian_empty_error_json (test_v43.IntegrityTests.test_guardian_empty_error_json) ... ok
+test_guardian_malformed_incident (test_v43.IntegrityTests.test_guardian_malformed_incident) ... ok
+test_guardian_unknown (test_v43.IntegrityTests.test_guardian_unknown) ... ok
+test_guardian_worst_condition (test_v43.IntegrityTests.test_guardian_worst_condition) ... ok
+test_invalid_completion (test_v43.IntegrityTests.test_invalid_completion) ... ok
+test_invalid_lease_times (test_v43.IntegrityTests.test_invalid_lease_times) ... ok
+test_invalid_usage_status (test_v43.IntegrityTests.test_invalid_usage_status) ... ok
+test_legacy_corrupt_lease_hold (test_v43.IntegrityTests.test_legacy_corrupt_lease_hold) ... ok
+test_legacy_invalid_approval_hold (test_v43.IntegrityTests.test_legacy_invalid_approval_hold) ... ok
+test_legacy_null_wallet_holds (test_v43.IntegrityTests.test_legacy_null_wallet_holds) ... ok
+test_metric_unsafe_fields (test_v43.IntegrityTests.test_metric_unsafe_fields) ... ok
+test_non_json_payload (test_v43.IntegrityTests.test_non_json_payload) ... ok
+test_null_task_reservation (test_v43.IntegrityTests.test_null_task_reservation) ... ok
+test_placeholder_and_owner_overlap (test_v43.IntegrityTests.test_placeholder_and_owner_overlap) ... ok
+test_preflight_cross_scope (test_v43.IntegrityTests.test_preflight_cross_scope) ... ok
+test_preflight_watchdog_domain (test_v43.IntegrityTests.test_preflight_watchdog_domain) ... ok
+test_task_readiness (test_v43.IntegrityTests.test_task_readiness) ... ok
+test_unknown_usage_id (test_v43.IntegrityTests.test_unknown_usage_id) ... ok
+test_unknown_wallet (test_v43.IntegrityTests.test_unknown_wallet) ... ok
+test_unverified_dependency (test_v43.IntegrityTests.test_unverified_dependency) ... ok
+test_valid_intake (test_v43.IntegrityTests.test_valid_intake) ... ok
+
+======================================================================
+ERROR: test_mode_mixing_denied (test_core_v44.Core44.test_mode_mixing_denied)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpvk79meni\\db'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_core_v44.py", line 20, in test_mode_mixing_denied
+    with tempfile.TemporaryDirectory() as d:
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1054, in __exit__
+    self.cleanup()
+    ~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpvk79meni\\db'
+
+======================================================================
+ERROR: test_wrong_owner_cannot_reopen_or_write (test_dna.TestDNADeep.test_wrong_owner_cannot_reopen_or_write)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp7vcbcbkt\\dna.sqlite'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_dna.py", line 33, in tearDown
+    self.tmp.cleanup()
+    ~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp7vcbcbkt\\dna.sqlite'
+
+======================================================================
+ERROR: test_QA05_11_17_actual_dna_schema_scope_and_replacement (test_hardening_v48.DNA48Tests.test_QA05_11_17_actual_dna_schema_scope_and_replacement)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpj442k05v\\dna.sqlite'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_hardening_v48.py", line 214, in test_QA05_11_17_actual_dna_schema_scope_and_replacement
+    with tempfile.TemporaryDirectory() as tmp:
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1054, in __exit__
+    self.cleanup()
+    ~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpj442k05v\\dna.sqlite'
+
+======================================================================
+ERROR: test_cached_history_corruption_detected_across_connections (test_recovery_v46.DNA46.test_cached_history_corruption_detected_across_connections)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmphgxc50ya\\dna.sqlite'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_recovery_v46.py", line 104, in tearDown
+    self.d.close();self.tmp.cleanup()
+                   ~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmphgxc50ya\\dna.sqlite'
+
+======================================================================
+ERROR: test_replace_historical_row_invalidates_same_scope_cache (test_recovery_v46.DNA46.test_replace_historical_row_invalidates_same_scope_cache)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpx5vbq8av\\dna.sqlite'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_recovery_v46.py", line 104, in tearDown
+    self.d.close();self.tmp.cleanup()
+                   ~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmpx5vbq8av\\dna.sqlite'
+
+======================================================================
+ERROR: test_refuse_unrelated_db (test_self_heal_v44.SelfHealingTests.test_refuse_unrelated_db)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 701, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp5atfglcd\\immortal.sqlite'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\BRAIN NEXUS\reference_runs\rc4-candidate\runtime\tests\test_self_heal_v44.py", line 24, in tearDown
+    self.tmp.cleanup()
+    ~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1058, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1038, in _rmtree
+    _shutil.rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 859, in rmtree
+    _rmtree_impl(path, dir_fd, onexc)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\shutil.py", line 705, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Admin\AppData\Local\Programs\Python\Python315\Lib\tempfile.py", line 1005, in onexc
+    _os.unlink(base, dir_fd=dir_fd)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\tmp5atfglcd\\immortal.sqlite'
+
+----------------------------------------------------------------------
+Ran 431 tests in 88.446s
+
+FAILED (errors=6)

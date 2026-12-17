@@ -1,0 +1,12 @@
+test_RL01_renewed_fence_restores_metering_and_old_attempts_retained (__main__.RecoveryTests.test_RL01_renewed_fence_restores_metering_and_old_attempts_retained) ... ok
+test_RL02_expired_budget_can_renew_without_erasing_prior_cap (__main__.RecoveryTests.test_RL02_expired_budget_can_renew_without_erasing_prior_cap) ... ok
+test_RL04_off_generation_supports_negative_only_correction (__main__.RecoveryTests.test_RL04_off_generation_supports_negative_only_correction) ... ok
+test_RL05_expired_or_revoked_consent_can_only_correct_prior_conversion (__main__.RecoveryTests.test_RL05_expired_or_revoked_consent_can_only_correct_prior_conversion) ... ok
+test_RL05_revoked_callback_authority_remains_denied (__main__.RecoveryTests.test_RL05_revoked_callback_authority_remains_denied) ... ok
+test_RL07_promotion_fail_closed_without_measured_cohorts (__main__.RecoveryTests.test_RL07_promotion_fail_closed_without_measured_cohorts) ... ok
+test_RL09_duplicate_native_snapshot_denied_changes_append (__main__.RecoveryTests.test_RL09_duplicate_native_snapshot_denied_changes_append) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.660s
+
+OK

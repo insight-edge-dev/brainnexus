@@ -1,0 +1,47 @@
+{
+  "status": "PLANNING_SCOPE_OWNER_REPORTED_VERBAL - not a signed contract, not an entitlement, not spend or live approval",
+  "sources": {
+    "current": "reference/current_handoff/CLIENT_SCOPE_CONFIRMATION.json (16 Dec 2026 IST)",
+    "pinned_mapping": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/CLIENT_SCOPE_DEFAULTS_V501.json",
+    "pricing_version": "2026-12-15-v4",
+    "terms_version": "2026-12-15-v4"
+  },
+  "tier": "premium",
+  "channel_cells": [
+    { "property_id": "zeltafx",         "display_name": "ZeltaFx",                       "whatsapp": "premium", "youtube": "premium" },
+    { "property_id": "generic-trading", "display_name": "Generic Trading (name PENDING owner input)", "whatsapp": "premium", "youtube": "premium" },
+    { "property_id": "tradomo",         "display_name": "Tradomo",                       "whatsapp": "premium", "youtube": "premium" },
+    { "property_id": "rd",              "display_name": "RD",                            "whatsapp": "premium", "youtube": "off" },
+    { "property_id": "md",              "display_name": "MD",                            "whatsapp": "premium", "youtube": "off" },
+    { "property_id": "l365",            "display_name": "L365",                          "whatsapp": "premium", "youtube": "off" },
+    { "property_id": "fp",              "display_name": "FP",                            "whatsapp": "premium", "youtube": "off" }
+  ],
+  "platforms_off": ["seo", "x", "instagram", "telegram"],
+  "platforms_excluded": ["facebook"],
+  "platforms_not_listed_assumed_off": ["website (first-party) - CONFIRM with owner"],
+  "monthly_targets_verified": {
+    "method": "per-channel Premium tier targets in CLIENT_SCOPE_DEFAULTS_V501.json x enabled channels",
+    "whatsapp_updates": { "per_channel": 120, "channels": 7, "total": 840, "matches_confirmation": true },
+    "whatsapp_motion_included": { "per_channel": 24, "total": 168, "matches_confirmation": true },
+    "whatsapp_other": { "per_channel": 96, "total": 672, "matches_confirmation": true },
+    "youtube_shorts": { "per_channel": 60, "channels": 3, "total": 180, "matches_confirmation": true },
+    "youtube_long_form": { "per_channel": 8, "total": 24, "matches_confirmation": true },
+    "total_items": 1044
+  },
+  "native_profiles_in_scope": ["whatsapp/video", "whatsapp/text", "whatsapp/image", "youtube/shorts", "youtube/long_form"],
+  "registry_tool_planning_estimate_inr_per_month": {
+    "note": "Registry planning figures only. NOT approved spend. Requires separate spend approval and real quotes.",
+    "whatsapp_premium_per_channel": 6029,
+    "youtube_premium_per_channel": 33948,
+    "computed_total": { "whatsapp_x7": 42203, "youtube_x3": 101844, "sum": 144047 },
+    "providers_named": ["openai_text", "openai_search", "openai_images", "gemini", "runway", "heygen_video", "elevenlabs"]
+  },
+  "route_entitlements": {
+    "whatsapp_channels": "PENDING_PRIVATE_EXACT_SCOPE_ENTITLEMENT. Spec: 'Never assume Business Messaging API is Channels API'; fallback is manual native admin publishing + receipt.",
+    "youtube": "PENDING_PRIVATE_EXACT_SCOPE_ENTITLEMENT (YouTube Data API upload rights per channel, OAuth owner consent)",
+    "native_account_ids": "NOT RECORDED HERE - private only"
+  },
+  "live": false,
+  "paid": false,
+  "production": "HOLD"
+}

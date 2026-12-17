@@ -1,0 +1,30 @@
+✔ canonical UUID strictly lowercase RFC4122 v4 variant (0.715ms)
+✔ exact UTC millisecond format, real calendar (2.9911ms)
+✔ valid default preference binds quote digest and versions (6.944ms)
+✔ valid full 42 routes preference and exact real maximum quote (1.9755ms)
+✔ reject stale pricing even if terms current (0.7421ms)
+✔ reject stale terms and altered quote digest (1.3273ms)
+✔ reject invalid ID, unaccepted terms, malformed shape, bot field (1.3431ms)
+✔ reject all off (0.4084ms)
+✔ same-origin JSON boundary rejects missing/foreign origin and non-JSON (14.0146ms)
+✔ streamed byte limit rejects multibyte oversize, malformed JSON (2.5117ms)
+✔ client rate key secret, trusted source expectation and per-window privacy (1.7649ms)
+✔ atomic SQL rate cap across concurrent claims and windows (4.1591ms)
+✔ idempotent exact receipt, conflicting selection is rejected (3.8856ms)
+✔ concurrent conflicting submit same receipt succeeds only once (2.7455ms)
+✔ legacy wrong casing blocks canonical duplicate without overwriting (1.8009ms)
+✔ same ID cannot replay different pricing/terms version or estimate (1.9736ms)
+✔ composite cursor retains 101 exact timestamp rows and final page (2.1195ms)
+✔ owner auth fails closed on absent/wrong exact configured identity (0.1815ms)
+✔ owner corroboration binds receipt digest and immutable private evidence, never authorizes spend (4.3272ms)
+✔ CSV allocation appears only once per property; direct rows explicitly subset (0.3615ms)
+✔ X quote cap math and zero spend activation; additional reads reduce eligible URLs (0.114ms)
+✔ reject unpaired surrogate references before persistence; valid Indic and emoji survive (3ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 231.6978

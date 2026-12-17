@@ -1,0 +1,10 @@
+# Linux official RC4 verification 20261217T092125Z user=bnverify uid=1000 host=Linux 6.18.58.1-microsoft-standard-WSL2
+# python3=Python 3.14.4 node=v22.23.5 (/home/bnverify/.local/node-v22.23.5-linux-x64/bin/node) ffmpeg=8.0.1-3ubuntu2 sh=/usr/bin/dash
+inner digest OK 19ae96c8a852e582672ead56cf505a93969c8faddd726b34c589ada0ef667497
+extracted to /home/bnverify/rc4-verify-20261217T092125Z/frozen
+01_verify_directory | cwd=/home/bnverify/rc4-verify-20261217T092125Z/frozen | start=2026-12-17T09:21:28Z end=2026-12-17T09:21:29Z | exit=0 | cmd=python verify_release.py verify-directory .
+02_prepare_candidate | cwd=/home/bnverify/rc4-verify-20261217T092125Z/frozen | start=2026-12-17T09:21:29Z end=2026-12-17T09:21:29Z | exit=0 | cmd=python RC4_CORRECTIVE_OVERLAY/prepare_candidate_rc4.py /home/bnverify/rc4-verify-20261217T092125Z/rc4-candidate
+03_run_candidate | cwd=/home/bnverify/rc4-verify-20261217T092125Z/frozen | start=2026-12-17T09:21:29Z end=2026-12-17T09:22:18Z | exit=0 | cmd=sh RC4_CORRECTIVE_OVERLAY/run_candidate_rc4.sh /home/bnverify/rc4-verify-20261217T092125Z/rc4-candidate
+04_verify_only | cwd=/home/bnverify/rc4-verify-20261217T092125Z/frozen | start=2026-12-17T09:22:18Z end=2026-12-17T09:22:18Z | exit=0 | cmd=python RC4_CORRECTIVE_OVERLAY/prepare_candidate_rc4.py --verify-only /home/bnverify/rc4-verify-20261217T092125Z/rc4-candidate
+05_verify_directory_post | cwd=/home/bnverify/rc4-verify-20261217T092125Z/frozen | start=2026-12-17T09:22:18Z end=2026-12-17T09:22:18Z | exit=0 | cmd=python verify_release.py verify-directory .
+workdir=/home/bnverify/rc4-verify-20261217T092125Z

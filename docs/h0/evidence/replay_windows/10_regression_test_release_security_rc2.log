@@ -1,0 +1,20 @@
+test_rt01_late_receipt_after_release_hold_reset_is_held (__main__.ReleaseSecurityRegression.test_rt01_late_receipt_after_release_hold_reset_is_held) ... ok
+test_rt01_reset_then_fresh_approved_intent_permitted (__main__.ReleaseSecurityRegression.test_rt01_reset_then_fresh_approved_intent_permitted) ... ok
+test_rt02_intelligence_incident_also_denies_takeover (__main__.ReleaseSecurityRegression.test_rt02_intelligence_incident_also_denies_takeover) ... ok
+test_rt02_no_handback_active_work_during_open_hold (__main__.ReleaseSecurityRegression.test_rt02_no_handback_active_work_during_open_hold) ... ok
+test_rt02_no_new_manual_lease_during_open_hold (__main__.ReleaseSecurityRegression.test_rt02_no_new_manual_lease_during_open_hold) ... ok
+test_rt05_approved_exact_native_link_still_works (__main__.ReleaseSecurityRegression.test_rt05_approved_exact_native_link_still_works) ... ok
+test_rt05_mismatched_metadata_cta_held (__main__.ReleaseSecurityRegression.test_rt05_mismatched_metadata_cta_held) ... ok
+test_rt05_missing_health_proof_held (__main__.ReleaseSecurityRegression.test_rt05_missing_health_proof_held) ... ok
+test_rt05_native_link_action_off_and_missing_cta_held (__main__.ReleaseSecurityRegression.test_rt05_native_link_action_off_and_missing_cta_held) ... ok
+test_rt05_revoked_health_after_gate_holds_dispatch (__main__.ReleaseSecurityRegression.test_rt05_revoked_health_after_gate_holds_dispatch) ... ok
+test_rt06_cross_domain_canonical_nonexistent_proof_held (__main__.ReleaseSecurityRegression.test_rt06_cross_domain_canonical_nonexistent_proof_held) ... ok
+test_rt06_cross_domain_canonical_wrong_exact_url_held (__main__.ReleaseSecurityRegression.test_rt06_cross_domain_canonical_wrong_exact_url_held) ... ok
+test_rt06_cross_domain_exact_independent_proof_permits_synthetic_dispatch (__main__.ReleaseSecurityRegression.test_rt06_cross_domain_exact_independent_proof_permits_synthetic_dispatch) ... ok
+test_rt06_revoked_cross_domain_canonical_proof_after_gate_held (__main__.ReleaseSecurityRegression.test_rt06_revoked_cross_domain_canonical_proof_after_gate_held) ... ok
+test_rt06_same_origin_canonical_remains_permitted (__main__.ReleaseSecurityRegression.test_rt06_same_origin_canonical_remains_permitted) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 1.937s
+
+OK

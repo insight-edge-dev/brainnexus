@@ -1,0 +1,61 @@
+# BRAIN NEXUS - local development infrastructure (DRAFT for T02/T13 review; not staging/production).
+# Status: PROPOSED. Do not treat as T13 "Infrastructure deployment" (that needs CORE/DATA/MEDIA servers).
+# Rules: localhost-only bindings; secrets only from an untracked .env; images pinned by digest (T01);
+# no external providers; all real adapters stay disabled in application config.
+#
+# Usage (after H0 sign-off and Docker disk relocation decision):
+#   cp infra/compose/.env.example infra/compose/.env   # then set local-only secrets
+#   docker compose -f infra/compose/compose.dev.yml --env-file infra/compose/.env up -d
+name: brain-nexus-dev
+
+services:
+  postgres:
+    # PostgreSQL 16 + pgvector 0.8.7 (tag published 2026-11-12)
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  temporal:
+    # Official Temporal CLI dev server (tag published 2026-11-13); bundles the Web UI on 8233.
+    # Dev only: SQLite file persistence. Staging must use temporalio/server with PostgreSQL (T13).
+    image: temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db",
+              "--namespace", "brain-nexus-dev", "--ui-port", "8233"]
+    ports:
+      - "127.0.0.1:${TEMPORAL_GRPC_PORT:-7233}:7233"
+      - "127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8233"
+    volumes:
+      - temporaldata:/data
+
+  objectstore:
+    # Garage v2.5.0 (published 2026-10-24), S3-compatible. AGPL-3.0: dev-only, include in T01 license review.
+    # MinIO community images are no longer published on Docker Hub (verified 2026-12-17).
+    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set in .env (64 hex chars)}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set in .env}
+    ports:
+      - "127.0.0.1:${S3_PORT:-3900}:3900"
+      - "127.0.0.1:${GARAGE_ADMIN_PORT:-3903}:3903"
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garagemeta:/var/lib/garage/meta
+      - garagedata:/var/lib/garage/data
+
+volumes:
+  pgdata:
+  temporaldata:
+  garagemeta:
+  garagedata:

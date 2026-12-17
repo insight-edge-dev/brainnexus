@@ -1,0 +1,3 @@
+01_verify_directory | cwd=reference/frozen_rc4 | start=2026-12-17T08:37:46Z end=2026-12-17T08:37:46Z | exit=0 | cmd=python verify_release.py verify-directory .
+02_prepare_candidate | cwd=reference/frozen_rc4 | start=2026-12-17T08:37:47Z end=2026-12-17T08:37:49Z | exit=0 | cmd=python RC4_CORRECTIVE_OVERLAY/prepare_candidate_rc4.py D:/BRAIN NEXUS/reference_runs/rc4-candidate
+03_run_candidate | cwd=reference/frozen_rc4 | start=2026-12-17T08:37:54Z end=2026-12-17T08:39:24Z | exit=1 | cmd=sh RC4_CORRECTIVE_OVERLAY/run_candidate_rc4.sh D:/BRAIN NEXUS/reference_runs/rc4-candidate

@@ -1,0 +1,61 @@
+{
+  "captured_at": "2026-12-17 (session 2 update)",
+  "captured_by": "Claude Code (AI agent) - not a human attestation",
+  "workspace": {
+    "path": "d:\\BRAIN NEXUS",
+    "git_repository": "local only, branch main, no remote (see CURRENT_STATUS.md for commit SHA)",
+    "existing_private_repository": "NONE - Bible assumes an existing authorized private repo (B-02)",
+    "layout": {
+      "reference/current_handoff": "extracted outer envelope (read-only, git-ignored)",
+      "reference/frozen_rc4": "extracted owner-approved inner RC4 archive (read-only, git-ignored)",
+      "reference_runs/rc4-candidate": "Windows disposable regression candidate (git-ignored)",
+      ".venv-reference": "Windows venv for reference verification only (jsonschema 4.26.0)",
+      "docs/h0": "H0 deliverables", "docs/tasks": "task packs", "docs/prompts": "developer AI prompts",
+      "docs/spec_analysis": "specification batch analyses", "infra/compose": "DRAFT local dev compose (not started)",
+      "tools/h0": "H0 generators, replay and Linux verification scripts"
+    }
+  },
+  "host": {
+    "os": "Windows 11 Pro (NT 10.0.26300.10251)",
+    "logical_cpus": 24,
+    "ram_gb": 31.9,
+    "virtualization_firmware": true,
+    "hypervisor_present": true,
+    "disk_free_gb": { "C": 18.6, "D": 95.9, "E": 139.2 },
+    "tls_interception": "AVG Antivirus HTTPS scanning re-signs Windows HTTPS traffic (issuer 'AVG Web/Mail Shield Root'); WSL traffic not intercepted (B-18)"
+  },
+  "wsl": {
+    "version": "3.0.5.0", "kernel": "6.18.58.1-1", "default_version": 2,
+    "distributions": {
+      "Ubuntu": { "version": "Ubuntu 26.04.1 LTS", "wsl": 2, "location": "D:\\WSL\\Ubuntu", "default_login_user": "NOT CREATED (installed with --no-launch; owner should create their own account)", "service_user": "bnverify (uid 1000, password locked) - verification only" },
+      "docker-desktop": { "wsl": 2, "owner": "Docker Desktop" }
+    },
+    "linux_toolchain_for_verification": {
+      "python": "3.14.4 (distro) + venv per run with jsonschema==4.26.0",
+      "node": "v22.23.5 official nodejs.org build in ~bnverify/.local (SHASUMS256 verified); distro nodejs 22.22.1+dfsg lacks TypeScript stripping",
+      "ffmpeg": "8.0.1-3ubuntu2 (apt)"
+    },
+    "windows_filesystem_access": "/mnt/d verified"
+  },
+  "docker": {
+    "desktop": "4.103.0 (249122)", "engine": "29.10.2", "compose": "v5.8.1", "context": "desktop-linux",
+    "backend": "WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2), 24 CPUs, ~15.6 GiB",
+    "hello_world": "PASS 2026-12-17T09:16Z (evidence/env/docker_diagnostics.log)",
+    "disk_image": "C:\\Users\\Admin\\AppData\\Local\\Docker\\wsl (docker_data.vhdx 1.48 GB) - relocation to D: recommended (B-19)"
+  },
+  "toolchain_windows": {
+    "python": { "3.12": "3.12.10 python.org (user scope, not on PATH, py -3.12)", "3.15": "3.15.3 (py default, unchanged)" },
+    "uv": "0.13.17 (Astral, winget; released 2026-12-16 - newer than the 14-day guideline, review in T01)",
+    "node": "26.15.0 (existing; satisfies >=22.13 with TS stripping)",
+    "pnpm": "present", "git": "2.56.1 (env GIT_CONFIG_* broken by another tool; use env -u GIT_CONFIG_COUNT)",
+    "gh_cli": "present (auth not checked)"
+  },
+  "stack_resolution_check": {
+    "method": "uv pip compile, --python-version 3.12, manylinux, --exclude-newer 2026-12-03 (dry run, nothing installed)",
+    "result": "83 packages resolved; key pins in docs/tasks/T01_TECHNOLOGY_LOCK.md"
+  },
+  "build_bible_infrastructure_target_T13": {
+    "required": "Three servers: CORE 12GB, DATA 32GB, MEDIA 64GB",
+    "available": "UNKNOWN - workstation is development only", "status": "HELD"
+  }
+}

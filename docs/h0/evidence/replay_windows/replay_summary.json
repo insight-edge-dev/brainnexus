@@ -1,0 +1,471 @@
+[
+  {
+    "stage": "prepare_verify_only",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\prepare_candidate_rc4.py",
+      "--verify-only",
+      "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:40:27Z",
+    "seconds": 0.9,
+    "exit": 0,
+    "tail": [
+      "PASS 5.0.2-RC4: 490 directory files (manifest + 489 hashed)",
+      "PASS 5.0.2-RC3: 446 directory files (manifest + 445 hashed)",
+      "PASS exact RC4 disposable candidate: 302 files; 2 RC3 replacements, 0 additions; production HOLD."
+    ]
+  },
+  {
+    "stage": "unittest_tests",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-v"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:40:28Z",
+    "seconds": 82.2,
+    "exit": 1,
+    "tail": [
+      "Ran 431 tests in 81.665s",
+      "",
+      "FAILED (errors=6)"
+    ]
+  },
+  {
+    "stage": "nexus_py",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "nexus.py"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:41:50Z",
+    "seconds": 0.1,
+    "exit": 0,
+    "tail": [
+      "    \"alpha\"",
+      "  ]",
+      "}"
+    ]
+  },
+  {
+    "stage": "validate_contracts",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "validate_contracts.py"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:41:50Z",
+    "seconds": 0.4,
+    "exit": 0,
+    "tail": [
+      "PASS: 8 event schemas match OpenAPI; 24 typed routes; release and metric positive/negative fixtures.",
+      "PASS: V4.5 usage, credit, grant, scoped metric and result fixtures; all local schema references resolve."
+    ]
+  },
+  {
+    "stage": "sync_prompts_check",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "sync_prompts.py",
+      "--check"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:41:50Z",
+    "seconds": 0.1,
+    "exit": 0,
+    "tail": [
+      "PASS: 52 task, 185 capability and 8 parent prompts and three L02 sublane prompts synchronized"
+    ]
+  },
+  {
+    "stage": "unittest_tests_v49",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests_v49",
+      "-v"
+    ],
+    "pythonpath": ".;tests",
+    "start_utc": "2026-12-17T08:41:50Z",
+    "seconds": 14.2,
+    "exit": 0,
+    "tail": [
+      "Ran 40 tests in 13.778s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "unittest_tests_v50",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests_v50",
+      "-v"
+    ],
+    "pythonpath": ".",
+    "start_utc": "2026-12-17T08:42:04Z",
+    "seconds": 0.3,
+    "exit": 0,
+    "tail": [
+      "Ran 33 tests in 0.104s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "unittest_tests_v501",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests_v501",
+      "-v"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:05Z",
+    "seconds": 14.9,
+    "exit": 1,
+    "tail": [
+      "Ran 134 tests in 14.355s",
+      "",
+      "FAILED (errors=1)"
+    ]
+  },
+  {
+    "stage": "regression_test_generic_cta_rc2",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC2_LOCKED_HANDOFF\\V502_RC2_AUDIT\\regression_tests\\test_generic_cta_rc2.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:20Z",
+    "seconds": 2.4,
+    "exit": 0,
+    "tail": [
+      "Ran 11 tests in 1.895s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "regression_test_intel_recall_rc2",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC2_LOCKED_HANDOFF\\V502_RC2_AUDIT\\regression_tests\\test_intel_recall_rc2.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:22Z",
+    "seconds": 2.4,
+    "exit": 0,
+    "tail": [
+      "Ran 14 tests in 1.878s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "regression_test_release_security_rc2",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC2_LOCKED_HANDOFF\\V502_RC2_AUDIT\\regression_tests\\test_release_security_rc2.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:24Z",
+    "seconds": 2.4,
+    "exit": 0,
+    "tail": [
+      "Ran 15 tests in 1.937s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "regression_test_runtime_recovery_candidate",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC2_LOCKED_HANDOFF\\V502_RC2_AUDIT\\regression_tests\\test_runtime_recovery_candidate.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:27Z",
+    "seconds": 2.1,
+    "exit": 0,
+    "tail": [
+      "Ran 7 tests in 1.660s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "regression_test_rc3_runtime",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\regression_tests\\test_rc3_runtime.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:29Z",
+    "seconds": 4.7,
+    "exit": 0,
+    "tail": [
+      "Ran 14 tests in 4.199s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "commercial_patch_py",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime\\tests_v501\\test_commercial_patch.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:34Z",
+    "seconds": 0.2,
+    "exit": 0,
+    "tail": [
+      "Ran 2 tests in 0.048s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "rc3_adversarial",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\evidence\\test_rc3_adversarial.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501",
+    "start_utc": "2026-12-17T08:42:34Z",
+    "seconds": 2.9,
+    "exit": 0,
+    "tail": [
+      "Ran 4 tests in 2.444s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "node_portal_v501",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "C:\\Users\\Admin\\AppData\\Local\\Programs\\DevCLI\\node\\node-v26.15.0-win-x64\\node.EXE",
+      "--test",
+      "client-studio-v501/tests/portal-v501.test.mjs"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:37Z",
+    "seconds": 0.3,
+    "exit": 0,
+    "tail": [
+      "\u2139 skipped 0",
+      "\u2139 todo 0",
+      "\u2139 duration_ms 231.6978"
+    ]
+  },
+  {
+    "stage": "node_portal_commercial",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "C:\\Users\\Admin\\AppData\\Local\\Programs\\DevCLI\\node\\node-v26.15.0-win-x64\\node.EXE",
+      "--test",
+      "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\client-studio-v501\\tests\\portal-commercial-patch.test.mjs"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:37Z",
+    "seconds": 0.4,
+    "exit": 0,
+    "tail": [
+      "\u2139 skipped 0",
+      "\u2139 todo 0",
+      "\u2139 duration_ms 283.7818"
+    ]
+  },
+  {
+    "stage": "node_verify_client_studio",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "C:\\Users\\Admin\\AppData\\Local\\Programs\\DevCLI\\node\\node-v26.15.0-win-x64\\node.EXE",
+      "--experimental-strip-types",
+      "runtime/verify_client_studio_v501.mjs"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:38Z",
+    "seconds": 0.3,
+    "exit": 1,
+    "tail": [
+      "}",
+      "",
+      "Node.js v26.15.0"
+    ]
+  },
+  {
+    "stage": "node_guarded_demo",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "C:\\Users\\Admin\\AppData\\Local\\Programs\\DevCLI\\node\\node-v26.15.0-win-x64\\node.EXE",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\demo\\test_guarded_demo_rc3.cjs",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\demo\\Synapse_OS_V502_RC4_Guarded_Synthetic_Demo.html"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:38Z",
+    "seconds": 0.2,
+    "exit": 0,
+    "tail": [
+      "    }",
+      "  ]",
+      "}"
+    ]
+  },
+  {
+    "stage": "verify_tree",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\requirements\\verify_tree.py",
+      "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC2_LOCKED_HANDOFF"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:38Z",
+    "seconds": 0.1,
+    "exit": 1,
+    "tail": [
+      "FAIL: requirement tree source mismatch"
+    ]
+  },
+  {
+    "stage": "independent_rc4_retest",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\independent_review\\rc4_retest.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501;D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\regression_tests",
+    "start_utc": "2026-12-17T08:42:38Z",
+    "seconds": 2.7,
+    "exit": 0,
+    "tail": [
+      "Ran 10 tests in 2.188s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "independent_cross_scope",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\independent_review\\cross_scope.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501;D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\regression_tests",
+    "start_utc": "2026-12-17T08:42:41Z",
+    "seconds": 0.3,
+    "exit": 0,
+    "tail": [
+      "Ran 2 tests in 0.013s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "independent_attempt_chronology",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\independent_review\\attempt_chronology.py"
+    ],
+    "pythonpath": ".;tests;tests_v49;tests_v501;D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC3_LOCKED_HANDOFF\\RC3_CORRECTIVE_OVERLAY\\regression_tests",
+    "start_utc": "2026-12-17T08:42:41Z",
+    "seconds": 0.7,
+    "exit": 0,
+    "tail": [
+      "Ran 1 test in 0.197s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "stage": "ui_probes",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "C:\\Users\\Admin\\AppData\\Local\\Programs\\DevCLI\\node\\node-v26.15.0-win-x64\\node.EXE",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\independent_review\\ui_probes.cjs",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\demo\\Synapse_OS_V502_RC4_Guarded_Synthetic_Demo.html"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:42Z",
+    "seconds": 0.1,
+    "exit": 0,
+    "tail": [
+      "    \"result\": \"PASS\"",
+      "  }",
+      "]"
+    ]
+  },
+  {
+    "stage": "release_integrity_rc3",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate\\runtime",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\evidence\\test_release_integrity_rc3.py"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:42Z",
+    "seconds": 2.7,
+    "exit": 1,
+    "tail": [
+      "Ran 15 tests in 2.534s",
+      "",
+      "FAILED (errors=1)"
+    ]
+  },
+  {
+    "stage": "prepare_verify_only_final",
+    "cwd": "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate",
+    "argv": [
+      "D:\\BRAIN NEXUS\\.venv-reference\\Scripts\\python.exe",
+      "D:\\BRAIN NEXUS\\reference\\frozen_rc4\\RC4_CORRECTIVE_OVERLAY\\prepare_candidate_rc4.py",
+      "--verify-only",
+      "D:\\BRAIN NEXUS\\reference_runs\\rc4-candidate"
+    ],
+    "pythonpath": null,
+    "start_utc": "2026-12-17T08:42:45Z",
+    "seconds": 0.9,
+    "exit": 0,
+    "tail": [
+      "PASS 5.0.2-RC4: 490 directory files (manifest + 489 hashed)",
+      "PASS 5.0.2-RC3: 446 directory files (manifest + 445 hashed)",
+      "PASS exact RC4 disposable candidate: 302 files; 2 RC3 replacements, 0 additions; production HOLD."
+    ]
+  }
+]
