@@ -1,47 +1,75 @@
-# BRAIN NEXUS - local development infrastructure (DRAFT for T02/T13 review; not staging/production).
-# Status: PROPOSED. Do not treat as T13 "Infrastructure deployment" (that needs CORE/DATA/MEDIA servers).
-# Rules: localhost-only bindings; secrets only from an untracked .env; images pinned by digest (T01);
-# no external providers; all real adapters stay disabled in application config.
+# BRAIN NEXUS - local development infrastructure (DEV ONLY; not staging/production, not T13).
+# Status: ACTIVE for local development (approved 2026-12-17 by owner for local, non-production, no-spend use).
+# Rules: localhost-only bindings; secrets only from the untracked infra/compose/.env; images pinned by digest
+# (T01 lock to re-confirm); no external providers; all real adapters stay disabled in application config.
 #
-# Usage (after H0 sign-off and Docker disk relocation decision):
-#   cp infra/compose/.env.example infra/compose/.env   # then set local-only secrets
-#   docker compose -f infra/compose/compose.dev.yml --env-file infra/compose/.env up -d
+# Usage:
+#   cp infra/compose/.env.example infra/compose/.env   # then set local-only random secrets
+#   docker compose -f infra/compose/compose.dev.yml --env-file infra/compose/.env up -d --wait
+#   python tools/infra/verify_dev_stack.py              # health + functional smoke checks
 name: brain-nexus-dev
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  networks: [bn-dev]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
 
 services:
   postgres:
+    <<: *hardening
     # PostgreSQL 16 + pgvector 0.8.7 (tag published 2026-11-12)
     image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set in .env}
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2g }
 
   temporal:
-    # Official Temporal CLI dev server (tag published 2026-11-13); bundles the Web UI on 8233.
+    <<: *hardening
+    # Official Temporal CLI dev server 1.10.1 (Server 1.32.2, UI 2.56.4); bundles the Web UI on 8233.
     # Dev only: SQLite file persistence. Staging must use temporalio/server with PostgreSQL (T13).
     image: temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db",
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db",
               "--namespace", "brain-nexus-dev", "--ui-port", "8233"]
     ports:
       - "127.0.0.1:${TEMPORAL_GRPC_PORT:-7233}:7233"
       - "127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8233"
     volumes:
-      - temporaldata:/data
+      # mounted on the image-owned home dir so the new volume inherits uid 1000 (image user `temporal`)
+      - temporaldata:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 1g }
 
   objectstore:
+    <<: *hardening
     # Garage v2.5.0 (published 2026-10-24), S3-compatible. AGPL-3.0: dev-only, include in T01 license review.
-    # MinIO community images are no longer published on Docker Hub (verified 2026-12-17).
+    # MinIO community images are no longer published on Docker Hub (verified 2026-12-17). See ADR-0012.
     image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
     environment:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set in .env (64 hex chars)}
@@ -53,6 +81,21 @@ services:
       - ./garage/garage.toml:/etc/garage.toml:ro
       - garagemeta:/var/lib/garage/meta
       - garagedata:/var/lib/garage/data
+    healthcheck:
+      # scratch image: no shell; `garage status` talks to the local node over RPC
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+
+networks:
+  bn-dev:
+    name: brain-nexus-dev
+    driver: bridge
 
 volumes:
   pgdata:
