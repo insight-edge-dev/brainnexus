@@ -2,7 +2,7 @@
 // Deterministic OpenAPI -> TypeScript type generator (in-repo, no extra dependency).
 // Usage:
 //   node scripts/gen_api.mjs [--input <openapi.json>] [--out <file>] [--check]
-// Defaults: contracts/openapi.json -> src/contracts/generated.ts
+// Defaults: ../../packages/contracts/openapi.json (single authoritative copy) -> src/contracts/generated.ts
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,7 @@ function arg(name, fallback) {
   const i = argv.indexOf(name);
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 }
-const input = resolve(ROOT, arg("--input", "contracts/openapi.json"));
+const input = resolve(ROOT, arg("--input", "../../packages/contracts/openapi.json"));
 const out = resolve(ROOT, arg("--out", "src/contracts/generated.ts"));
 const check = argv.includes("--check");
 
@@ -76,8 +76,8 @@ function render() {
   return [
     "/**",
     " * AUTO-GENERATED — do not edit by hand.",
-    " * Source: contracts/openapi.json (exported from the backend prototype by",
-    " * prototypes/backend/scripts/export_openapi.py). Regenerate with: npm run gen:api",
+    " * Source: packages/contracts/openapi.json (exported from the backend prototype by",
+    " * apps/backend/scripts/export_openapi.py). Regenerate with: npm run gen:api",
     " * PROTOTYPE /sandbox/v1 contract; not T04 and not the frozen baseline.",
     " */",
     "",

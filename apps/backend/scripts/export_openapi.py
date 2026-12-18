@@ -1,4 +1,4 @@
-"""Export deterministic OpenAPI to prototypes/backend/contracts/openapi.json (PROTOTYPE).
+"""Export deterministic OpenAPI to packages/contracts/openapi.json (PROTOTYPE; the single authoritative copy).
 
 Usage: uv run python scripts/export_openapi.py [--check]
 No database connection is made. Keys are sorted so regeneration is byte-stable.
@@ -11,10 +11,11 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]  # apps/backend
+REPO = ROOT.parents[1]  # monorepo root
 sys.path.insert(0, str(ROOT / "src"))
 
-OUT = ROOT / "contracts" / "openapi.json"
+OUT = REPO / "packages" / "contracts" / "openapi.json"
 
 
 def render() -> str:
@@ -40,7 +41,7 @@ def main() -> int:
     content = render()
     if "--check" in sys.argv:
         if not OUT.exists() or OUT.read_text(encoding="utf-8") != content:
-            print("stale: contracts/openapi.json")
+            print("stale: packages/contracts/openapi.json")
             return 1
         print("ok")
         return 0

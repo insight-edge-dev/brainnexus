@@ -14,7 +14,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
-DEFAULT_COMPOSE_ENV = "D:/BRAIN NEXUS/infra/compose/.env"
+# Monorepo layout: apps/backend/src/brain_nexus/config/settings.py -> repo root is parents[5].
+REPO_COMPOSE_ENV = Path(__file__).resolve().parents[5] / "infra" / "compose" / ".env"
+# Legacy location (main checkout). Used only when the repo-relative file is absent, e.g. in a
+# worktree: the compose .env is git-ignored, so it exists only where the stack was configured.
+LEGACY_COMPOSE_ENV = "D:/BRAIN NEXUS/infra/compose/.env"
+
+
+def default_compose_env() -> str:
+    return str(REPO_COMPOSE_ENV) if REPO_COMPOSE_ENV.is_file() else LEGACY_COMPOSE_ENV
+
+
+DEFAULT_COMPOSE_ENV = default_compose_env()
 
 # The only database this prototype may create, drop or migrate.
 TEST_DB_NAME = "bn_proto_test"

@@ -1,4 +1,4 @@
-"""Export canonical JSON Schemas to prototypes/backend/contracts/ (PROTOTYPE).
+"""Export canonical JSON Schemas to packages/schemas/ (PROTOTYPE).
 
 Usage: uv run python scripts/export_schemas.py [--check]
 """
@@ -7,12 +7,13 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]  # apps/backend
+REPO = ROOT.parents[1]  # monorepo root
 sys.path.insert(0, str(ROOT / "src"))
 
 from brain_nexus.core.contracts import EXPORTED_MODELS, SCHEMA_VERSION  # noqa: E402
 
-OUT = ROOT / "contracts"
+OUT = REPO / "packages" / "schemas"
 
 
 def render() -> dict[str, str]:

@@ -1,7 +1,7 @@
 /**
  * AUTO-GENERATED — do not edit by hand.
- * Source: contracts/openapi.json (exported from the backend prototype by
- * prototypes/backend/scripts/export_openapi.py). Regenerate with: npm run gen:api
+ * Source: packages/contracts/openapi.json (exported from the backend prototype by
+ * apps/backend/scripts/export_openapi.py). Regenerate with: npm run gen:api
  * PROTOTYPE /sandbox/v1 contract; not T04 and not the frozen baseline.
  */
 
