@@ -1,4 +1,4 @@
-# Current Status — updated 2026-12-18 (session 3)
+# Current Status — updated 2026-12-18 (session 8)
 
 > Resume from `docs/progress/SESSION_CHECKPOINT.md`.
 
@@ -8,7 +8,7 @@
 - **Local stack:** ACTIVE (dev only). On 2026-12-18 after SVM was re-enabled: PostgreSQL 16 + pgvector 0.8.7, Temporal (namespace `brain-nexus-dev`, UI :8233) and Garage are all healthy; `tools/infra/verify_dev_stack.py` gave **11/11 PASS**, including forced-RLS tenant isolation and an S3 round trip (`docs/h0/evidence/infra/04_verify_dev_stack.json`; AI-run, not gate evidence). The Docker disk is still on C: (B-19).
 - **Spec analysis:** current authority (208 files): 207 READ_FULL / 1 READ_PARTIAL (master spec; gaps documented in batch E1 §11 and F1) / 0 MACHINE_INDEXED. Batches A–F are in `docs/spec_analysis/`; F2 completed build tickets, capability acceptance, the 4 current machine-indexed files, C-01..C-24 matrix and the 155-ticket lane proposal. The 3 remaining MACHINE_INDEXED files are overlay history.
 - **Registry counts:** all verified (627 / 52 / 185 / 65 / 185 / 34 / 24 / 504 / 46).
-- **Application code:** none on `main`. **Sandbox prototypes** (ADR-0021; not baseline, not evidence): `proto/backend-foundation` @7142e13 (FastAPI, forced RLS, zero-spend gateway, publish gate, Temporal + LangGraph; pytest 169/169) and `proto/frontend-foundation` @86abc7d (Next.js operator console; Playwright 39/39). The coordinator re-ran both.
+- **Application code:** none on `main`. **Sandbox prototypes** (ADR-0021; not baseline, not evidence): `proto/backend-foundation` @7142e13 (FastAPI, forced RLS, zero-spend gateway, publish gate, Temporal + LangGraph; pytest 169/169) and `proto/frontend-foundation` @1dc89d6 (Next.js operator console with the premium UI redesign and Content Studio; offline Playwright 40/40, connected integration 10/10 + 1 env-gated skip; serving on :3100). The coordinator re-ran the earlier versions.
 - **Git:** branch `main`; the owner added remote `origin` (GitHub) and pushed `1f1e485` on 2026-12-17. Privacy is unconfirmed (B-02). The AI agent does not push. H0 commit 1 is `dc9c5fbca0a85e5a76397565101cdb02dcf5e825`; commit 2 holds the spec analysis and status updates (see `git log`). These are **not** the official baseline SHA.
 - **Decisions:** ADR-0001…0026 are PROVISIONAL-DEV (developer direction, not the formal L00/client acceptance). Classification: `docs/decisions/DECISION_CLASSIFICATION.md`.
 - **Production:** HOLD. Live/paid: OFF. Website scope: pending confirmation.

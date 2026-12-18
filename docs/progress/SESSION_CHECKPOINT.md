@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 7, AI agent) · checkpoint #9 (spec F2 complete)
+- **Updated:** 2026-12-18 (session 8, AI agent) · checkpoint #10 (frontend premium UI redesign for client demo)
 - **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** session 7 → specification F2 analysis complete (next: T22 watchdog prototype)
+- **Current task:** session 8 → sandbox frontend redesign done and serving on :3100 (next: T22 watchdog prototype)
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -86,6 +86,14 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - **Unresolved (carried):** U-01 O-series narrative arrays vs C-series strings; U-02 77 C-series CA44 `expected` rows omit the V4.7 sentence (use buildTickets `validation`); U-03 lane proposal pending L00; U-04 C-01..C-24 pending L00; U-05 no actual evidence/authority (574 rows, 53 leaves, 37 open UI criteria, 14 HOLD blockers); U-06 stale OPEN_BLOCKERS release label RC2; U-07 E1 ticket anomalies (V4C28 refs, V4C17 zero leaves, priority skew, test fan-out).
 - **Exact next task:** T22 watchdog prototype in `D:/BN-worktrees/proto-watchdog` (separate process on :8090, SQLite state); do not start until a new session/instruction. T00 remains the gate for real tasks.
 - **No remote push, paid API or production action in this session.**
+
+## Checkpoint #10 (2026-12-18, session 8: premium UI redesign of the sandbox frontend)
+- Developer request: client-demo-quality UI for the sandbox operator console. Prototype only (ADR-0021); **not** a task, not gate evidence.
+- `proto/frontend-foundation` @ `1dc89d6` (worktree `D:/BN-worktrees/proto-frontend`): design system, app shell (sidebar with Planned modules, topbar, compact safety strip with all six disclosures), redesigned Overview/Platforms/Approvals/Spend, new Content Studio, Workflows and System Health pages. No new dependencies. Backend unchanged.
+- Behaviour change: in Connected Sandbox Mode, Approve/Reject are enabled for PENDING non-signal items only when `/sandbox/v1/context` grants `sandbox_approver`, behind a confirmation dialog with an Idempotency-Key. The backend decides and issues synthetic receipts only. Signal items stay HOLD. Offline Demo Mode keeps all approvals disabled.
+- Verification (AI-run): tsc 0, eslint 0, next build 0; offline Playwright 40/40; connected integration 10 passed / 1 skipped (env-gated token test; token absence checked separately across 7 pages + static bundles); no browser console errors.
+- Runtime: backend :8000 untouched (same process). Frontend :3100 now serves the redesigned build (`.next-redesign`, PID at cutover 28844) with the **same** ephemeral dev token, carried over in memory from the old process (never written to disk). The old frontend process was stopped. `.next` was rebuilt as well, so `run_local_sandbox.sh` will also serve the redesign.
+- Side effect: test and demo runs created extra synthetic content requests and PENDING approvals in the sandbox (in-memory requests + `bn_proto_test` rows). They are synthetic and are cleared by re-running bootstrap/seed.
 
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
