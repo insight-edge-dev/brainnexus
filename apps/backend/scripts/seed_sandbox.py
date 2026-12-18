@@ -17,7 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sqlalchemy import create_engine, text  # noqa: E402
 
+from brain_nexus.agents.central_brain import seed_knowledge  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
+from brain_nexus.memory.brand_memory import embed  # noqa: E402
 
 TENANTS = [("tenant-synthetic-1", "Tenant 1 (synthetic)"), ("tenant-synthetic-2", "Tenant 2 (synthetic)")]
 BRANDS = [
@@ -67,6 +69,20 @@ def main() -> int:
                 " VALUES (:a, 'tenant-synthetic-1', :b, :p, :s, :h, 'sandbox-agent', :r, 'sandbox_review',"
                 " 'PENDING', 'SYNTHETIC', true, :c, NULL) ON CONFLICT (approval_id) DO NOTHING"),
                 {"a": aid, "b": brand, "p": prop, "s": subject_full, "h": sha, "r": risk, "c": now})
+        # Synthetic brand-knowledge pack for Central Brain V1 (brand A only; provenance marks it synthetic).
+        has_kind = c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name='memory_items'"
+                                  " AND column_name='kind'")).first()
+        if has_kind:
+            for kind, title, content, tags in seed_knowledge.ITEMS:
+                iid = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-sandbox-knowledge:brand-synthetic-a:{kind}:{title}")
+                c.execute(text(
+                    "INSERT INTO memory_items (item_id, tenant_id, brand_id, property_id, content, embedding, trust,"
+                    " kind, title, source_ref, version, status, tags, content_sha256, created_by)"
+                    " VALUES (:i, 'tenant-synthetic-1', 'brand-synthetic-a', NULL, :c, CAST(:e AS vector), 'trusted',"
+                    " :k, :t, :s, 1, 'active', :tags, encode(sha256(convert_to(:c, 'UTF8')), 'hex'), 'sandbox-seed')"
+                    " ON CONFLICT (item_id) DO NOTHING"),
+                    {"i": iid, "c": content, "e": embed(content), "k": kind, "t": title, "s": seed_knowledge.SOURCE_REF,
+                     "tags": list(tags)})
     eng.dispose()
     print("seeded synthetic sandbox data into", s.db.name)
     return 0

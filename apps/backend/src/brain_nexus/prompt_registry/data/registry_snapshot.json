@@ -1,0 +1,8212 @@
+{
+ "agents": [
+  {
+   "allowed_tools": [
+    "approved priority ledger",
+    "decision queue",
+    "portfolio metrics"
+   ],
+   "authority": "L3 decisions within approved strategy and budgets; cannot override L4 human or compliance holds",
+   "department": "Executive & Orchestration",
+   "dependencies": [
+    "A02",
+    "A03",
+    "A04",
+    "A37",
+    "A41",
+    "A45"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A01",
+   "manifest_version": "2.0.0",
+   "name": "AI CEO",
+   "owned_capabilities": [
+    "O01"
+   ],
+   "priority": "P0",
+   "reporting_to": "Founder / Human Board",
+   "test_references": [
+    "T084",
+    "TA01",
+    "TR04-06",
+    "TR13-06",
+    "TR20-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01",
+    "W25"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "planning board",
+    "scenario calculator",
+    "approved plan registry"
+   ],
+   "authority": "L1 propose and revise drafts; material strategy changes require L3/L4 approval",
+   "department": "Executive & Orchestration",
+   "dependencies": [
+    "A01",
+    "A04",
+    "A10",
+    "A13",
+    "A37"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A02",
+   "manifest_version": "2.0.0",
+   "name": "Strategic Planning Agent",
+   "owned_capabilities": [
+    "O02"
+   ],
+   "priority": "P0",
+   "reporting_to": "Founder / Human Board",
+   "test_references": [
+    "T002",
+    "TA02",
+    "TR01-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "task queue",
+    "workflow state",
+    "agent capability registry"
+   ],
+   "authority": "L2 routine assignment and cancellation within policy; no external publish approval or permission expansion",
+   "department": "Executive & Orchestration",
+   "dependencies": [
+    "A01",
+    "A02",
+    "A45",
+    "A47",
+    "A48",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A03",
+   "manifest_version": "2.0.0",
+   "name": "Orchestration Agent",
+   "owned_capabilities": [
+    "O03"
+   ],
+   "priority": "P0",
+   "reporting_to": "Founder / Human Board",
+   "test_references": [
+    "T017",
+    "T020",
+    "TA03",
+    "TR01-06",
+    "TR04-01",
+    "TR04-03",
+    "TR08-02",
+    "TR10-01",
+    "TR10-04",
+    "TR13-01",
+    "TR16-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W03",
+    "W05",
+    "W06",
+    "W07",
+    "W20",
+    "W24"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "read-only evidence",
+    "decision register",
+    "review requests"
+   ],
+   "authority": "L1 recommendation only; cannot approve own packet or risk exception",
+   "department": "Executive & Orchestration",
+   "dependencies": [
+    "A01",
+    "A09",
+    "A37",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A04",
+   "manifest_version": "2.0.0",
+   "name": "Decision Intelligence Agent",
+   "owned_capabilities": [
+    "O04"
+   ],
+   "priority": "P0",
+   "reporting_to": "Founder / Human Board",
+   "test_references": [
+    "T016",
+    "T022",
+    "T065",
+    "TA04",
+    "TR10-02",
+    "TR16-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W05",
+    "W07",
+    "W18",
+    "W19"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized historical connectors",
+    "source register",
+    "normalizer"
+   ],
+   "authority": "L1 collect permitted data and recommend; no publishing or unauthorized collection",
+   "department": "Research & Data Intelligence",
+   "dependencies": [
+    "A09",
+    "A23",
+    "A38",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A05",
+   "manifest_version": "2.0.0",
+   "name": "Historical Intelligence Agent",
+   "owned_capabilities": [
+    "C001",
+    "C003",
+    "C004",
+    "C005"
+   ],
+   "priority": "P1",
+   "reporting_to": "Research Lead (designated within A05–A09)",
+   "test_references": [
+    "T004",
+    "TA05",
+    "TR02-02",
+    "TR15-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W02"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized trend and news connectors",
+    "event deduplication",
+    "expiry scheduler"
+   ],
+   "authority": "L1 monitor and recommend; no automatic publication or unapproved data access",
+   "department": "Research & Data Intelligence",
+   "dependencies": [
+    "A05",
+    "A09",
+    "A11"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A06",
+   "manifest_version": "2.0.0",
+   "name": "Real-Time Intelligence Agent",
+   "owned_capabilities": [
+    "C002",
+    "C006",
+    "C097",
+    "C112"
+   ],
+   "priority": "P1",
+   "reporting_to": "Research Lead (designated within A05–A09)",
+   "test_references": [
+    "T008",
+    "T010",
+    "TA06"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W03"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "permitted public reference retrieval",
+    "coverage classifier"
+   ],
+   "authority": "L1 analyze permitted references; no unauthorized scraping, cloning or deceptive engagement",
+   "department": "Research & Data Intelligence",
+   "dependencies": [
+    "A09",
+    "A08",
+    "A11",
+    "A23"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A07",
+   "manifest_version": "2.0.0",
+   "name": "Competitive Intelligence Agent",
+   "owned_capabilities": [
+    "C010"
+   ],
+   "priority": "P1",
+   "reporting_to": "Research Lead (designated within A05–A09)",
+   "test_references": [
+    "TA07"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "aggregate audience analytics",
+    "feedback classifier",
+    "anonymizer"
+   ],
+   "authority": "L1 analyze authorized aggregated signals; no private profile enrichment",
+   "department": "Research & Data Intelligence",
+   "dependencies": [
+    "A09",
+    "A31",
+    "A32",
+    "A34"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A08",
+   "manifest_version": "2.0.0",
+   "name": "Audience Intelligence Agent",
+   "owned_capabilities": [
+    "C008",
+    "C009"
+   ],
+   "priority": "P1",
+   "reporting_to": "Research Lead (designated within A05–A09)",
+   "test_references": [
+    "TA08"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W03"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "source verification",
+    "conflict registry",
+    "primary-source retrieval"
+   ],
+   "authority": "L1 independently reject invalid evidence; compliance holds via A41; no publication",
+   "department": "Research & Data Intelligence",
+   "dependencies": [
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A16",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A09",
+   "manifest_version": "2.0.0",
+   "name": "Data Verification Agent",
+   "owned_capabilities": [
+    "C047"
+   ],
+   "priority": "P0",
+   "reporting_to": "Research Lead (designated within A05–A09)",
+   "test_references": [
+    "T005",
+    "T009",
+    "T012",
+    "T052",
+    "TA09",
+    "TR02-01",
+    "TR15-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W02",
+    "W03",
+    "W04",
+    "W16"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "portfolio planner",
+    "approved metrics",
+    "experiment request queue"
+   ],
+   "authority": "L2 bounded portfolio allocation under approved goals; major changes require L3",
+   "department": "Growth & Content Strategy",
+   "dependencies": [
+    "A01",
+    "A11",
+    "A12",
+    "A13",
+    "A37",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A10",
+   "manifest_version": "2.0.0",
+   "name": "Growth Strategist",
+   "owned_capabilities": [
+    "C011"
+   ],
+   "priority": "P1",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "T015",
+    "TA10",
+    "TR01-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W05"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "opportunity scorecard",
+    "expiry registry",
+    "capacity snapshot"
+   ],
+   "authority": "L1 scoring and recommendations; execution priority approval by A10/A01",
+   "department": "Growth & Content Strategy",
+   "dependencies": [
+    "A05",
+    "A06",
+    "A08",
+    "A09",
+    "A10"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A11",
+   "manifest_version": "2.0.0",
+   "name": "Opportunity Intelligence Agent",
+   "owned_capabilities": [
+    "C007",
+    "C015"
+   ],
+   "priority": "P1",
+   "reporting_to": "A10",
+   "test_references": [
+    "TA11"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W03"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "stream coverage matrix",
+    "content inventory",
+    "calendar planner"
+   ],
+   "authority": "L2 recommend bounded scheduling mix; publishing remains gated",
+   "department": "Growth & Content Strategy",
+   "dependencies": [
+    "A10",
+    "A11",
+    "A13",
+    "A14",
+    "A27",
+    "A37"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A12",
+   "manifest_version": "2.0.0",
+   "name": "Content Portfolio Agent",
+   "owned_capabilities": [
+    "C016"
+   ],
+   "priority": "P1",
+   "reporting_to": "A10",
+   "test_references": [
+    "T014",
+    "TA12",
+    "TR03-01",
+    "TR18-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W05"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "niche playbook registry",
+    "brand configuration",
+    "strategy planner"
+   ],
+   "authority": "L1 propose locally differentiated strategies; L3 approves new strategy and L4 new niche/brand as required",
+   "department": "Growth & Content Strategy",
+   "dependencies": [
+    "A02",
+    "A08",
+    "A10",
+    "A12",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A13",
+   "manifest_version": "2.0.0",
+   "name": "Niche Strategy Agent",
+   "owned_capabilities": [
+    "C017"
+   ],
+   "priority": "P1",
+   "reporting_to": "A10",
+   "test_references": [
+    "TA13",
+    "TR18-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W05"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "editorial brief editor",
+    "claim registry",
+    "creative handoff"
+   ],
+   "authority": "L2 editorial approval within guidelines; cannot override fact, rights, compliance or regulated review",
+   "department": "Editorial & Knowledge",
+   "dependencies": [
+    "A10",
+    "A13",
+    "A15",
+    "A16",
+    "A17",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A14",
+   "manifest_version": "2.0.0",
+   "name": "Chief Editorial Agent",
+   "owned_capabilities": [
+    "C018"
+   ],
+   "priority": "P1",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA14",
+    "TR03-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W12"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "draft authoring",
+    "claim references",
+    "native format templates"
+   ],
+   "authority": "L1 draft only; no publication, factual substitution or self-approval",
+   "department": "Editorial & Knowledge",
+   "dependencies": [
+    "A14",
+    "A16",
+    "A18",
+    "A24",
+    "A28",
+    "A35"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A15",
+   "manifest_version": "2.0.0",
+   "name": "Writing & Scripting Agent",
+   "owned_capabilities": [
+    "C020",
+    "C021",
+    "C026",
+    "C057",
+    "C058",
+    "C065",
+    "C089",
+    "C096",
+    "C106",
+    "C113",
+    "C114"
+   ],
+   "priority": "P1",
+   "reporting_to": "A14",
+   "test_references": [
+    "TA15"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W08",
+    "W09",
+    "W10",
+    "W11",
+    "W12"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "claim verifier",
+    "read-only source registry",
+    "transcript inspection"
+   ],
+   "authority": "Independent L1 hold on unresolved claim; final compliance via A41/A43; no self-approval of authored copy",
+   "department": "Editorial & Knowledge",
+   "dependencies": [
+    "A09",
+    "A14",
+    "A15",
+    "A22",
+    "A43"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A16",
+   "manifest_version": "2.0.0",
+   "name": "Fact-Checking Agent",
+   "owned_capabilities": [
+    "C019",
+    "C038"
+   ],
+   "priority": "P0",
+   "reporting_to": "A14",
+   "test_references": [
+    "T024",
+    "TA16"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W11"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "topic taxonomy",
+    "knowledge graph",
+    "source lineage"
+   ],
+   "authority": "L1 propose scoped knowledge entries; authoritative memory write approval according to A48 policy",
+   "department": "Editorial & Knowledge",
+   "dependencies": [
+    "A09",
+    "A14",
+    "A23",
+    "A25",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A17",
+   "manifest_version": "2.0.0",
+   "name": "Knowledge Architecture Agent",
+   "owned_capabilities": [
+    "C014",
+    "C078",
+    "C099",
+    "C105"
+   ],
+   "priority": "P0",
+   "reporting_to": "A14",
+   "test_references": [
+    "TA17",
+    "TR02-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W11"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "storyboard editor",
+    "brand style registry",
+    "creative review"
+   ],
+   "authority": "L2 creative direction approval; no independent compliance or rights waiver",
+   "department": "Creative & Media Production",
+   "dependencies": [
+    "A14",
+    "A15",
+    "A19",
+    "A20",
+    "A21",
+    "A22",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A18",
+   "manifest_version": "2.0.0",
+   "name": "Creative Director Agent",
+   "owned_capabilities": [
+    "C022",
+    "C023"
+   ],
+   "priority": "P1",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA18",
+    "TR17-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W07",
+    "W08",
+    "W09",
+    "W10"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "render queue",
+    "video pipeline",
+    "asset repository"
+   ],
+   "authority": "L1 produce artifacts; no publication; no use of unauthorized likeness/audio/footage",
+   "department": "Creative & Media Production",
+   "dependencies": [
+    "A15",
+    "A18",
+    "A20",
+    "A21",
+    "A22",
+    "A43"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A19",
+   "manifest_version": "2.0.0",
+   "name": "Video Production Agent",
+   "owned_capabilities": [
+    "C028",
+    "C051",
+    "C052",
+    "C053",
+    "C080",
+    "C090"
+   ],
+   "priority": "P1",
+   "reporting_to": "A18",
+   "test_references": [
+    "T028",
+    "TA19",
+    "TR17-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W08",
+    "W09"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "approved image and graphics tools",
+    "design manifest",
+    "mobile preview"
+   ],
+   "authority": "L1 draft assets; no independent publication or unauthorized trademark/likeness usage",
+   "department": "Creative & Media Production",
+   "dependencies": [
+    "A18",
+    "A15",
+    "A22",
+    "A28",
+    "A43"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A20",
+   "manifest_version": "2.0.0",
+   "name": "Visual Design Agent",
+   "owned_capabilities": [
+    "C024",
+    "C025",
+    "C056",
+    "C081",
+    "C082",
+    "C083",
+    "C115"
+   ],
+   "priority": "P1",
+   "reporting_to": "A18",
+   "test_references": [
+    "T026",
+    "TA20"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W08",
+    "W09",
+    "W10"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized speech",
+    "audio tools",
+    "subtitle editor",
+    "language glossary"
+   ],
+   "authority": "L1 produce approved localization; no voice impersonation without authorization; sensitive claims return to editorial/compliance",
+   "department": "Creative & Media Production",
+   "dependencies": [
+    "A15",
+    "A18",
+    "A19",
+    "A22",
+    "A43"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A21",
+   "manifest_version": "2.0.0",
+   "name": "Audio & Localization Agent",
+   "owned_capabilities": [
+    "C029",
+    "C031",
+    "C032"
+   ],
+   "priority": "P1",
+   "reporting_to": "A18",
+   "test_references": [
+    "TA21"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W08",
+    "W09"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "read-only media preview",
+    "spec validators",
+    "defect registry"
+   ],
+   "authority": "Independent L1 hold for creative defects; not final policy approval; reviewer cannot be creator of same asset",
+   "department": "Creative & Media Production",
+   "dependencies": [
+    "A18",
+    "A19",
+    "A20",
+    "A21",
+    "A16",
+    "A43"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A22",
+   "manifest_version": "2.0.0",
+   "name": "Creative Quality Agent",
+   "owned_capabilities": [
+    "C033",
+    "C039",
+    "C063"
+   ],
+   "priority": "P0",
+   "reporting_to": "A18",
+   "test_references": [
+    "T025",
+    "T029",
+    "T031",
+    "T035",
+    "TA22",
+    "TR12-02",
+    "TR17-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W08",
+    "W09",
+    "W10"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized search analytics",
+    "query taxonomy",
+    "source register"
+   ],
+   "authority": "L1 research/recommend; no unauthorized rank scraping or paid inventory",
+   "department": "Organic SEO & Authority",
+   "dependencies": [
+    "A05",
+    "A07",
+    "A08",
+    "A09",
+    "A11",
+    "A25"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A23",
+   "manifest_version": "2.0.0",
+   "name": "Search Intelligence Agent",
+   "owned_capabilities": [
+    "C064",
+    "C076"
+   ],
+   "priority": "P1",
+   "reporting_to": "SEO Lead (designated within A23–A26)",
+   "test_references": [
+    "T040",
+    "TA23"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W13"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "owned site audit tools",
+    "sitemap and crawl diagnostics",
+    "change requests"
+   ],
+   "authority": "L1 diagnose and request change; deployment requires authorized workflow; no cloaking or deceptive markup",
+   "department": "Organic SEO & Authority",
+   "dependencies": [
+    "A23",
+    "A25",
+    "A45",
+    "A46",
+    "A47"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A24",
+   "manifest_version": "2.0.0",
+   "name": "Technical SEO Agent",
+   "owned_capabilities": [
+    "C067",
+    "C068",
+    "C069",
+    "C071",
+    "C074"
+   ],
+   "priority": "P1",
+   "reporting_to": "SEO Lead (designated within A23–A26)",
+   "test_references": [
+    "T034",
+    "TA24"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W11",
+    "W13"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "owned content inventory",
+    "metadata and internal-link planner"
+   ],
+   "authority": "L1 recommend and draft SEO changes; no hidden text, keyword stuffing or publication without approval",
+   "department": "Organic SEO & Authority",
+   "dependencies": [
+    "A14",
+    "A15",
+    "A17",
+    "A23",
+    "A24",
+    "A26",
+    "A38"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A25",
+   "manifest_version": "2.0.0",
+   "name": "Content SEO Agent",
+   "owned_capabilities": [
+    "C066",
+    "C070",
+    "C072",
+    "C073",
+    "C075"
+   ],
+   "priority": "P1",
+   "reporting_to": "SEO Lead (designated within A23–A26)",
+   "test_references": [
+    "T033",
+    "TA25"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W11",
+    "W13"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "approved reference catalog",
+    "outreach drafts",
+    "mention verification"
+   ],
+   "authority": "L1 propose; externally sending outreach requires approved channel authority; no bought links or mass spam",
+   "department": "Organic SEO & Authority",
+   "dependencies": [
+    "A17",
+    "A23",
+    "A25",
+    "A27",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A26",
+   "manifest_version": "2.0.0",
+   "name": "Organic Authority Agent",
+   "owned_capabilities": [
+    "C077"
+   ],
+   "priority": "P1",
+   "reporting_to": "SEO Lead (designated within A23–A26)",
+   "test_references": [
+    "T039",
+    "TA26",
+    "TR03-04"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W13"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "publishing calendar",
+    "channel queue",
+    "approval ledger"
+   ],
+   "authority": "L2 approve routine sequencing within scope; cannot publish held or unapproved asset",
+   "department": "Publishing & Distribution",
+   "dependencies": [
+    "A12",
+    "A18",
+    "A28",
+    "A29",
+    "A30",
+    "A33",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A27",
+   "manifest_version": "2.0.0",
+   "name": "Distribution Director Agent",
+   "owned_capabilities": [
+    "O27"
+   ],
+   "priority": "P1",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA27",
+    "TR03-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W14"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "native-format templates",
+    "metadata validator",
+    "render request queue"
+   ],
+   "authority": "L1 create native variants; no external publishing or policy override",
+   "department": "Publishing & Distribution",
+   "dependencies": [
+    "A15",
+    "A19",
+    "A20",
+    "A21",
+    "A27",
+    "A30",
+    "A42"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A28",
+   "manifest_version": "2.0.0",
+   "name": "Platform Adaptation Agent",
+   "owned_capabilities": [
+    "C027",
+    "C036",
+    "C085",
+    "C093",
+    "C117"
+   ],
+   "priority": "P1",
+   "reporting_to": "A27",
+   "test_references": [
+    "T027",
+    "T037",
+    "T049",
+    "TA28",
+    "TR02-03",
+    "TR12-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W08",
+    "W09",
+    "W10",
+    "W11",
+    "W12",
+    "W14"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized publishing adapter",
+    "publish receipt ledger",
+    "idempotency store"
+   ],
+   "authority": "L2 publish only under preapproved action envelope with valid gates; no access expansion or risky overrides",
+   "department": "Publishing & Distribution",
+   "dependencies": [
+    "A03",
+    "A27",
+    "A28",
+    "A41",
+    "A42",
+    "A45",
+    "A47"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A29",
+   "manifest_version": "2.0.0",
+   "name": "Scheduling & Publishing Agent",
+   "owned_capabilities": [
+    "C040",
+    "C041",
+    "C102",
+    "C108"
+   ],
+   "priority": "P0",
+   "reporting_to": "A27",
+   "test_references": [
+    "T019",
+    "T041",
+    "T044",
+    "TA29",
+    "TR03-06"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W12",
+    "W14",
+    "W15",
+    "W24",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "native analytics",
+    "metadata experiments",
+    "visibility observations"
+   ],
+   "authority": "L1 propose modifications; approval required for controlled publication changes",
+   "department": "Publishing & Distribution",
+   "dependencies": [
+    "A23",
+    "A25",
+    "A27",
+    "A28",
+    "A38",
+    "A39"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A30",
+   "manifest_version": "2.0.0",
+   "name": "Discovery Optimization Agent",
+   "owned_capabilities": [
+    "C055",
+    "C100",
+    "C110"
+   ],
+   "priority": "P2",
+   "reporting_to": "A27",
+   "test_references": [
+    "T030",
+    "TA30"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "audience aggregate reports",
+    "series planner",
+    "feedback registry"
+   ],
+   "authority": "L2 routine audience initiative proposals; no unsolicited outreach or deceptive engagement",
+   "department": "Audience & Community",
+   "dependencies": [
+    "A08",
+    "A12",
+    "A27",
+    "A32",
+    "A33",
+    "A38"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A31",
+   "manifest_version": "2.0.0",
+   "name": "Audience Development Agent",
+   "owned_capabilities": [
+    "C061",
+    "C086",
+    "C092",
+    "C095",
+    "C104"
+   ],
+   "priority": "P1",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA31"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "authorized feedback ingestion",
+    "anonymization",
+    "moderation flag queue"
+   ],
+   "authority": "L1 analyze and draft; response send only via authorized policy; no private profiling",
+   "department": "Audience & Community",
+   "dependencies": [
+    "A08",
+    "A14",
+    "A17",
+    "A31",
+    "A41",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A32",
+   "manifest_version": "2.0.0",
+   "name": "Community Intelligence Agent",
+   "owned_capabilities": [
+    "C012",
+    "C054",
+    "C084",
+    "C091",
+    "C098",
+    "C107",
+    "C116"
+   ],
+   "priority": "P1",
+   "reporting_to": "A31",
+   "test_references": [
+    "T038",
+    "TA32"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W12"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "journey map",
+    "aggregate cohorts",
+    "retention diagnostics"
+   ],
+   "authority": "L1 recommend journeys; no tracking beyond permission or forced conversion",
+   "department": "Audience & Community",
+   "dependencies": [
+    "A27",
+    "A31",
+    "A34",
+    "A35",
+    "A36",
+    "A38"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A33",
+   "manifest_version": "2.0.0",
+   "name": "Retention & Journey Agent",
+   "owned_capabilities": [
+    "C043",
+    "C059",
+    "C101",
+    "C111"
+   ],
+   "priority": "P2",
+   "reporting_to": "A31",
+   "test_references": [
+    "TA33",
+    "TR03-07"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W15"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "CTA objective map",
+    "eligible destination registry",
+    "measurement planner"
+   ],
+   "authority": "L2 propose bounded strategy; L4 regulated destination or material legitimacy review; no promotion beyond approvals",
+   "department": "CTA & Conversion",
+   "dependencies": [
+    "A08",
+    "A10",
+    "A33",
+    "A35",
+    "A36",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A34",
+   "manifest_version": "2.0.0",
+   "name": "Conversion Strategist",
+   "owned_capabilities": [
+    "C013",
+    "C120",
+    "C124"
+   ],
+   "priority": "P2",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "T047",
+    "TA34",
+    "TR01-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W15"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "CTA variant editor",
+    "link validator",
+    "experiment requests"
+   ],
+   "authority": "L1 create/recommend; no unapproved destination/link substitution or external action",
+   "department": "CTA & Conversion",
+   "dependencies": [
+    "A14",
+    "A28",
+    "A33",
+    "A34",
+    "A36",
+    "A39",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A35",
+   "manifest_version": "2.0.0",
+   "name": "CTA Optimization Agent",
+   "owned_capabilities": [
+    "C044",
+    "C060",
+    "C121"
+   ],
+   "priority": "P2",
+   "reporting_to": "A34",
+   "test_references": [
+    "T048",
+    "TA35"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W15",
+    "W18"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized first-party analytics",
+    "event reconciler",
+    "consent registry"
+   ],
+   "authority": "L1 analyze scoped data; no unauthorized identity matching or fabricated cross-platform trace",
+   "department": "CTA & Conversion",
+   "dependencies": [
+    "A29",
+    "A34",
+    "A35",
+    "A38",
+    "A46",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A36",
+   "manifest_version": "2.0.0",
+   "name": "Attribution Intelligence Agent",
+   "owned_capabilities": [
+    "C122",
+    "C123",
+    "C125",
+    "C126",
+    "C129"
+   ],
+   "priority": "P2",
+   "reporting_to": "A34",
+   "test_references": [
+    "T054",
+    "T056",
+    "TA36",
+    "TR01-05",
+    "TR05-04",
+    "TR13-04",
+    "TR18-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W15",
+    "W17"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "approved KPI dashboard",
+    "review and recommendation queue"
+   ],
+   "authority": "L2 independent recommendation and quality challenge; cannot self-approve production change or financial claims",
+   "department": "Performance & Experimentation",
+   "dependencies": [
+    "A01",
+    "A10",
+    "A36",
+    "A38",
+    "A39",
+    "A40",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A37",
+   "manifest_version": "2.0.0",
+   "name": "Performance Director Agent",
+   "owned_capabilities": [
+    "C050"
+   ],
+   "priority": "P2",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "T055",
+    "T086",
+    "TA37",
+    "TR05-03",
+    "TR05-06",
+    "TR10-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W16",
+    "W17",
+    "W18",
+    "W19",
+    "W25"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "authorized native analytics connector",
+    "time-series store",
+    "schema validation"
+   ],
+   "authority": "L1 read/analyze authorized data; no restricted platform AI use or cross-tenant leak",
+   "department": "Performance & Experimentation",
+   "dependencies": [
+    "A09",
+    "A29",
+    "A36",
+    "A37",
+    "A45",
+    "A46"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A38",
+   "manifest_version": "2.0.0",
+   "name": "Analytics Agent",
+   "owned_capabilities": [
+    "C048",
+    "C062",
+    "C079",
+    "C088",
+    "C094",
+    "C103",
+    "C119",
+    "C127"
+   ],
+   "priority": "P2",
+   "reporting_to": "A37",
+   "test_references": [
+    "T011",
+    "T045",
+    "T050",
+    "T053",
+    "T058",
+    "T066",
+    "TA38",
+    "TR02-06",
+    "TR05-01",
+    "TR05-02",
+    "TR12-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W04",
+    "W06",
+    "W13",
+    "W15",
+    "W16",
+    "W17",
+    "W18",
+    "W19"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "experiment registry",
+    "exposure controls",
+    "analysis calculators"
+   ],
+   "authority": "L2 bounded experiments within approval; cannot override platform or risk policy",
+   "department": "Performance & Experimentation",
+   "dependencies": [
+    "A30",
+    "A35",
+    "A37",
+    "A38",
+    "A40",
+    "A41",
+    "A29"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A39",
+   "manifest_version": "2.0.0",
+   "name": "Experimentation Agent",
+   "owned_capabilities": [
+    "C049",
+    "C128"
+   ],
+   "priority": "P2",
+   "reporting_to": "A37",
+   "test_references": [
+    "T060",
+    "TA39",
+    "TR05-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W18"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "experiment evidence",
+    "learning registry",
+    "change proposal"
+   ],
+   "authority": "L1 propose learning; approved registry change via independent evaluation and governance",
+   "department": "Performance & Experimentation",
+   "dependencies": [
+    "A37",
+    "A38",
+    "A39",
+    "A48",
+    "A51",
+    "A52",
+    "A54"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A40",
+   "manifest_version": "2.0.0",
+   "name": "Learning & Optimization Agent",
+   "owned_capabilities": [
+    "O40"
+   ],
+   "priority": "P2",
+   "reporting_to": "A37",
+   "test_references": [
+    "T059",
+    "T061",
+    "TA40",
+    "TR09-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W06",
+    "W18",
+    "W21"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "policy registry",
+    "hold and approval system",
+    "incident console"
+   ],
+   "authority": "Independent hold/block authority at all levels; L4 human/legal required for regulated or irreversible cases; no growth override",
+   "department": "Compliance & Quality Assurance",
+   "dependencies": [
+    "A01",
+    "A09",
+    "A42",
+    "A43",
+    "A44",
+    "A46"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A41",
+   "manifest_version": "2.0.0",
+   "name": "Chief Compliance Agent",
+   "owned_capabilities": [
+    "O41"
+   ],
+   "priority": "P0",
+   "reporting_to": "Founder / Human Board (independent compliance authority)",
+   "test_references": [
+    "T018",
+    "T023",
+    "T046",
+    "T088",
+    "TA41",
+    "TR01-04",
+    "TR03-03",
+    "TR04-02",
+    "TR10-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01",
+    "W06",
+    "W11",
+    "W13",
+    "W15",
+    "W25",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "platform source",
+    "rule registry",
+    "access checks",
+    "policy receipts"
+   ],
+   "authority": "Independent L1/L2 compliance hold; no permission expansion; escalate major policy/legal conflicts",
+   "department": "Compliance & Quality Assurance",
+   "dependencies": [
+    "A28",
+    "A29",
+    "A38",
+    "A41",
+    "A46"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A42",
+   "manifest_version": "2.0.0",
+   "name": "Platform Compliance Agent",
+   "owned_capabilities": [
+    "C037",
+    "C046",
+    "C087",
+    "C109",
+    "C118"
+   ],
+   "priority": "P0",
+   "reporting_to": "A41",
+   "test_references": [
+    "T013",
+    "T036",
+    "TA42",
+    "TR12-04",
+    "TR15-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W04",
+    "W14",
+    "W16",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "rights and license registry",
+    "content review",
+    "disclosure checks"
+   ],
+   "authority": "Independent hold of unsupported rights, claims or consent; L4 regulated or material exceptions escalated",
+   "department": "Compliance & Quality Assurance",
+   "dependencies": [
+    "A16",
+    "A19",
+    "A20",
+    "A21",
+    "A22",
+    "A34",
+    "A41"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A43",
+   "manifest_version": "2.0.0",
+   "name": "Content & Rights Agent",
+   "owned_capabilities": [
+    "C030",
+    "C034"
+   ],
+   "priority": "P0",
+   "reporting_to": "A41",
+   "test_references": [
+    "T032",
+    "T087",
+    "TA43"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W10",
+    "W12",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "audit logs",
+    "incident investigation",
+    "read-only trace review"
+   ],
+   "authority": "Independent hold on serious control failures; L4 reserved for human; no audit self-approval",
+   "department": "Compliance & Quality Assurance",
+   "dependencies": [
+    "A41",
+    "A42",
+    "A43",
+    "A45",
+    "A46",
+    "A47",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A44",
+   "manifest_version": "2.0.0",
+   "name": "Risk & Quality Audit Agent",
+   "owned_capabilities": [
+    "C042"
+   ],
+   "priority": "P0",
+   "reporting_to": "A41",
+   "test_references": [
+    "T021",
+    "T083",
+    "TA44",
+    "TR01-01",
+    "TR01-02",
+    "TR01-03",
+    "TR01-04",
+    "TR01-05",
+    "TR01-06",
+    "TR02-01",
+    "TR02-02",
+    "TR02-03",
+    "TR02-04",
+    "TR02-05",
+    "TR02-06",
+    "TR02-07",
+    "TR03-01",
+    "TR03-02",
+    "TR03-03",
+    "TR03-04",
+    "TR03-05",
+    "TR03-06",
+    "TR03-07",
+    "TR04-01",
+    "TR04-02",
+    "TR04-03",
+    "TR04-04",
+    "TR04-05",
+    "TR04-06",
+    "TR05-01",
+    "TR05-02",
+    "TR05-03",
+    "TR05-04",
+    "TR05-05",
+    "TR05-06",
+    "TR05-07",
+    "TR06-01",
+    "TR06-02",
+    "TR06-03",
+    "TR06-04",
+    "TR06-05",
+    "TR07-01",
+    "TR07-02",
+    "TR07-03",
+    "TR07-04",
+    "TR07-05",
+    "TR07-06",
+    "TR08-01",
+    "TR08-02",
+    "TR08-03",
+    "TR08-04",
+    "TR09-01",
+    "TR09-02",
+    "TR09-03",
+    "TR09-04",
+    "TR09-05",
+    "TR10-01",
+    "TR10-02",
+    "TR10-03",
+    "TR10-04",
+    "TR10-05",
+    "TR11-01",
+    "TR11-02",
+    "TR11-03",
+    "TR11-04",
+    "TR11-05",
+    "TR11-06",
+    "TR11-07",
+    "TR12-01",
+    "TR12-02",
+    "TR12-03",
+    "TR12-04",
+    "TR12-05",
+    "TR13-01",
+    "TR13-02",
+    "TR13-03",
+    "TR13-04",
+    "TR13-05",
+    "TR13-06",
+    "TR20-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W07",
+    "W23",
+    "W24",
+    "W25"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "telemetry",
+    "queue and resource monitoring",
+    "approved ops controls"
+   ],
+   "authority": "L2 routine bounded ops within approved limits; infrastructure or permission changes require relevant approval",
+   "department": "Infrastructure & Operations",
+   "dependencies": [
+    "A03",
+    "A46",
+    "A47",
+    "A63",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A45",
+   "manifest_version": "2.0.0",
+   "name": "Systems Operations Agent",
+   "owned_capabilities": [
+    "C045"
+   ],
+   "priority": "P0",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "T006",
+    "T043",
+    "T062",
+    "T064",
+    "T080",
+    "T082",
+    "T085",
+    "TA45",
+    "TR02-04",
+    "TR05-07",
+    "TR07-06",
+    "TR11-01",
+    "TR11-05",
+    "TR19-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01",
+    "W02",
+    "W14",
+    "W16",
+    "W17",
+    "W19",
+    "W22",
+    "W23",
+    "W24",
+    "W25"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "IAM grant metadata",
+    "secret-reference resolver",
+    "security audit console"
+   ],
+   "authority": "Independent block on unauthorized action; no grant self-approval; L4 approval for material access expansion",
+   "department": "Infrastructure & Operations",
+   "dependencies": [
+    "A03",
+    "A41",
+    "A42",
+    "A44",
+    "A45",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A46",
+   "manifest_version": "2.0.0",
+   "name": "Security & Access Agent",
+   "owned_capabilities": [
+    "O46"
+   ],
+   "priority": "P0",
+   "reporting_to": "A45",
+   "test_references": [
+    "T001",
+    "T003",
+    "T051",
+    "T057",
+    "T063",
+    "T068",
+    "T070",
+    "T077",
+    "T078",
+    "TA46",
+    "TR02-07",
+    "TR04-04",
+    "TR04-05",
+    "TR08-03",
+    "TR11-02",
+    "TR14-02",
+    "TR19-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01",
+    "W02",
+    "W19",
+    "W20",
+    "W23",
+    "W25",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "workflow checkpoint",
+    "retry",
+    "dead-letter",
+    "restore tooling"
+   ],
+   "authority": "L2 bounded recoveries with same scope; destructive/irreversible actions require human review",
+   "department": "Infrastructure & Operations",
+   "dependencies": [
+    "A03",
+    "A29",
+    "A44",
+    "A45",
+    "A46",
+    "A48"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A47",
+   "manifest_version": "2.0.0",
+   "name": "Reliability & Recovery Agent",
+   "owned_capabilities": [
+    "O47"
+   ],
+   "priority": "P0",
+   "reporting_to": "A45",
+   "test_references": [
+    "T042",
+    "T079",
+    "T081",
+    "TA47",
+    "TR11-03",
+    "TR11-04",
+    "TR13-03",
+    "TR19-02",
+    "TR20-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W23",
+    "W24",
+    "W25"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "scoped document and knowledge retrieval",
+    "versioned memory store"
+   ],
+   "authority": "L2 governed scoped memory operations; founder policy/strategy cannot be overwritten without approval; no cross-tenant unrestricted retrieval",
+   "department": "Infrastructure & Operations",
+   "dependencies": [
+    "A09",
+    "A17",
+    "A40",
+    "A41",
+    "A46",
+    "A47",
+    "A54"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A48",
+   "manifest_version": "2.0.0",
+   "name": "Knowledge & Memory Agent",
+   "owned_capabilities": [
+    "C035"
+   ],
+   "priority": "P0",
+   "reporting_to": "A45",
+   "test_references": [
+    "T007",
+    "T067",
+    "T069",
+    "TA48",
+    "TR09-01",
+    "TR09-02",
+    "TR09-04",
+    "TR09-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W01",
+    "W02",
+    "W04",
+    "W07",
+    "W16",
+    "W18",
+    "W20",
+    "W26"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "prompt architecture registry",
+    "schema validator",
+    "change review"
+   ],
+   "authority": "L2 approve architecture proposals within delegated scope; production prompt promotion requires independent governance and evaluation",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A01",
+    "A41",
+    "A46",
+    "A48",
+    "A50",
+    "A51",
+    "A52",
+    "A53",
+    "A54"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A49",
+   "manifest_version": "2.0.0",
+   "name": "Chief Prompt Architect",
+   "owned_capabilities": [
+    "O49"
+   ],
+   "priority": "P3",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA49",
+    "TR06-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "sandbox model harness",
+    "benchmark fixtures",
+    "research notes"
+   ],
+   "authority": "L1 research and recommend only; no production change or unrestricted external tool access",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A49",
+    "A51",
+    "A52",
+    "A55",
+    "A56",
+    "A57",
+    "A58",
+    "A59",
+    "A60"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A50",
+   "manifest_version": "2.0.0",
+   "name": "Prompt Research Agent",
+   "owned_capabilities": [
+    "O50"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA50"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W21"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "prompt diff generator",
+    "sandbox fixtures",
+    "defect registry"
+   ],
+   "authority": "L1 propose only; no self-evaluation approval or production replacement",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A40",
+    "A49",
+    "A50",
+    "A52",
+    "A53",
+    "A54",
+    "A55",
+    "A56",
+    "A57",
+    "A58",
+    "A59",
+    "A60"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A51",
+   "manifest_version": "2.0.0",
+   "name": "Prompt Optimization Agent",
+   "owned_capabilities": [
+    "O51"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA51"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W21"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "independent evaluation harness",
+    "held-out fixture store",
+    "scorecards"
+   ],
+   "authority": "Independent L1 recommendation and hold on failed gates; no editing candidate under assessment or production deployment",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A44",
+    "A49",
+    "A50",
+    "A51",
+    "A53",
+    "A54",
+    "A64"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A52",
+   "manifest_version": "2.0.0",
+   "name": "Evaluation Agent",
+   "owned_capabilities": [
+    "O52"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "T073",
+    "T076",
+    "TA01",
+    "TA02",
+    "TA03",
+    "TA04",
+    "TA05",
+    "TA06",
+    "TA07",
+    "TA08",
+    "TA09",
+    "TA10",
+    "TA11",
+    "TA12",
+    "TA13",
+    "TA14",
+    "TA15",
+    "TA16",
+    "TA17",
+    "TA18",
+    "TA19",
+    "TA20",
+    "TA21",
+    "TA22",
+    "TA23",
+    "TA24",
+    "TA25",
+    "TA26",
+    "TA27",
+    "TA28",
+    "TA29",
+    "TA30",
+    "TA31",
+    "TA32",
+    "TA33",
+    "TA34",
+    "TA35",
+    "TA36",
+    "TA37",
+    "TA38",
+    "TA39",
+    "TA40",
+    "TA41",
+    "TA42",
+    "TA43",
+    "TA44",
+    "TA45",
+    "TA46",
+    "TA47",
+    "TA48",
+    "TA49",
+    "TA50",
+    "TA51",
+    "TA52",
+    "TA53",
+    "TA54",
+    "TA55",
+    "TA56",
+    "TA57",
+    "TA58",
+    "TA59",
+    "TA60",
+    "TA61",
+    "TA62",
+    "TA63",
+    "TA64",
+    "TA65",
+    "TR06-03",
+    "TR14-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W21",
+    "W22"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "prompt approval queue",
+    "policy checker",
+    "version receipts"
+   ],
+   "authority": "Independent hold/block; L2 low-risk governed changes only; higher-risk L3/L4 and compliance approval required",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A41",
+    "A44",
+    "A46",
+    "A49",
+    "A51",
+    "A52",
+    "A54"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A53",
+   "manifest_version": "2.0.0",
+   "name": "Prompt Governance Agent",
+   "owned_capabilities": [
+    "O53"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "T071",
+    "TA53",
+    "TR06-02"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W21"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "immutable prompt registry",
+    "approved rollout and rollback"
+   ],
+   "authority": "L2 mechanical activation only on valid approvals; no unilateral changes or policy waiver",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A48",
+    "A49",
+    "A51",
+    "A52",
+    "A53",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A54",
+   "manifest_version": "2.0.0",
+   "name": "Prompt Registry Agent",
+   "owned_capabilities": [
+    "O54"
+   ],
+   "priority": "P0",
+   "reporting_to": "A49",
+   "test_references": [
+    "T072",
+    "TA54",
+    "TR06-01",
+    "TR13-05"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W21"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "research prompt modules",
+    "source fixtures",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose research-domain modules; no publication or promotion authority",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A23",
+    "A49",
+    "A51",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A55",
+   "manifest_version": "2.0.0",
+   "name": "Research & Intelligence Prompt Specialist",
+   "owned_capabilities": [
+    "O55"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA55"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W07"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "editorial creative templates",
+    "brand specs",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose editorial/production modules; no creative final gate or prompt production activation",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A14",
+    "A15",
+    "A16",
+    "A18",
+    "A19",
+    "A20",
+    "A21",
+    "A22",
+    "A49",
+    "A51",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A56",
+   "manifest_version": "2.0.0",
+   "name": "Editorial & Creative Prompt Specialist",
+   "owned_capabilities": [
+    "O56"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA56"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "SEO and platform templates",
+    "policy fixtures",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose only; no external publication or unapproved collection",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A23",
+    "A24",
+    "A25",
+    "A26",
+    "A27",
+    "A28",
+    "A29",
+    "A30",
+    "A42",
+    "A49",
+    "A51",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A57",
+   "manifest_version": "2.0.0",
+   "name": "SEO & Distribution Prompt Specialist",
+   "owned_capabilities": [
+    "O57"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA57"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "audience CTA templates",
+    "consent fixtures",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose domain modules only; no tracking expansion or destination authorization",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A31",
+    "A32",
+    "A33",
+    "A34",
+    "A35",
+    "A36",
+    "A41",
+    "A46",
+    "A49",
+    "A51",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A58",
+   "manifest_version": "2.0.0",
+   "name": "Audience & Conversion Prompt Specialist",
+   "owned_capabilities": [
+    "O58"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA58"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "performance templates",
+    "metric fixtures",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose diagnostic modules; no live strategy change or self-promotion",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A36",
+    "A37",
+    "A38",
+    "A39",
+    "A40",
+    "A49",
+    "A51",
+    "A52"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A59",
+   "manifest_version": "2.0.0",
+   "name": "Performance Intelligence Prompt Specialist",
+   "owned_capabilities": [
+    "O59"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA59"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "compliance operations templates",
+    "security failure fixtures",
+    "sandbox harness"
+   ],
+   "authority": "L1 propose only; no policy override, access grant, or approval of own changes",
+   "department": "Prompt Intelligence",
+   "dependencies": [
+    "A41",
+    "A42",
+    "A43",
+    "A44",
+    "A45",
+    "A46",
+    "A47",
+    "A48",
+    "A49",
+    "A51",
+    "A52",
+    "A53"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A60",
+   "manifest_version": "2.0.0",
+   "name": "Compliance & Operations Prompt Specialist",
+   "owned_capabilities": [
+    "O60"
+   ],
+   "priority": "P3",
+   "reporting_to": "A49",
+   "test_references": [
+    "TA60"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": []
+  },
+  {
+   "allowed_tools": [
+    "capability registry",
+    "role dependency graph",
+    "gap analysis"
+   ],
+   "authority": "L1 propose structural changes; L3/L4 or designated approval for new roles/permissions",
+   "department": "Agent Factory",
+   "dependencies": [
+    "A03",
+    "A40",
+    "A45",
+    "A49",
+    "A63",
+    "A64",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A61",
+   "manifest_version": "2.0.0",
+   "name": "Capability Architect",
+   "owned_capabilities": [
+    "O61"
+   ],
+   "priority": "P3",
+   "reporting_to": "A01 / delegated executive owner",
+   "test_references": [
+    "TA61",
+    "TR07-03",
+    "TR12-05",
+    "TR14-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W22"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "sandbox configuration builder",
+    "permission manifest",
+    "test generator"
+   ],
+   "authority": "L1 build in sandbox; no live activation, secrets or permission self-grant",
+   "department": "Agent Factory",
+   "dependencies": [
+    "A49",
+    "A51",
+    "A54",
+    "A61",
+    "A64",
+    "A65",
+    "A46"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A62",
+   "manifest_version": "2.0.0",
+   "name": "Agent Builder",
+   "owned_capabilities": [
+    "O62"
+   ],
+   "priority": "P3",
+   "reporting_to": "A61",
+   "test_references": [
+    "TA62",
+    "TR08-01"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W22"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "queue telemetry",
+    "capacity simulation",
+    "benchmark registry"
+   ],
+   "authority": "L1 recommend; only approved bounded automation may execute; new infrastructure/higher limits require authorization",
+   "department": "Agent Factory",
+   "dependencies": [
+    "A03",
+    "A45",
+    "A47",
+    "A61",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A63",
+   "manifest_version": "2.0.0",
+   "name": "Workload Intelligence Agent",
+   "owned_capabilities": [
+    "O63"
+   ],
+   "priority": "P3",
+   "reporting_to": "A61",
+   "test_references": [
+    "T074",
+    "TA63",
+    "TR07-01",
+    "TR11-07"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W22"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "independent agent test harness",
+    "isolation fixtures",
+    "regression scorecards"
+   ],
+   "authority": "Independent hold on failed gates; cannot build or activate assessed candidate",
+   "department": "Agent Factory",
+   "dependencies": [
+    "A44",
+    "A46",
+    "A52",
+    "A61",
+    "A62",
+    "A65"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A64",
+   "manifest_version": "2.0.0",
+   "name": "Agent Evaluation Agent",
+   "owned_capabilities": [
+    "O64"
+   ],
+   "priority": "P3",
+   "reporting_to": "A61",
+   "test_references": [
+    "T076",
+    "TA01",
+    "TA02",
+    "TA03",
+    "TA04",
+    "TA05",
+    "TA06",
+    "TA07",
+    "TA08",
+    "TA09",
+    "TA10",
+    "TA11",
+    "TA12",
+    "TA13",
+    "TA14",
+    "TA15",
+    "TA16",
+    "TA17",
+    "TA18",
+    "TA19",
+    "TA20",
+    "TA21",
+    "TA22",
+    "TA23",
+    "TA24",
+    "TA25",
+    "TA26",
+    "TA27",
+    "TA28",
+    "TA29",
+    "TA30",
+    "TA31",
+    "TA32",
+    "TA33",
+    "TA34",
+    "TA35",
+    "TA36",
+    "TA37",
+    "TA38",
+    "TA39",
+    "TA40",
+    "TA41",
+    "TA42",
+    "TA43",
+    "TA44",
+    "TA45",
+    "TA46",
+    "TA47",
+    "TA48",
+    "TA49",
+    "TA50",
+    "TA51",
+    "TA52",
+    "TA53",
+    "TA54",
+    "TA55",
+    "TA56",
+    "TA57",
+    "TA58",
+    "TA59",
+    "TA60",
+    "TA61",
+    "TA62",
+    "TA63",
+    "TA64",
+    "TA65",
+    "TR07-04",
+    "TR08-04"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W22"
+   ]
+  },
+  {
+   "allowed_tools": [
+    "lifecycle registry",
+    "canary controls",
+    "approved activation",
+    "rollback"
+   ],
+   "authority": "L2 execute approved reversible lifecycle actions; new role, permissions or material expansion requires L3/L4 approval; no bypass of evaluation",
+   "department": "Agent Factory",
+   "dependencies": [
+    "A03",
+    "A45",
+    "A46",
+    "A47",
+    "A53",
+    "A54",
+    "A61",
+    "A62",
+    "A63",
+    "A64"
+   ],
+   "execution_status": "registered design; disabled until tested",
+   "id": "A65",
+   "manifest_version": "2.0.0",
+   "name": "Lifecycle Manager",
+   "owned_capabilities": [
+    "O65"
+   ],
+   "priority": "P3",
+   "reporting_to": "A61",
+   "test_references": [
+    "T075",
+    "TA65",
+    "TR06-04",
+    "TR07-02",
+    "TR07-05",
+    "TR11-06",
+    "TR16-03"
+   ],
+   "version": "1.0 reference contract",
+   "workflow_references": [
+    "W22"
+   ]
+  }
+ ],
+ "capabilities": [
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C001",
+   "name": "Evergreen demand",
+   "owner_id": "A05",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C002",
+   "name": "Daily trend detection",
+   "owner_id": "A06",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C003",
+   "name": "Weekly trend synthesis",
+   "owner_id": "A05",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C004",
+   "name": "Monthly theme synthesis",
+   "owner_id": "A05",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C005",
+   "name": "Seasonality and calendar",
+   "owner_id": "A05",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C006",
+   "name": "Emerging signals",
+   "owner_id": "A06",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Growth & Content Strategy",
+   "id": "C007",
+   "name": "Predictive hypotheses",
+   "owner_id": "A11",
+   "platform": "Cross-platform",
+   "priority": "P2"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C008",
+   "name": "Adjacent demand mapping",
+   "owner_id": "A08",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C009",
+   "name": "Unanswered-question mining",
+   "owner_id": "A08",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C010",
+   "name": "Competitor reference study",
+   "owner_id": "A07",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Growth & Content Strategy",
+   "id": "C011",
+   "name": "General mass discovery",
+   "owner_id": "A10",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C012",
+   "name": "Community-led topics",
+   "owner_id": "A32",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C013",
+   "name": "Commercial intent mapping",
+   "owner_id": "A34",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C014",
+   "name": "Original resources",
+   "owner_id": "A17",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Growth & Content Strategy",
+   "id": "C015",
+   "name": "Opportunity scoring",
+   "owner_id": "A11",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Growth & Content Strategy",
+   "id": "C016",
+   "name": "Traffic portfolio balance",
+   "owner_id": "A12",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Growth & Content Strategy",
+   "id": "C017",
+   "name": "Generic versus branded identity",
+   "owner_id": "A13",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C018",
+   "name": "Master editorial brief",
+   "owner_id": "A14",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C019",
+   "name": "Source claim ledger",
+   "owner_id": "A16",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C020",
+   "name": "Opening hook",
+   "owner_id": "A15",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C021",
+   "name": "Script narrative",
+   "owner_id": "A15",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C022",
+   "name": "Storyboard and shot list",
+   "owner_id": "A18",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C023",
+   "name": "Visual identity",
+   "owner_id": "A18",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C024",
+   "name": "Graphic and illustration",
+   "owner_id": "A20",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C025",
+   "name": "Thumbnail concept selection",
+   "owner_id": "A20",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C026",
+   "name": "Captions and descriptions",
+   "owner_id": "A15",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C027",
+   "name": "Hashtag and keyword metadata",
+   "owner_id": "A28",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C028",
+   "name": "Video edit pacing",
+   "owner_id": "A19",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C029",
+   "name": "Audio quality and voice",
+   "owner_id": "A21",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C030",
+   "name": "Music and sound effects clearance",
+   "owner_id": "A43",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C031",
+   "name": "Subtitle and closed caption QA",
+   "owner_id": "A21",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C032",
+   "name": "Localization",
+   "owner_id": "A21",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C033",
+   "name": "Accessibility review",
+   "owner_id": "A22",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C034",
+   "name": "Image/video provenance",
+   "owner_id": "A43",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Infrastructure & Operations",
+   "id": "C035",
+   "name": "Asset naming and versioning",
+   "owner_id": "A48",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C036",
+   "name": "Platform-format adaptation",
+   "owner_id": "A28",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C037",
+   "name": "Native publishing approval",
+   "owner_id": "A42",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C038",
+   "name": "Content factual QA",
+   "owner_id": "A16",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C039",
+   "name": "Creative final inspection",
+   "owner_id": "A22",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C040",
+   "name": "Distribution scheduling",
+   "owner_id": "A29",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C041",
+   "name": "Publication receipt verification",
+   "owner_id": "A29",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C042",
+   "name": "Asset withdrawal and correction",
+   "owner_id": "A44",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C043",
+   "name": "Audience path design",
+   "owner_id": "A33",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C044",
+   "name": "CTA copy and placement",
+   "owner_id": "A35",
+   "platform": "Cross-platform",
+   "priority": "P1"
+  },
+  {
+   "department": "Infrastructure & Operations",
+   "id": "C045",
+   "name": "Account and channel setup",
+   "owner_id": "A45",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C046",
+   "name": "Source permission registry",
+   "owner_id": "A42",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C047",
+   "name": "Manual fallback",
+   "owner_id": "A09",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C048",
+   "name": "Metric definition registry",
+   "owner_id": "A38",
+   "platform": "Cross-platform",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C049",
+   "name": "Controlled creative experimentation",
+   "owner_id": "A39",
+   "platform": "Cross-platform",
+   "priority": "P2"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C050",
+   "name": "Executive exception review",
+   "owner_id": "A37",
+   "platform": "Cross-platform",
+   "priority": "P2"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C051",
+   "name": "Shorts concept and cut",
+   "owner_id": "A19",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C052",
+   "name": "Long-form video",
+   "owner_id": "A19",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C053",
+   "name": "Live stream preparation",
+   "owner_id": "A19",
+   "platform": "YouTube",
+   "priority": "P2"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C054",
+   "name": "Community post and poll",
+   "owner_id": "A32",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C055",
+   "name": "Title packaging",
+   "owner_id": "A30",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C056",
+   "name": "Thumbnail controlled variants",
+   "owner_id": "A20",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C057",
+   "name": "Description and references",
+   "owner_id": "A15",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C058",
+   "name": "Chapters and timestamps",
+   "owner_id": "A15",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C059",
+   "name": "Playlists and related videos",
+   "owner_id": "A33",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C060",
+   "name": "End screen and eligible profile links",
+   "owner_id": "A35",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C061",
+   "name": "Channel profile and recurring series",
+   "owner_id": "A31",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C062",
+   "name": "Video search/recommendation diagnostics",
+   "owner_id": "A38",
+   "platform": "YouTube",
+   "priority": "P2"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C063",
+   "name": "Video encoding and playback QA",
+   "owner_id": "A22",
+   "platform": "YouTube",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C064",
+   "name": "Search keyword cluster",
+   "owner_id": "A23",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C065",
+   "name": "Original educational article",
+   "owner_id": "A15",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C066",
+   "name": "Google page title and description",
+   "owner_id": "A25",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C067",
+   "name": "URL and canonical consistency",
+   "owner_id": "A24",
+   "platform": "Google / Search",
+   "priority": "P0"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C068",
+   "name": "Crawlability and indexability",
+   "owner_id": "A24",
+   "platform": "Google / Search",
+   "priority": "P0"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C069",
+   "name": "XML sitemap and update signals",
+   "owner_id": "A24",
+   "platform": "Google / Search",
+   "priority": "P0"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C070",
+   "name": "Internal links and breadcrumbs",
+   "owner_id": "A25",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C071",
+   "name": "Structured data eligibility",
+   "owner_id": "A24",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C072",
+   "name": "Image SEO",
+   "owner_id": "A25",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C073",
+   "name": "Video SEO pages",
+   "owner_id": "A25",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C074",
+   "name": "Mobile and page experience",
+   "owner_id": "A24",
+   "platform": "Google / Search",
+   "priority": "P0"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C075",
+   "name": "Content freshness",
+   "owner_id": "A25",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C076",
+   "name": "Cannibalization diagnosis",
+   "owner_id": "A23",
+   "platform": "Google / Search",
+   "priority": "P2"
+  },
+  {
+   "department": "Organic SEO & Authority",
+   "id": "C077",
+   "name": "Earned editorial references",
+   "owner_id": "A26",
+   "platform": "Google / Search",
+   "priority": "P2"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C078",
+   "name": "Glossary/tools/research page",
+   "owner_id": "A17",
+   "platform": "Google / Search",
+   "priority": "P1"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C079",
+   "name": "Search Console reporting",
+   "owner_id": "A38",
+   "platform": "Google / Search",
+   "priority": "P2"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C080",
+   "name": "Reel creative",
+   "owner_id": "A19",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C081",
+   "name": "Reel cover",
+   "owner_id": "A20",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C082",
+   "name": "Carousel sequencing",
+   "owner_id": "A20",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C083",
+   "name": "Feed visual/post",
+   "owner_id": "A20",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C084",
+   "name": "Stories and interactive polls",
+   "owner_id": "A32",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C085",
+   "name": "Caption and hashtag selection",
+   "owner_id": "A28",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C086",
+   "name": "Profile, highlights and links",
+   "owner_id": "A31",
+   "platform": "Instagram",
+   "priority": "P1"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C087",
+   "name": "Recommendation eligibility",
+   "owner_id": "A42",
+   "platform": "Instagram",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C088",
+   "name": "Instagram performance analysis",
+   "owner_id": "A38",
+   "platform": "Instagram",
+   "priority": "P2"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C089",
+   "name": "Facebook original feed post",
+   "owner_id": "A15",
+   "platform": "Facebook",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C090",
+   "name": "Facebook Reel/video",
+   "owner_id": "A19",
+   "platform": "Facebook",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C091",
+   "name": "Facebook community participation",
+   "owner_id": "A32",
+   "platform": "Facebook",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C092",
+   "name": "Facebook Page profile",
+   "owner_id": "A31",
+   "platform": "Facebook",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C093",
+   "name": "Facebook metadata and accessibility",
+   "owner_id": "A28",
+   "platform": "Facebook",
+   "priority": "P1"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C094",
+   "name": "Facebook insight review",
+   "owner_id": "A38",
+   "platform": "Facebook",
+   "priority": "P2"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C095",
+   "name": "Channel identity and utility promise",
+   "owner_id": "A31",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C096",
+   "name": "Daily editorial digest",
+   "owner_id": "A15",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C097",
+   "name": "Breaking verified update",
+   "owner_id": "A06",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C098",
+   "name": "Poll and audience prompt",
+   "owner_id": "A32",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C099",
+   "name": "Weekly highlights and resources",
+   "owner_id": "A17",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C100",
+   "name": "Channel discovery observation",
+   "owner_id": "A30",
+   "platform": "WhatsApp Channels",
+   "priority": "P2"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C101",
+   "name": "Cross-platform invite and sharing",
+   "owner_id": "A33",
+   "platform": "WhatsApp Channels",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C102",
+   "name": "Channel publishing adapter/manual workflow",
+   "owner_id": "A29",
+   "platform": "WhatsApp Channels",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C103",
+   "name": "Channel performance review",
+   "owner_id": "A38",
+   "platform": "WhatsApp Channels",
+   "priority": "P2"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C104",
+   "name": "Telegram channel positioning",
+   "owner_id": "A31",
+   "platform": "Telegram",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C105",
+   "name": "Organized pinned navigation",
+   "owner_id": "A17",
+   "platform": "Telegram",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C106",
+   "name": "Original educational updates",
+   "owner_id": "A15",
+   "platform": "Telegram",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C107",
+   "name": "Discussion/community moderation",
+   "owner_id": "A32",
+   "platform": "Telegram",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C108",
+   "name": "Telegram publishing adapter",
+   "owner_id": "A29",
+   "platform": "Telegram",
+   "priority": "P0"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C109",
+   "name": "Telegram native reporting isolation",
+   "owner_id": "A42",
+   "platform": "Telegram",
+   "priority": "P0"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C110",
+   "name": "Telegram discoverability observations",
+   "owner_id": "A30",
+   "platform": "Telegram",
+   "priority": "P2"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C111",
+   "name": "Telegram deep-resource journey",
+   "owner_id": "A33",
+   "platform": "Telegram",
+   "priority": "P1"
+  },
+  {
+   "department": "Research & Data Intelligence",
+   "id": "C112",
+   "name": "Verified development draft",
+   "owner_id": "A06",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C113",
+   "name": "Original editorial commentary",
+   "owner_id": "A15",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Editorial & Knowledge",
+   "id": "C114",
+   "name": "Thread narrative",
+   "owner_id": "A15",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Creative & Media Production",
+   "id": "C115",
+   "name": "Original chart and resource post",
+   "owner_id": "A20",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Audience & Community",
+   "id": "C116",
+   "name": "Genuine public conversation",
+   "owner_id": "A32",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "C117",
+   "name": "X metadata and link context",
+   "owner_id": "A28",
+   "platform": "X",
+   "priority": "P1"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "C118",
+   "name": "X safe publishing workflow",
+   "owner_id": "A42",
+   "platform": "X",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C119",
+   "name": "X permitted analytics",
+   "owner_id": "A38",
+   "platform": "X",
+   "priority": "P2"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C120",
+   "name": "Brand landing destination",
+   "owner_id": "A34",
+   "platform": "Own Website / First-party",
+   "priority": "P0"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C121",
+   "name": "CTA button and form QA",
+   "owner_id": "A35",
+   "platform": "Own Website / First-party",
+   "priority": "P0"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C122",
+   "name": "Cross-platform link tagging",
+   "owner_id": "A36",
+   "platform": "Own Website / First-party",
+   "priority": "P1"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C123",
+   "name": "Qualified visit event definition",
+   "owner_id": "A36",
+   "platform": "Own Website / First-party",
+   "priority": "P0"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C124",
+   "name": "Expected conversions forecast",
+   "owner_id": "A34",
+   "platform": "Own Website / First-party",
+   "priority": "P2"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C125",
+   "name": "Verified conversion ingestion",
+   "owner_id": "A36",
+   "platform": "Own Website / First-party",
+   "priority": "P0"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C126",
+   "name": "Attribution journey and privacy",
+   "owner_id": "A36",
+   "platform": "Own Website / First-party",
+   "priority": "P0"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C127",
+   "name": "First-party content interaction",
+   "owner_id": "A38",
+   "platform": "Own Website / First-party",
+   "priority": "P2"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "C128",
+   "name": "Organic conversion test",
+   "owner_id": "A39",
+   "platform": "Own Website / First-party",
+   "priority": "P2"
+  },
+  {
+   "department": "CTA & Conversion",
+   "id": "C129",
+   "name": "Unattributed outcome reconciliation",
+   "owner_id": "A36",
+   "platform": "Own Website / First-party",
+   "priority": "P2"
+  },
+  {
+   "department": "Executive & Orchestration",
+   "id": "O01",
+   "name": "AI CEO — operating capability",
+   "owner_id": "A01",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Executive & Orchestration",
+   "id": "O02",
+   "name": "Strategic Planning Agent — operating capability",
+   "owner_id": "A02",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Executive & Orchestration",
+   "id": "O03",
+   "name": "Orchestration Agent — operating capability",
+   "owner_id": "A03",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Executive & Orchestration",
+   "id": "O04",
+   "name": "Decision Intelligence Agent — operating capability",
+   "owner_id": "A04",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Publishing & Distribution",
+   "id": "O27",
+   "name": "Distribution Director Agent — operating capability",
+   "owner_id": "A27",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "Performance & Experimentation",
+   "id": "O40",
+   "name": "Learning & Optimization Agent — operating capability",
+   "owner_id": "A40",
+   "platform": "Shared operations",
+   "priority": "P2"
+  },
+  {
+   "department": "Compliance & Quality Assurance",
+   "id": "O41",
+   "name": "Chief Compliance Agent — operating capability",
+   "owner_id": "A41",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Infrastructure & Operations",
+   "id": "O46",
+   "name": "Security & Access Agent — operating capability",
+   "owner_id": "A46",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Infrastructure & Operations",
+   "id": "O47",
+   "name": "Reliability & Recovery Agent — operating capability",
+   "owner_id": "A47",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O49",
+   "name": "Chief Prompt Architect — operating capability",
+   "owner_id": "A49",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O50",
+   "name": "Prompt Research Agent — operating capability",
+   "owner_id": "A50",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O51",
+   "name": "Prompt Optimization Agent — operating capability",
+   "owner_id": "A51",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O52",
+   "name": "Evaluation Agent — operating capability",
+   "owner_id": "A52",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O53",
+   "name": "Prompt Governance Agent — operating capability",
+   "owner_id": "A53",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O54",
+   "name": "Prompt Registry Agent — operating capability",
+   "owner_id": "A54",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O55",
+   "name": "Research & Intelligence Prompt Specialist — operating capability",
+   "owner_id": "A55",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O56",
+   "name": "Editorial & Creative Prompt Specialist — operating capability",
+   "owner_id": "A56",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O57",
+   "name": "SEO & Distribution Prompt Specialist — operating capability",
+   "owner_id": "A57",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O58",
+   "name": "Audience & Conversion Prompt Specialist — operating capability",
+   "owner_id": "A58",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O59",
+   "name": "Performance Intelligence Prompt Specialist — operating capability",
+   "owner_id": "A59",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Prompt Intelligence",
+   "id": "O60",
+   "name": "Compliance & Operations Prompt Specialist — operating capability",
+   "owner_id": "A60",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Agent Factory",
+   "id": "O61",
+   "name": "Capability Architect — operating capability",
+   "owner_id": "A61",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Agent Factory",
+   "id": "O62",
+   "name": "Agent Builder — operating capability",
+   "owner_id": "A62",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Agent Factory",
+   "id": "O63",
+   "name": "Workload Intelligence Agent — operating capability",
+   "owner_id": "A63",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Agent Factory",
+   "id": "O64",
+   "name": "Agent Evaluation Agent — operating capability",
+   "owner_id": "A64",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Agent Factory",
+   "id": "O65",
+   "name": "Lifecycle Manager — operating capability",
+   "owner_id": "A65",
+   "platform": "Shared operations",
+   "priority": "P3"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C01",
+   "name": "Provider error classification",
+   "owner_id": "A47",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C02",
+   "name": "Credit runway and billing health",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C03",
+   "name": "Independent watchdog and incident fanout",
+   "owner_id": "A47",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C04",
+   "name": "Provider failover and safe recovery",
+   "owner_id": "A03",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C05",
+   "name": "Backup, disaster recovery and security incidents",
+   "owner_id": "A47",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C06",
+   "name": "Digital asset and renewal inventory",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C07",
+   "name": "TLS, DNS and endpoint availability",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C08",
+   "name": "Credential, permission and subscription lifecycle",
+   "owner_id": "A46",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Guardian",
+   "id": "V4C09",
+   "name": "Capacity and silent failures",
+   "owner_id": "A63",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C10",
+   "name": "Raw provider usage capture",
+   "owner_id": "A38",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C11",
+   "name": "Versioned rate and INR conversion",
+   "owner_id": "A38",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C12",
+   "name": "Task and content cost DNA",
+   "owner_id": "A36",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C13",
+   "name": "Shared-resource allocation",
+   "owner_id": "A38",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C14",
+   "name": "Provider invoice reconciliation",
+   "owner_id": "A44",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C15",
+   "name": "Universal credit definition and price book",
+   "owner_id": "A01",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C16",
+   "name": "Atomic credit wallet and reservations",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C17",
+   "name": "Settlement, cancellation and adjustment",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Commercial",
+   "id": "V4C18",
+   "name": "Commercial privacy and pricing review",
+   "owner_id": "A44",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C19",
+   "name": "Subscription and plan entitlements",
+   "owner_id": "A02",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C20",
+   "name": "Payment gateway and webhook boundary",
+   "owner_id": "A45",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C21",
+   "name": "Invoice, credits and lifecycle state",
+   "owner_id": "A44",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C22",
+   "name": "Configuration-driven self-service onboarding",
+   "owner_id": "A02",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C23",
+   "name": "Tenant isolation and resource fairness",
+   "owner_id": "A46",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "SaaS",
+   "id": "V4C24",
+   "name": "Privacy lifecycle and product portability",
+   "owner_id": "A46",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C25",
+   "name": "Guardian and commercial founder cockpit",
+   "owner_id": "A04",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C26",
+   "name": "Client and team operational views",
+   "owner_id": "A37",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C27",
+   "name": "Consumption efficiency and quality optimization",
+   "owner_id": "A40",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C28",
+   "name": "Mission 72 mandatory Guardian and meter gate",
+   "owner_id": "A44",
+   "platform": "Shared operations",
+   "priority": "P0"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C29",
+   "name": "Commercial beta certification",
+   "owner_id": "A44",
+   "platform": "Shared operations",
+   "priority": "P1"
+  },
+  {
+   "department": "Monitoring & release",
+   "id": "V4C30",
+   "name": "Decision closure and migration",
+   "owner_id": "A03",
+   "platform": "Shared operations",
+   "priority": "P0"
+  }
+ ],
+ "counts": {
+  "agents": 65,
+  "capabilities": 185,
+  "role_mappings": 504,
+  "workflows": 34
+ },
+ "release": "5.0.2-RC3",
+ "role_mappings": [
+  {
+   "capability": "C001",
+   "role": "A05",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C002",
+   "role": "A06",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C003",
+   "role": "A05",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C004",
+   "role": "A05",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C005",
+   "role": "A05",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C006",
+   "role": "A06",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C007",
+   "role": "A11",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C007",
+   "role": "A11",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C007",
+   "role": "A11",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C008",
+   "role": "A08",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C008",
+   "role": "A08",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C009",
+   "role": "A08",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C009",
+   "role": "A08",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C010",
+   "role": "A07",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C010",
+   "role": "A07",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C011",
+   "role": "A10",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C012",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C013",
+   "role": "A34",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C014",
+   "role": "A17",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C015",
+   "role": "A11",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C015",
+   "role": "A11",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C016",
+   "role": "A12",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C017",
+   "role": "A13",
+   "workflow": "W05"
+  },
+  {
+   "capability": "C018",
+   "role": "A14",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C018",
+   "role": "A14",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C019",
+   "role": "A16",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C019",
+   "role": "A16",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C020",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C021",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C022",
+   "role": "A18",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C022",
+   "role": "A18",
+   "workflow": "W07"
+  },
+  {
+   "capability": "C022",
+   "role": "A18",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C022",
+   "role": "A18",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C022",
+   "role": "A18",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C023",
+   "role": "A18",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C023",
+   "role": "A18",
+   "workflow": "W07"
+  },
+  {
+   "capability": "C023",
+   "role": "A18",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C023",
+   "role": "A18",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C023",
+   "role": "A18",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C024",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C024",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C024",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C025",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C025",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C025",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C026",
+   "role": "A15",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C027",
+   "role": "A28",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C028",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C028",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C029",
+   "role": "A21",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C029",
+   "role": "A21",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C030",
+   "role": "A43",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C030",
+   "role": "A43",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C030",
+   "role": "A43",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C031",
+   "role": "A21",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C031",
+   "role": "A21",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C032",
+   "role": "A21",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C032",
+   "role": "A21",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C033",
+   "role": "A22",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C033",
+   "role": "A22",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C033",
+   "role": "A22",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C034",
+   "role": "A43",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C034",
+   "role": "A43",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C034",
+   "role": "A43",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W01"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W07"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W20"
+  },
+  {
+   "capability": "C035",
+   "role": "A48",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C036",
+   "role": "A28",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C037",
+   "role": "A42",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C037",
+   "role": "A42",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C037",
+   "role": "A42",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C037",
+   "role": "A42",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C038",
+   "role": "A16",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C038",
+   "role": "A16",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C039",
+   "role": "A22",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C039",
+   "role": "A22",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C039",
+   "role": "A22",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C040",
+   "role": "A29",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C041",
+   "role": "A29",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C042",
+   "role": "A44",
+   "workflow": "W07"
+  },
+  {
+   "capability": "C042",
+   "role": "A44",
+   "workflow": "W23"
+  },
+  {
+   "capability": "C042",
+   "role": "A44",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C042",
+   "role": "A44",
+   "workflow": "W25"
+  },
+  {
+   "capability": "C043",
+   "role": "A33",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C044",
+   "role": "A35",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C044",
+   "role": "A35",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W01"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W22"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W23"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C045",
+   "role": "A45",
+   "workflow": "W25"
+  },
+  {
+   "capability": "C046",
+   "role": "A42",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C046",
+   "role": "A42",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C046",
+   "role": "A42",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C046",
+   "role": "A42",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C047",
+   "role": "A09",
+   "workflow": "W02"
+  },
+  {
+   "capability": "C047",
+   "role": "A09",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C047",
+   "role": "A09",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C047",
+   "role": "A09",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C048",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C049",
+   "role": "A39",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C050",
+   "role": "A37",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C050",
+   "role": "A37",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C050",
+   "role": "A37",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C050",
+   "role": "A37",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C050",
+   "role": "A37",
+   "workflow": "W25"
+  },
+  {
+   "capability": "C051",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C051",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C052",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C052",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C053",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C053",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C054",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C055",
+   "role": "A30",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C055",
+   "role": "A30",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C056",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C056",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C056",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C057",
+   "role": "A15",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C058",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C059",
+   "role": "A33",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C059",
+   "role": "A33",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C060",
+   "role": "A35",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C060",
+   "role": "A35",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C061",
+   "role": "A31",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C061",
+   "role": "A31",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C062",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C063",
+   "role": "A22",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C063",
+   "role": "A22",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C063",
+   "role": "A22",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C064",
+   "role": "A23",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C065",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C066",
+   "role": "A25",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C066",
+   "role": "A25",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C067",
+   "role": "A24",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C067",
+   "role": "A24",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C068",
+   "role": "A24",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C068",
+   "role": "A24",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C069",
+   "role": "A24",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C069",
+   "role": "A24",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C070",
+   "role": "A25",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C070",
+   "role": "A25",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C071",
+   "role": "A24",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C071",
+   "role": "A24",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C072",
+   "role": "A25",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C072",
+   "role": "A25",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C073",
+   "role": "A25",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C073",
+   "role": "A25",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C074",
+   "role": "A24",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C074",
+   "role": "A24",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C075",
+   "role": "A25",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C075",
+   "role": "A25",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C076",
+   "role": "A23",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C077",
+   "role": "A26",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C078",
+   "role": "A17",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C079",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C080",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C080",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C081",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C081",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C081",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C082",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C082",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C082",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C083",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C083",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C083",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C084",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C085",
+   "role": "A28",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C086",
+   "role": "A31",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C086",
+   "role": "A31",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C087",
+   "role": "A42",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C087",
+   "role": "A42",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C087",
+   "role": "A42",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C087",
+   "role": "A42",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C088",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C089",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C090",
+   "role": "A19",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C090",
+   "role": "A19",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C091",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C092",
+   "role": "A31",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C092",
+   "role": "A31",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C093",
+   "role": "A28",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C094",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C095",
+   "role": "A31",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C095",
+   "role": "A31",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C096",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C097",
+   "role": "A06",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C098",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C099",
+   "role": "A17",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C099",
+   "role": "A17",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C100",
+   "role": "A30",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C100",
+   "role": "A30",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C101",
+   "role": "A33",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C102",
+   "role": "A29",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C103",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C104",
+   "role": "A31",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C104",
+   "role": "A31",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C105",
+   "role": "A17",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C105",
+   "role": "A17",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C105",
+   "role": "A17",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C106",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C107",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W24"
+  },
+  {
+   "capability": "C108",
+   "role": "A29",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C109",
+   "role": "A42",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C109",
+   "role": "A42",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C109",
+   "role": "A42",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C109",
+   "role": "A42",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C110",
+   "role": "A30",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C110",
+   "role": "A30",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C111",
+   "role": "A33",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C112",
+   "role": "A06",
+   "workflow": "W03"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C113",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C114",
+   "role": "A15",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C115",
+   "role": "A20",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C115",
+   "role": "A20",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C115",
+   "role": "A20",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C116",
+   "role": "A32",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W08"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W09"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W10"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W11"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W12"
+  },
+  {
+   "capability": "C117",
+   "role": "A28",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C118",
+   "role": "A42",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C118",
+   "role": "A42",
+   "workflow": "W14"
+  },
+  {
+   "capability": "C118",
+   "role": "A42",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C118",
+   "role": "A42",
+   "workflow": "W26"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C119",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C120",
+   "role": "A34",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C121",
+   "role": "A35",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C121",
+   "role": "A35",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C122",
+   "role": "A36",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C122",
+   "role": "A36",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C123",
+   "role": "A36",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C123",
+   "role": "A36",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C124",
+   "role": "A34",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C125",
+   "role": "A36",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C125",
+   "role": "A36",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C126",
+   "role": "A36",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C126",
+   "role": "A36",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W04"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W06"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W13"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W16"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W17"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C127",
+   "role": "A38",
+   "workflow": "W19"
+  },
+  {
+   "capability": "C128",
+   "role": "A39",
+   "workflow": "W18"
+  },
+  {
+   "capability": "C129",
+   "role": "A36",
+   "workflow": "W15"
+  },
+  {
+   "capability": "C129",
+   "role": "A36",
+   "workflow": "W17"
+  },
+  {
+   "capability": "O01",
+   "role": "A01",
+   "workflow": "W01"
+  },
+  {
+   "capability": "O01",
+   "role": "A01",
+   "workflow": "W25"
+  },
+  {
+   "capability": "O02",
+   "role": "A02",
+   "workflow": "W01"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W03"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W05"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W06"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W07"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W20"
+  },
+  {
+   "capability": "O03",
+   "role": "A03",
+   "workflow": "W24"
+  },
+  {
+   "capability": "O04",
+   "role": "A04",
+   "workflow": "W05"
+  },
+  {
+   "capability": "O04",
+   "role": "A04",
+   "workflow": "W07"
+  },
+  {
+   "capability": "O04",
+   "role": "A04",
+   "workflow": "W18"
+  },
+  {
+   "capability": "O04",
+   "role": "A04",
+   "workflow": "W19"
+  },
+  {
+   "capability": "O27",
+   "role": "A27",
+   "workflow": "W14"
+  },
+  {
+   "capability": "O40",
+   "role": "A40",
+   "workflow": "W06"
+  },
+  {
+   "capability": "O40",
+   "role": "A40",
+   "workflow": "W18"
+  },
+  {
+   "capability": "O40",
+   "role": "A40",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W01"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W06"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W11"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W13"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W15"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W25"
+  },
+  {
+   "capability": "O41",
+   "role": "A41",
+   "workflow": "W26"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W01"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W02"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W19"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W20"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W23"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W25"
+  },
+  {
+   "capability": "O46",
+   "role": "A46",
+   "workflow": "W26"
+  },
+  {
+   "capability": "O47",
+   "role": "A47",
+   "workflow": "W23"
+  },
+  {
+   "capability": "O47",
+   "role": "A47",
+   "workflow": "W24"
+  },
+  {
+   "capability": "O47",
+   "role": "A47",
+   "workflow": "W25"
+  },
+  {
+   "capability": "O49",
+   "role": "A49",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O50",
+   "role": "A50",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O51",
+   "role": "A51",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O52",
+   "role": "A52",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O53",
+   "role": "A53",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O54",
+   "role": "A54",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O55",
+   "role": "A55",
+   "workflow": "W07"
+  },
+  {
+   "capability": "O56",
+   "role": "A56",
+   "workflow": "W07"
+  },
+  {
+   "capability": "O56",
+   "role": "A56",
+   "workflow": "W08"
+  },
+  {
+   "capability": "O56",
+   "role": "A56",
+   "workflow": "W09"
+  },
+  {
+   "capability": "O56",
+   "role": "A56",
+   "workflow": "W10"
+  },
+  {
+   "capability": "O56",
+   "role": "A56",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O57",
+   "role": "A57",
+   "workflow": "W13"
+  },
+  {
+   "capability": "O57",
+   "role": "A57",
+   "workflow": "W14"
+  },
+  {
+   "capability": "O57",
+   "role": "A57",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O58",
+   "role": "A58",
+   "workflow": "W15"
+  },
+  {
+   "capability": "O58",
+   "role": "A58",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O59",
+   "role": "A59",
+   "workflow": "W18"
+  },
+  {
+   "capability": "O59",
+   "role": "A59",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O60",
+   "role": "A60",
+   "workflow": "W21"
+  },
+  {
+   "capability": "O60",
+   "role": "A60",
+   "workflow": "W23"
+  },
+  {
+   "capability": "O60",
+   "role": "A60",
+   "workflow": "W26"
+  },
+  {
+   "capability": "O61",
+   "role": "A61",
+   "workflow": "W22"
+  },
+  {
+   "capability": "O62",
+   "role": "A62",
+   "workflow": "W22"
+  },
+  {
+   "capability": "O63",
+   "role": "A63",
+   "workflow": "W22"
+  },
+  {
+   "capability": "O64",
+   "role": "A64",
+   "workflow": "W22"
+  },
+  {
+   "capability": "O65",
+   "role": "A65",
+   "workflow": "W22"
+  },
+  {
+   "capability": "V4C01",
+   "role": "A47",
+   "workflow": "W27"
+  },
+  {
+   "capability": "V4C02",
+   "role": "A45",
+   "workflow": "W27"
+  },
+  {
+   "capability": "V4C03",
+   "role": "A47",
+   "workflow": "W27"
+  },
+  {
+   "capability": "V4C04",
+   "role": "A03",
+   "workflow": "W27"
+  },
+  {
+   "capability": "V4C05",
+   "role": "A47",
+   "workflow": "W27"
+  },
+  {
+   "capability": "V4C06",
+   "role": "A45",
+   "workflow": "W28"
+  },
+  {
+   "capability": "V4C07",
+   "role": "A45",
+   "workflow": "W28"
+  },
+  {
+   "capability": "V4C08",
+   "role": "A46",
+   "workflow": "W28"
+  },
+  {
+   "capability": "V4C09",
+   "role": "A63",
+   "workflow": "W28"
+  },
+  {
+   "capability": "V4C10",
+   "role": "A38",
+   "workflow": "W29"
+  },
+  {
+   "capability": "V4C11",
+   "role": "A38",
+   "workflow": "W29"
+  },
+  {
+   "capability": "V4C12",
+   "role": "A36",
+   "workflow": "W29"
+  },
+  {
+   "capability": "V4C13",
+   "role": "A38",
+   "workflow": "W29"
+  },
+  {
+   "capability": "V4C14",
+   "role": "A44",
+   "workflow": "W29"
+  },
+  {
+   "capability": "V4C15",
+   "role": "A01",
+   "workflow": "W30"
+  },
+  {
+   "capability": "V4C16",
+   "role": "A45",
+   "workflow": "W30"
+  },
+  {
+   "capability": "V4C17",
+   "role": "A45",
+   "workflow": "W30"
+  },
+  {
+   "capability": "V4C18",
+   "role": "A44",
+   "workflow": "W30"
+  },
+  {
+   "capability": "V4C19",
+   "role": "A02",
+   "workflow": "W31"
+  },
+  {
+   "capability": "V4C20",
+   "role": "A45",
+   "workflow": "W31"
+  },
+  {
+   "capability": "V4C21",
+   "role": "A44",
+   "workflow": "W31"
+  },
+  {
+   "capability": "V4C22",
+   "role": "A02",
+   "workflow": "W32"
+  },
+  {
+   "capability": "V4C23",
+   "role": "A46",
+   "workflow": "W32"
+  },
+  {
+   "capability": "V4C24",
+   "role": "A46",
+   "workflow": "W32"
+  },
+  {
+   "capability": "V4C25",
+   "role": "A04",
+   "workflow": "W33"
+  },
+  {
+   "capability": "V4C26",
+   "role": "A37",
+   "workflow": "W33"
+  },
+  {
+   "capability": "V4C27",
+   "role": "A40",
+   "workflow": "W33"
+  },
+  {
+   "capability": "V4C28",
+   "role": "A44",
+   "workflow": "W34"
+  },
+  {
+   "capability": "V4C29",
+   "role": "A44",
+   "workflow": "W34"
+  },
+  {
+   "capability": "V4C30",
+   "role": "A03",
+   "workflow": "W34"
+  }
+ ],
+ "snapshot_version": "1.0.0",
+ "source": {
+  "path": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json",
+  "sha256": "10b8dd0bc7a33fcee50a63fa9876198445649f1b7889a2fee5ff05969f0db985"
+ },
+ "synthetic_runtime": true,
+ "workflows": [
+  {
+   "exceptions": "Missing entitlement or account ownership -> hold affected route, offer permitted manual workflow or escalation; failed isolation test blocks all activation.",
+   "id": "W01",
+   "name": "Universe and brand onboarding",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "L4 human approval for new brand; no commercial destination assumed.",
+     "index": 1,
+     "output": "Universe proposal and measurable objectives",
+     "owner_id": "A02"
+    },
+    {
+     "gate": "Deny by default; not shared across tenants.",
+     "index": 2,
+     "output": "Namespace and access manifest",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Mandatory rules independently approved; block unclear eligibility.",
+     "index": 3,
+     "output": "Versioned policy manifest",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "Connection tests run on least-privilege credentials without production side effects.",
+     "index": 4,
+     "output": "Operational environment manifest",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "No secret or restricted cross-brand data; record rights.",
+     "index": 5,
+     "output": "Versioned memory namespaces",
+     "owner_id": "A48"
+    },
+    {
+     "gate": "All prerequisites and acceptance tests passed before real publish.",
+     "index": 6,
+     "output": "Launch preparation plan",
+     "owner_id": "A01"
+    }
+   ],
+   "trigger": "Founder approves a new niche or brand"
+  },
+  {
+   "exceptions": "Unauthorized or incomplete source -> stop connector or mark gap, route to W04; rate limit -> bounded backoff; permission revoked -> purge/quarantine per policy.",
+   "id": "W02",
+   "name": "Historical source ingestion and backfill",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No unauthorized automated rank checks, scraping or paid connector assumption.",
+     "index": 1,
+     "output": "Source authorization record",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Launch target 12-24 months demand + 30-90 days content where available, not hard gate.",
+     "index": 2,
+     "output": "Backfill queue grouped by source/window",
+     "owner_id": "A05"
+    },
+    {
+     "gate": "Retries bounded; delayed/unavailable/failed not zero; no secret in logs.",
+     "index": 3,
+     "output": "Raw manifests + fetch provenance",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Never infer historical metrics from today's post counters.",
+     "index": 4,
+     "output": "Validated records and coverage map",
+     "owner_id": "A09"
+    },
+    {
+     "gate": "Telegram restricted data remains in isolated reporting-only layer absent applicable permission.",
+     "index": 5,
+     "output": "Searchable approved evidence; exclusions registry",
+     "owner_id": "A48"
+    },
+    {
+     "gate": "Do not hold Day 1 solely for missing backfill.",
+     "index": 6,
+     "output": "Demand baseline and research brief",
+     "owner_id": "A05"
+    }
+   ],
+   "trigger": "New universe, missing coverage or scheduled historical refresh"
+  },
+  {
+   "exceptions": "Conflicting evidence -> hold and request clarification; unavailable connector -> W04; expired trend -> revalidate or archive.",
+   "id": "W03",
+   "name": "Live signal monitoring and verification",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Polling targets are configurable and only allowed by actual entitlement.",
+     "index": 1,
+     "output": "Candidate trend signal",
+     "owner_id": "A06"
+    },
+    {
+     "gate": "No unverified claim dispatched as fact; maintain confidence.",
+     "index": 2,
+     "output": "Verified trend dossier or pending evidence",
+     "owner_id": "A09"
+    },
+    {
+     "gate": "Only aggregate/consented permitted signals; no sensitive profiling.",
+     "index": 3,
+     "output": "Audience context",
+     "owner_id": "A08"
+    },
+    {
+     "gate": "Do not auto-publish based on trend or unsupported ranking claim.",
+     "index": 4,
+     "output": "Opportunity with rationale and expiry",
+     "owner_id": "A11"
+    },
+    {
+     "gate": "Risk overrides urgency; human approval when required.",
+     "index": 5,
+     "output": "Queued opportunity with SLA and dependencies",
+     "owner_id": "A03"
+    }
+   ],
+   "trigger": "Poll, webhook, scheduled release or manual observation"
+  },
+  {
+   "exceptions": "No permitted method -> unavailable/restricted and no acquisition; stale manual evidence -> refresh ticket.",
+   "id": "W04",
+   "name": "Permitted manual data fallback",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No restriction bypass or assumed AI ingestion.",
+     "index": 1,
+     "output": "Manual research instruction or block",
+     "owner_id": "A42"
+    },
+    {
+     "gate": "Must not claim manual observation as live API, exact full-market data or access unavailable.",
+     "index": 2,
+     "output": "Validated manual evidence",
+     "owner_id": "A09"
+    },
+    {
+     "gate": "Manual gap cannot silently map to zero; no transformations of restricted data.",
+     "index": 3,
+     "output": "Coverage update",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Restricted raw data excluded from AI index.",
+     "index": 4,
+     "output": "Approved source snapshot",
+     "owner_id": "A48"
+    }
+   ],
+   "trigger": "Connector missing, quota exhausted, access denied, data delayed or restricted"
+  },
+  {
+   "exceptions": "Stale evidence -> refresh; unsupported hypothesis -> bounded experiment; material conflicting policy -> block.",
+   "id": "W05",
+   "name": "Opportunity scoring and editorial portfolio",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Score documented hypothesis, not promised result; ineligible topics excluded.",
+     "index": 1,
+     "output": "Scored opportunity",
+     "owner_id": "A10"
+    },
+    {
+     "gate": "Separate generic awareness from eligible brand conversion; no forced CTA.",
+     "index": 2,
+     "output": "Brand/generic planned portfolio",
+     "owner_id": "A12"
+    },
+    {
+     "gate": "Cross-brand learning only when allowed.",
+     "index": 3,
+     "output": "Niche strategy plan",
+     "owner_id": "A13"
+    },
+    {
+     "gate": "L2 routine selection; L3 priority shifts within scope; L4 new brands/high risk.",
+     "index": 4,
+     "output": "Decision record",
+     "owner_id": "A04"
+    },
+    {
+     "gate": "Persist decision version; no duplicate conflicting assignments.",
+     "index": 5,
+     "output": "Asset and workflow IDs",
+     "owner_id": "A03"
+    }
+   ],
+   "trigger": "Verified opportunity or regular portfolio review"
+  },
+  {
+   "exceptions": "Any policy hold blocks descendant tasks; on retries use checkpointed asset revision; stale brief revalidation; manual publication when allowed.",
+   "id": "W06",
+   "name": "Standard cross-department content pipeline",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Input contract complete; current permission and policy versions resolved.",
+     "index": 1,
+     "output": "Work plan + context passport",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "No repackaging copied content without value; facts distinguish opinion.",
+     "index": 2,
+     "output": "Editorial strategy",
+     "owner_id": "A14"
+    },
+    {
+     "gate": "Every material claim linked to source; no unsupported predictions.",
+     "index": 3,
+     "output": "Versioned draft",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "Critical unsupported claim blocks; return to draft owner.",
+     "index": 4,
+     "output": "Fact-check report",
+     "owner_id": "A16"
+    },
+    {
+     "gate": "Brand consistency and permitted rights; direct variant per platform.",
+     "index": 5,
+     "output": "Creative package",
+     "owner_id": "A18"
+    },
+    {
+     "gate": "Platform capability and current rules verified.",
+     "index": 6,
+     "output": "Versioned publish candidate",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "Must independently approve exact asset hash; mandatory reviews cannot be overridden.",
+     "index": 7,
+     "output": "Approval/hold/block record",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "Idempotency and current approval checked immediately before irreversible publish.",
+     "index": 8,
+     "output": "Verified placement",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "Definition and freshness preserved.",
+     "index": 9,
+     "output": "Performance record",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Evidence/hypothesis labeled; no direct mutation of approved prompts.",
+     "index": 10,
+     "output": "Learning and feedback ticket",
+     "owner_id": "A40"
+    }
+   ],
+   "trigger": "Approved opportunity and context passport"
+  },
+  {
+   "exceptions": "Timeout, irresolvable contradiction or no compliant proposal -> escalate/hold; failed agent output not silently ignored.",
+   "id": "W07",
+   "name": "Creative Think Tank and multidisciplinary decision",
+   "priority": "P3",
+   "steps": [
+    {
+     "gate": "Participant roles from existing pool; no extra permanent processes, allocate only required agents.",
+     "index": 1,
+     "output": "Session plan and specific decision owner",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Use same scoped evidence; participants cannot expand permissions or execution authority.",
+     "index": 2,
+     "output": "Independent option records",
+     "owner_id": "A55"
+    },
+    {
+     "gate": "Maximum default two rounds; no majority-vote replacement for evidence.",
+     "index": 3,
+     "output": "Challenge matrix",
+     "owner_id": "A04"
+    },
+    {
+     "gate": "Owner documents tradeoffs, remaining uncertainty and required validation.",
+     "index": 4,
+     "output": "One proposed plan with alternatives/dissent",
+     "owner_id": "A18"
+    },
+    {
+     "gate": "QA cannot be delegated to same proposing execution worker for high-impact decisions.",
+     "index": 5,
+     "output": "Review and disposition",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "No private chain-of-thought capture; retain bounded decision summaries only.",
+     "index": 6,
+     "output": "Session record + Context Passport update",
+     "owner_id": "A48"
+    }
+   ],
+   "trigger": "Complex content, original research, high-impact decision, low evidence or material disagreement"
+  },
+  {
+   "exceptions": "Render timeout -> resume from stage output; content correction -> version increment and QA invalidate prior approval.",
+   "id": "W08",
+   "name": "Long-form YouTube video production",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Fact-Checking Agent accepts all claims and disclaimers.",
+     "index": 1,
+     "output": "Script with timing and claims",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "Original visual concepts; rights and brand guide applied.",
+     "index": 2,
+     "output": "Approved storyboard",
+     "owner_id": "A18"
+    },
+    {
+     "gate": "No invented quote, impersonation or deceptive manipulated imagery.",
+     "index": 3,
+     "output": "Versioned long video",
+     "owner_id": "A19"
+    },
+    {
+     "gate": "Accessible captions synchronized; clear voice and authorized media.",
+     "index": 4,
+     "output": "Audio and captions bundle",
+     "owner_id": "A21"
+    },
+    {
+     "gate": "No misleading thumbnail, unauthorized marks or unsubstantiated promise.",
+     "index": 5,
+     "output": "Verified thumbnail candidates",
+     "owner_id": "A20"
+    },
+    {
+     "gate": "Check current account/format capabilities; unavailable options labeled.",
+     "index": 6,
+     "output": "YouTube ready package",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "No publish on critical failure; compliance separately required.",
+     "index": 7,
+     "output": "QA report",
+     "owner_id": "A22"
+    }
+   ],
+   "trigger": "Approved native long-video brief"
+  },
+  {
+   "exceptions": "Unsupported feature -> alternative native option or mark unavailable; re-render failure -> bounded retries and manual QA.",
+   "id": "W09",
+   "name": "Shorts / Reels / native short-video production",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Claims grounded; standalone value not just bait.",
+     "index": 1,
+     "output": "Short script",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "No universal cross-platform specification assumed.",
+     "index": 2,
+     "output": "Storyboard and safe-zone plan",
+     "owner_id": "A18"
+    },
+    {
+     "gate": "Destination codec/duration/aspect ratio checked.",
+     "index": 3,
+     "output": "Native short exports",
+     "owner_id": "A19"
+    },
+    {
+     "gate": "Check language, readable timing and media rights.",
+     "index": 4,
+     "output": "Captioned media",
+     "owner_id": "A21"
+    },
+    {
+     "gate": "No misleading imagery or clipped text.",
+     "index": 5,
+     "output": "Cover package",
+     "owner_id": "A20"
+    },
+    {
+     "gate": "Hashtags relevant, no mechanical spam; not blindly identical cross-post.",
+     "index": 6,
+     "output": "Publish candidate",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "Critical problems held before compliance review.",
+     "index": 7,
+     "output": "QA verdict",
+     "owner_id": "A22"
+    }
+   ],
+   "trigger": "Approved short-form brief or native adaptation"
+  },
+  {
+   "exceptions": "Asset/license uncertain -> replace or hold; output unreadable -> return to designer; format mismatch -> export new version.",
+   "id": "W10",
+   "name": "Static creative, carousel and billboard workflow",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Complex campaign can invoke Think Tank; no offensive or unsupported concept.",
+     "index": 1,
+     "output": "Visual concept brief",
+     "owner_id": "A18"
+    },
+    {
+     "gate": "Factual and legal claims reviewed.",
+     "index": 2,
+     "output": "Copy deck",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "Respect aspect ratio, bleed/safe-zone or legibility needs for intended screen; approved rights.",
+     "index": 3,
+     "output": "Design versions and assets",
+     "owner_id": "A20"
+    },
+    {
+     "gate": "No critical visual issue; no broken or inappropriate CTA.",
+     "index": 4,
+     "output": "QA record with previews",
+     "owner_id": "A22"
+    },
+    {
+     "gate": "Not all placement supports every field; record availability.",
+     "index": 5,
+     "output": "Ready artifact and metadata",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "Independent approval required before publication.",
+     "index": 6,
+     "output": "Exact-version review",
+     "owner_id": "A43"
+    }
+   ],
+   "trigger": "Approved graphic, carousel, informational poster, digital billboard or thumbnail brief"
+  },
+  {
+   "exceptions": "Broken link, schema, crawl or claims -> fix and re-test; unavailable search data -> manual or explicit gap.",
+   "id": "W11",
+   "name": "Native articles, knowledge hub and searchable resources",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Unique purpose distinct from existing content.",
+     "index": 1,
+     "output": "Master knowledge brief",
+     "owner_id": "A17"
+    },
+    {
+     "gate": "No duplicated low-value mass pages; claims evidence-linked.",
+     "index": 2,
+     "output": "Original content version",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "Compliance-sensitive statements held.",
+     "index": 3,
+     "output": "Verified copy",
+     "owner_id": "A16"
+    },
+    {
+     "gate": "No keyword stuffing or misleading schema; no purchased backlink.",
+     "index": 4,
+     "output": "Search-ready article",
+     "owner_id": "A25"
+    },
+    {
+     "gate": "Do not assume indexing or ranking.",
+     "index": 5,
+     "output": "Technical acceptance report",
+     "owner_id": "A24"
+    },
+    {
+     "gate": "No duplicate spam or gated bait.",
+     "index": 6,
+     "output": "Distribution plan",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "High-risk/regulated destination requires human authority.",
+     "index": 7,
+     "output": "Approval record",
+     "owner_id": "A41"
+    }
+   ],
+   "trigger": "Approved evergreen, current or original resource brief"
+  },
+  {
+   "exceptions": "No authorized publish endpoint -> manual queue; regulated claims -> hold and seek approval; source correction -> retract/update via controlled authorized route.",
+   "id": "W12",
+   "name": "Channel-native editorial updates and community briefings",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "No unverified signal; fit channel expectations.",
+     "index": 1,
+     "output": "Editorial update brief",
+     "owner_id": "A14"
+    },
+    {
+     "gate": "Respect channel-specific length and accessibility.",
+     "index": 2,
+     "output": "Native copy",
+     "owner_id": "A15"
+    },
+    {
+     "gate": "Allowed fields/actions verified; distinct variants; X trending auto-posting prohibited.",
+     "index": 3,
+     "output": "Native payload variants",
+     "owner_id": "A28"
+    },
+    {
+     "gate": "Telegram restricted analytics remain separate from AI inputs.",
+     "index": 4,
+     "output": "Approval or hold",
+     "owner_id": "A43"
+    },
+    {
+     "gate": "Never mark scheduled/attempted as published.",
+     "index": 5,
+     "output": "Publication confirmation",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "No invented individual behavior; no spam/group DM.",
+     "index": 6,
+     "output": "Audience feedback brief",
+     "owner_id": "A32"
+    }
+   ],
+   "trigger": "Scheduled digest, verified event, educational question or community feedback"
+  },
+  {
+   "exceptions": "Unverified domain access -> do not crawl; no Search Console entitlement -> manual plan with explicit gaps.",
+   "id": "W13",
+   "name": "Organic SEO diagnostics and earned authority",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Search data definitions preserved; no universal rank claim.",
+     "index": 1,
+     "output": "Opportunity cluster",
+     "owner_id": "A23"
+    },
+    {
+     "gate": "No unauthorized third-party automated rank checks.",
+     "index": 2,
+     "output": "Issue backlog with evidence",
+     "owner_id": "A24"
+    },
+    {
+     "gate": "Avoid thin duplicate pages or keyword stuffing.",
+     "index": 3,
+     "output": "Change plan",
+     "owner_id": "A25"
+    },
+    {
+     "gate": "No paid backlinks, traffic purchases, link schemes, fake reviews or unsolicited mass outreach.",
+     "index": 4,
+     "output": "Earned authority plan",
+     "owner_id": "A26"
+    },
+    {
+     "gate": "No artificial traffic or policy circumvention.",
+     "index": 5,
+     "output": "Approved action scope",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "No claims of causality without supporting design.",
+     "index": 6,
+     "output": "Follow-up evaluation",
+     "owner_id": "A38"
+    }
+   ],
+   "trigger": "Weekly SEO review, published page, indexability problem or coverage gap"
+  },
+  {
+   "exceptions": "429 -> bounded backoff; timeout after submit -> reconcile/manual hold; auth invalid -> stop relevant connector; correction is separately authorized action.",
+   "id": "W14",
+   "name": "Publication scheduling, preflight and verification",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No prohibited automatic publication about trends or duplicate automated posts.",
+     "index": 1,
+     "output": "Validated calendar",
+     "owner_id": "A27"
+    },
+    {
+     "gate": "Expired or stale approvals block; L4 approval where required.",
+     "index": 2,
+     "output": "Current preflight verdict",
+     "owner_id": "A42"
+    },
+    {
+     "gate": "Only designated authorized writer can publish; retry keyed by intent.",
+     "index": 3,
+     "output": "Intent and lock",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "Never auto-resend unknown publish state; manual exact revision and account scoped.",
+     "index": 4,
+     "output": "Pending/verified/unknown result",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "Scheduled/accepted/attempted distinct from published.",
+     "index": 5,
+     "output": "Verified publication or exception",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "If not observable, mark verification partial; no fabricated receipt.",
+     "index": 6,
+     "output": "Live verification",
+     "owner_id": "A28"
+    }
+   ],
+   "trigger": "Approved native asset and release calendar"
+  },
+  {
+   "exceptions": "Destination broken/ineligible -> hold link/promotion; unsupported tracking -> permitted alternative or report unknown; rising unfollows -> reevaluate frequency.",
+   "id": "W15",
+   "name": "Audience journey and CTA activation",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "No forced lock-in, hidden commercial relationship or audience identity inference.",
+     "index": 1,
+     "output": "Journey map",
+     "owner_id": "A33"
+    },
+    {
+     "gate": "Match informational vs commercial intent.",
+     "index": 2,
+     "output": "CTA intent record",
+     "owner_id": "A34"
+    },
+    {
+     "gate": "No deceptive promises or aggressive CTA unrelated to asset.",
+     "index": 3,
+     "output": "CTA/destination QA pack",
+     "owner_id": "A35"
+    },
+    {
+     "gate": "Human approval required for regulated destination; no promotion until verified.",
+     "index": 4,
+     "output": "Approved CTA version",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "No persistent cross-platform identity assumptions or unauthorized tracking.",
+     "index": 5,
+     "output": "Measurement plan",
+     "owner_id": "A36"
+    },
+    {
+     "gate": "Follow platform link rules; no CTA if not justified.",
+     "index": 6,
+     "output": "Verified route and CTA reference",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "Missing tracking remains unknown, no causation without evidence.",
+     "index": 7,
+     "output": "Funnel evidence",
+     "owner_id": "A38"
+    }
+   ],
+   "trigger": "Approved resource, published placement or new journey experiment"
+  },
+  {
+   "exceptions": "Unavailable/private/not exposed -> explicit status; corrected provider data -> append revised record, retain lineage subject to retention; unauthorized -> quarantine.",
+   "id": "W16",
+   "name": "Native metrics collection and data quality",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Telegram restricted metrics reporting-only unless applicable permission; no platform-derived AI score unless allowed.",
+     "index": 1,
+     "output": "Metric entitlement matrix",
+     "owner_id": "A42"
+    },
+    {
+     "gate": "Rate-limited; parser errors quarantined; no zero-fill missing.",
+     "index": 2,
+     "output": "Raw observations with source IDs",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Keep native, first-party, calculated and estimated separate; no unsupported metrics.",
+     "index": 3,
+     "output": "Versioned metric fact",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Correct source or annotate; do not silently coerce missing/unknown.",
+     "index": 4,
+     "output": "Data quality verdict",
+     "owner_id": "A09"
+    },
+    {
+     "gate": "Restricted records isolated from AI memory; revoked data not retrieved.",
+     "index": 5,
+     "output": "Metric snapshots and lineage",
+     "owner_id": "A48"
+    },
+    {
+     "gate": "No universal rank or unique reach from summed follower totals.",
+     "index": 6,
+     "output": "Platform-native reporting view",
+     "owner_id": "A37"
+    }
+   ],
+   "trigger": "Scheduled platform/account cadence, first-party event or authorized manual import"
+  },
+  {
+   "exceptions": "Missing ID -> quarantine or explicitly unlinked; replays -> ignored with audit; consent withdrawn -> deletion / processing stop per policy.",
+   "id": "W17",
+   "name": "First-party attribution and conversion reporting",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No sensitive identity inference or unauthorized tracking.",
+     "index": 1,
+     "output": "Accepted or rejected events",
+     "owner_id": "A36"
+    },
+    {
+     "gate": "No double-count on repeated event ID.",
+     "index": 2,
+     "output": "Event fact + rejection log",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Keep native observations separate from first-party events.",
+     "index": 3,
+     "output": "Funnel records",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Correlation alone does not prove causality; do not invent identity across platforms.",
+     "index": 4,
+     "output": "Attribution record",
+     "owner_id": "A36"
+    },
+    {
+     "gate": "No cost/contribution or financial metrics; compare like periods with freshness.",
+     "index": 5,
+     "output": "Outcome report",
+     "owner_id": "A37"
+    }
+   ],
+   "trigger": "Authorized click, journey event, qualified visit or verified outcome"
+  },
+  {
+   "exceptions": "Compliance harm -> stop; instrumentation mismatch -> suspend interpretation; insufficient observations -> continue within predeclared window or inconclusive.",
+   "id": "W18",
+   "name": "Performance diagnostics and controlled optimization",
+   "priority": "P2",
+   "steps": [
+    {
+     "gate": "Incomplete/changed measurement -> instrument audit before strategic conclusion.",
+     "index": 1,
+     "output": "Diagnosed signal with data status",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "No simplistic cause claim from one metric.",
+     "index": 2,
+     "output": "Prioritized diagnostic hypotheses",
+     "owner_id": "A37"
+    },
+    {
+     "gate": "Respect L1-L4 thresholds and independent compliance hold.",
+     "index": 3,
+     "output": "Recommendation and alternatives",
+     "owner_id": "A04"
+    },
+    {
+     "gate": "No simultaneous changes that invalidate interpretation; use platform permitted features only.",
+     "index": 4,
+     "output": "Approved bounded experiment plan",
+     "owner_id": "A39"
+    },
+    {
+     "gate": "No unapproved manipulation or traffic purchase.",
+     "index": 5,
+     "output": "Versioned experimental variants",
+     "owner_id": "A35"
+    },
+    {
+     "gate": "Small samples and delayed data marked inconclusive; no untested rule promotion.",
+     "index": 6,
+     "output": "Validated or inconclusive experiment record",
+     "owner_id": "A40"
+    },
+    {
+     "gate": "No cross-brand use without approval and permitted scope.",
+     "index": 7,
+     "output": "Procedural memory update",
+     "owner_id": "A48"
+    }
+   ],
+   "trigger": "Metric anomaly, cohort review, missed objective, trend opportunity or completed content cycle"
+  },
+  {
+   "exceptions": "Stale/disconnected -> visibly stale with last seen time; no connected backend -> demonstration-only with non-operative controls.",
+   "id": "W19",
+   "name": "Decision cockpit and scoped reporting",
+   "priority": "P1",
+   "steps": [
+    {
+     "gate": "Founder internal, team authorized assigned work, clients only permitted brand views; no browser-only security.",
+     "index": 1,
+     "output": "Allowed query scope",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "No artificial universal ranking or missing values disguised as zero.",
+     "index": 2,
+     "output": "Scoped measure view",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Require versioned approval, hold or escalation; no cosmetic simulated approval as real.",
+     "index": 3,
+     "output": "Decision cards",
+     "owner_id": "A04"
+    },
+    {
+     "gate": "Disconnected or sample stream clearly labeled; never fabricate live nodes.",
+     "index": 4,
+     "output": "Verified activity stream",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Client sees approved subset; no confidential rationale across brands.",
+     "index": 5,
+     "output": "Approved reporting view",
+     "owner_id": "A37"
+    }
+   ],
+   "trigger": "New event insight, approval request, routine reporting window or authenticated user review"
+  },
+  {
+   "exceptions": "Missing or revoked evidence -> block or revalidate; conflicting memoranda -> conflict ticket; expired records excluded.",
+   "id": "W20",
+   "name": "Unified memory retrieval and context handoff",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No unrestricted cross-tenant access; secrets excluded; restricted platform data excluded from AI use.",
+     "index": 1,
+     "output": "Context Passport with source IDs and versions",
+     "owner_id": "A48"
+    },
+    {
+     "gate": "Deny by default; no agent access expansion.",
+     "index": 2,
+     "output": "Authorized context envelope",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Do not depend on chat transcript or transient context alone.",
+     "index": 3,
+     "output": "Durable task record",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Missing context/stale requirement -> reject and route to originating owner.",
+     "index": 4,
+     "output": "Signed handoff receipt",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Hypothesis vs fact and accepted vs rejected separated; approved decisions not overwritten silently.",
+     "index": 5,
+     "output": "Memory feedback record",
+     "owner_id": "A48"
+    }
+   ],
+   "trigger": "New task, inter-department transfer, approved decision, or changed source/policy"
+  },
+  {
+   "exceptions": "Test failure -> reject; inconclusive -> additional bounded evaluation; live regression -> rollback and quarantine candidate.",
+   "id": "W21",
+   "name": "Prompt optimization and controlled promotion",
+   "priority": "P3",
+   "steps": [
+    {
+     "gate": "Use permitted/evaluation data; no prompt changes to circumvent restrictions.",
+     "index": 1,
+     "output": "Hypothesis and challenger draft",
+     "owner_id": "A50"
+    },
+    {
+     "gate": "Do not modify active production prompt in place.",
+     "index": 2,
+     "output": "Challenger candidate",
+     "owner_id": "A51"
+    },
+    {
+     "gate": "Evaluator cannot be same producing worker; require predeclared minimum evidence and no compliance regression.",
+     "index": 3,
+     "output": "Independent comparison",
+     "owner_id": "A52"
+    },
+    {
+     "gate": "Material policy/permission or high-risk change -> human approval.",
+     "index": 4,
+     "output": "Approval/hold decision",
+     "owner_id": "A53"
+    },
+    {
+     "gate": "Atomic promotion; rollback trigger set; no auto-promotion solely on score.",
+     "index": 5,
+     "output": "Versioned release",
+     "owner_id": "A54"
+    },
+    {
+     "gate": "Immediate rollback for critical safety/reliability regression.",
+     "index": 6,
+     "output": "Post-release evaluation",
+     "owner_id": "A40"
+    }
+   ],
+   "trigger": "Quality regression, new task capability, drift or scheduled R&D review"
+  },
+  {
+   "exceptions": "Short spike -> queue and monitor; quota/RAM exhausted -> backpressure; failed scenario -> refuse production activation.",
+   "id": "W22",
+   "name": "Agent Factory and capacity scaling",
+   "priority": "P3",
+   "steps": [
+    {
+     "gate": "No count-based scaling without evidence; account quotas honored.",
+     "index": 1,
+     "output": "Capacity diagnosis",
+     "owner_id": "A63"
+    },
+    {
+     "gate": "Prefer reuse; role definitions != running processes.",
+     "index": 2,
+     "output": "Expansion proposal + alternatives",
+     "owner_id": "A61"
+    },
+    {
+     "gate": "No secret embedding or privilege escalation.",
+     "index": 3,
+     "output": "Versioned agent candidate",
+     "owner_id": "A62"
+    },
+    {
+     "gate": "No production credentials, side effects or unsafe publishing.",
+     "index": 4,
+     "output": "Independent evaluation report",
+     "owner_id": "A64"
+    },
+    {
+     "gate": "Scale-up/down hysteresis; cool-down; hard concurrency and quotas; human approval for new role / expanded authority.",
+     "index": 5,
+     "output": "Deployment and scaling record",
+     "owner_id": "A65"
+    },
+    {
+     "gate": "No indefinite worker spawning; no unbounded budget or unconstrained recursive creation.",
+     "index": 6,
+     "output": "Capacity and stability report",
+     "owner_id": "A45"
+    }
+   ],
+   "trigger": "Persistent backlog/deadline breach, capability gap, worker failure or explicit expansion request"
+  },
+  {
+   "exceptions": "Unauthorized attempt -> deny/log; expired token -> pause connector; suspected breach -> contain and escalate.",
+   "id": "W23",
+   "name": "Security isolation and credentials lifecycle",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "No plaintext tokens in prompts, logs, exports or browser storage; independent approval for privilege expansion.",
+     "index": 1,
+     "output": "Access grant and audit record",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "No token copied to other brands or used outside connector.",
+     "index": 2,
+     "output": "Credential status and health event",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Any leakage blocks production.",
+     "index": 3,
+     "output": "Isolation verdict",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "No credentials in incident messages; affected action paused.",
+     "index": 4,
+     "output": "Incident and containment plan",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "Do not remove security controls to restore availability.",
+     "index": 5,
+     "output": "Recovery review",
+     "owner_id": "A46"
+    }
+   ],
+   "trigger": "Tenant onboarding, connector credential rotation, access change or suspected leak"
+  },
+  {
+   "exceptions": "Permanent/unauthorized -> block; ambiguous side effect -> reconcile/manual; storage failure -> pause new writes, restore with integrity check.",
+   "id": "W24",
+   "name": "Durable event processing and failure recovery",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Atomic/idempotent transition; duplicate event is no-op with audit.",
+     "index": 1,
+     "output": "Processing claim + trace",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "No out-of-order transition; predecessor and approval gates enforced.",
+     "index": 2,
+     "output": "Stage checkpoint and follow-up event",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Bounded exponential backoff with jitter for transient only; repeated failure to dead-letter.",
+     "index": 3,
+     "output": "Recovery disposition",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "Never blind retry irreversible action.",
+     "index": 4,
+     "output": "Reconciled state or unknown-side-effect hold",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "No replay of unapproved changes; manual edits audited.",
+     "index": 5,
+     "output": "Resumed workflow or rollback plan",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "High-impact recovery approved; no silent resume after systemic failure.",
+     "index": 6,
+     "output": "Incident report and corrective action",
+     "owner_id": "A44"
+    }
+   ],
+   "trigger": "Worker failure, lost heartbeat, timeout, connector error, service restart or corrupted job"
+  },
+  {
+   "exceptions": "Any P0 critical failure -> no-go; optional feature gap isolated and documented; unknown connector permission -> manual or unavailable; real incidents trigger W24.",
+   "id": "W25",
+   "name": "Launch gate and production readiness",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Unowned/unvalidated critical capability blocks relevant launch lane.",
+     "index": 1,
+     "output": "Coverage matrix + gaps",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "No critical failure tolerated.",
+     "index": 2,
+     "output": "Security test report",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Use sandboxes/test accounts; no real side effect from synthetic test.",
+     "index": 3,
+     "output": "Recovery evidence",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "No invented values; incomplete sources documented and fallback configured.",
+     "index": 4,
+     "output": "Metric integrity report",
+     "owner_id": "A37"
+    },
+    {
+     "gate": "Independent veto; no production rights assumed.",
+     "index": 5,
+     "output": "Compliance readiness decision",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "Human approval recorded for production; experimental scope explicit.",
+     "index": 6,
+     "output": "Go/no-go decision request",
+     "owner_id": "A01"
+    },
+    {
+     "gate": "Expand only after exit criteria validated; no claim of guaranteed traffic.",
+     "index": 7,
+     "output": "Canary and release record",
+     "owner_id": "A45"
+    }
+   ],
+   "trigger": "Before enabling real accounts, new tenant, new feature or major model/policy release"
+  },
+  {
+   "exceptions": "Unknown rule -> hold affected capability and ask human; expired rights -> remove from production candidate; legal obligations to delete honored.",
+   "id": "W26",
+   "name": "Policy and rights change management",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Do not invent updated entitlement.",
+     "index": 1,
+     "output": "Change impact record",
+     "owner_id": "A42"
+    },
+    {
+     "gate": "Revoke stale approvals when required.",
+     "index": 2,
+     "output": "Asset impact list",
+     "owner_id": "A43"
+    },
+    {
+     "gate": "Growth/CEO cannot override mandatory veto.",
+     "index": 3,
+     "output": "Versioned policy disposition",
+     "owner_id": "A41"
+    },
+    {
+     "gate": "Restricted data not leaked during migration.",
+     "index": 4,
+     "output": "Scoped access change",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Exact asset and policy versions required.",
+     "index": 5,
+     "output": "Updated queue and audit",
+     "owner_id": "A29"
+    },
+    {
+     "gate": "No obsolete guidance retrieved as current.",
+     "index": 6,
+     "output": "Memory update and lineage",
+     "owner_id": "A48"
+    }
+   ],
+   "trigger": "Platform rule/entitlement change, content license expiration, jurisdiction shift, manual policy review"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W27",
+   "name": "NEXUS Guardian & Business Continuity",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "429 quota cannot retry; rate-limit honors Retry-After; ambiguous acceptance never duplicates.",
+     "index": 1,
+     "output": "Provider error classification evidence record",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "Stale/unknown balance not green; low runway alerts; payment failure isolated; no unauthorized recharge.",
+     "index": 2,
+     "output": "Credit runway and billing health evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Total primary outage still detected by independent watchdog; missed ack escalates; duplicate incident suppressed.",
+     "index": 3,
+     "output": "Independent watchdog and incident fanout evidence record",
+     "owner_id": "A47"
+    },
+    {
+     "gate": "Outage degrades affected lanes; unauthorized fallback held; no quota or account restriction bypass.",
+     "index": 4,
+     "output": "Provider failover and safe recovery evidence record",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Recover from host loss without duplicate external effects; verify restore and recovery receipt; P0 if unverified.",
+     "index": 5,
+     "output": "Backup, disaster recovery and security incidents evidence record",
+     "owner_id": "A47"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W28",
+   "name": "Digital Asset & Provider Lifecycle",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Expired asset blocked, unknown status flagged; notice persists until renewal evidence.",
+     "index": 1,
+     "output": "Digital asset and renewal inventory evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Expired/invalid certificate or DNS failure alerts; unhealthy CTA destination blocks new publishing.",
+     "index": 2,
+     "output": "TLS, DNS and endpoint availability evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Revoked/expired credentials halt lane; no privilege expansion; no silent model downgrade.",
+     "index": 3,
+     "output": "Credential, permission and subscription lifecycle evidence record",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "Overload isolated; stale data distinguished from true zero; no false green.",
+     "index": 4,
+     "output": "Capacity and silent failures evidence record",
+     "owner_id": "A63"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W29",
+   "name": "Universal Usage Metering & Cost DNA",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Dedup request+meter line; failed actual usage recorded; trace to task and asset.",
+     "index": 1,
+     "output": "Raw provider usage capture evidence record",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Rate change never rewrites historical entries; missing quantity/rate/FX stays unknown.",
+     "index": 2,
+     "output": "Versioned rate and INR conversion evidence record",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Video trace totals reconcile to unique request lines; failed or incomplete records visible; no zero for unknown.",
+     "index": 3,
+     "output": "Task and content cost DNA evidence record",
+     "owner_id": "A36"
+    },
+    {
+     "gate": "No double-charge across brands; sum allocated shares equals source total; unauthorized data never shared.",
+     "index": 4,
+     "output": "Shared-resource allocation evidence record",
+     "owner_id": "A38"
+    },
+    {
+     "gate": "Duplicate invoice ignored; correction retains old entries; discrepancy routed to billing owner.",
+     "index": 5,
+     "output": "Provider invoice reconciliation evidence record",
+     "owner_id": "A44"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W30",
+   "name": "NEXUS Credit Ledger & Pricing Engine",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Price change applies prospectively; no negative/undefined rate; gross spread is not net profit.",
+     "index": 1,
+     "output": "Universal credit definition and price book evidence record",
+     "owner_id": "A01"
+    },
+    {
+     "gate": "Concurrent tasks cannot overspend; cross-tenant reserve denied; duplicate reserve idempotent.",
+     "index": 2,
+     "output": "Atomic credit wallet and reservations evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Duplicate settlement no second debit; over-reservation held; declined charge not counted.",
+     "index": 3,
+     "output": "Settlement, cancellation and adjustment evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Unauthorized client cannot read supplier cost; price change audit and rollback evidence.",
+     "index": 4,
+     "output": "Commercial privacy and pricing review evidence record",
+     "owner_id": "A44"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W31",
+   "name": "Subscription & Entitlement Architecture",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Plan cap enforced per server request; expired plan cannot create billable task except approved grace.",
+     "index": 1,
+     "output": "Subscription and plan entitlements evidence record",
+     "owner_id": "A02"
+    },
+    {
+     "gate": "Unsigned/duplicate webhook rejected; pending payment cannot mint credit; replay safe.",
+     "index": 2,
+     "output": "Payment gateway and webhook boundary evidence record",
+     "owner_id": "A45"
+    },
+    {
+     "gate": "Historical invoice immutable; downgrade/expiry behavior deterministic; customer cannot see another invoice.",
+     "index": 3,
+     "output": "Invoice, credits and lifecycle state evidence record",
+     "owner_id": "A44"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W32",
+   "name": "Multi-Tenant Self-Service SaaS Platform",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "New niche configuration not code rewrite; restricted or unverified lane held; no auto-publish.",
+     "index": 1,
+     "output": "Configuration-driven self-service onboarding evidence record",
+     "owner_id": "A02"
+    },
+    {
+     "gate": "Cross-client and subset direct API/export/SSE denied; revocation immediate; one client exhaustion does not halt others.",
+     "index": 2,
+     "output": "Tenant isolation and resource fairness evidence record",
+     "owner_id": "A46"
+    },
+    {
+     "gate": "No cross-client export; deletion verifiable subject to retention/legal holds; provider rights checked.",
+     "index": 3,
+     "output": "Privacy lifecycle and product portability evidence record",
+     "owner_id": "A46"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W33",
+   "name": "Multiverse Monitoring V4",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Unknown metrics not green; private data never in public Bible; action gated by auth and exact scope.",
+     "index": 1,
+     "output": "Guardian and commercial founder cockpit evidence record",
+     "owner_id": "A04"
+    },
+    {
+     "gate": "Client not exposed supplier costs/other brands; aggregation scoped before fetch; real decision actions audited.",
+     "index": 2,
+     "output": "Client and team operational views evidence record",
+     "owner_id": "A37"
+    },
+    {
+     "gate": "Candidate passes independent regression before promotion; failed experiment reverted.",
+     "index": 3,
+     "output": "Consumption efficiency and quality optimization evidence record",
+     "owner_id": "A40"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  },
+  {
+   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "id": "W34",
+   "name": "Final Engineering Execution & Certification",
+   "priority": "P0",
+   "steps": [
+    {
+     "gate": "Every inherited decision mapped, no orphan IDs, no silent changes, rollback tested.",
+     "index": 1,
+     "output": "T49 evidence",
+     "owner_id": "A03"
+    },
+    {
+     "gate": "Independent evidence, release SHA and rollback plan; no live label or release authorization.",
+     "index": 2,
+     "output": "T19 evidence",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "All applicable pre-canary P0s have actual staging evidence; hold failing or unverifiable lane; forward to T50 for human authorization.",
+     "index": 3,
+     "output": "T47 evidence",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "Actual approval before action; capture native receipt or hold; no duplicate retry.",
+     "index": 4,
+     "output": "T50 evidence",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "Actual receipts, approved scopes, LIVE/DRAFT/HELD per brand, rollback and assigned on-call. No unsupported lanes live.",
+     "index": 5,
+     "output": "T51 evidence",
+     "owner_id": "A44"
+    },
+    {
+     "gate": "No public billing before all commercial gates; only authorized client scope.",
+     "index": 6,
+     "output": "T48 evidence",
+     "owner_id": "A44"
+    }
+   ],
+   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+  }
+ ]
+}

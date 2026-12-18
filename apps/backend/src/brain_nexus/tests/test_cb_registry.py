@@ -1,0 +1,110 @@
+"""Central Brain registries: pinned snapshot integrity, spec counts, status ladder, registration rules."""
+
+import json
+
+import pytest
+from pydantic import BaseModel
+
+from brain_nexus.agents.central_brain.contracts import AgentStatus
+from brain_nexus.agents.central_brain.registry import CentralRegistry, Implementation, RegistryValidationError
+from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
+from brain_nexus.core.contracts import Decision
+from brain_nexus.prompt_registry.snapshot import (
+    DIGEST_PATH,
+    SNAPSHOT_PATH,
+    RegistryIntegrityError,
+    load_snapshot_bytes,
+    pinned_snapshot,
+)
+
+
+class _M(BaseModel):
+    x: int = 0
+
+
+def _impl(role="A14", cap="C018", wfs=("W12",), tools=("editorial brief editor",), tests=("t::x",)):
+    return Implementation(role, cap, frozenset(wfs), _M, _M, frozenset(tools), lambda rt, i: None, tests, "0")
+
+
+@pytest.fixture(scope="module")
+def reg():
+    return CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY)
+
+
+def test_snapshot_counts_match_spec(reg):
+    c = reg.counts()
+    assert (c["defined"], c["capabilities"], c["workflows"], c["role_mappings"]) == (65, 185, 34, 504)
+    assert c["registered"] == 65
+
+
+def test_status_ladder_distinguishes_defined_registered_executable(reg):
+    c = reg.counts()
+    assert c["implemented"] == c["tested"] == c["executable"] == 17  # roles with >= 1 executable capability
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 19  # W12 4, W09 7, W05 5, W14 3
+    assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
+        "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
+        "A10", "A12", "A13", "A04", "A03",  # W05
+        "A27", "A42", "A29"}  # W14 (A29 prepare-only: C040 intent and lock; publishing stays blocked)
+    assert reg.agent_status("A01") is AgentStatus.REGISTERED  # defined in the spec, never executable here
+    assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
+
+
+def test_tampered_snapshot_is_refused():
+    raw = SNAPSHOT_PATH.read_bytes()
+    expected = DIGEST_PATH.read_text(encoding="utf-8").split()[0]
+    data = json.loads(raw)
+    data["agents"][0]["allowed_tools"].append("publish anything")
+    with pytest.raises(RegistryIntegrityError):
+        load_snapshot_bytes(json.dumps(data).encode(), expected)
+    assert load_snapshot_bytes(raw, expected)["counts"]["agents"] == 65
+
+
+def test_valid_registration_accepted():
+    r = CentralRegistry(pinned_snapshot(), [_impl()], frozenset({("A14", "C018")}))
+    assert r.agent_status("A14") is AgentStatus.EXECUTABLE
+
+
+@pytest.mark.parametrize("impl,needle", [
+    (_impl(role="A99"), "unknown role"),
+    (_impl(cap="C999"), "unknown capability"),
+    (_impl(cap="C020"), "does not own"),  # C020 belongs to A15
+    (_impl(tools=("publish to whatsapp",)), "tools outside the role allowlist"),
+    (_impl(wfs=("W08",)), "no spec mapping for workflow W08"),
+])
+def test_invalid_registration_rejected(impl, needle):
+    with pytest.raises(RegistryValidationError) as e:
+        CentralRegistry(pinned_snapshot(), [impl])
+    assert any(needle in p for p in e.value.problems)
+
+
+def test_policy_cannot_authorize_untested_or_missing_implementation():
+    with pytest.raises(RegistryValidationError):
+        CentralRegistry(pinned_snapshot(), [_impl(tests=())], frozenset({("A14", "C018")}))
+    with pytest.raises(RegistryValidationError):
+        CentralRegistry(pinned_snapshot(), [], frozenset({("A14", "C018")}))
+
+
+def test_implemented_but_unauthorized_is_not_executable():
+    r = CentralRegistry(pinned_snapshot(), [_impl()], frozenset())
+    assert r.agent_status("A14") is AgentStatus.TESTED
+    d = r.authorize_step("A14", "C018", "W12")
+    assert d.decision is Decision.DENY and d.policy_id == "policy.not_authorized"
+
+
+@pytest.mark.parametrize("role,cap,wf,policy", [
+    ("A99", "C018", "W12", "registry.unknown_role"),
+    ("A14", "C018", "W99", "registry.unknown_workflow"),
+    ("A14", None, "W12", "registry.unknown_capability"),
+    ("A14", "C018", "W08", "registry.unmapped"),
+    ("A15", "C020", "W12", "registry.not_implemented"),
+    ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
+])
+def test_authorize_step_denies(reg, role, cap, wf, policy):
+    d = reg.authorize_step(role, cap, wf)
+    assert d.decision is Decision.DENY and d.policy_id == policy
+
+
+def test_kill_switched_role_denied():
+    r = CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY, disabled_roles=frozenset({"A15"}))
+    assert r.authorize_step("A15", "C096", "W12").policy_id == "policy.role_disabled"
+    assert r.agent_status("A15") is AgentStatus.TESTED

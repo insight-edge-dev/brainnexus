@@ -97,6 +97,66 @@ export interface AuditResponse {
   "synthetic"?: true;
 }
 
+export interface BrainAgentItem {
+  "allowed_tools": string[];
+  "department": string;
+  "executable_capabilities": string[];
+  "implemented_capabilities": string[];
+  "name": string;
+  "owned_capabilities": string[];
+  "role_id": string;
+  "spec_execution_status": string | null;
+  "status": "DEFINED" | "REGISTERED" | "IMPLEMENTED" | "TESTED" | "EXECUTABLE";
+}
+
+export interface BrainExecutionList {
+  "items": BrainExecutionOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface BrainExecutionOut {
+  "approval_id": string | null;
+  "brand_id": string;
+  "context": Record<string, unknown> | null;
+  "correlation_id": string;
+  "created_at": UtcTimestamp;
+  "events": (Record<string, unknown>)[];
+  "execution_id": string;
+  "failure": Record<string, unknown> | null;
+  "intent": Record<string, unknown> | null;
+  "objective": Record<string, unknown>;
+  "plan": Record<string, unknown> | null;
+  "property_id": string | null;
+  "result": Record<string, unknown> | null;
+  "sanitization_notes": string[];
+  "spec_workflow_id": string | null;
+  "status": string;
+  "steps": (Record<string, unknown>)[];
+  "synthetic"?: true;
+  "temporal_workflow_id": string;
+  "updated_at": UtcTimestamp;
+}
+
+export interface BrainObjectiveCreate {
+  "brand_id": string;
+  "channel_id": string;
+  "format"?: string;
+  "objective": string;
+  "platform": string;
+  "property_id"?: string | null;
+}
+
+export interface BrainRegistryResponse {
+  "agents": BrainAgentItem[];
+  "counts": Record<string, number>;
+  "llm_reasoning"?: false;
+  "registry_sha256": string;
+  "routing"?: "deterministic_rules_v1";
+  "source": Record<string, unknown>;
+  "synthetic"?: true;
+}
+
 export interface BrandItem {
   "brand_id": string;
   "memory_item_count": number;
@@ -112,10 +172,127 @@ export interface BrandList {
   "synthetic"?: true;
 }
 
+export interface CalendarActionResult {
+  "entry": CalendarEntryOut;
+  "execution"?: CalendarExecutionSummary | null;
+  "synthetic"?: true;
+}
+
+export interface CalendarCancel {
+  "reason": string;
+}
+
+export interface CalendarEntryCreate {
+  "angle"?: string | null;
+  "brand_id": string;
+  "category"?: string;
+  "channel_id": string;
+  "planned_date": string;
+  "priority"?: number;
+  "property_id"?: string | null;
+  "slot_local": string;
+  "timezone"?: string | null;
+  "topic": string;
+}
+
+export interface CalendarEntryDetail {
+  "entry": CalendarEntryOut;
+  "events": CalendarEventOut[];
+  "schedules": ScheduleIntentOut[];
+  "synthetic"?: true;
+}
+
+export interface CalendarEntryList {
+  "counts": Record<string, number>;
+  "items": CalendarEntryOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CalendarEntryOut {
+  "angle": string | null;
+  "approval_id": string | null;
+  "brand_id": string;
+  "category": string;
+  "channel_id": string;
+  "content_execution_id": string | null;
+  "created_at": UtcTimestamp;
+  "created_by": string;
+  "decision_sha256": string | null;
+  "entry_id": string;
+  "financial": boolean;
+  "format": string;
+  "knowledge_item_ids": string[];
+  "last_error": string | null;
+  "plan_approval_id": string | null;
+  "planned_date": string;
+  "platform": string;
+  "priority": number;
+  "property_id": string | null;
+  "schedule_execution_id": string | null;
+  "scheduled_at_utc": string | null;
+  "slot_local": string;
+  "source": string;
+  "source_execution_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "timezone": string;
+  "topic": string;
+  "topic_key": string;
+  "trend_origin": boolean;
+  "updated_at": UtcTimestamp;
+  "version": number;
+  "workflow_id": string;
+}
+
+export interface CalendarEventOut {
+  "actor_id": string;
+  "created_at": UtcTimestamp;
+  "event_id": number;
+  "from_status": string | null;
+  "intent_id": string | null;
+  "kind": string;
+  "payload": Record<string, unknown>;
+  "to_status": string | null;
+}
+
+export interface CalendarExecutionSummary {
+  "approval_id": string | null;
+  "entry_ids"?: string[];
+  "excluded_count"?: number;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "intent_id"?: string | null;
+  "notes"?: string[];
+  "publish_state"?: "NOT_PUBLISHED" | null;
+  "published"?: false;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "unfilled_count"?: number;
+}
+
 export interface CalendarList {
   "items": CalendarSlot[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface CalendarPlanCreate {
+  "brand_id": string;
+  "channel_ids"?: string[];
+  "horizon_days"?: number;
+  "property_id"?: string | null;
+  "research_inputs"?: ResearchInputIn[];
+  "start_date": string;
+}
+
+export interface CalendarReschedule {
+  "expected_version": number;
+  "planned_date": string;
+  "slot_local": string;
+  "timezone": string;
 }
 
 export interface CalendarSlot {
@@ -126,6 +303,30 @@ export interface CalendarSlot {
   "slot_id": string;
   "status"?: "PLANNED_SYNTHETIC";
   "synthetic"?: true;
+}
+
+export interface ChannelConfigItem {
+  "channel_id": string;
+  "label": string | null;
+  "min_gap_minutes": number;
+  "platform": string;
+  "posts_per_week": number;
+  "slots": string[];
+  "source": "configured" | "sandbox_default";
+  "timezone": string;
+  "updated_by": string | null;
+}
+
+export interface ChannelConfigList {
+  "items": ChannelConfigItem[];
+  "synthetic"?: true;
+}
+
+export interface ChannelConfigUpdate {
+  "min_gap_minutes"?: number;
+  "posts_per_week": number;
+  "slots": string[];
+  "timezone": string;
 }
 
 export interface ChannelItem {
@@ -149,6 +350,7 @@ export interface ContentRequestCreate {
   "brand_id": string;
   "brief": string;
   "channel_id": string;
+  "engine"?: "sandbox_workflow" | "central_brain";
   "format": string;
   "platform": string;
   "property_id"?: string | null;
@@ -170,6 +372,7 @@ export interface ContentRequestList {
 export interface ContentRequestOut {
   "approval": ApprovalSummary | null;
   "assets": string[];
+  "brain_execution_id"?: string | null;
   "brand_id": string;
   "brief": string;
   "channel_id": string;
@@ -177,13 +380,16 @@ export interface ContentRequestOut {
   "correlation_id": string;
   "created_at": UtcTimestamp;
   "draft": string | null;
+  "engine"?: "sandbox_workflow" | "central_brain";
   "format": string;
+  "media"?: Record<string, unknown> | null;
   "metrics": Record<string, unknown> | null;
   "optimization_proposal": Record<string, unknown> | null;
   "platform": string;
   "property_id": string | null;
   "receipt": Record<string, unknown> | null;
   "request_id": string;
+  "spec_workflow_id"?: string | null;
   "status": string;
   "steps": StepItem[];
   "synthetic"?: true;
@@ -273,6 +479,44 @@ export interface ReceiptList {
   "items": ReceiptItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface ResearchInputIn {
+  "input_id": string;
+  "kind": "audience_question" | "topic_request" | "performance_note" | "trend_note";
+  "observed_on"?: string | null;
+  "source_ref": string;
+  "synthetic"?: boolean;
+  "text": string;
+}
+
+export interface ScheduleIntentList {
+  "items": ScheduleIntentOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ScheduleIntentOut {
+  "approval_id": string;
+  "asset_sha256": string;
+  "brand_id": string;
+  "cancel_reason": string | null;
+  "channel_id": string;
+  "created_at": UtcTimestamp;
+  "entry_id": string;
+  "execution_id": string | null;
+  "intent_id": string;
+  "local_time": string;
+  "manual_only": boolean;
+  "platform": string;
+  "preflight": Record<string, unknown>;
+  "publish_state": "NOT_PUBLISHED";
+  "retry_plan": Record<string, unknown>;
+  "scheduled_at_utc": string;
+  "state": "PREPARED" | "CANCELLED" | "SUPERSEDED";
+  "synthetic"?: true;
+  "timezone": string;
+  "updated_at": UtcTimestamp;
 }
 
 export interface Scope {

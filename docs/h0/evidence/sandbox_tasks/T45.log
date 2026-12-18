@@ -1,0 +1,18 @@
+[bn] connected integration tests against http://127.0.0.1:3100 (adds synthetic Studio requests)
+
+Running 12 tests using 1 worker
+
+  ✓   1 [chromium] › e2e-integration\connected.spec.ts:16:1 › connected mode indicator and backend health on dashboard (764ms)
+  ✓   2 [chromium] › e2e-integration\connected.spec.ts:33:1 › connected platforms come from /sandbox/v1/channels (19 rows, live OFF) (377ms)
+  ✓   3 [chromium] › e2e-integration\connected.spec.ts:44:1 › connected approvals come from /sandbox/v1/approvals with HOLD signal (367ms)
+  ✓   4 [chromium] › e2e-integration\connected.spec.ts:61:1 › sandbox approval needs explicit confirmation; cancel changes nothing (498ms)
+  ✓   5 [chromium] › e2e-integration\connected.spec.ts:77:1 › shell: primary navigation, planned modules are not links, live health indicator (389ms)
+  ✓   6 [chromium] › e2e-integration\connected.spec.ts:94:1 › dashboard sections render from live data (379ms)
+  ✓   7 [chromium] › e2e-integration\connected.spec.ts:104:1 › workflows and system health pages load from the backend (478ms)
+  ✓   8 [chromium] › e2e-integration\connected.spec.ts:112:1 › content studio runs the sandbox workflow and queues an approval (1.3s)
+  ✓   9 [chromium] › e2e-integration\connected.spec.ts:130:1 › content studio runs Central Brain V1 (opt-in) and stops at human approval (1.9s)
+  ✓  10 [chromium] › e2e-integration\connected.spec.ts:151:1 › connected spend page shows cap 0 and synthetic provider rows (271ms)
+  ✓  11 [chromium] › e2e-integration\connected.spec.ts:159:1 › backend unavailable shows visible connection error with retry (no mock fallback) (354ms)
+  ✓  12 [chromium] › e2e-integration\connected.spec.ts:172:1 › backend token is not exposed in the browser DOM or page source (226ms)
+
+  12 passed (8.3s)

@@ -119,6 +119,8 @@ export function statusTone(v: string | null | undefined): "ok" | "warn" | "bad" 
   if (["ok", "healthy", "completed", "go", "accepted", "approval_pending_done"].includes(s)) return "ok";
   if (["unavailable", "failed", "error", "denied", "rejected", "timed_out", "terminated"].includes(s)) return "bad";
   if (["degraded", "pending", "approval_pending", "running", "hold", "held"].includes(s)) return "warn";
+  if (["approved", "planned", "prepared", "schedule_prepared"].includes(s)) return "ok";
+  if (["proposed", "drafting", "awaiting_approval"].includes(s)) return "warn";
   return "idle";
 }
 

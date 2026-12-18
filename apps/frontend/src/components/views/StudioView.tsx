@@ -32,6 +32,13 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
   ],
 };
 
+/** Execution engines. The legacy sandbox workflow stays the default; Central Brain V1 is opt-in. */
+const ENGINES = [
+  { value: "sandbox_workflow", label: "Sandbox workflow (default)" },
+  { value: "central_brain", label: "Central Brain V1 (deterministic routing)" },
+] as const;
+type Engine = (typeof ENGINES)[number]["value"];
+
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -58,9 +65,57 @@ function StepIcon({ status }: { status: string }) {
   return <span className="step-icon wait"><Icon name="clock" size={14} /></span>;
 }
 
+type ShortMedia = {
+  profile?: string;
+  duration_s?: number;
+  shots?: number;
+  caption_cues?: number;
+  cover_headline?: string | null;
+  hashtags?: string[];
+  assets?: Record<string, string>;
+  srt?: string;
+  rendered?: boolean;
+};
+
+/** W09 short-video package: planned specs only. Nothing is rendered, voiced or uploaded in the sandbox. */
+function ShortPackage({ media }: { media: ShortMedia }) {
+  return (
+    <div data-testid="studio-short-package">
+      <div className="row" style={{ marginBottom: "0.4rem" }}>
+        <span className="field-label">Short-video package · manifest only, not rendered</span>
+        <SyntheticLabel />
+      </div>
+      <div className="grid grid-2">
+        <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
+          <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>
+          <li>Planned duration {media.duration_s ?? "—"} s · {media.shots ?? 0} shots · {media.caption_cues ?? 0} caption cues</li>
+          <li>Cover headline “{media.cover_headline ?? "—"}”</li>
+          <li>Hashtags {(media.hashtags ?? []).join(" ") || "—"}</li>
+        </ul>
+        <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
+          {Object.entries(media.assets ?? {}).map(([k, h]) => (
+            <li key={k}>
+              {humanize(k)} <span className="mono">{shortId(h, 16)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {media.srt && (
+        <details className="mt-1">
+          <summary className="small muted" style={{ cursor: "pointer" }}>Timed captions (SRT)</summary>
+          <div className="draft mt-1" style={{ maxHeight: 220 }} data-testid="studio-srt">{media.srt}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ResultPanel({ req }: { req: ContentRequestOut }) {
   const proposal = req.optimization_proposal as { summary?: string } | null;
   const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
+  const brain = req.engine === "central_brain";
+  const media = (req.media ?? null) as ShortMedia | null;
+  const specWf = req.spec_workflow_id ?? "—";
   return (
     <section className="card" data-testid="studio-result">
       <div className="card-head">
@@ -95,6 +150,13 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
             <p className="small muted mt-1">
               Workflow <span className="mono">{shortId(req.workflow_id, 28)}</span>
             </p>
+            {brain && (
+              <p className="small muted mt-1" data-testid="studio-brain-info">
+                Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
+                workflow {specWf} · deterministic routing (no LLM reasoning) ·{" "}
+                {specWf === "W09" ? "media is planned, not rendered; nothing is uploaded" : "publish and community steps are not reached"}
+              </p>
+            )}
           </div>
           <div className="stack">
             <div>
@@ -126,6 +188,7 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
             )}
           </div>
         </div>
+        {media && <ShortPackage media={media} />}
         <div>
           <div className="row" style={{ marginBottom: "0.4rem" }}>
             <span className="field-label">Draft preview</span>
@@ -148,12 +211,13 @@ function ConnectedStudio() {
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
   const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
   const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry, history.retry);
-  const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), topic: useId(), brief: useId() };
+  const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), engine: useId(), topic: useId(), brief: useId() };
 
   const [brandId, setBrandId] = useState("");
   const [propertyId, setPropertyId] = useState("");
   const [channelId, setChannelId] = useState("");
   const [format, setFormat] = useState("");
+  const [engine, setEngine] = useState<Engine>("sandbox_workflow");
   const [topic, setTopic] = useState("");
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,6 +277,7 @@ function ConnectedStudio() {
           channel_id: effectiveChannel.channel_id,
           format: effectiveFormat,
           brief: composedBrief,
+          engine,
         },
         newKey(),
       );
@@ -313,6 +378,21 @@ function ConnectedStudio() {
                     </select>
                   </div>
                   <div className="field span-2">
+                    <label htmlFor={ids.engine}>Execution engine</label>
+                    <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
+                      {ENGINES.map((en) => (
+                        <option key={en.value} value={en.value}>{en.label}</option>
+                      ))}
+                    </select>
+                    <span className="field-hint">
+                      {engine === "central_brain"
+                        ? platform === "youtube"
+                          ? "Plans W09 Shorts with 7 tested agents (script, storyboard, cut manifest, captions, cover, metadata, creative QA) from approved brand knowledge only. Media is specified, not rendered; stops at human approval."
+                          : "Plans with the pinned agent registry (workflow W12, 4 tested agents), drafts from approved brand knowledge only, and stops at human approval. Educational content only; other requests are refused or held."
+                        : "Runs ContentTaskWorkflow: spend reservation, mock draft, approval request."}
+                    </span>
+                  </div>
+                  <div className="field span-2">
                     <label htmlFor={ids.topic}>Content topic</label>
                     <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
                   </div>
@@ -326,7 +406,7 @@ function ConnectedStudio() {
                       {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
                       {busy ? "Running workflow…" : "Generate sample content"}
                     </button>
-                    <span className="small muted">Runs ContentTaskWorkflow on local Temporal · zero spend · no delivery</span>
+                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
                   </div>
                 </div>
               )}

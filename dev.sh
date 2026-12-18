@@ -2,14 +2,17 @@
 # BRAIN NEXUS — root development commands (LOCAL SANDBOX ONLY; no paid APIs, no live publishing).
 #
 # Everyday
-#   ./dev.sh up                        infra (if needed) + migrate + backend :8000 + frontend :3100. NEVER resets data
-#   ./dev.sh stop                      stop the backend/frontend this script started (infra keeps running)
+#   ./dev.sh up                        infra (if needed) + migrate + watchdog :8090 + backend :8000 + frontend :3100. NEVER resets data
+#   ./dev.sh stop                      stop the watchdog/backend/frontend this script started (infra keeps running)
 #   ./dev.sh health                    infra containers, backend, frontend, BFF, Temporal UI
 #   ./dev.sh status                    health + sandbox database status (revision, counts, audit chain)
 # Pieces
 #   ./dev.sh infra up|stop|status|config   Postgres/Temporal/Garage (compose project brain-nexus-dev; volumes never deleted)
 #   ./dev.sh backend | frontend        start one app in the background (logs in .run/)
 #   ./dev.sh build                     production build of the frontend into apps/frontend/.next
+#   ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
+#                                      T22 watchdog foundation (separate process, own state in .local/watchdog;
+#                                      monitoring only, mock notification sink, never restarts anything)
 #   ./dev.sh setup                     install backend (.venv via uv) and frontend (node_modules) from lockfiles
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
@@ -39,6 +42,9 @@ CI_PG_NAME="bn-ci-pg-$$"
 CI_PG_PORT="${BN_CI_PG_PORT:-55432}"
 BACKEND_PORT=8000
 FRONTEND_PORT="${BN_FRONTEND_PORT:-3100}"
+WATCHDOG_PORT=8090
+WATCHDOG_CONFIG="$ROOT/infra/watchdog/dev.json"
+WATCHDOG_STATE="$LOCAL_DIR/watchdog/watchdog.sqlite"
 
 export NEXT_TELEMETRY_DISABLED=1
 
@@ -139,7 +145,7 @@ listener_pid() { command -v netstat >/dev/null 2>&1 || return 0
 record_listener() { # name port
   local pid lp; pid="$(cut -d' ' -f1 "$RUN_DIR/$1.pid")"; lp="$(listener_pid "$2")"
   echo "$pid ${lp:-}" >"$RUN_DIR/$1.pid"
-  say "$1 up on :$2 (listener PID ${lp:-unknown}, source $(cd "$( [ "$1" = backend ] && echo "$BACKEND" || echo "$FRONTEND")" && pwd -W 2>/dev/null || pwd))"
+  say "$1 up on :$2 (listener PID ${lp:-unknown}, source $(cd "$( [ "$1" = frontend ] && echo "$FRONTEND" || echo "$BACKEND")" && pwd -W 2>/dev/null || pwd))"
 }
 
 wait_http() { # url seconds
@@ -173,10 +179,32 @@ cmd_frontend() {
   record_listener frontend "$FRONTEND_PORT"
 }
 
+watchdog_py() { local p; p="$(py)"; PYTHONPATH="$BACKEND/src" "$p" -m brain_nexus.analytics.watchdog "$@"; }
+
+cmd_watchdog() {
+  local sub="${1:-start}"; [ $# -gt 0 ] && shift
+  case "$sub" in
+    start)
+      if port_busy "$WATCHDOG_PORT"; then say "watchdog already listening on :$WATCHDOG_PORT (not restarted)"; return 0; fi
+      mkdir -p "$(dirname "$WATCHDOG_STATE")"
+      # Register expected services before they start (T22), then run as its own process.
+      watchdog_py register --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" >/dev/null
+      local p; p="$(py)"
+      PYTHONPATH="$BACKEND/src" start_bg watchdog "$BACKEND" "$p" -m brain_nexus.analytics.watchdog run \
+        --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" --port "$WATCHDOG_PORT"
+      wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 30 || die "watchdog did not come up; see .run/watchdog.log"
+      record_listener watchdog "$WATCHDOG_PORT" ;;
+    status) watchdog_py status --state "$WATCHDOG_STATE" ;;
+    ack|reset) watchdog_py "$sub" "$@" --state "$WATCHDOG_STATE" ;;
+    *) die "usage: ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]" ;;
+  esac
+}
+
 cmd_up() {
   if infra_ready; then say "infra already running (not recreated)"; else say "starting infra"; cmd_infra up; fi
   [ -f "$SANDBOX_ENV" ] || die "first run: ./dev.sh sandbox init (creates local secrets and the persistent DB)"
   sandbox_db migrate
+  cmd_watchdog start
   cmd_backend
   cmd_frontend
   cmd_health
@@ -198,7 +226,7 @@ test_backend() {
   say "backend tests (throwaway Postgres :$CI_PG_PORT; Temporal :7233 for workflow tests)"
   ci_pg_start; trap ci_pg_stop EXIT
   (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
-    "$(py)" -m pytest -q -p no:cacheprovider)
+    "$(py)" -m pytest -q -p no:cacheprovider "$@")
 }
 test_contracts() {
   say "contract consistency (OpenAPI + JSON Schemas + generated TS types)"
@@ -221,7 +249,7 @@ test_integration() {
 }
 cmd_test() {
   case "${1:-all}" in
-    backend) test_backend ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
+    backend) shift; test_backend "$@" ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
     all) test_contracts && test_backend && test_frontend ;;
     *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|all]" ;;
   esac
@@ -275,7 +303,7 @@ cmd_health() {
   check "Frontend" "http://127.0.0.1:$FRONTEND_PORT/"
   check "Frontend BFF -> backend" "http://127.0.0.1:$FRONTEND_PORT/api/sandbox/context"
   check "Temporal UI" "http://127.0.0.1:8233/"
-  check "Watchdog (T22, not built)" "http://127.0.0.1:8090/"
+  check "Watchdog (T22 foundation)" "http://127.0.0.1:$WATCHDOG_PORT/"
   curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/sandbox/v1/system/health" 2>/dev/null | sed 's/^/  /' || true
   echo
 }
@@ -304,12 +332,12 @@ case "${1:-help}" in
   backend) cmd_backend ;;
   frontend) cmd_frontend ;;
   build) cmd_build ;;
-  watchdog) say "Watchdog (T22) is not implemented yet. Nothing to start." ;;
+  watchdog) shift; cmd_watchdog "$@" ;;
   test) shift; cmd_test "$@" ;;
   health) cmd_health ;;
   status) cmd_health; sandbox_db status ;;
   sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
-  help|-h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac

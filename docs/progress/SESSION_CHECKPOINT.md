@@ -128,11 +128,69 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - New `docs/setup/LAPTOP_SETUP.md`: portable setup, reference checksums (outer `8dadfadb…c4db`, inner `19ae96c8…7497`, both re-verified against `docs/h0/RELEASE_VERIFICATION.md`; `verify-directory` PASS 490), separate-transfer list, fresh credentials on the laptop, and caveats on restoring a DB under a different audit key.
 - No code changes; the tests were not re-run (the last full results are in checkpoint #13). Central Brain V1 and T22 watchdog: NOT STARTED.
 
+## Checkpoint #15 (2026-12-18, session 11: laptop baseline — Milestone 0)
+- Machine: Windows 11 laptop, repo at `C:/Users/<user>/Desktop/InsideEdge/brainnexus`, branch `integration/monorepo-sandbox` at `3ac60ed` (clean). Note: `main` (`421558b`) now has the same tree as the integration branch because a human merged PR #1 on GitHub; the AI did not merge. GitHub API (unauthenticated, 2026-12-18) still reports the repo **public** (B-02 open) → nothing pushed.
+- Tools: Git 2.45.1, Python 3.12.3 (+3.14 present, unused), uv 0.13.17 (installed `pip --user`, pinned), Node 24.11.0 / npm 11.6.2 (desktop used Node 26; all frontend suites pass on 24), Docker 29.4.1 / Compose v5.1.3 (WSL2 backend). 16 GB RAM, ~48 GB free on C:. `gh` not installed.
+- Port conflict: a native Windows service `postgresql-x64-18` holds :5432 (not ours; left untouched). The local `infra/compose/.env` sets `POSTGRES_PORT=15432`; every script reads that value.
+- Fresh secrets: `infra/compose/.env` generated (values never printed); `.local/sandbox.env` created by `./dev.sh sandbox init`. No desktop DB backup was transferred → fresh `bn_sandbox_dev` (revision 0002, synthetic seed). Garage layout/bucket bootstrapped (needs `MSYS_NO_PATHCONV=1` in Git Bash).
+- Reference: both archives found in the user's Downloads (names without ` (4)`); sha256 and sizes match `LAPTOP_SETUP.md`; extracted to git-ignored `reference/`; `verify_release.py verify-directory` → PASS 490.
+- Baseline (AI-run, not gate evidence): contracts ok×3 · guard-check 3/3 refused · backend **209 passed** · offline Playwright **40/40** · connected integration **11/11** · `verify_dev_stack.py` **11/11** · credential isolation **9/10**: the one FAIL is "bn_sandbox_app denied on bn_proto_test", because that legacy desktop DB does not exist on a fresh cluster (connection fails with "database does not exist" instead of "permission denied"); not a leak, check left unchanged.
+
+## Checkpoint #16 (2026-12-18, session 11: Central Brain V1 + T22 watchdog foundation, sandbox pre-T00)
+- Commits (local, not pushed — B-02): `1eaa397` Central Brain core · `f8238a1` sandbox API + opt-in Content Studio engine · `08ccb10` T22 watchdog foundation + cancel-during-planning fix · `c2d11f6` brand-memory repeat check. Notes: `docs/progress/CENTRAL_BRAIN_V1.md`.
+- Agents: 65 registered · 4 implemented/tested/executable (A14 C018, A15 C096, A28 C036, A43 C034; W12). Routing is deterministic rules, not LLM reasoning.
+- `bn_sandbox_dev`: backup `.local/backups/20261218T174617Z`, then `./dev.sh sandbox init` (non-destructive) → revision `0003_central_brain` + synthetic knowledge pack. Audit chain valid.
+- Watchdog: `./dev.sh up` now registers and starts it before backend/frontend (:8090). Freeze consumers are not wired yet; live outage drill needs a named human for reset.
+- Tests (AI-run): backend 209 → **321 passed** · contracts ok×3 · offline Playwright 40/40 · connected 11 → **12/12** · health 6/6. An intermittent cancellation failure (1 in 4) was a real race, fixed with a deterministic regression test.
+
+## Checkpoint #17 (2026-12-18, session 11: H0 readiness consolidation)
+- H0 = Mission 72 M00 (T00 + T49 start; leaves QA501-Q04-01, Q10-01, Q10-04). Intake draft built from repo facts (`tools/h0/build_h0_intake.py`) and checked with the Bible's `preflight.py`: h0 14 / discovery 166 missing paths, all human inputs. What-if: 14 task-specific sandbox commands pass the command-structure checks.
+- Evidence (AI-run, synthetic, not gate evidence): `docs/h0/evidence/sandbox_tasks/` (14/14 exit 0), `verification_20261218/` (backend 321, contracts ok×3, credential isolation PASS 9/9 + 1 N/A, guard 3/3, DB rev 0003 with audit valid, health 6/6), `release_integrity/laptop_reverify.log` (PASS 490).
+- Fix: the credential-isolation check reports an absent legacy `bn_proto_test` as N/A (verified via pg_database), never as PASS.
+- Docs: `docs/h0/H0_READINESS_MATRIX.md`, `docs/h0/H0_CLIENT_READINESS_REPORT.md`, T00 package Part E.
+
+## Checkpoint #18 (2026-12-19, session 11: owner decisions applied)
+- A stalled background wrapper (`./dev.sh backend | tail -1`) was resolved by ending only its `tail.exe`. The backend (listener PID in `.run/backend.pid`), frontend and watchdog stayed healthy with no restart; the watchdog recorded 0 incidents.
+- Repo stays public (owner): B-02 recorded as a decided deviation. `build_h0_intake.py` now takes a private assignments overlay and refuses to write a filled intake outside `.local/`.
+- Two-developer team: the Bible preflight shows the minimum staffing that passes is 2 developers + 1 non-developer QA + owner/founder as approver. Tested end to end with role handles: HOLD `['mode']` only (test files deleted).
+
 ## Next actions (in order)
-0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
+0. HUMAN: fill `.local/h0/assignments.json` (2 developers + 1 independent QA + owner as approver). The repo stays public, so push only on explicit request (no force, no merge).
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
-3. AI sandbox (allowed now): Central Brain V1 (next, developer-directed); T03/T22 prototypes. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
+3. AI sandbox (allowed now): H0 technical work is complete (see `docs/h0/H0_READINESS_MATRIX.md` §7); remaining H0 items are human inputs. Optional sandbox next: wire the watchdog freeze check into approvals/publish (needs publishing owner); T03 alignment. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
+
+## Checkpoint #19 (2026-12-19, session 12: product development resumed, W09 YouTube Shorts)
+- State recorded: H0 technical readiness COMPLETE · formal acceptance PENDING · two developers + AI · authorized sandbox engineering.
+- W09 "Shorts / native short-video production" executable for the 3 authorized YouTube channels: `skills_video.py` (A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039). Specs and manifests only; nothing rendered, voiced or uploaded.
+- Engine changes: shared `skill_base.py`; planner fits per-step timeouts to the unchanged 300 s total (`PLAN_BUDGET` hold below 5 s); routing and `authorize_step` require the implementation to be declared for the workflow (bug found by tests); `finalize` generalized (candidate = A28, verdict = last executed step; W09 adds a `media` summary). Studio record gains `spec_workflow_id` and `media` (contracts regenerated).
+- Verified (AI-run): backend 344 passed · contracts ok×3 · frontend 40/40 · connected 13/13 · health 6/6 · watchdog 0 incidents · audit chain valid. Only the backend and frontend were restarted.
+- Next: W05 opportunity scoring / ideation and calendar; W14 scheduling preparation (publish blocked).
+
+## Checkpoint #20 (2026-12-19, session 12: W05 + content calendar + W14 scheduling preparation)
+- Integrated pipeline: W05 plan → human portfolio approval → W12/W09 draft per entry → human approval → W14 prepare. A prepared schedule is never sent (`publish_state` pinned to `NOT_PUBLISHED` by a DB CHECK; publish step BLOCKED_BY_POLICY; retry plan not armed).
+- Executable: 17 roles / 19 capabilities of 65 / 185 (A29 prepare-only). Migration `0004_calendar_scheduling` (4 tables, forced RLS, append-only events). API `/sandbox/v1/calendar/*`; console page `/calendar`.
+- Verified (AI-run): backend 382 passed · contracts ok×3 · frontend 40/40 · connected 15/15 · audit chain valid (282 rows) · publish_records 0. `bn_sandbox_dev` backed up, then migrated to 0004. Only the backend and frontend were restarted.
+- Left for a human: the W05 portfolio proposed on `bn_sandbox_dev` by the e2e run is PENDING in Approvals (the AI does not decide approvals on the persistent sandbox).
+- Next: W10 static creative / carousel (spec only), then compliance (W26) and W20 / T03 handoff alignment.
+
+## Checkpoint #21 (2026-12-19, session 12 end of day; resume here)
+- **Done today (sandbox, pre-T00):** W09 YouTube Shorts (`f0bd4dd`); W05 portfolio + content calendar + W14 scheduling preparation (`a0b6734`); Content Calendar console page (`4925b29`); end-of-day docs (this commit). W12 stays operational.
+- **Counts:** 65 roles / 185 capabilities registered; **17 roles / 19 capabilities executable** (A29 prepare-only; publish step BLOCKED_BY_POLICY).
+- **Tests (AI-run, not gate evidence):** backend 382 passed · contracts ok×3 · frontend 40/40 · connected 15/15.
+- **Database:** `bn_sandbox_dev` at `0004_calendar_scheduling`; audit chain valid (282 rows); publish_records 0; schedule_intents 0. Backups: `.local/backups/20261218T193603Z` (pre-migration) and `.local/backups/20261218T195745Z` (end of day). Git-ignored.
+- **Safety:** production HOLD · live publishing OFF · paid usage OFF · spend cap ₹0 · credential isolation 9/9 PASS · watchdog 0 open incidents · no credentials in outgoing commits.
+- **Pending sandbox approvals (human):** 25, incl. "Content portfolio 2026-12-18 (18 items)". The AI does not decide them.
+- **GitHub:** integration branch pushed to the PUBLIC repo at `7e8fc9c` on the owner's explicit instruction after a confidentiality warning (spec-derived registry snapshot + H0 docs now public; owner-accepted deviation, B-02). `main` NOT merged (`origin/main` = `421558b`). Details and unblock options: `CURRENT_STATUS.md` (Git line). Local handover bundle: `.local/handover/` (private channel only).
+- **Formal:** H0 acceptance PENDING; T00 unsigned.
+- **Resume tomorrow:**
+  ```bash
+  cd "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/brainnexus"
+  git switch integration/monorepo-sandbox && git status --short   # expect clean
+  ./dev.sh up        # starts only what is down; never resets data
+  ./dev.sh health && ./dev.sh status   # expect 6/6 OK, revision 0004, audit valid, publish_records 0
+  ```
+- **Next task:** W10 static images and carousel specifications (see `TASK_QUEUE.md`), then W26 → W20/T03 → remaining agents/workflows → advanced Central Brain.

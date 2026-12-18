@@ -1,0 +1,172 @@
+"""Standalone watchdog process (T22 foundation, dev only). Monitoring and detection only: no restarts.
+
+  python -m brain_nexus.analytics.watchdog register --config C --state S
+  python -m brain_nexus.analytics.watchdog run      --config C --state S [--port 8090] [--once]
+  python -m brain_nexus.analytics.watchdog status   --state S
+  python -m brain_nexus.analytics.watchdog ack      INCIDENT --actor "Full Name" --eta "30m" --state S
+  python -m brain_nexus.analytics.watchdog reset    INCIDENT --actor "Full Name" --reason "..." --state S
+
+``run`` registers the configured services first (so ``dev.sh up`` can start the watchdog *before* the
+services it watches), then probes each loopback target at its cadence. A successful HTTP 200 counts as a
+heartbeat. It then evaluates absent/stale heartbeats and missed acknowledgements. A read-only status page
+is served on 127.0.0.1 only. Ack and reset are CLI-only and need a named human.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from brain_nexus.analytics.watchdog import detector, escalation, freeze, heartbeat, incident, notify, registry
+from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+CONFIG_KEYS = {"services", "sinks", "tick_s", "note"}
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def load_config(path: str) -> dict[str, Any]:
+    cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+    unknown = set(cfg) - CONFIG_KEYS
+    if unknown:
+        raise SystemExit(f"unknown config keys: {sorted(unknown)}")
+    cfg["_services"] = [registry.ExpectedService.from_config(s) for s in cfg.get("services", [])]
+    cfg["_sinks"] = notify.build_sinks(cfg.get("sinks", []))  # refuses any real sink before anything runs
+    return cfg
+
+
+def register_all(store: WatchdogStore, cfg: dict[str, Any], actor: str) -> list[str]:
+    t = now_ms()
+    return [s.service_id for s in cfg["_services"] if registry.register(store, s, actor=actor, now_ms=t)]
+
+
+def status(store: WatchdogStore, last_tick_ms: int | None = None) -> dict[str, Any]:
+    svcs = []
+    for s in registry.services(store):
+        last = heartbeat.last_heartbeat_ms(store, s["service_id"])
+        f = detector.assess(s, last, now_ms())
+        svcs.append({"service_id": s["service_id"], "scope": s["scope"], "cadence_s": s["cadence_s"],
+                     "last_heartbeat_ms": last, "state": f.kind if f else ("OK" if last else "AWAITING_FIRST")})
+    open_inc = incident.incidents(store, unresolved_only=True)
+    return {"service": "watchdog", "task": "T22 foundation (sandbox, pre-T00)", "monitoring_only": True,
+            "auto_restart": False, "synthetic": True, "last_tick_ms": last_tick_ms, "services": svcs,
+            "open_incidents": [{k: i[k] for k in ("incident_id", "service_id", "scope", "kind", "severity",
+                                                  "owner_role", "eta", "status", "escalation_level",
+                                                  "suppressed_count", "service_recovered_at_ms")} for i in open_inc],
+            "active_freezes": [{"scope": f["scope"], "incident_id": f["incident_id"], "actions": f["actions"]}
+                               for f in freeze.active(store)],
+            "notification_receipt": "HELD (B-13): mock sinks only"}
+
+
+def serve_status(store: WatchdogStore, port: int, state: dict[str, Any]) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path not in ("/", "/status"):
+                self.send_error(404)
+                return
+            body = json.dumps(status(store, state.get("last_tick_ms")), sort_keys=True).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:  # noqa: N802
+            self.send_error(405, "read-only: use the CLI for ack/reset")
+
+        def log_message(self, *_a: Any) -> None:
+            return
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def tick(store: WatchdogStore, cfg: dict[str, Any], next_probe: dict[str, int]) -> dict[str, Any]:
+    t = now_ms()
+    for s in registry.services(store):
+        if t >= next_probe.get(s["service_id"], 0):
+            next_probe[s["service_id"]] = t + s["cadence_s"] * 1000
+            if heartbeat.probe(s["target"]):
+                heartbeat.record(store, s["service_id"], at_ms=now_ms(), source="probe")
+    t = now_ms()
+    return {"findings": detector.evaluate(store, cfg["_sinks"], t),
+            "escalations": escalation.escalate_due(store, cfg["_sinks"], t), "at_ms": t}
+
+
+def run(store: WatchdogStore, cfg: dict[str, Any], port: int, once: bool) -> int:
+    register_all(store, cfg, actor="watchdog-config")
+    state: dict[str, Any] = {"last_tick_ms": None}
+    srv = None if once else serve_status(store, port, state)
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    next_probe: dict[str, int] = {}
+    try:
+        while not stop.is_set():
+            out = tick(store, cfg, next_probe)
+            state["last_tick_ms"] = out["at_ms"]
+            for f in out["findings"]:
+                if f["opened"]:
+                    print(json.dumps({"event": "incident.opened", **f}), flush=True)
+            if once:
+                break
+            stop.wait(float(cfg.get("tick_s", 5)))
+    finally:
+        if srv:
+            srv.shutdown()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m brain_nexus.analytics.watchdog")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("register", "run", "status", "ack", "reset"):
+        p = sub.add_parser(name)
+        p.add_argument("--state", required=True)
+        if name in ("register", "run"):
+            p.add_argument("--config", required=True)
+        if name == "run":
+            p.add_argument("--port", type=int, default=8090)
+            p.add_argument("--once", action="store_true")
+        if name in ("ack", "reset"):
+            p.add_argument("incident_id")
+            p.add_argument("--actor", required=True)
+        if name == "ack":
+            p.add_argument("--eta", required=True)
+        if name == "reset":
+            p.add_argument("--reason", required=True)
+    a = ap.parse_args(argv)
+    store = WatchdogStore(a.state)
+    if a.cmd == "register":
+        print(json.dumps({"registered": register_all(store, load_config(a.config), actor="watchdog-config")}))
+        return 0
+    if a.cmd == "run":
+        return run(store, load_config(a.config), a.port, a.once)
+    if a.cmd == "status":
+        print(json.dumps(status(store), indent=2, sort_keys=True))
+        return 0
+    try:
+        if a.cmd == "ack":
+            incident.ack(store, [notify.MockSink("cli")], a.incident_id, actor=a.actor, eta=a.eta, at_ms=now_ms())
+        else:
+            incident.reset(store, [notify.MockSink("cli")], a.incident_id, actor=a.actor, reason=a.reason,
+                           at_ms=now_ms())
+    except incident.IncidentError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps({"ok": True, a.cmd: a.incident_id}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

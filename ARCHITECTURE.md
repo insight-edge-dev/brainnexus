@@ -23,3 +23,9 @@ Auth/scope → policy & approval → cost reservation (reserve-before-use) → i
 Working (Temporal state) · factual/experiential/strategic (Postgres + pgvector, evidence refs) · procedural (Git-versioned registry) · media (S3). Cross-brand sharing disabled by default.
 
 Assessment and stack comparison: `docs/h0/ARCHITECTURE_ASSESSMENT.md`. Decisions: `DECISIONS.md`.
+
+## Sandbox implementation status (2026-12-19; sandbox prototype, not the baseline)
+- **Central Brain V1** (`apps/backend/src/brain_nexus/agents/central_brain`): registry snapshot (65 roles) → deterministic intent → context assembly (per-brand, untrusted text quarantined) → planner (registry routing; an implementation runs only in the workflows it declares; per-step timeouts fit a 300 s total) → Temporal `CentralBrainWorkflow` running one activity per step → finalize (approval row, brand-memory record, calendar link). 17 roles / 19 capabilities are executable: W12, W09, W05, W14 (prepare-only).
+- **Content calendar and scheduling preparation** (`publishing/calendar.py`, migration `0004_calendar_scheduling`): `channel_schedule_config`, `content_calendar_entries`, `schedule_intents` (`publish_state` CHECK = `NOT_PUBLISHED`), append-only `calendar_events`. RLS is forced on all four. The publishing gateway is unchanged and stays the only path to delivery; W14 never calls it (the publish step is `BLOCKED_BY_POLICY`).
+- **API/console**: `/sandbox/v1/brain/*`, `/sandbox/v1/calendar/*`; Next.js pages Content Studio and Content Calendar through the same-origin BFF (token server-side only).
+- **T22 watchdog foundation**: a separate process on :8090 with its own SQLite state; freeze consumers not wired yet.

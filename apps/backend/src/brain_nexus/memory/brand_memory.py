@@ -1,0 +1,154 @@
+"""Brand memory foundation (sandbox, pre-T00): typed items with provenance and append-only versions.
+
+Builds on the same two isolation layers as ``MemoryRepository`` (``authorize_brand`` + forced RLS on
+``memory_items``). Rules:
+
+* Knowledge, guidelines, tone and audience notes are written only by a principal with the
+  ``brand_editor`` role and a provenance ``source_ref``. Agent output can never become knowledge
+  ("do not store unverified generated claims as established facts").
+* Generated drafts are stored as ``content_history`` with status ``pending_approval`` and trust
+  ``quarantined``: usable for duplicate checks, never retrieved as knowledge.
+* Approval/rejection is recorded by appending a ``feedback`` item that points at the draft; nothing
+  is updated in place. A new version ``supersedes`` the previous one; the latest active version wins,
+  and reverting means appending the earlier content again.
+* Cross-brand sharing does not exist (no grant path).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
+from brain_nexus.core.contracts import ErrorCode
+from brain_nexus.infra.db import Database
+from brain_nexus.infra.models import EMBEDDING_DIM
+
+KNOWLEDGE_KINDS = frozenset({"knowledge", "guideline", "tone", "audience"})
+AGENT_KINDS = frozenset({"content_history", "feedback"})
+
+
+def embed(content: str) -> str:
+    """Deterministic 8-dim placeholder embedding (prototype dimension; not semantic)."""
+    d = hashlib.sha256(content.encode("utf-8")).digest()
+    vals = [round(b / 255.0, 6) for b in d[:EMBEDDING_DIM]]
+    return "[" + ",".join(repr(v) for v in vals) + "]"
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", s.lower())).strip()
+
+
+def similarity(a: str, b: str) -> float:
+    ta, tb = set(_norm(a).split()), set(_norm(b).split())
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+@dataclass
+class BrandMemory:
+    db: Database
+
+    def _insert(self, p: Principal, brand_id: str, *, kind: str, title: str | None, content: str, source_ref: str,
+                trusted: bool, status: str, tags: tuple[str, ...], supersedes: uuid.UUID | None = None) -> uuid.UUID:
+        authorize_brand(p, p.scope.tenant_id, brand_id)
+        if not source_ref or not source_ref.strip():
+            raise ValueError("source_ref (provenance) is required")
+        item_id = uuid.uuid4()
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            version = 1
+            if supersedes is not None:
+                prev = conn.execute(text("SELECT version, kind FROM memory_items WHERE item_id=:i AND brand_id=:b"),
+                                    {"i": supersedes, "b": brand_id}).first()
+                if prev is None:
+                    raise AuthError(ErrorCode.NOT_FOUND, "superseded item not found in this brand")
+                if prev[1] != kind and kind != "feedback":
+                    raise ValueError("a new version must keep the item kind")
+                version = int(prev[0]) + 1 if kind != "feedback" else 1
+            conn.execute(text(
+                "INSERT INTO memory_items (item_id, tenant_id, brand_id, property_id, content, embedding, trust, kind,"
+                " title, source_ref, version, supersedes, status, tags, content_sha256, created_by)"
+                " VALUES (:i, :t, :b, :p, :c, CAST(:e AS vector), :tr, :k, :ti, :s, :v, :sup, :st, :tags, :h, :by)"),
+                {"i": item_id, "t": p.scope.tenant_id, "b": brand_id, "p": p.scope.property_id, "c": content,
+                 "e": embed(content), "tr": "trusted" if trusted else "quarantined", "k": kind, "ti": title,
+                 "s": source_ref, "v": version, "sup": supersedes, "st": status, "tags": list(tags),
+                 "h": hashlib.sha256(content.encode("utf-8")).hexdigest(), "by": p.actor_id})
+        return item_id
+
+    # ---- writes -----------------------------------------------------------------------------------
+    def add_knowledge(self, p: Principal, brand_id: str, *, kind: str, title: str, content: str, source_ref: str,
+                      tags: tuple[str, ...] = (), supersedes: uuid.UUID | None = None) -> uuid.UUID:
+        if kind not in KNOWLEDGE_KINDS:
+            raise ValueError(f"kind must be one of {sorted(KNOWLEDGE_KINDS)}")
+        require_role(p, "brand_editor")
+        return self._insert(p, brand_id, kind=kind, title=title, content=content, source_ref=source_ref,
+                            trusted=True, status="active", tags=tags, supersedes=supersedes)
+
+    def record_content(self, p: Principal, brand_id: str, *, title: str, content: str, source_ref: str,
+                       tags: tuple[str, ...] = ()) -> uuid.UUID:
+        """Generated draft -> content history (quarantined, pending approval). Never knowledge."""
+        return self._insert(p, brand_id, kind="content_history", title=title, content=content, source_ref=source_ref,
+                            trusted=False, status="pending_approval", tags=tags)
+
+    def record_feedback(self, p: Principal, brand_id: str, *, content_item: uuid.UUID, decision: str, note: str,
+                        source_ref: str) -> uuid.UUID:
+        if decision not in {"approved", "rejected"}:
+            raise ValueError("decision must be approved or rejected")
+        return self._insert(p, brand_id, kind="feedback", title=f"feedback:{decision}", content=note or decision,
+                            source_ref=source_ref, trusted=False, status=decision, tags=(decision,),
+                            supersedes=content_item)
+
+    # ---- reads ------------------------------------------------------------------------------------
+    def _rows(self, p: Principal, brand_id: str, where: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        authorize_brand(p, p.scope.tenant_id, brand_id)
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            rows = conn.execute(text(
+                "SELECT m.item_id, m.brand_id, m.kind, m.title, m.content, m.source_ref, m.version, m.supersedes,"
+                " m.status, m.tags, m.trust, m.content_sha256, m.created_at FROM memory_items m"
+                " WHERE m.brand_id = :b AND " + where + " ORDER BY m.created_at, m.item_id"),
+                {"b": brand_id, **params}).mappings().all()
+        return [dict(r) for r in rows]
+
+    def knowledge(self, p: Principal, brand_id: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (),
+                  limit: int = 12) -> list[dict[str, Any]]:
+        """Latest active, trusted, non-superseded items of ``kinds``; optional tag overlap filter."""
+        where = ("m.kind = ANY(:k) AND m.trust = 'trusted' AND m.status = 'active' AND NOT EXISTS"
+                 " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)")
+        params: dict[str, Any] = {"k": list(kinds)}
+        if tags:
+            where += " AND m.tags && :tags"
+            params["tags"] = list(tags)
+        return self._rows(p, brand_id, where, params)[:limit]
+
+    def content_history(self, p: Principal, brand_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self._rows(p, brand_id, "m.kind = 'content_history'", {})
+        feedback = {r["supersedes"]: r["status"] for r in self._rows(p, brand_id, "m.kind = 'feedback'", {})}
+        for r in rows:
+            r["review"] = feedback.get(r["item_id"], "pending")
+        return rows[-limit:]
+
+    def duplicates(self, p: Principal, brand_id: str, candidate: str, threshold: float = 0.6) -> list[dict[str, Any]]:
+        out = []
+        for r in self.content_history(p, brand_id):
+            score = similarity(candidate, r["title"] or "") if len(candidate) < 160 else similarity(candidate,
+                                                                                                    r["content"])
+            if score >= threshold:
+                out.append({"item_id": str(r["item_id"]), "title": r["title"], "similarity": round(score, 3),
+                            "review": r["review"]})
+        return out
+
+    def versions(self, p: Principal, brand_id: str, item_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Version chain ending at ``item_id`` (oldest first)."""
+        rows = {r["item_id"]: r for r in self._rows(p, brand_id, "m.kind <> 'feedback'", {})}
+        chain = []
+        cur = rows.get(item_id)
+        while cur is not None:
+            chain.append(cur)
+            cur = rows.get(cur["supersedes"]) if cur["supersedes"] else None
+        return list(reversed(chain))

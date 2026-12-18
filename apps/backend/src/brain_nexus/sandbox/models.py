@@ -95,6 +95,8 @@ class ContentRequestCreate(RequestModel):
     channel_id: str = Field(min_length=1)
     brief: str = Field(min_length=1, max_length=4000)
     format: str = Field(min_length=1, max_length=64)
+    # Opt-in: run the request through Central Brain V1 instead of the original sandbox workflow.
+    engine: Literal["sandbox_workflow", "central_brain"] = "sandbox_workflow"
 
 
 class ContentRequestCreated(ResponseModel):
@@ -139,6 +141,10 @@ class ContentRequestOut(ResponseModel):
     optimization_proposal: dict[str, Any] | None
     correlation_id: str
     created_at: UtcTimestamp
+    engine: Literal["sandbox_workflow", "central_brain"] = "sandbox_workflow"
+    brain_execution_id: str | None = None
+    spec_workflow_id: str | None = None  # Central Brain only: W12 (WhatsApp) or W09 (YouTube Shorts)
+    media: dict[str, Any] | None = None  # W09 only: planned short-video package (specs, nothing rendered)
     synthetic: Literal[True] = True
 
 
@@ -295,4 +301,243 @@ class CalendarSlot(ResponseModel):
 
 class CalendarList(Page):
     items: list[CalendarSlot]
+    synthetic: Literal[True] = True
+
+
+# ---- Central Brain V1 (sandbox) -------------------------------------------------------------------
+class BrainObjectiveCreate(RequestModel):
+    objective: str = Field(min_length=3, max_length=2000)
+    brand_id: str = Field(min_length=1)
+    property_id: str | None = None
+    platform: str = Field(min_length=1)
+    channel_id: str = Field(min_length=1)
+    format: str = Field(default="text", min_length=1, max_length=64)
+
+
+class BrainAgentItem(ResponseModel):
+    role_id: str
+    name: str
+    department: str
+    status: Literal["DEFINED", "REGISTERED", "IMPLEMENTED", "TESTED", "EXECUTABLE"]
+    spec_execution_status: str | None
+    allowed_tools: list[str]
+    owned_capabilities: list[str]
+    implemented_capabilities: list[str]
+    executable_capabilities: list[str]
+
+
+class BrainRegistryResponse(ResponseModel):
+    registry_sha256: str
+    source: dict[str, Any]
+    counts: dict[str, int]
+    agents: list[BrainAgentItem]
+    routing: Literal["deterministic_rules_v1"] = "deterministic_rules_v1"
+    llm_reasoning: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class BrainExecutionOut(ResponseModel):
+    execution_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    correlation_id: str
+    temporal_workflow_id: str
+    spec_workflow_id: str | None
+    objective: dict[str, Any]
+    intent: dict[str, Any] | None
+    sanitization_notes: list[str]
+    context: dict[str, Any] | None
+    plan: dict[str, Any] | None
+    steps: list[dict[str, Any]]
+    result: dict[str, Any] | None
+    failure: dict[str, Any] | None
+    approval_id: str | None
+    events: list[dict[str, Any]]
+    created_at: UtcTimestamp
+    updated_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class BrainExecutionList(Page):
+    items: list[BrainExecutionOut]
+    synthetic: Literal[True] = True
+
+
+# ---- content calendar + scheduling preparation (sandbox; W05 / W14; publishing blocked) ----------
+class ResearchInputIn(RequestModel):
+    input_id: str = Field(min_length=1, max_length=64)
+    kind: Literal["audience_question", "topic_request", "performance_note", "trend_note"]
+    text: str = Field(min_length=3, max_length=500)
+    source_ref: str = Field(min_length=1, max_length=200)
+    observed_on: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    synthetic: bool = True
+
+
+class CalendarPlanCreate(RequestModel):
+    brand_id: str = Field(min_length=1)
+    property_id: str | None = None
+    start_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    horizon_days: int = Field(default=7, ge=1, le=14)
+    channel_ids: list[str] = Field(default_factory=list, max_length=10)
+    research_inputs: list[ResearchInputIn] = Field(default_factory=list, max_length=20)
+
+
+class CalendarEntryCreate(RequestModel):
+    brand_id: str = Field(min_length=1)
+    property_id: str | None = None
+    channel_id: str = Field(min_length=1)
+    planned_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    slot_local: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    topic: str = Field(min_length=3, max_length=200)
+    angle: str | None = Field(default=None, max_length=120)
+    category: str = Field(default="general", min_length=1, max_length=40)
+    priority: int = Field(default=3, ge=1, le=5)
+
+
+class CalendarReschedule(RequestModel):
+    planned_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    slot_local: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = Field(min_length=1, max_length=64)
+    expected_version: int = Field(ge=1)
+
+
+class CalendarCancel(RequestModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class ChannelConfigUpdate(RequestModel):
+    timezone: str = Field(min_length=1, max_length=64)
+    posts_per_week: int = Field(ge=0, le=21)
+    slots: list[str] = Field(min_length=1, max_length=6)
+    min_gap_minutes: int = Field(default=60, ge=0, le=1440)
+
+
+class ChannelConfigItem(ResponseModel):
+    channel_id: str
+    platform: str
+    label: str | None
+    timezone: str
+    posts_per_week: int
+    slots: list[str]
+    min_gap_minutes: int
+    source: Literal["configured", "sandbox_default"]
+    updated_by: str | None
+
+
+class ChannelConfigList(ResponseModel):
+    items: list[ChannelConfigItem]
+    synthetic: Literal[True] = True
+
+
+class CalendarEntryOut(ResponseModel):
+    entry_id: str
+    brand_id: str
+    property_id: str | None
+    channel_id: str
+    platform: str
+    planned_date: str
+    slot_local: str
+    timezone: str
+    scheduled_at_utc: str | None
+    topic: str
+    topic_key: str
+    angle: str | None
+    category: str
+    format: str
+    priority: int
+    financial: bool
+    trend_origin: bool
+    knowledge_item_ids: list[str]
+    status: str
+    source: str
+    workflow_id: str
+    source_execution_id: str | None
+    decision_sha256: str | None
+    plan_approval_id: str | None
+    content_execution_id: str | None
+    approval_id: str | None
+    schedule_execution_id: str | None
+    last_error: str | None
+    version: int
+    created_by: str
+    created_at: UtcTimestamp
+    updated_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class CalendarEntryList(Page):
+    items: list[CalendarEntryOut]
+    counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
+    synthetic: Literal[True] = True
+
+
+class ScheduleIntentOut(ResponseModel):
+    intent_id: str
+    entry_id: str
+    brand_id: str
+    channel_id: str
+    platform: str
+    approval_id: str
+    asset_sha256: str
+    scheduled_at_utc: str
+    timezone: str
+    local_time: str
+    state: Literal["PREPARED", "CANCELLED", "SUPERSEDED"]
+    publish_state: Literal["NOT_PUBLISHED"]
+    manual_only: bool
+    retry_plan: dict[str, Any]
+    preflight: dict[str, Any]
+    execution_id: str | None
+    cancel_reason: str | None
+    created_at: UtcTimestamp
+    updated_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class ScheduleIntentList(Page):
+    items: list[ScheduleIntentOut]
+    synthetic: Literal[True] = True
+
+
+class CalendarEventOut(ResponseModel):
+    event_id: int
+    kind: str
+    from_status: str | None
+    to_status: str | None
+    actor_id: str
+    intent_id: str | None
+    payload: dict[str, Any]
+    created_at: UtcTimestamp
+
+
+class CalendarEntryDetail(ResponseModel):
+    entry: CalendarEntryOut
+    events: list[CalendarEventOut]
+    schedules: list[ScheduleIntentOut]
+    synthetic: Literal[True] = True
+
+
+class CalendarExecutionSummary(ResponseModel):
+    """Compact Central Brain outcome for calendar actions (full view: GET /sandbox/v1/brain/executions/{id})."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    entry_ids: list[str] = Field(default_factory=list)
+    excluded_count: int = 0
+    unfilled_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+    intent_id: str | None = None
+    publish_state: Literal["NOT_PUBLISHED"] | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CalendarActionResult(ResponseModel):
+    entry: CalendarEntryOut
+    execution: CalendarExecutionSummary | None = None
     synthetic: Literal[True] = True

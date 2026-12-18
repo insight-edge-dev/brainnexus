@@ -1,0 +1,355 @@
+"""Sandbox implementations for the first Central Brain workflow (W12 on WhatsApp).
+
+(W09 short-video skills live in ``skills_video``; ``IMPLEMENTATIONS`` below combines both.)
+
+Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
+the mock returns synthetic text, so substantive content comes **only** from approved brand knowledge
+retrieved by the context engine (each sentence keeps the ID of the item it came from). When that
+knowledge is missing the step returns HELD instead of inventing facts. None of this is LLM
+reasoning, and no output claims to be.
+
+| Role | Capability | W12 step |
+|---|---|---|
+| A14 Chief Editorial Agent | C018 Master editorial brief | 1: ideas -> ranking -> selection -> brief |
+| A15 Writing & Scripting Agent | C096 Daily editorial digest (WhatsApp Channels) | 2: draft (bounded LangGraph) |
+| A28 Platform Adaptation Agent | C036 Platform-format adaptation | 3: bounded optimization rounds |
+| A43 Content & Rights Agent | C034 Image/video provenance (every reusable asset) | 4: provenance + claims review |
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import Field
+
+from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, split_sentences
+from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.registry import Implementation
+from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exported
+    DraftSentence,
+    HandlerResult,
+    KnowledgePoint,
+    SkillModel,
+    StepRuntime,
+)
+from brain_nexus.memory.brand_memory import similarity
+
+
+# ---- A14 / C018 -------------------------------------------------------------------------------
+class BriefInput(SkillModel):
+    topic: str = Field(min_length=1)
+    keywords: tuple[str, ...]
+    financial: bool
+    platform: str
+    knowledge: tuple[KnowledgePoint, ...]
+    history_titles: tuple[str, ...]
+    guidelines: tuple[str, ...]
+    max_ideas: int = Field(default=4, ge=2, le=6)
+
+
+class IdeaScore(SkillModel):
+    objective_fit: float
+    educational_utility: float
+    channel_fit: float
+    novelty: float
+    compliance_risk: float
+    total: float
+
+
+class Idea(SkillModel):
+    idea_id: str
+    title: str
+    angle: str
+    scores: IdeaScore
+    generation_ref: str
+
+
+class BriefOutput(SkillModel):
+    ideas: tuple[Idea, ...]
+    ranking_criteria: dict[str, float]
+    selected_idea_id: str
+    selection_reason: str
+    brief: str
+    key_points: tuple[KnowledgePoint, ...]
+    avoided_repetition: tuple[str, ...]
+
+
+IDEA_TEMPLATES = (  # (title template, angle, educational utility, channel fit, compliance risk)
+    ("{T}: the basics in plain words", "definition + why it matters", 0.90, 1.00, 0.10),
+    ("A simple checklist for {T}", "actionable habits without market calls", 0.85, 1.00, 0.15),
+    ("Common mistakes to avoid in {T}", "what beginners get wrong", 0.80, 0.90, 0.20),
+    ("Myth vs fact: {T}", "corrects misconceptions; invites contestable claims", 0.60, 0.80, 0.50),
+    ("Questions to ask yourself about {T}", "reflective self-check", 0.70, 0.85, 0.10),
+    ("{T} explained with a worked example", "example-led; numbers would need sources", 0.75, 0.70, 0.45),
+)
+WEIGHTS = {"objective_fit": 0.30, "educational_utility": 0.25, "channel_fit": 0.15, "novelty": 0.20,
+           "compliance_risk": -0.30}
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
+    rt.use_tool("editorial brief editor")
+    rt.use_tool("claim registry")
+    ideas: list[Idea] = []
+    kw = set(inp.keywords)
+    for i, (tmpl, angle, util, chan, risk) in enumerate(IDEA_TEMPLATES[: inp.max_ideas], start=1):
+        title = _cap(tmpl.format(T=inp.topic))
+        words = set(re.findall(r"[a-z0-9-]+", title.lower()))
+        fit = round(min(1.0, len(words & kw) / max(1, min(len(kw), 4))), 3)
+        novelty = round(1.0 - max((similarity(title, h) for h in inp.history_titles), default=0.0), 3)
+        crisk = min(1.0, risk + (0.2 if inp.financial and risk >= 0.4 else 0.0))
+        total = round(WEIGHTS["objective_fit"] * fit + WEIGHTS["educational_utility"] * util
+                      + WEIGHTS["channel_fit"] * chan + WEIGHTS["novelty"] * novelty
+                      + WEIGHTS["compliance_risk"] * crisk, 4)
+        gen = rt.generate(f"Idea candidate {i} for {inp.platform}: {title}")
+        ideas.append(Idea(idea_id=f"idea-{i}", title=title, angle=angle,
+                          scores=IdeaScore(objective_fit=fit, educational_utility=util, channel_fit=chan,
+                                           novelty=novelty, compliance_risk=round(crisk, 3), total=total),
+                          generation_ref="mock:" + hashlib.sha256(gen.output.encode()).hexdigest()[:16]))
+    ranked = sorted(ideas, key=lambda x: (-x.scores.total, x.idea_id))
+    best = ranked[0]
+    repeats = tuple(h for h in inp.history_titles if similarity(best.title, h) >= 0.6)
+    points = inp.knowledge[:5]
+    out = BriefOutput(
+        ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
+        selection_reason=(f"highest weighted score {best.scores.total} (fit {best.scores.objective_fit}, utility "
+                          f"{best.scores.educational_utility}, novelty {best.scores.novelty}, compliance risk "
+                          f"{best.scores.compliance_risk}); ties broken by idea id"),
+        brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
+               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
+        key_points=points, avoided_repetition=repeats)
+    if not points:
+        return HandlerResult(ResultStatus.HELD, out, ("no approved brand knowledge for this topic; "
+                                                      "content would require fabricated facts",), 0.0)
+    return HandlerResult(ResultStatus.COMPLETED, out, (), 0.7)
+
+
+# ---- A15 / C096 -------------------------------------------------------------------------------
+class DraftInput(SkillModel):
+    title: str
+    topic: str
+    key_points: tuple[KnowledgePoint, ...] = Field(min_length=1)
+    tone: tuple[str, ...]
+    platform: str
+    max_graph_steps: int = Field(default=4, ge=2, le=6)
+
+
+class DraftOutput(SkillModel):
+    title: str
+    body: str
+    sentences: tuple[DraftSentence, ...]
+    cta: None = None
+    generation_refs: tuple[str, ...]
+    graph_steps: int
+
+
+class _DraftState(TypedDict):
+    outline: list[str]
+    body: str
+    refs: list[str]
+    steps: int
+
+
+def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
+    """Bounded LangGraph (outline -> compose) inside the activity; no checkpointer (ADR-0004)."""
+    rt.use_tool("draft authoring")
+    rt.use_tool("claim references")
+    rt.use_tool("native format templates")
+    intro = f"A short learning note on {inp.topic}."
+    closing = "Save this note and review it before your next session."
+
+    def outline(state: _DraftState) -> dict:
+        r = rt.generate(f"Outline for: {inp.title}")
+        return {"outline": [p.item_id for p in inp.key_points], "steps": state["steps"] + 1,
+                "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
+
+    def compose(state: _DraftState) -> dict:
+        r = rt.generate(f"Compose: {inp.title}")
+        bullets = "\n".join(f"• {p.text}" for p in inp.key_points)
+        body = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+        return {"body": body, "steps": state["steps"] + 1,
+                "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
+
+    g = StateGraph(_DraftState)
+    g.add_node("outline", outline)
+    g.add_node("compose", compose)
+    g.add_edge(START, "outline")
+    g.add_edge("outline", "compose")
+    g.add_edge("compose", END)
+    state = g.compile().invoke({"outline": [], "body": "", "refs": [], "steps": 0},
+                               config={"recursion_limit": inp.max_graph_steps})
+    sentences = [DraftSentence(text=inp.title, support=("template:title",)),
+                 DraftSentence(text=intro, support=("template:intro",))]
+    sentences += [DraftSentence(text=p.text, support=(p.item_id,)) for p in inp.key_points]
+    sentences.append(DraftSentence(text=closing, support=("template:closing",)))
+    out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences),
+                      generation_refs=tuple(state["refs"]), graph_steps=state["steps"])
+    return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
+
+
+# ---- A28 / C036 -------------------------------------------------------------------------------
+class AdaptInput(SkillModel):
+    body: str
+    sentences: tuple[DraftSentence, ...]
+    platform: str
+    format_limit_chars: int = Field(ge=200, le=5000)
+    financial: bool
+    max_rounds: int = Field(ge=0, le=3)
+
+
+class AdaptRound(SkillModel):
+    round: int
+    changes: tuple[str, ...]
+    length: int
+
+
+class AdaptOutput(SkillModel):
+    payload: str
+    payload_sha256: str
+    rounds: tuple[AdaptRound, ...]
+    checks: dict[str, bool]
+    dropped_points: tuple[str, ...]
+    sentences: tuple[DraftSentence, ...]
+
+
+def _checks(payload: str, limit: int, financial: bool) -> dict[str, bool]:
+    return {"length_ok": len(payload) <= limit, "disclaimer_ok": (not financial) or FINANCE_DISCLAIMER in payload,
+            "structure_ok": payload.startswith("*") and "\n\n" in payload, "no_links": "http" not in payload}
+
+
+def adapt_for_channel(rt: StepRuntime, inp: AdaptInput) -> HandlerResult:
+    """Bounded optimization: at most ``max_rounds`` deterministic rounds; stops when all checks pass."""
+    rt.use_tool("native-format templates")
+    rt.use_tool("metadata validator")
+    payload = re.sub(r"[ \t]+", " ", inp.body).strip()
+    sentences = list(inp.sentences)
+    rounds: list[AdaptRound] = []
+    dropped: list[str] = []
+    for n in range(1, inp.max_rounds + 1):
+        checks = _checks(payload, inp.format_limit_chars, inp.financial)
+        if all(checks.values()):
+            break
+        changes: list[str] = []
+        if not checks["disclaimer_ok"]:
+            payload = f"{payload}\n\n_{FINANCE_DISCLAIMER}_"
+            sentences.append(DraftSentence(text=FINANCE_DISCLAIMER, support=("policy.adr0020_financial_content",)))
+            changes.append("appended educational disclaimer (ADR-0020)")
+        if len(payload) > inp.format_limit_chars:
+            bullets = [s for s in sentences if s.support and not s.support[0].startswith(("policy.", "template:"))]
+            while len(payload) > inp.format_limit_chars and len(bullets) > 2:
+                last = bullets.pop()
+                payload = payload.replace(f"\n• {last.text}", "")
+                sentences.remove(last)
+                dropped.append(last.support[0])
+                changes.append(f"dropped point {last.support[0]} to fit {inp.format_limit_chars} chars")
+        if not changes:
+            changes.append("no automatic fix available")
+        rounds.append(AdaptRound(round=n, changes=tuple(changes), length=len(payload)))
+    checks = _checks(payload, inp.format_limit_chars, inp.financial)
+    out = AdaptOutput(payload=payload, payload_sha256=hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+                      rounds=tuple(rounds), checks=checks, dropped_points=tuple(dropped), sentences=tuple(sentences))
+    if not all(checks.values()):
+        failed = tuple(k for k, v in checks.items() if not v)
+        return HandlerResult(ResultStatus.HELD, out, (f"checks still failing after {len(rounds)} rounds: {failed}",),
+                             0.0)
+    return HandlerResult(ResultStatus.COMPLETED, out, (), 0.8)
+
+
+# ---- A43 / C034 -------------------------------------------------------------------------------
+class ReviewInput(SkillModel):
+    payload: str
+    payload_sha256: str
+    sentences: tuple[DraftSentence, ...]
+    financial: bool
+    regulated: bool
+    format_limit_chars: int
+    author_role: str
+    reviewer_role: str
+    source_refs: dict[str, str]  # knowledge item id -> provenance source_ref
+
+
+class ReviewOutput(SkillModel):
+    decision: Literal["HOLD_FOR_HUMAN_APPROVAL", "BLOCKED"]
+    asset_sha256: str
+    claims: tuple[dict[str, Any], ...]
+    findings: tuple[dict[str, str], ...]
+    provenance: dict[str, Any]
+    requires_qualified_human: bool
+    summary: str
+
+
+def review_provenance_and_claims(rt: StepRuntime, inp: ReviewInput) -> HandlerResult:
+    rt.use_tool("content review")
+    rt.use_tool("disclosure checks")
+    rt.use_tool("rights and license registry")
+    if inp.author_role == inp.reviewer_role:
+        raise PermissionError("creator cannot review its own output (R16-02)")
+    if hashlib.sha256(inp.payload.encode("utf-8")).hexdigest() != inp.payload_sha256:
+        raise ValueError("payload does not match the hash under review")
+    support = {s.text: s.support for s in inp.sentences}
+    claims = claim_ledger(inp.payload.replace("*", "").replace("_", ""),
+                          {k.strip("*_• "): v for k, v in support.items()})
+    findings = content_policy(inp.payload, financial=inp.financial, max_chars=inp.format_limit_chars)
+    for c in claims:
+        if c.status == "PROHIBITED":
+            findings.append(type(findings[0])("claim_prohibited", "BLOCK", c.statement[:80]))
+        elif c.status == "UNSUPPORTED":
+            findings.append(type(findings[0])("claim_unsupported", "HOLD", c.statement[:80]))
+    blocked = any(f.severity == "BLOCK" for f in findings)
+    refs = sorted({r for c in claims for r in c.support})
+    provenance = {
+        "asset_sha256": inp.payload_sha256, "origin": "generated in sandbox by mock provider + approved templates",
+        "ai_disclosure": "AI-assisted synthetic sandbox draft", "third_party_media": [],
+        "source_refs": [{"item_id": r, "source_ref": inp.source_refs.get(r, "unknown")} for r in refs],
+        "independent_evidence": "none: brand knowledge is not independent evidence (QA501-Q06-02)",
+    }
+    material = [c for c in claims if c.status != "NO_MATERIAL_CLAIM"]
+    summary = (f"{len(material)} material claims typed; all backed only by brand knowledge, none independently "
+               f"verified. {'BLOCKED by policy.' if blocked else 'Held for human approval of the exact hash.'}")
+    out = ReviewOutput(decision="BLOCKED" if blocked else "HOLD_FOR_HUMAN_APPROVAL", asset_sha256=inp.payload_sha256,
+                       claims=tuple(c.as_dict() for c in claims), findings=tuple(f.as_dict() for f in findings),
+                       provenance=provenance, requires_qualified_human=inp.regulated or inp.financial,
+                       summary=summary)
+    if blocked:
+        return HandlerResult(ResultStatus.HELD, out, tuple(f.detail for f in findings if f.severity == "BLOCK"), 0.9)
+    return HandlerResult(ResultStatus.NEEDS_REVIEW, out, (), 0.8)
+
+
+def _t(name: str) -> str:
+    return f"test_cb_skills::{name}"
+
+
+W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
+    Implementation("A14", "C018", frozenset({"W12"}), BriefInput, BriefOutput,
+                   frozenset({"editorial brief editor", "claim registry"}), editorial_brief,
+                   (_t("test_brief_ranks_and_selects"), _t("test_brief_holds_without_knowledge")), "1.0.0-sandbox"),
+    Implementation("A15", "C096", frozenset({"W12"}), DraftInput, DraftOutput,
+                   frozenset({"draft authoring", "claim references", "native format templates"}), draft_copy,
+                   (_t("test_draft_uses_only_knowledge"),), "1.0.0-sandbox",
+                   platforms=frozenset({"WhatsApp Channels"})),
+    Implementation("A28", "C036", frozenset({"W12"}), AdaptInput, AdaptOutput,
+                   frozenset({"native-format templates", "metadata validator"}), adapt_for_channel,
+                   (_t("test_adapt_bounded_rounds"), _t("test_adapt_holds_when_unfixable")), "1.0.0-sandbox",
+                   uses_provider=False),
+    Implementation("A43", "C034", frozenset({"W12"}), ReviewInput, ReviewOutput,
+                   frozenset({"content review", "disclosure checks", "rights and license registry"}),
+                   review_provenance_and_claims,
+                   (_t("test_review_holds_for_human"), _t("test_review_blocks_signals"),
+                    _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
+)
+from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
+                                               + SCHEDULE_IMPLEMENTATIONS)
+SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
+    (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
+
+__all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "split_sentences"]

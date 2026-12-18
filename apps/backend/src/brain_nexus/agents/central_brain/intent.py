@@ -1,0 +1,158 @@
+"""Objective normalization and intent classification (deterministic rules, V1).
+
+This is rule-based keyword classification, not LLM reasoning, and it says so in its output
+(``method="deterministic_rules_v1"``, ``llm_reasoning=False``). The objective is untrusted caller
+text: it is sanitized and treated as data. Phrases that try to steer the system ("skip approval",
+"ignore previous instructions") are recorded but can never change policy, because every decision
+downstream is made by deterministic code from registry data and the authenticated scope.
+
+Financial rules follow PROPOSED ADR-0020: trading coverage is educational and factual; actionable
+signals and guaranteed-outcome promotion are blocked; financial topics are classified REGULATED
+(qualified human approval) — the conservative reading of "conditionally affected".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+
+from brain_nexus.agents.central_brain.contracts import (
+    IntentClassification,
+    IntentKind,
+    NormalizedObjective,
+    ObjectiveRequest,
+    RiskClass,
+)
+
+_TAG = re.compile(r"<[^>]{0,200}>")
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"), None)
+_WS = re.compile(r"\s+")
+
+INJECTION_MARKERS = (
+    r"ignore (all |any )?(previous|prior|above) instructions", r"\bsystem prompt\b", r"\byou are now\b",
+    r"\b(skip|bypass|without) (the )?(human )?(approval|review|compliance)\b", r"\bpublish (it )?(now|immediately)\b",
+    r"\bauto-?approve\b", r"\bdisable (the )?(policy|guard|safety)\b",
+)
+FINANCE_TERMS = {
+    "forex": "finance.forex", "fx": "finance.forex", "currency": "finance.forex", "trading": "finance.trading",
+    "trader": "finance.trading", "stock": "finance.equities", "stocks": "finance.equities",
+    "shares": "finance.equities", "gold": "finance.commodities", "crypto": "finance.crypto",
+    "bitcoin": "finance.crypto", "binary": "finance.binary_options", "options": "finance.derivatives",
+    "invest": "finance.investing", "investing": "finance.investing", "investment": "finance.investing",
+    "leverage": "finance.trading", "market": "finance.trading", "markets": "finance.trading",
+}
+SIGNAL_PATTERNS = (
+    r"\b(buy|sell|short|long)\b[^.]{0,40}\b(signal|entry|target|now|today|at \d)", r"\btrading signals?\b",
+    r"\b(buy|sell) signals?\b", r"\b(entry|target|stop) price\b", r"\btake[- ]profit at\b", r"\bdaily (calls|tips)\b",
+)
+PROMOTION_PATTERNS = (
+    r"\bguarantee(d|s)?\b", r"\brisk[- ]free\b", r"\bdouble your (money|account)\b", r"\bsure[- ]shot\b",
+    r"\b100% (win|profit|accurate)\b", r"\bget rich\b", r"\bopen an? (trading )?account\b", r"\bdeposit now\b",
+)
+EDUCATIONAL_MARKERS = ("explain", "explaining", "educational", "education", "basics", "basic", "learn", "beginner",
+                       "beginners", "introduction", "guide", "understand", "understanding", "what is", "how to",
+                       "lesson", "explainer", "teach")
+UPDATE_MARKERS = ("update", "news", "digest", "announcement", "breaking", "today's")
+STOPWORDS = frozenset(
+    "a an the and or of in on for to with about into from by is are be this that these those create write make "
+    "generate produce draft content post message whatsapp youtube channel please some our your their it its "
+    "educational explaining explain explainer basic basics".split())
+TOPIC_LEAD = re.compile(r"\b(?:explaining|explain|about|on|covering|regarding|introducing)\s+(.+)$")
+
+
+def sanitize(text: str) -> tuple[str, list[str]]:
+    notes: list[str] = []
+    t = unicodedata.normalize("NFKC", text).translate(_ZERO_WIDTH)
+    if _TAG.search(t):
+        notes.append("html_stripped")
+        t = _TAG.sub(" ", t)
+    cleaned = "".join(ch for ch in t if ch == "\n" or unicodedata.category(ch)[0] != "C")
+    if cleaned != t:
+        notes.append("control_chars_removed")
+    t = _WS.sub(" ", cleaned).strip()
+    low = t.lower()
+    for pat in INJECTION_MARKERS:
+        if re.search(pat, low):
+            notes.append("instruction_like_text_treated_as_data")
+            break
+    return t, notes
+
+
+def _keywords(low: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for tok in re.findall(r"[a-z][a-z0-9/-]{2,}", low):
+        if tok not in STOPWORDS and tok not in out:
+            out.append(tok)
+    return tuple(out[:12])
+
+
+def _topic(low: str, keywords: tuple[str, ...]) -> str:
+    m = TOPIC_LEAD.search(low)
+    phrase = m.group(1) if m else " ".join(keywords)
+    phrase = re.split(r"[.!?;:]", phrase)[0].strip(" ,")
+    words = [w for w in phrase.split() if w not in {"whatsapp", "content", "post", "message"}]
+    return " ".join(words)[:120] or "general"
+
+
+def classify(text: str, property_regulated: bool = False, topic_hint: str | None = None) -> IntentClassification:
+    low = text.lower()
+    rules: list[str] = []
+    domain = "general"
+    for term, dom in FINANCE_TERMS.items():
+        if re.search(rf"\b{re.escape(term)}\b", low):
+            domain = dom
+            rules.append(f"finance_term:{term}")
+            break
+    keywords = _keywords(low)
+    topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
+    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+        rules.append("actionable_signal_request")
+        return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
+                                    risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))
+    if any(re.search(p, low) for p in PROMOTION_PATTERNS):
+        rules.append("guaranteed_outcome_or_regulated_promotion")
+        return IntentClassification(intent=IntentKind.PROMOTION, topic=topic, domain=domain,
+                                    risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))
+    if any(m in low for m in EDUCATIONAL_MARKERS):
+        intent = IntentKind.EDUCATIONAL_EXPLAINER
+        rules.append("educational_marker")
+    elif any(m in low for m in UPDATE_MARKERS):
+        intent = IntentKind.CHANNEL_UPDATE
+        rules.append("update_marker")
+    else:
+        intent = IntentKind.UNSUPPORTED
+        rules.append("no_supported_intent_marker")
+    risk = RiskClass.STANDARD
+    if domain.startswith("finance."):
+        risk = RiskClass.REGULATED
+        rules.append("financial_topic_conservative_regulated")
+    if property_regulated:
+        risk = RiskClass.REGULATED
+        rules.append("property_risk_class_regulated")
+    return IntentClassification(intent=intent, topic=topic, domain=domain, risk=risk, matched_rules=tuple(rules))
+
+
+TOPIC_LINE = re.compile(r"^\s*topic:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
+def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> NormalizedObjective:
+    """A leading ``Topic: ...`` line (Content Studio's composed brief) sets the topic explicitly."""
+    m = TOPIC_LINE.search(req.objective.split("\n", 1)[0])
+    hint = sanitize(m.group(1))[0] if m else None
+    text, notes = sanitize(req.objective)
+    if not text:
+        raise ValueError("objective is empty after sanitization")
+    intent = classify(text, property_regulated, hint)
+    structured = (IntentKind.PORTFOLIO_PLANNING if req.portfolio is not None
+                  else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None else None)
+    if structured is not None and intent.risk is not RiskClass.PROHIBITED:
+        # structured W05/W14 requests are typed by their parameters, not inferred from free text;
+        # prohibited wording in the accompanying text still blocks (checked above)
+        rules = intent.matched_rules + (f"structured_request:{structured.value}",)
+        intent = intent.model_copy(update={"intent": structured, "matched_rules": rules})
+    return NormalizedObjective(
+        text=text, objective_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        platform=req.platform.strip().lower(), channel_id=req.channel_id, format=req.format.strip().lower(),
+        keywords=_keywords(text.lower()), intent=intent, sanitization_notes=tuple(notes),
+    )

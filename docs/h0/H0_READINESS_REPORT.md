@@ -1,5 +1,7 @@
 # BRAIN NEXUS 5.0.2-RC4 — H0 Engineering Readiness Report
 
+> **Current status (2026-12-18): see `H0_READINESS_MATRIX.md`** (requirement-by-requirement, preflight-checked) and `H0_CLIENT_READINESS_REPORT.md` (client summary). This report is kept as the 2026-12-17 record.
+
 Prepared 2026-12-17 by an AI coding agent for L00/L06 review (session 2 update). **Unsigned. Not a human attestation.** An AI agent produced and ran everything below, so none of it counts as independent evidence.
 
 ## Disposition

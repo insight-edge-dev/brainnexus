@@ -1,0 +1,18 @@
+{
+  "note": "T22 watchdog foundation, DEV ONLY (sandbox, pre-T00). Loopback probes; mock sinks only (real channels HELD, B-13). Owner/escalation entries are lane roles; named people PENDING H0. Changing a registered definition is refused: use a new state file.",
+  "tick_s": 5,
+  "sinks": [{"kind": "mock", "name": "local"}],
+  "services": [
+    {"service_id": "backend-api", "target": "http://127.0.0.1:8000/healthz", "cadence_s": 15, "grace_s": 15,
+     "start_delay_s": 90, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",
+     "scope": "global", "escalation": ["L01 lane lead (PENDING)", "L00 engineering lead (PENDING)"],
+     "ack_timeout_s": 300},
+    {"service_id": "frontend-web", "target": "http://127.0.0.1:3100/", "cadence_s": 30, "grace_s": 30,
+     "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV3",
+     "scope": "global", "escalation": ["L01 lane lead (PENDING)"], "ack_timeout_s": 600},
+    {"service_id": "temporal-ui", "target": "http://127.0.0.1:8233/", "cadence_s": 30, "grace_s": 30,
+     "start_delay_s": 60, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV2",
+     "scope": "global", "escalation": ["L01 lane lead (PENDING)", "L00 engineering lead (PENDING)"],
+     "ack_timeout_s": 300}
+  ]
+}

@@ -1,0 +1,1897 @@
+{
+ "edition": "4.7.0",
+ "mode": "draft",
+ "status": "AI_PREPARED_DRAFT_UNSIGNED: not the private intake; not evidence; no authorization",
+ "generated_from": {
+  "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+  "branch": "integration/monorepo-sandbox",
+  "execution_registry": "V501_LOCKED_BASELINE/execution.json",
+  "query_leaves": "TEAM_REQUIREMENTS_TREE_RC3.json teamQueryTree.leaves"
+ },
+ "realPublishing": false,
+ "commercialCheckout": false,
+ "autoRecharge": false,
+ "repository": {
+  "url_ref": "origin github.com/insight-edge-dev/brainnexus (visibility must be confirmed private, B-02)",
+  "base_sha": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+  "integration_owner_ref": null,
+  "actual_ci_command": null,
+  "actual_staging_command": null,
+  "rollback_command": null,
+  "local_sandbox_test_argv": [
+   "bash",
+   "dev.sh",
+   "test",
+   "all"
+  ]
+ },
+ "laneOwners": {
+  "infra_guardian": null,
+  "core_security_ledger": null,
+  "data_api": null,
+  "content_media": null,
+  "dashboard_client": null,
+  "independent_qa": null,
+  "release_approver": null
+ },
+ "sublaneOwners": {
+  "L02-A": null,
+  "L02-B": null,
+  "L02-C": null
+ },
+ "privateOwnerRefs": {
+  "infra": null,
+  "billing": null,
+  "primaryOnCall": null,
+  "backupOnCall": null,
+  "founder": null
+ },
+ "independentWatchdog": {
+  "serviceRef": null,
+  "notificationChannels": [],
+  "expectedServices": [],
+  "cadenceSeconds": 60,
+  "initialRegistrationRequired": true,
+  "notificationReceiptRef": null,
+  "failureDomainRef": null,
+  "notificationVerifiedAt": null,
+  "sandbox_foundation": {
+   "module": "apps/backend/src/brain_nexus/analytics/watchdog",
+   "start": [
+    "bash",
+    "dev.sh",
+    "watchdog",
+    "start"
+   ],
+   "registration_before_startup": true,
+   "failure_domain": "separate OS process + own SQLite state on the dev workstation (same host: NOT an independent failure domain for production)",
+   "notification": "mock sink only (B-13)",
+   "production_services_core_data_media": "HELD: no servers (B-06)"
+  }
+ },
+ "taskDiscovery": {
+  "edition": "4.7.0",
+  "base_sha": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+  "environment_lock_ref": "apps/backend/uv.lock; apps/frontend/package-lock.json",
+  "capacity_evidence_ref": null,
+  "independent_reviewer_ref": null,
+  "reviewed_at": null,
+  "tasks": [
+   {
+    "task_id": "T00",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L00",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": []
+   },
+   {
+    "task_id": "T01",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L00",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T00"
+    ]
+   },
+   {
+    "task_id": "T02",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L00",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T00"
+    ],
+    "sandbox_check": {
+     "task_id": "T02",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "sandbox",
+      "guard-check"
+     ],
+     "started_at": "2026-12-18T18:20:16Z",
+     "finished_at": "2026-12-18T18:20:18Z",
+     "exit_code": 0,
+     "summary": "  reset without confirmation: REFUSED: reset of bn_sandbox_dev needs explicit confirmation: use `./dev.sh sandbox reset` and type the name",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T02.log",
+     "sha256": "f5c0a181c745966531554193f6dc65f51ca0cb7cb1b37fb3e560d676f419437b",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T03",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T02"
+    ],
+    "sandbox_check": {
+     "task_id": "T03",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_cb_execution.py"
+     ],
+     "started_at": "2026-12-18T18:20:18Z",
+     "finished_at": "2026-12-18T18:20:48Z",
+     "exit_code": 0,
+     "summary": "21 passed in 24.37s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T03.log",
+     "sha256": "17eb192f15bafe48fb5564e0ccb4078b1dd50697b4a3877d3a96ff2714ad1eb8",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T04",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L00",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T02"
+    ],
+    "sandbox_check": {
+     "task_id": "T04",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "contracts"
+     ],
+     "started_at": "2026-12-18T18:20:48Z",
+     "finished_at": "2026-12-18T18:20:50Z",
+     "exit_code": 0,
+     "summary": "ok",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T04.log",
+     "sha256": "b947bc426b63ec36c9c76cff7f892a88d81eeff6a12bd2efdbeae147ae04fb41",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T05",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T04"
+    ],
+    "sandbox_check": {
+     "task_id": "T05",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_memory.py",
+      "src/brain_nexus/tests/test_db_safety.py"
+     ],
+     "started_at": "2026-12-18T18:20:50Z",
+     "finished_at": "2026-12-18T18:20:59Z",
+     "exit_code": 0,
+     "summary": "19 passed in 1.55s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T05.log",
+     "sha256": "c760e42b8ec6dae6e99b4a2a288b7759a85d1e0091bf384b844ebc4ce6352a14",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T06",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T04"
+    ],
+    "sandbox_check": {
+     "task_id": "T06",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_cb_registry.py",
+      "src/brain_nexus/tests/test_cb_skills.py",
+      "src/brain_nexus/tests/test_cb_planner.py"
+     ],
+     "started_at": "2026-12-18T18:20:59Z",
+     "finished_at": "2026-12-18T18:21:07Z",
+     "exit_code": 0,
+     "summary": "46 passed in 0.96s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T06.log",
+     "sha256": "d157eb22a94d4a4ed2a5ffc6f20c677dae02c3d6a22b71e6fc772a33b228f95a",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T07",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Native account entitlements unverified (B-07); mock connectors only",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L03",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T42"
+    ],
+    "sandbox_check": {
+     "task_id": "T07",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_publishing.py"
+     ],
+     "started_at": "2026-12-18T18:21:07Z",
+     "finished_at": "2026-12-18T18:21:16Z",
+     "exit_code": 0,
+     "summary": "59 passed in 1.62s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T07.log",
+     "sha256": "25cf2a59a5715fd17357ea577624825472bdf1af84d6648c1ff67e1bed85f0f6",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T08",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L04",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T06",
+     "T07"
+    ],
+    "sandbox_check": {
+     "task_id": "T08",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_cb_api.py"
+     ],
+     "started_at": "2026-12-18T18:21:16Z",
+     "finished_at": "2026-12-18T18:21:32Z",
+     "exit_code": 0,
+     "summary": "6 passed in 8.20s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T08.log",
+     "sha256": "e2cc30e1fb0b1bd0a8516dcdc74da4ab723d30c871f205215a290b507aedf487",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T09",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T05"
+    ]
+   },
+   {
+    "task_id": "T10",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T09"
+    ]
+   },
+   {
+    "task_id": "T11",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T10"
+    ],
+    "sandbox_check": {
+     "task_id": "T11",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_workflow.py"
+     ],
+     "started_at": "2026-12-18T18:21:33Z",
+     "finished_at": "2026-12-18T18:21:47Z",
+     "exit_code": 0,
+     "summary": "5 passed in 6.69s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T11.log",
+     "sha256": "1cda3782e2d5408b22231ce243bda6456cfcda855ebd2118750f8fe5d1ede04d",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T12",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L04",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T06",
+     "T08"
+    ]
+   },
+   {
+    "task_id": "T13",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "No staging/production servers (B-06); provisioning is paid and needs separate approval",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T01",
+     "T02",
+     "T05"
+    ]
+   },
+   {
+    "task_id": "T14",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05"
+    ]
+   },
+   {
+    "task_id": "T15",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05"
+    ],
+    "sandbox_check": {
+     "task_id": "T15",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_sandbox_api.py"
+     ],
+     "started_at": "2026-12-18T18:21:47Z",
+     "finished_at": "2026-12-18T18:21:57Z",
+     "exit_code": 0,
+     "summary": "26 passed in 4.48s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T15.log",
+     "sha256": "538e6c53ac9702da128bf1eea5397aefb2f8b7ba017a3ef0ada82d62a1a58ece",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T16",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Client portal scope and Studio stack decision pending (B-22)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T07"
+    ]
+   },
+   {
+    "task_id": "T17",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Client Studio integration decision pending (B-22)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T16",
+     "T42"
+    ]
+   },
+   {
+    "task_id": "T18",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": false,
+    "dependency": [
+     "T12",
+     "T14",
+     "T15"
+    ]
+   },
+   {
+    "task_id": "T19",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Needs T13 staging infrastructure and independent L06 verifier (B-04, B-06)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T08",
+     "T11",
+     "T12",
+     "T13",
+     "T14",
+     "T15",
+     "T16",
+     "T17",
+     "T24",
+     "T42"
+    ]
+   },
+   {
+    "task_id": "T20",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T05",
+     "T11"
+    ]
+   },
+   {
+    "task_id": "T21",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Spend approval absent (B-16); cap stays 0",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T05",
+     "T11"
+    ]
+   },
+   {
+    "task_id": "T22",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T00",
+     "T02"
+    ],
+    "sandbox_check": {
+     "task_id": "T22",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_watchdog.py"
+     ],
+     "started_at": "2026-12-18T18:21:58Z",
+     "finished_at": "2026-12-18T18:22:10Z",
+     "exit_code": 0,
+     "summary": "39 passed in 7.23s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T22.log",
+     "sha256": "d1e63a6722f4d5ed27bdfbce133828a4058513592987b149805be5eb300fcb5a",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T23",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T05",
+     "T11"
+    ]
+   },
+   {
+    "task_id": "T24",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T03",
+     "T05",
+     "T11"
+    ]
+   },
+   {
+    "task_id": "T25",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T11",
+     "T13"
+    ]
+   },
+   {
+    "task_id": "T26",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T11",
+     "T13"
+    ]
+   },
+   {
+    "task_id": "T27",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T11",
+     "T13"
+    ]
+   },
+   {
+    "task_id": "T28",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L01",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T05",
+     "T11",
+     "T13"
+    ]
+   },
+   {
+    "task_id": "T29",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Spend approval absent (B-16); mock meter only",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T06"
+    ],
+    "sandbox_check": {
+     "task_id": "T29",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_provider_gateway.py"
+     ],
+     "started_at": "2026-12-18T18:22:11Z",
+     "finished_at": "2026-12-18T18:22:18Z",
+     "exit_code": 0,
+     "summary": "23 passed in 1.50s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T29.log",
+     "sha256": "90c00e17cab0639560d3d5eea3821a4e31060549cc38c79a1154b1ddca4336f5",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T30",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T06"
+    ]
+   },
+   {
+    "task_id": "T31",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T06",
+     "T29",
+     "T30"
+    ]
+   },
+   {
+    "task_id": "T32",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T06",
+     "T29",
+     "T30"
+    ]
+   },
+   {
+    "task_id": "T33",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T06",
+     "T31",
+     "T32"
+    ]
+   },
+   {
+    "task_id": "T34",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T29"
+    ]
+   },
+   {
+    "task_id": "T35",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T29",
+     "T34"
+    ]
+   },
+   {
+    "task_id": "T36",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": true,
+    "dependency": [
+     "T35"
+    ]
+   },
+   {
+    "task_id": "T37",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05",
+     "T29",
+     "T34",
+     "T42"
+    ]
+   },
+   {
+    "task_id": "T38",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": false,
+    "dependency": [
+     "T05",
+     "T17",
+     "T34"
+    ]
+   },
+   {
+    "task_id": "T39",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": false,
+    "dependency": [
+     "T05",
+     "T17",
+     "T34"
+    ]
+   },
+   {
+    "task_id": "T40",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-C",
+    "launch_required": false,
+    "dependency": [
+     "T05",
+     "T17",
+     "T34"
+    ]
+   },
+   {
+    "task_id": "T41",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": false,
+    "dependency": [
+     "T05",
+     "T16",
+     "T17"
+    ]
+   },
+   {
+    "task_id": "T42",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-A",
+    "launch_required": true,
+    "dependency": [
+     "T04",
+     "T05"
+    ],
+    "sandbox_check": {
+     "task_id": "T42",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "backend",
+      "src/brain_nexus/tests/test_rls.py",
+      "src/brain_nexus/tests/test_api_authz.py"
+     ],
+     "started_at": "2026-12-18T18:22:18Z",
+     "finished_at": "2026-12-18T18:22:26Z",
+     "exit_code": 0,
+     "summary": "26 passed in 1.82s",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T42.log",
+     "sha256": "d202fc91686864105a610e81bedb45bb23c597f75407ad75cd4b2e72c8ba0d5c",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T43",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": false,
+    "dependency": [
+     "T05",
+     "T16",
+     "T17"
+    ]
+   },
+   {
+    "task_id": "T44",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T15",
+     "T17",
+     "T29",
+     "T35",
+     "T31",
+     "T37",
+     "T42"
+    ],
+    "sandbox_check": {
+     "task_id": "T44",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "frontend"
+     ],
+     "started_at": "2026-12-18T18:22:26Z",
+     "finished_at": "2026-12-18T18:23:06Z",
+     "exit_code": 0,
+     "summary": "  40 passed (11.1s)",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T44.log",
+     "sha256": "fcd1ff21d29e9524b81268f722c98f8cbd3beb3d288b11aca3f73bd52f8d7892",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T45",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L05",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T15",
+     "T17",
+     "T29",
+     "T35",
+     "T31",
+     "T37",
+     "T42"
+    ],
+    "sandbox_check": {
+     "task_id": "T45",
+     "cwd": ".",
+     "argv": [
+      "bash",
+      "dev.sh",
+      "test",
+      "integration"
+     ],
+     "started_at": "2026-12-18T18:23:06Z",
+     "finished_at": "2026-12-18T18:23:17Z",
+     "exit_code": 0,
+     "summary": "  12 passed (8.3s)",
+     "artifact_path": "docs/h0/evidence/sandbox_tasks/T45.log",
+     "sha256": "e4ca05d3a1c862ce3d544aefe380f8adc443225c17fbb61718184cb0bb3fe529",
+     "git_head": "d5f8ed525fbd594d5314b131d9859d7f9fa59e68",
+     "source": "AI_RUN_SANDBOX",
+     "gate_evidence": false
+    }
+   },
+   {
+    "task_id": "T46",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L02",
+    "sublane": "L02-B",
+    "launch_required": false,
+    "dependency": [
+     "T15",
+     "T17",
+     "T29",
+     "T35"
+    ]
+   },
+   {
+    "task_id": "T47",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Needs independent L06 verifier and all Guardian/meter tasks (B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T19",
+     "T20",
+     "T21",
+     "T22",
+     "T23",
+     "T24",
+     "T25",
+     "T26",
+     "T27",
+     "T28",
+     "T29",
+     "T30",
+     "T31",
+     "T32",
+     "T33",
+     "T34",
+     "T35",
+     "T36",
+     "T37",
+     "T42",
+     "T49",
+     "T44",
+     "T45"
+    ]
+   },
+   {
+    "task_id": "T48",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": false,
+    "dependency": [
+     "T51",
+     "T38",
+     "T39",
+     "T40",
+     "T41",
+     "T43",
+     "T46"
+    ]
+   },
+   {
+    "task_id": "T49",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "T00 private readiness intake unsigned (B-21); no named owner/reviewer (B-03/B-04)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L00",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T00"
+    ]
+   },
+   {
+    "task_id": "T50",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Needs a named separate human release approver and backup (B-05)",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T47"
+    ]
+   },
+   {
+    "task_id": "T51",
+    "owner_ref": null,
+    "cwd": null,
+    "argv": [],
+    "artifact_ref": null,
+    "estimate_minutes": null,
+    "state": "HELD",
+    "reason": "Needs verified native entitlement for an exact route (B-07) and T50 GO",
+    "next_action": "Named lane owner confirms command/evidence path and estimate after T00 sign-off",
+    "eta": null,
+    "lane": "L06",
+    "sublane": null,
+    "launch_required": true,
+    "dependency": [
+     "T50"
+    ]
+   }
+  ]
+ },
+ "queryLeafCommands": {
+  "QA501-Q01-01": {
+   "task_id": "T04",
+   "key": "AUTH_SCOPE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T04"
+  },
+  "QA501-Q01-02": {
+   "task_id": "T15",
+   "key": "MANUAL_FENCE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T15"
+  },
+  "QA501-Q01-03": {
+   "task_id": "T19",
+   "key": "T19_STAGE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q01-04": {
+   "task_id": "T47",
+   "key": "T47_VERIFY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q01-05": {
+   "task_id": "T50",
+   "key": "T50_HUMAN",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q01-06": {
+   "task_id": "T51",
+   "key": "T51_EFFECT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q02-01": {
+   "task_id": "T03",
+   "key": "ACL_READ_WRITE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T03"
+  },
+  "QA501-Q02-02": {
+   "task_id": "T05",
+   "key": "MEMORY_SCOPES",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T05"
+  },
+  "QA501-Q02-03": {
+   "task_id": "T16",
+   "key": "BRAND_ENROLLMENT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q02-04": {
+   "task_id": "T42",
+   "key": "REVOKE_RECALL",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T42"
+  },
+  "QA501-Q03-01": {
+   "task_id": "T08",
+   "key": "TIER_FORMAT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T08"
+  },
+  "QA501-Q03-02": {
+   "task_id": "T12",
+   "key": "QUALITY_PACE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q03-03": {
+   "task_id": "T15",
+   "key": "OWNER_TOGGLES",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T15"
+  },
+  "QA501-Q03-04": {
+   "task_id": "T16",
+   "key": "ROUTE_MAP",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q03-05": {
+   "task_id": "T17",
+   "key": "RECEIPT_PARITY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q03-06": {
+   "task_id": "T44",
+   "key": "DASHBOARD_STATUS",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T44"
+  },
+  "QA501-Q03-07": {
+   "task_id": "T45",
+   "key": "SPEND_USAGE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T45"
+  },
+  "QA501-Q04-01": {
+   "task_id": "T00",
+   "key": "ACCOUNT_INVENTORY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q04-02": {
+   "task_id": "T07",
+   "key": "CONNECTOR_PERMISSION",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T07"
+  },
+  "QA501-Q04-03": {
+   "task_id": "T27",
+   "key": "SECRET_EXPIRY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q05-01": {
+   "task_id": "T01",
+   "key": "BENCHMARK_CRITERIA",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q05-02": {
+   "task_id": "T09",
+   "key": "CAPACITY_SCHEDULER",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q05-03": {
+   "task_id": "T13",
+   "key": "RESOURCE_INVENTORY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q05-04": {
+   "task_id": "T28",
+   "key": "QUOTA_ALERT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q05-05": {
+   "task_id": "T46",
+   "key": "COST_QUALITY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q06-01": {
+   "task_id": "T06",
+   "key": "CLAIM_LEDGER",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T06"
+  },
+  "QA501-Q06-02": {
+   "task_id": "T07",
+   "key": "INDEPENDENT_SOURCES",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T07"
+  },
+  "QA501-Q06-03": {
+   "task_id": "T08",
+   "key": "CONTENT_EVIDENCE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T08"
+  },
+  "QA501-Q06-04": {
+   "task_id": "T12",
+   "key": "DETERMINISTIC_CHECK",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q06-05": {
+   "task_id": "T14",
+   "key": "INDEPENDENT_QA",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q07-01": {
+   "task_id": "T05",
+   "key": "QUARANTINE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T05"
+  },
+  "QA501-Q07-02": {
+   "task_id": "T06",
+   "key": "PROMOTION",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T06"
+  },
+  "QA501-Q07-03": {
+   "task_id": "T11",
+   "key": "RESTORE_TOMBSTONE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T11"
+  },
+  "QA501-Q07-04": {
+   "task_id": "T14",
+   "key": "REDTEAM_POISON",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q07-05": {
+   "task_id": "T18",
+   "key": "CHALLENGE_REPLAY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q07-06": {
+   "task_id": "T42",
+   "key": "REVOKE_SCOPE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T42"
+  },
+  "QA501-Q08-01": {
+   "task_id": "T04",
+   "key": "TOOL_AUTH",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T04"
+  },
+  "QA501-Q08-02": {
+   "task_id": "T06",
+   "key": "INSTRUCTION_DATA",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T06"
+  },
+  "QA501-Q08-03": {
+   "task_id": "T07",
+   "key": "SSRF_PARSER",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T07"
+  },
+  "QA501-Q08-04": {
+   "task_id": "T14",
+   "key": "INJECTION_TREE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q08-05": {
+   "task_id": "T27",
+   "key": "VAULT_REFERENCES",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q08-06": {
+   "task_id": "T42",
+   "key": "CROSS_SCOPE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T42"
+  },
+  "QA501-Q09-01": {
+   "task_id": "T14",
+   "key": "AUDIT_TREE",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q09-02": {
+   "task_id": "T18",
+   "key": "SELF_HEAL_ISOLATION",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q09-03": {
+   "task_id": "T19",
+   "key": "INDEPENDENT_REVIEWER",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q09-04": {
+   "task_id": "T22",
+   "key": "WATCHDOG_INCIDENT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T22"
+  },
+  "QA501-Q09-05": {
+   "task_id": "T47",
+   "key": "T47_HOLD",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q09-06": {
+   "task_id": "T50",
+   "key": "T50_HUMAN_RESET",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q09-07": {
+   "task_id": "T51",
+   "key": "T51_CANARY_AUDIT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q10-01": {
+   "task_id": "T00",
+   "key": "H0_ACTUAL",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q10-02": {
+   "task_id": "T01",
+   "key": "REGISTRY_PIN",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  },
+  "QA501-Q10-03": {
+   "task_id": "T02",
+   "key": "REPO_CURRENT",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": "T02"
+  },
+  "QA501-Q10-04": {
+   "task_id": "T49",
+   "key": "RELEASE_INTEGRITY",
+   "argv": null,
+   "cwd": null,
+   "disposition": "HELD",
+   "rationale": "Requires PRIVATE_ACTUAL evidence, a signed H0 assignment and a named distinct verifier; none exist yet",
+   "sandbox_check_task": null
+  }
+ }
+}

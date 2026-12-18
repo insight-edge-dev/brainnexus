@@ -1,0 +1,5 @@
+{
+  "without BN_TEST_PG_DISPOSABLE": "REFUSED: destructive test setup needs a throwaway Postgres: run `./dev.sh test backend` (it starts one and sets BN_TEST_PG_DISPOSABLE=1). Never run pytest against the dev stack.",
+  "with BN_TEST_PG_DISPOSABLE=1": "REFUSED: cluster 127.0.0.1:15432 holds persistent database(s) ['bn_sandbox_dev']; refusing destructive test setup on it",
+  "reset without confirmation": "REFUSED: reset of bn_sandbox_dev needs explicit confirmation: use `./dev.sh sandbox reset` and type the name"
+}

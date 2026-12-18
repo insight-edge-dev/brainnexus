@@ -1,0 +1,545 @@
+"""Central Brain facade (sandbox V1): prepare -> execute steps -> finalize, plus API views.
+
+The three activity bodies live here; ``workflows/central_brain.py`` runs them under Temporal (the sole
+durable scheduler). The API runs the workflow with an in-process worker, the same pattern as the
+existing Studio workflow ("sandbox-in-api"). Nothing publishes: the best possible outcome is
+AWAITING_APPROVAL with a pending human approval for the exact payload hash.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.agents.central_brain.context import ContextEngine, ContextScopeError, topic_tags
+from brain_nexus.agents.central_brain.contracts import (
+    ExecutionContext,
+    ExecutionLimits,
+    ExecutionPlan,
+    ExecutionStatus,
+    FailureClass,
+    NormalizedObjective,
+    ObjectiveRequest,
+    StepDisposition,
+)
+from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
+from brain_nexus.agents.central_brain.intent import normalize
+from brain_nexus.agents.central_brain import pipeline
+from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
+from brain_nexus.agents.central_brain.registry import CentralRegistry
+from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
+from brain_nexus.agents.central_brain.store import BrainStore
+from brain_nexus.config.settings import Settings
+from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Decision, Scope
+from brain_nexus.infra.db import Database
+from brain_nexus.memory.brand_memory import BrandMemory
+from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.publishing.calendar import CalendarError, CalendarStore
+
+DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
+HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
+DENIED_FAILURES = {FailureClass.SCOPE_DENIED, FailureClass.POLICY_BLOCKED, FailureClass.TOOL_DENIED,
+                   FailureClass.AGENT_NOT_EXECUTABLE, FailureClass.CAPABILITY_UNSUPPORTED}
+
+
+@lru_cache(maxsize=1)
+def default_registry() -> CentralRegistry:
+    return CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY)
+
+
+def status_for_failure(cls: FailureClass) -> ExecutionStatus:
+    if cls in HELD_FAILURES:
+        return ExecutionStatus.HELD
+    if cls in DENIED_FAILURES:
+        return ExecutionStatus.DENIED
+    if cls is FailureClass.CANCELLED:
+        return ExecutionStatus.CANCELLED
+    return ExecutionStatus.FAILED
+
+
+def request_sha256(actor_id: str, req: ObjectiveRequest) -> str:
+    body = {"op": "brain_execution", "actor": actor_id, "request": req.model_dump(mode="json")}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass
+class CentralBrain:
+    db: Database
+    settings: Settings
+    registry: CentralRegistry = field(default_factory=default_registry)
+    limits: ExecutionLimits = field(default_factory=ExecutionLimits)
+    worker_id: str = "central-brain-sandbox-in-api"
+
+    def __post_init__(self) -> None:
+        self.gateway = ProviderGateway(self.db, self.settings, worker_id=self.worker_id)
+        self.store = BrainStore(self.db, self.settings)
+        self.context_engine = ContextEngine(self.db)
+        self.planner = Planner(self.registry, self.limits)
+        self.engine = StepEngine(self.registry, self.gateway)
+        self.memory = BrandMemory(self.db)
+        self.calendar = CalendarStore(self.db, self.settings)
+
+    # ---- helpers ----------------------------------------------------------------------------------
+    def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
+        row = self.store.get(tenant_id, brand_id, execution_id)
+        if row is None:
+            raise StepFailure(FailureClass.SCOPE_DENIED, None, "execution not found in this scope")
+        return row
+
+    def workflow_capabilities(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
+        out = []
+        for (r, c), impl in sorted(self.registry.impls.items()):
+            if (workflow_id is None or workflow_id in impl.workflows) and self.registry.executable_pair(r, c):
+                out.append({"role_id": r, "capability_id": c, "name": self.registry.capabilities[c].name,
+                            "workflows": sorted(impl.workflows)})
+        return out
+
+    # ---- activity: prepare ------------------------------------------------------------------------
+    def prepare(self, execution_id: str, tenant_id: str, brand_id: str) -> dict[str, Any]:
+        row = self._row(tenant_id, brand_id, execution_id)
+        status = ExecutionStatus(row["status"])
+        if status is not ExecutionStatus.RECEIVED:  # activity retry after a crash: return the stored outcome
+            return self._prepared(row)
+        req = ObjectiveRequest.model_validate(row["objective"])
+        p = Principal(actor_id=row["actor_id"], roles=frozenset({"requester"}),
+                      scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
+        try:
+            _, rows = self.context_engine.resolve_scope(p, req)
+            regulated = bool(rows["property"] and rows["property"]["risk_class"] == "REGULATED")
+            obj = normalize(req, regulated)
+            extra, knowledge = pipeline.extra_context(self, p, req, obj)
+            ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
+                                               extra_items=extra, knowledge=knowledge)
+            plan = self.planner.plan(obj, ctx)
+        except ContextScopeError as e:
+            row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.DENIED, reason=e.message,
+                                        fields={"failure": {"failure_class": "SCOPE_DENIED", "code": e.code,
+                                                            "message": e.message}})
+            return self._prepared(row)
+        except PlanningRefused as e:
+            new = ExecutionStatus.DENIED if e.decision is Decision.DENY else ExecutionStatus.HELD
+            fields: dict[str, Any] = {"failure": {"failure_class": "POLICY_BLOCKED" if new is ExecutionStatus.DENIED
+                                                  else "POLICY_HOLD", "code": e.code, "message": e.message}}
+            if "obj" in locals():
+                fields["normalized"] = obj.model_dump(mode="json")
+            row = self.store.transition(tenant_id, brand_id, execution_id, new, reason=e.message, fields=fields)
+            return self._prepared(row)
+        v = validate_plan(plan, self.registry)
+        if not v.valid:
+            row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.HELD,
+                                        reason="plan failed validation",
+                                        fields={"failure": {"failure_class": "PLAN_INVALID", "errors": list(v.errors)}})
+            return self._prepared(row)
+        for s in plan.steps:
+            self.store.record(tenant_id, brand_id, execution_id, "routing", s.routing.model_dump(mode="json"),
+                              step_id=s.step_id, role_id=s.role_id, capability_id=s.capability_id)
+        row = self.store.transition(
+            tenant_id, brand_id, execution_id, ExecutionStatus.PLANNED,
+            reason=f"plan {plan.workflow_id} validated ({len(plan.steps)} steps)",
+            fields={"normalized": obj.model_dump(mode="json"), "context": ctx.model_dump(mode="json"),
+                    "plan": plan.model_dump(mode="json"), "spec_workflow_id": plan.workflow_id},
+            detail={"plan_sha256": plan.plan_sha256, "missing_context": list(ctx.missing)})
+        return self._prepared(row)
+
+    @staticmethod
+    def _prepared(row: dict[str, Any]) -> dict[str, Any]:
+        plan = row.get("plan")
+        return {"status": row["status"], "plan_sha256": plan.get("plan_sha256") if plan else None,
+                "steps": [{"step_id": s["step_id"], "disposition": s["disposition"], "timeout_s": s["timeout_s"],
+                           "max_attempts": s["max_attempts"]} for s in (plan or {}).get("steps", [])],
+                "reason": (row.get("failure") or {}).get("message")}
+
+    # ---- activity: execute one step ---------------------------------------------------------------
+    def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
+                     prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        step = next(s for s in plan.steps if s.step_id == step_id)
+        by_role = {s.role_id: prior.get(s.step_id) for s in plan.steps}
+        knowledge = (ctx.get("topic_knowledge").value or []) if ctx.get("topic_knowledge") else []
+        guidelines = (ctx.get("brand_guidelines").value or []) if ctx.get("brand_guidelines") else []
+        history = (ctx.get("content_history").value or []) if ctx.get("content_history") else []
+        limit = (ctx.get("execution_constraints").value or {}).get("format_limit_chars", 1000)
+        financial = obj.intent.domain.startswith("finance.")
+        key = (step.role_id, step.capability_id)
+        if key == ("A14", "C018"):
+            return {"topic": obj.intent.topic, "keywords": list(obj.keywords), "financial": financial,
+                    "platform": obj.platform, "history_titles": [h["title"] for h in history if h.get("title")],
+                    "knowledge": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge],
+                    "guidelines": [g["content"] for g in guidelines], "max_ideas": 4}
+        if key == ("A15", "C096"):
+            brief = by_role.get("A14") or {}
+            title = next((i["title"] for i in brief.get("ideas", []) if i["idea_id"] == brief.get("selected_idea_id")),
+                         obj.intent.topic)
+            return {"title": title, "topic": obj.intent.topic, "key_points": brief.get("key_points", []),
+                    "tone": [g["content"] for g in guidelines if g["kind"] == "tone"], "platform": obj.platform}
+        if key == ("A28", "C036"):
+            d = by_role.get("A15") or {}
+            return {"body": d.get("body", ""), "sentences": d.get("sentences", []), "platform": obj.platform,
+                    "format_limit_chars": limit, "financial": financial,
+                    "max_rounds": plan.limits.max_optimization_rounds}
+        if key == ("A43", "C034"):
+            a = by_role.get("A28") or {}
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C096")
+            return {"payload": a.get("payload", ""), "payload_sha256": a.get("payload_sha256", ""),
+                    "sentences": a.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        try:
+            if plan.workflow_id == "W05":
+                return pipeline.w05_inputs(plan, key, ctx, by_role, ctx.scope.brand_id or "")
+            if plan.workflow_id == "W14":
+                return pipeline.w14_inputs(plan, key, ctx, by_role, ctx.scope.tenant_id)
+        except KeyError as e:
+            raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W09":
+            return self._w09_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}")
+
+    @staticmethod
+    def _w09_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], obj: NormalizedObjective,
+                    by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W09 short-video inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, SHORTS_PROFILE
+
+        script, board = by_role.get("A15") or {}, by_role.get("A18") or {}
+        cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
+        meta = by_role.get("A28") or {}
+        style = [g["content"] for g in guidelines]
+        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + ": the basics")
+        if key == ("A15", "C021"):
+            return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
+                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
+                    "max_duration_s": int(SHORTS_PROFILE["max_duration_s"]) - 5}
+        if key == ("A18", "C022"):
+            return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": SHORTS_PROFILE}
+        if key == ("A19", "C051"):
+            return {"title": title, "shots": board.get("shots", []),
+                    "storyboard_sha256": board.get("storyboard_sha256", ""), "profile": SHORTS_PROFILE}
+        if key == ("A21", "C031"):
+            return {"beats": script.get("beats", []), "shots": board.get("shots", []), "rules": CAPTION_RULES}
+        if key == ("A20", "C056"):
+            return {"title": title, "topic": obj.intent.topic, "keywords": list(obj.keywords), "brand_style": style,
+                    "profile": SHORTS_PROFILE}
+        if key == ("A28", "C027"):
+            return {"title": title, "topic": obj.intent.topic, "keywords": list(obj.keywords),
+                    "beats": script.get("beats", []), "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds,
+                    "assets": {"storyboard": board.get("storyboard_sha256", ""),
+                               "render_manifest": cut.get("manifest_sha256", ""),
+                               "captions": caps.get("captions_sha256", ""), "cover": cover.get("cover_sha256", "")}}
+        if key == ("A22", "C039"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C021")
+            return {"payload": meta.get("payload", ""), "payload_sha256": meta.get("payload_sha256", ""),
+                    "sentences": meta.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "upstream_checks": {name: out["checks"] for name, out in (
+                        ("storyboard", board), ("render", cut), ("captions", caps), ("cover", cover),
+                        ("metadata", meta)) if out.get("checks") is not None},
+                    "caption_cue_count": len(caps.get("cues", [])),
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
+
+    def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
+                     prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
+        row = self._row(tenant_id, brand_id, execution_id)
+        plan = ExecutionPlan.model_validate(row["plan"])
+        if plan.plan_sha256 != plan_sha256:
+            raise StepFailure(FailureClass.PLAN_INVALID, step_id, "stale plan: digest differs from the workflow's")
+        status = ExecutionStatus(row["status"])
+        if status is ExecutionStatus.PLANNED:
+            self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.RUNNING,
+                                  reason="first executable step started")
+        elif status is not ExecutionStatus.RUNNING:
+            raise StepFailure(FailureClass.POLICY_BLOCKED, step_id, f"execution is {status.value}")
+        ctx = ExecutionContext.model_validate(row["context"])
+        obj = NormalizedObjective.model_validate(row["normalized"])
+        step = next((s for s in plan.steps if s.step_id == step_id), None)
+        if step is None:
+            raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
+        inputs = self.build_inputs(plan, step_id, ctx, obj, prior)
+        scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
+        try:
+            out = self.engine.execute(StepRequest(
+                execution_id=execution_id, correlation_id=row["correlation_id"], scope=scope, plan=plan, step=step,
+                inputs=inputs, attempt=attempt, worker_id=self.worker_id, inject=(inject or {}).get(step_id)))
+        except StepFailure as f:
+            self.store.record(tenant_id, brand_id, execution_id, "step",
+                              {"attempt": attempt, "failure": f.failure.model_dump(mode="json")},
+                              step_view={"step_id": step_id, "role_id": step.role_id,
+                                         "capability_id": step.capability_id, "status": "FAILED",
+                                         "attempt": attempt, "failure": f.failure.model_dump(mode="json")},
+                              step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
+            raise
+        r = out.result
+        view = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
+                "status": r.status.value, "attempt": attempt, "warnings": list(r.warnings),
+                "evidence_ids": list(r.evidence_ids), "tools_used": list(out.tools_used),
+                "reservation_id": out.reservation_id, "confidence": r.confidence, "next_handoff": r.next_handoff,
+                "output": r.output, "created_at": r.model_dump(mode="json")["created_at"]}
+        self.store.record(tenant_id, brand_id, execution_id, "step",
+                          {"status": r.status.value, "attempt": attempt, "evidence": out.receipt.model_dump(mode="json"),
+                           "tools_used": list(out.tools_used), "warnings": list(r.warnings)},
+                          step_view=view, step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
+                          audit_type=f"brain.step.{r.status.value.lower()}")
+        self.store.record(tenant_id, brand_id, execution_id, "handoff", out.handoff.model_dump(mode="json"),
+                          step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
+        return {"status": r.status.value, "output": r.output, "warnings": list(r.warnings),
+                "evidence_id": r.evidence_ids[0]}
+
+    # ---- activity: finalize -----------------------------------------------------------------------
+    def finalize(self, execution_id: str, tenant_id: str, brand_id: str, status: str, failure: dict | None,
+                 outputs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        row = self._row(tenant_id, brand_id, execution_id)
+        current = ExecutionStatus(row["status"])
+        if current in {ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD, ExecutionStatus.DENIED,
+                       ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.PREPARED}:
+            return {"status": current.value, "approval_id": str(row["approval_id"]) if row["approval_id"] else None}
+        target = ExecutionStatus(status)
+        if target is not ExecutionStatus.AWAITING_APPROVAL:
+            new = self.store.transition(tenant_id, brand_id, execution_id, target,
+                                        reason=(failure or {}).get("message", target.value), fields={"failure": failure})
+            return {"status": new["status"], "approval_id": None}
+        plan = ExecutionPlan.model_validate(row["plan"])
+        role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
+        if plan.workflow_id in ("W05", "W14"):
+            fin = pipeline.finalize_w05 if plan.workflow_id == "W05" else pipeline.finalize_w14
+            st, fields, detail = fin(self, row, plan, role_out)
+            reason = {"AWAITING_APPROVAL": "portfolio proposed; pending human approval",
+                      "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
+                st, (fields.get("failure") or {}).get("message", st))
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        executed = [s for s in plan.steps if s.disposition is StepDisposition.EXECUTE]
+        # The candidate is the Platform Adaptation output (W12 C036 / W09 C027); the verdict is the
+        # last executed step's (W12 A43 provenance review / W09 A22 creative QA).
+        brief, adapted = role_out.get("A14") or {}, role_out.get("A28") or {}
+        review = (outputs.get(executed[-1].step_id) if executed else None) or {}
+        payload, sha = adapted.get("payload", ""), adapted.get("payload_sha256", "")
+        if not payload or review.get("asset_sha256") != sha or review.get("decision") != "HOLD_FOR_HUMAN_APPROVAL":
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.HELD,
+                                        reason="final validation failed: reviewed hash or decision mismatch",
+                                        fields={"failure": {"failure_class": "OUTPUT_INVALID",
+                                                            "message": "final validation failed"}})
+            return {"status": new["status"], "approval_id": None}
+        title = adapted.get("title") or next(
+            (i["title"] for i in brief.get("ideas", []) if i["idea_id"] == brief.get("selected_idea_id")),
+            "Central Brain draft")
+        approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{execution_id}:{sha}")
+        regulated = plan.approval.level == "L4_qualified_human"
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            conn.execute(text(
+                "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256,"
+                " author_id, risk_class, level, decision, source, synthetic)"
+                " VALUES (:a, :t, :b, :p, :s, :h, :au, :r, :l, 'PENDING', 'SYNTHETIC', true)"
+                " ON CONFLICT (approval_id) DO NOTHING"),
+                {"a": approval_id, "t": tenant_id, "b": brand_id, "p": row["property_id"],
+                 "s": f"brain:{execution_id}:{title}"[:500], "h": sha, "au": "agent:A15",
+                 "r": "regulated" if regulated else "standard", "l": plan.approval.level})
+        agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}),
+                          scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
+        obj = NormalizedObjective.model_validate(row["normalized"])
+        # Repetition check against this brand's prior drafts (before recording this one). Advisory only:
+        # it is shown to the human reviewer, who decides; it never approves or blocks by itself.
+        similar = self.memory.duplicates(agent, brand_id, payload, threshold=DUPLICATE_THRESHOLD)
+        findings = list(review.get("findings", []))
+        if similar:
+            findings.append({"rule": "memory.near_duplicate", "severity": "INFO",
+                             "detail": "near-duplicate of prior brand content: " + "; ".join(
+                                 f"{s['title']} ({s['similarity']}, {s['review']})" for s in similar[:3])})
+            self.store.record(tenant_id, brand_id, execution_id, "memory",
+                              {"near_duplicates": similar[:5], "threshold": DUPLICATE_THRESHOLD})
+        mem_id = self.memory.record_content(agent, brand_id, title=title, content=payload,
+                                            source_ref=f"brain:{execution_id}:{sha[:16]}",
+                                            tags=topic_tags(obj.keywords)[:8])
+        self.store.record(tenant_id, brand_id, execution_id, "memory",
+                          {"memory_item_id": str(mem_id), "kind": "content_history", "status": "pending_approval",
+                           "trust": "quarantined"})
+        result = {"title": title, "payload": payload, "payload_sha256": sha, "review_summary": review.get("summary"),
+                  "claims": review.get("claims", []), "findings": findings, "similar_prior_content": similar[:5],
+                  "approval_level": plan.approval.level, "approver_role": plan.approval.approver_role,
+                  "memory_item_id": str(mem_id), "media": self._media_summary(plan, role_out), "synthetic": True}
+        new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.AWAITING_APPROVAL,
+                                    reason=f"pending human approval ({plan.approval.level})",
+                                    fields={"approval_id": approval_id, "result": result},
+                                    detail={"approval_id": str(approval_id), "asset_sha256": sha})
+        return {"status": new["status"], "approval_id": str(approval_id)}
+
+    @staticmethod
+    def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+        """W09 only: what the human reviewer approves besides the text (specs, not rendered media)."""
+        if plan.workflow_id != "W09":
+            return None
+        board, cut = role_out.get("A18") or {}, role_out.get("A19") or {}
+        caps, cover, meta = role_out.get("A21") or {}, role_out.get("A20") or {}, role_out.get("A28") or {}
+        selected = next((v for v in cover.get("variants", []) if v["variant_id"] == cover.get("selected_variant_id")),
+                        None)
+        return {"format": "vertical short (manifest only, not rendered)", "profile": board.get("destination_profile"),
+                "duration_s": cut.get("duration_s"), "shots": len(board.get("shots", [])),
+                "render_id": cut.get("render_id"), "rendered": False, "caption_cues": len(caps.get("cues", [])),
+                "srt": caps.get("srt"), "cover_headline": (selected or {}).get("headline"),
+                "hashtags": meta.get("hashtags", []), "assets": meta.get("assets", {}), "synthetic": True}
+
+    # ---- approval feedback (brand memory) ---------------------------------------------------------
+    def on_approval_decision(self, p: Principal, approval_id: str, decision: str, note: str | None) -> None:
+        row = self.store.find_by_approval(p.scope.tenant_id, p.scope.brand_id, approval_id)
+        if row is None or not row.get("result"):
+            return
+        if row.get("spec_workflow_id") == "W05":
+            changed = pipeline.on_portfolio_decision(self, p.actor_id, row, approval_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "calendar_entries": changed},
+                              audit_type="brain.approval.recorded")
+            return
+        pipeline.on_content_decision(self, p.actor_id, row, approval_id, decision)
+        brand = row["brand_id"]
+        reviewer = Principal(actor_id=p.actor_id, roles=p.roles,
+                             scope=Scope(tenant_id=row["tenant_id"], brand_id=brand, property_id=row["property_id"]),
+                             human=p.human)
+        fid = self.memory.record_feedback(reviewer, brand, content_item=uuid.UUID(row["result"]["memory_item_id"]),
+                                          decision="approved" if decision == "GO" else "rejected",
+                                          note=note or "", source_ref=f"approval:{approval_id}")
+        self.store.record(row["tenant_id"], brand, str(row["execution_id"]), "approval",
+                          {"approval_id": approval_id, "decision": decision, "feedback_item_id": str(fid)},
+                          audit_type="brain.approval.recorded")
+
+    # ---- integrated pipeline (calendar) --------------------------------------------------------------
+    def plan_portfolio(self, p: Principal, brand_id: str, property_id: str | None, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W05: opportunity scoring + ideation -> proposed calendar entries pending one human approval."""
+        req = ObjectiveRequest(
+            objective=f"Plan the content portfolio and calendar from {params.start_date} for {params.horizon_days} days",
+            brand_id=brand_id, property_id=property_id, platform="portfolio", channel_id="portfolio",
+            format="portfolio", portfolio=params)
+        return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
+
+    def generate_for_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
+        """W12 (WhatsApp) or W09 (YouTube) for one planned entry, grounded in the entry's knowledge."""
+        t, b = p.scope.tenant_id, p.scope.brand_id
+        entry = self.calendar.get_entry(t, b, entry_id)
+        if entry is None:
+            raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        brand = entry["brand_id"]
+        if entry["status"] not in ("PLANNED", "REJECTED"):
+            raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; drafting needs PLANNED or "
+                                                           "REJECTED (approve the portfolio first)")
+        self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
+                                 expected_version=entry["version"], correlation_id=correlation_id)
+        req = ObjectiveRequest(
+            objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
+                       f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
+            brand_id=brand, property_id=entry["property_id"], platform=entry["platform"],
+            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id)
+        try:
+            _, view = self.submit(p, req, f"calendar-generate:{entry_id}:{idem}", correlation_id)
+        except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
+            self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
+                                     reason="drafting failed to start", fields={"last_error": type(e).__name__},
+                                     correlation_id=correlation_id)
+            raise
+        fields = {"content_execution_id": uuid.UUID(view["execution_id"])}
+        if view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
+            self.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
+                                     reason=f"{view['spec_workflow_id']} draft pending human approval",
+                                     fields={**fields, "approval_id": uuid.UUID(view["approval_id"]),
+                                             "last_error": None}, correlation_id=correlation_id)
+        else:
+            msg = ((view.get("failure") or {}).get("message") or view["status"])[:300]
+            self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
+                                     reason=f"drafting ended {view['status']}", fields={**fields, "last_error": msg},
+                                     correlation_id=correlation_id)
+        return view
+
+    def schedule_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W14 scheduling preparation for an APPROVED entry. Never publishes."""
+        entry = self.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
+        if entry is None:
+            raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        if entry["status"] != "APPROVED":
+            raise CalendarError(409, "NOT_APPROVED", f"entry is {entry['status']}; scheduling needs human approval")
+        from brain_nexus.agents.central_brain.contracts import ScheduleParams
+
+        req = ObjectiveRequest(objective=f"Prepare the publication schedule for calendar entry {entry_id}",
+                               brand_id=entry["brand_id"], property_id=entry["property_id"],
+                               platform=entry["platform"], channel_id=entry["channel_id"], format=entry["format"],
+                               schedule=ScheduleParams(entry_id=entry_id))
+        return self.submit(p, req, f"calendar-schedule:{entry_id}:{idem}", correlation_id)
+
+    # ---- submit (API) -----------------------------------------------------------------------------
+    def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,
+               inject: dict | None = None) -> tuple[bool, dict[str, Any]]:
+        """Idempotent: the same key + same request returns the stored execution without re-running;
+        the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
+        anything is stored (``ContextScopeError``)."""
+        self.context_engine.resolve_scope(p, req)
+        row, created = self.store.create(
+            tenant_id=p.scope.tenant_id, brand_id=req.brand_id, property_id=req.property_id, actor_id=p.actor_id,
+            correlation_id=correlation_id, idempotency_key=idempotency_key,
+            request_sha256=request_sha256(p.actor_id, req), objective=req.model_dump(mode="json"))
+        eid = str(row["execution_id"])
+        if created:
+            self.run(eid, p.scope.tenant_id, req.brand_id, correlation_id, inject)
+        return created, self.view(self.store.get(p.scope.tenant_id, req.brand_id, eid) or row)
+
+    # ---- run (API) --------------------------------------------------------------------------------
+    def run(self, execution_id: str, tenant_id: str, brand_id: str, correlation_id: str,
+            inject: dict | None = None) -> dict[str, Any]:
+        from brain_nexus.workflows.central_brain import BrainRunInput, BrainRunResult, CentralBrainWorkflow
+        from brain_nexus.workflows.central_brain import build_brain_worker
+        from brain_nexus.workflows.worker import connect
+
+        inp = BrainRunInput(execution_id=execution_id, tenant_id=tenant_id, brand_id=brand_id,
+                            correlation_id=correlation_id, inject=inject)
+
+        async def _go() -> BrainRunResult:
+            client = await connect()
+            queue = f"proto-central-brain-{uuid.uuid4()}"
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                async with build_brain_worker(client, queue, self, ex):
+                    return await client.execute_workflow(CentralBrainWorkflow.run, inp,
+                                                         id=f"central-brain-{execution_id}", task_queue=queue,
+                                                         result_type=BrainRunResult)
+
+        res = asyncio.run(_go())
+        return {"status": res.status, "approval_id": res.approval_id, "reason": res.reason}
+
+    # ---- API view ---------------------------------------------------------------------------------
+    def view(self, row: dict[str, Any], include_events: bool = True) -> dict[str, Any]:
+        def ts(v: Any) -> str | None:
+            from brain_nexus.core.contracts import format_utc
+
+            return format_utc(v) if v is not None else None
+
+        ctx = row.get("context") or {}
+        norm = row.get("normalized") or {}
+        context_summary = [{"key": i["key"], "status": i["status"], "source": i["source"], "trust": i["trust"],
+                            "ref_ids": i.get("ref_ids", [])} for i in ctx.get("items", [])]
+        return {
+            "execution_id": str(row["execution_id"]), "status": row["status"], "brand_id": row["brand_id"],
+            "property_id": row["property_id"], "correlation_id": row["correlation_id"],
+            "temporal_workflow_id": row["temporal_workflow_id"], "spec_workflow_id": row["spec_workflow_id"],
+            "objective": row["objective"], "intent": norm.get("intent"),
+            "sanitization_notes": norm.get("sanitization_notes", []),
+            "context": {"context_version": ctx.get("context_version"), "items": context_summary,
+                        "missing": ctx.get("missing", []), "policies": ctx.get("policies", [])} if ctx else None,
+            "plan": row.get("plan"), "steps": row.get("steps") or [], "result": row.get("result"),
+            "failure": row.get("failure"), "approval_id": str(row["approval_id"]) if row["approval_id"] else None,
+            "events": [{"seq": e["seq"], "kind": e["kind"], "from_status": e["from_status"],
+                        "to_status": e["to_status"], "step_id": e["step_id"], "role_id": e["role_id"],
+                        "capability_id": e["capability_id"], "payload": e["payload"],
+                        "created_at": ts(e["created_at"])} for e in row.get("events", [])] if include_events else [],
+            "created_at": ts(row["created_at"]), "updated_at": ts(row["updated_at"]), "synthetic": True,
+        }

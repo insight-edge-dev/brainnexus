@@ -1,0 +1,12 @@
+[bn] infrastructure containers (compose project brain-nexus-dev)
+brain-nexus-dev-postgres-1  Up About an hour (healthy)
+brain-nexus-dev-objectstore-1  Up About an hour (healthy)
+brain-nexus-dev-temporal-1  Up About an hour (healthy)
+[bn] services
+  Backend /healthz             OK (http://127.0.0.1:8000/healthz)
+  Backend system health        OK (http://127.0.0.1:8000/sandbox/v1/system/health)
+  Frontend                     OK (http://127.0.0.1:3100/)
+  Frontend BFF -> backend      OK (http://127.0.0.1:3100/api/sandbox/context)
+  Temporal UI                  OK (http://127.0.0.1:8233/)
+  Watchdog (T22 foundation)    OK (http://127.0.0.1:8090/)
+  {"status":"ok","service":"backend-prototype","synthetic":true,"checked_at":"2026-12-18T18:26:39.109Z","database":"ok","temporal":"ok","objectstore":"ok","worker_heartbeat":"sandbox-in-api","watchdog_last_seen":"2026-12-18T18:26:39.109Z","production":"HOLD","live_publishing":false,"paid_usage":false,"spend_cap_minor":0}

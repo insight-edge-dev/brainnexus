@@ -1,0 +1,22 @@
+{
+  "state": "HOLD",
+  "phase": "h0",
+  "missing_paths": [
+    "laneOwners.content_media",
+    "laneOwners.core_security_ledger",
+    "laneOwners.dashboard_client",
+    "laneOwners.data_api",
+    "laneOwners.independent_qa",
+    "laneOwners.independent_qa.independence",
+    "laneOwners.infra_guardian",
+    "laneOwners.release_approver",
+    "laneOwners.release_approver.independence",
+    "mode",
+    "repository.integration_owner_ref",
+    "sublaneOwners.L02-A",
+    "sublaneOwners.L02-B",
+    "sublaneOwners.L02-C"
+  ],
+  "critical_path_lower_bound_minutes": null,
+  "note": "No private values printed. Capacity/rights/evidence refs must be independently resolved and verified; intake never authorizes release."
+}

@@ -1,0 +1,20 @@
+database bn_sandbox_dev  revision 0003_central_brain (head 0003_central_brain)  marker: bn:persistent BRAIN NEXUS development sandbox; never dropped by tests
+  alembic_version           1  cca19ef5b4956335ac4a61b44a3481c0
+  approvals                13  78b4cc7db7ee081e27c372801e0d54f1
+  audit_log                97  889d13c001c53fcdf342e94c7bab5a82
+  brain_execution_events     78  fc326db221ba10e8e5d90ea919475fba
+  brain_executions          4  d12e381d03e1edb21f8a093ef5945325
+  brands                    3  92695e91ac4967048053d46821db875f
+  idempotency_keys          0  empty
+  kill_switches             0  empty
+  memory_items             11  d44e4bc7c9cb116d0cb18930958ea5b4
+  properties                4  4a0ba6922d793c349c0939fd6b2b3be1
+  publish_records           0  empty
+  spend_accounts            1  506748adf14a44cf7f0462d8b3288df8
+  spend_ledger             26  8ca9ad1f9b24fdcc9c05a290e33fdd06
+  spend_limits              0  empty
+  spend_reservations       13  76726136ac621305098b2f86a478063a
+  tasks                     0  empty
+  tenants                   2  7a79e60c35cf348b9467f3578cb9379f
+  audit tenant-synthetic-1: 97 rows, valid=True (ok)
+  state file: {'requests': 8, 'assets': 8, 'receipts': 0, 'workflows': 8, 'idempotency': 8}

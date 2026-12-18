@@ -1,0 +1,25 @@
+{
+ "kind": "WHAT_IF_IN_MEMORY (not an intake; nothing authorized)",
+ "tasks_given_sandbox_commands": [
+  "T02",
+  "T03",
+  "T04",
+  "T05",
+  "T06",
+  "T07",
+  "T08",
+  "T11",
+  "T15",
+  "T22",
+  "T29",
+  "T42",
+  "T44",
+  "T45"
+ ],
+ "command_structure_errors": [],
+ "remaining_error_types_for_those_tasks": [
+  "estimate_minutes",
+  "owner_ref"
+ ],
+ "note": "Command/cwd/artifact structure for these tasks passes the reference checker; owner_ref and estimate_minutes stay human inputs."
+}

@@ -1,0 +1,600 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import type { ApiMode } from "../../lib/mode";
+import type {
+  BrandList,
+  CalendarEntryDetail,
+  CalendarEntryList,
+  CalendarEntryOut,
+  CalendarExecutionSummary,
+  ChannelConfigItem,
+  ChannelConfigList,
+} from "../../contracts/generated";
+import { SyntheticLabel } from "../SyntheticLabel";
+import { ConnectionError } from "../ConnectionError";
+import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
+import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
+import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
+import { Icon } from "../ui/Icon";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+
+/** Labels never suggest that anything was published: the furthest state is a *prepared* schedule. */
+export const ENTRY_STATUS_LABEL: Record<string, string> = {
+  PROPOSED: "Proposed",
+  PLANNED: "Planned",
+  DRAFTING: "Drafting",
+  AWAITING_APPROVAL: "Awaiting approval",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  SCHEDULE_PREPARED: "Prepared — not published",
+  CANCELLED: "Cancelled",
+  DISCARDED: "Discarded",
+};
+const ACTIVE = new Set(["PROPOSED", "PLANNED", "DRAFTING", "AWAITING_APPROVAL", "APPROVED", "REJECTED", "SCHEDULE_PREPARED"]);
+
+function newKey(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function isoDay(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isoDay(d);
+}
+
+function errText(e: unknown): string {
+  if (e instanceof SandboxApiError) return `${e.message} (${e.errorCode})`;
+  return e instanceof Error ? e.message : "Unknown error";
+}
+
+function Header({ onRefresh }: { onRefresh?: () => void }) {
+  return (
+    <PageHeader
+      eyebrow="Planning"
+      title="Content Calendar"
+      subtitle="W05 proposes a portfolio from approved brand knowledge; a human approves it. Each entry is drafted by W12 (WhatsApp) or W09 (YouTube), approved by a human, then W14 prepares a schedule. Publishing stays blocked: nothing is sent."
+      actions={
+        onRefresh ? (
+          <button type="button" className="btn btn-sm" onClick={onRefresh}>
+            <Icon name="refresh" size={14} /> Refresh
+          </button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+function EntryBadge({ status }: { status: string }) {
+  return <StatusBadge value={status} label={ENTRY_STATUS_LABEL[status] ?? humanize(status)} />;
+}
+
+function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
+  const tone = ex.status === "HELD" || ex.status === "FAILED" || ex.status === "DENIED" ? "warn" : "info";
+  return (
+    <Notice tone={tone} icon="workflows">
+      <span data-testid="calendar-outcome">
+        {ex.spec_workflow_id ?? "Central Brain"} · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
+        execution <span className="mono">{shortId(ex.execution_id)}</span>
+        {ex.entry_ids && ex.entry_ids.length > 0 && <> · {ex.entry_ids.length} entries proposed (excluded {ex.excluded_count ?? 0}, unfilled slots {ex.unfilled_count ?? 0})</>}
+        {ex.failure_message && <> · {ex.failure_message}</>}
+        {ex.approval_id && ex.status === "AWAITING_APPROVAL" && <> · <Link href="/approvals">Decide in Approvals →</Link></>}
+      </span>
+      {ex.notes && ex.notes.length > 0 && (
+        <ul className="small muted mt-1">
+          {ex.notes.slice(0, 6).map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
+    </Notice>
+  );
+}
+
+function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string; onDone: () => void }) {
+  const ids = { horizon: useId(), research: useId() };
+  const [horizon, setHorizon] = useState(7);
+  const [research, setResearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CalendarExecutionSummary | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const lines = research.split("\n").map((l) => l.trim()).filter((l) => l.length >= 3).slice(0, 20);
+    try {
+      const ex = await sandboxApi.planCalendar(
+        {
+          brand_id: brandId,
+          start_date: start,
+          horizon_days: horizon,
+          research_inputs: lines.map((text, i) => ({
+            input_id: `ui-${i + 1}`,
+            kind: "topic_request" as const,
+            text: text.slice(0, 500),
+            source_ref: "operator:calendar-ui",
+            synthetic: true,
+          })),
+        },
+        newKey(),
+      );
+      setResult(ex);
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" data-testid="calendar-plan">
+      <div className="card-head">
+        <div>
+          <h2>Propose a plan (W05)</h2>
+          <p>Opportunities come from approved brand knowledge and the topic requests you enter. No market data is fetched or invented.</p>
+        </div>
+      </div>
+      <div className="card-body stack">
+        <div className="grid grid-2">
+          <div className="field">
+            <label htmlFor={ids.horizon}>Horizon from {start}</label>
+            <select id={ids.horizon} className="select" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))} disabled={busy}>
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+            </select>
+            <span className="field-hint">All 10 authorized channels (7 WhatsApp + 3 YouTube)</span>
+          </div>
+          <div className="field">
+            <label htmlFor={ids.research}>Topic requests (optional, one per line)</label>
+            <textarea id={ids.research} className="textarea" rows={3} maxLength={4000} value={research} onChange={(e) => setResearch(e.target.value)} disabled={busy}
+              placeholder="Caller-supplied and unverified; instruction-like text is dropped" />
+          </div>
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId} data-testid="plan-button">
+            <Icon name="zap" size={14} /> {busy ? "Planning…" : "Propose plan"}
+          </button>
+        </div>
+        {error && <Notice tone="bad">{error}</Notice>}
+        {result && <ExecutionOutcome ex={result} />}
+      </div>
+    </section>
+  );
+}
+
+function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChanged: () => void; onClose: () => void }) {
+  const ids = { date: useId(), slot: useId(), tz: useId() };
+  const [detail, setDetail] = useState<CalendarEntryDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<CalendarExecutionSummary | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [move, setMove] = useState<{ date: string; slot: string; tz: string } | null>(null);
+
+  const load = useCallback(() => {
+    sandboxApi.calendarEntry(entryId).then(
+      (d) => {
+        setDetail(d);
+        setLoadError(null);
+      },
+      (e: unknown) => setLoadError(errText(e)),
+    );
+  }, [entryId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function act(fn: () => Promise<{ execution?: CalendarExecutionSummary | null } | unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fn();
+      const ex = (r as { execution?: CalendarExecutionSummary | null })?.execution;
+      if (ex) setOutcome(ex);
+      load();
+      onChanged();
+    } catch (e) {
+      setError(errText(e));
+      load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loadError) return <Notice tone="bad">{loadError}</Notice>;
+  if (!detail) return <LoadingState label="Loading entry…" rows={1} />;
+  const e = detail.entry;
+  const prepared = detail.schedules.find((s) => s.state === "PREPARED");
+  const canMove = ACTIVE.has(e.status) && e.status !== "DRAFTING";
+  return (
+    <section className="card" data-testid="calendar-detail" data-status={e.status}>
+      <div className="card-head">
+        <div>
+          <h2>{e.topic}</h2>
+          <p>
+            {platformLabel(e.platform)} · <span className="mono">{e.channel_id}</span> · {e.planned_date} {e.slot_local} {e.timezone}
+            {e.scheduled_at_utc ? ` (${formatUtc(e.scheduled_at_utc)})` : ""} · {e.workflow_id} · {humanize(e.format)} · P{e.priority}
+          </p>
+        </div>
+        <div className="row">
+          <EntryBadge status={e.status} />
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close entry"><Icon name="x" size={14} /></button>
+        </div>
+      </div>
+      <div className="card-body stack">
+        <p className="small muted">
+          {e.angle ? `Angle: ${e.angle} · ` : ""}Category: {e.category} · source {e.source}
+          {e.financial ? " · financial topic (L4 human approval)" : ""} · version {e.version} <SyntheticLabel />
+        </p>
+        {e.last_error && <Notice tone="warn">Last attempt: {e.last_error}</Notice>}
+        {e.status === "PROPOSED" && <Notice tone="warn" icon="approvals">Waiting for the portfolio approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
+        {e.status === "AWAITING_APPROVAL" && <Notice tone="warn" icon="approvals">Draft is waiting for human approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
+        {prepared && (
+          <Notice tone="info" icon="lock">
+            <span data-testid="prepared-schedule">
+              Schedule prepared for {formatUtc(prepared.scheduled_at_utc)} ({prepared.local_time} {prepared.timezone}) · state {prepared.state} ·
+              publish state <strong>{prepared.publish_state}</strong>. Nothing has been sent: live publishing is OFF and the retry plan is not armed.
+            </span>
+          </Notice>
+        )}
+        <div className="btn-row">
+          {(e.status === "PLANNED" || e.status === "REJECTED") && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="generate-button"
+              onClick={() => act(() => sandboxApi.generateEntry(e.entry_id, newKey()))}>
+              <Icon name="studio" size={14} /> {busy ? "Working…" : `Draft with ${e.workflow_id}`}
+            </button>
+          )}
+          {e.status === "APPROVED" && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="schedule-button"
+              onClick={() => act(() => sandboxApi.scheduleEntry(e.entry_id, newKey()))}>
+              <Icon name="clock" size={14} /> {busy ? "Working…" : "Prepare schedule (W14)"}
+            </button>
+          )}
+          {prepared && (
+            <button type="button" className="btn btn-sm" disabled={busy} data-testid="cancel-schedule-button"
+              onClick={() => act(() => sandboxApi.cancelSchedule(prepared.intent_id, { reason: "cancelled from calendar" }, newKey()))}>
+              Cancel prepared schedule
+            </button>
+          )}
+          {canMove && (
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setMove({ date: e.planned_date, slot: e.slot_local, tz: e.timezone })}>
+              Reschedule
+            </button>
+          )}
+          {ACTIVE.has(e.status) && (
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setConfirmCancel(true)} data-testid="cancel-entry-button">
+              Cancel entry
+            </button>
+          )}
+        </div>
+        {move && (
+          <div className="grid grid-3">
+            <div className="field">
+              <label htmlFor={ids.date}>Date</label>
+              <input id={ids.date} className="input" type="date" value={move.date} onChange={(ev) => setMove({ ...move, date: ev.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.slot}>Local time</label>
+              <input id={ids.slot} className="input" type="time" value={move.slot} onChange={(ev) => setMove({ ...move, slot: ev.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.tz}>Timezone (IANA)</label>
+              <input id={ids.tz} className="input" type="text" value={move.tz} onChange={(ev) => setMove({ ...move, tz: ev.target.value })} />
+            </div>
+            <div className="btn-row">
+              <button type="button" className="btn btn-sm btn-primary" disabled={busy}
+                onClick={() => act(async () => {
+                  const r = await sandboxApi.rescheduleEntry(e.entry_id, { planned_date: move.date, slot_local: move.slot.slice(0, 5), timezone: move.tz, expected_version: e.version }, newKey());
+                  setMove(null);
+                  return r;
+                })}>
+                Save new slot
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMove(null)}>Cancel</button>
+            </div>
+            {e.status === "SCHEDULE_PREPARED" && <p className="small muted">Rescheduling supersedes the prepared schedule; prepare it again afterwards.</p>}
+          </div>
+        )}
+        {error && <Notice tone="bad">{error}</Notice>}
+        {outcome && <ExecutionOutcome ex={outcome} />}
+        <details>
+          <summary className="small muted" style={{ cursor: "pointer" }}>History ({detail.events.length} events, append-only)</summary>
+          <ol className="steps mt-1" data-testid="calendar-events">
+            {detail.events.map((ev) => (
+              <li key={ev.event_id} className="step">
+                <div>
+                  <div className="step-name">{humanize(ev.kind)}{ev.to_status ? ` → ${ENTRY_STATUS_LABEL[ev.to_status] ?? ev.to_status}` : ""}</div>
+                  <div className="step-meta">{ev.actor_id} · {formatUtc(ev.created_at)}</div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      </div>
+      {confirmCancel && (
+        <ConfirmDialog
+          title="Cancel this calendar entry?"
+          confirmLabel="Cancel entry"
+          confirmTone="danger"
+          busy={busy}
+          onCancel={() => setConfirmCancel(false)}
+          onConfirm={() => {
+            setConfirmCancel(false);
+            act(() => sandboxApi.cancelEntry(e.entry_id, { reason: "cancelled from calendar" }, newKey()));
+          }}
+        >
+          The entry and any prepared schedule are cancelled. The history stays in the append-only trail.
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: ChannelConfigItem[]; onSaved: () => void }) {
+  const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId() };
+  const [editing, setEditing] = useState<ChannelConfigItem | null>(null);
+  const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60 });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function edit(c: ChannelConfigItem) {
+    setEditing(c);
+    setError(null);
+    setForm({ tz: c.timezone, ppw: c.posts_per_week, slots: c.slots.join(", "), gap: c.min_gap_minutes });
+  }
+  async function save() {
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await sandboxApi.updateCalendarConfig(brandId, editing.channel_id, {
+        timezone: form.tz.trim(),
+        posts_per_week: form.ppw,
+        slots: form.slots.split(",").map((s) => s.trim()).filter(Boolean),
+        min_gap_minutes: form.gap,
+      });
+      setEditing(null);
+      onSaved();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>Posting frequency</h2>
+          <p>Per channel. Defaults are documented sandbox values until you save a configuration.</p>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table data-testid="calendar-config">
+          <caption>Channel posting configuration</caption>
+          <thead>
+            <tr>
+              <th scope="col">Channel</th>
+              <th scope="col">Timezone</th>
+              <th scope="col" className="num">Posts / week</th>
+              <th scope="col">Slots</th>
+              <th scope="col" className="num">Min gap</th>
+              <th scope="col">Source</th>
+              <th scope="col"><span className="sr-only">Edit</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {config.map((c) => (
+              <tr key={c.channel_id} data-testid="config-row" data-platform={c.platform}>
+                <th scope="row">
+                  <span className="row"><Icon name={c.platform === "youtube" ? "youtube" : "whatsapp"} size={14} /> {c.label ?? c.channel_id}</span>
+                  <span className="cell-sub mono">{c.channel_id}</span>
+                </th>
+                <td>{c.timezone}</td>
+                <td className="num">{c.posts_per_week}</td>
+                <td className="mono">{c.slots.join(", ")}</td>
+                <td className="num">{c.min_gap_minutes} min</td>
+                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "sandbox default"}</td>
+                <td><button type="button" className="btn btn-sm btn-ghost" onClick={() => edit(c)}>Edit</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editing && (
+        <div className="card-body stack">
+          <h3>Edit {editing.label ?? editing.channel_id}</h3>
+          <div className="grid grid-2">
+            <div className="field">
+              <label htmlFor={ids.tz}>Timezone (IANA)</label>
+              <input id={ids.tz} className="input" value={form.tz} onChange={(e) => setForm({ ...form, tz: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.ppw}>Posts per week (0–21)</label>
+              <input id={ids.ppw} className="input" type="number" min={0} max={21} value={form.ppw} onChange={(e) => setForm({ ...form, ppw: Number(e.target.value) })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.slots}>Slots (HH:MM, comma separated)</label>
+              <input id={ids.slots} className="input" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.gap}>Minimum gap between posts (minutes)</label>
+              <input id={ids.gap} className="input" type="number" min={0} max={1440} value={form.gap} onChange={(e) => setForm({ ...form, gap: Number(e.target.value) })} />
+            </div>
+          </div>
+          <div className="btn-row">
+            <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+          {error && <Notice tone="bad">{error}</Notice>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WeekGrid({ days, config, entries, selected, onSelect }: {
+  days: string[];
+  config: ChannelConfigItem[];
+  entries: CalendarEntryOut[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const byCell = useMemo(() => {
+    const m = new Map<string, CalendarEntryOut[]>();
+    for (const e of entries) {
+      const k = `${e.channel_id}|${e.planned_date}`;
+      m.set(k, [...(m.get(k) ?? []), e]);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.slot_local.localeCompare(b.slot_local));
+    return m;
+  }, [entries]);
+  return (
+    <div className="table-wrap">
+      <table data-testid="calendar-grid">
+        <caption>Calendar entries by channel and day (local slot times)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Channel</th>
+            {days.map((d) => <th scope="col" key={d} className="nowrap">{d}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {config.map((c) => (
+            <tr key={c.channel_id} data-testid="calendar-channel-row" data-platform={c.platform}>
+              <th scope="row" className="nowrap">
+                <span className="row"><Icon name={c.platform === "youtube" ? "youtube" : "whatsapp"} size={14} /> {c.label ?? c.channel_id}</span>
+              </th>
+              {days.map((d) => (
+                <td key={d} style={{ verticalAlign: "top", minWidth: 120 }}>
+                  {(byCell.get(`${c.channel_id}|${d}`) ?? []).map((e) => (
+                    <button
+                      key={e.entry_id}
+                      type="button"
+                      className={`btn btn-sm ${selected === e.entry_id ? "btn-primary" : "btn-ghost"}`}
+                      style={{ display: "block", width: "100%", textAlign: "left", whiteSpace: "normal", marginBottom: 4, opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
+                      onClick={() => onSelect(e.entry_id)}
+                      data-testid="calendar-entry"
+                      data-status={e.status}
+                    >
+                      <span className="mono small">{e.slot_local}</span> {e.topic}
+                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /></span>
+                    </button>
+                  ))}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ConnectedCalendar() {
+  const [start, setStart] = useState(() => isoDay(new Date()));
+  const [selected, setSelected] = useState<string | null>(null);
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
+  const [brandId, setBrandId] = useState("");
+  const brand = brandId || brands.state.data?.items[0]?.brand_id || "";
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
+
+  const loadEntries = useCallback(
+    () => (brand ? sandboxApi.calendarEntries(brand, start, addDays(start, 6)) : Promise.resolve<CalendarEntryList>({ items: [], counts: {}, next_cursor: null })),
+    [brand, start],
+  );
+  const loadConfig = useCallback(
+    () => (brand ? sandboxApi.calendarConfig(brand) : Promise.resolve<ChannelConfigList>({ items: [] })),
+    [brand],
+  );
+  const entries = useSandbox<CalendarEntryList>("connected-sandbox", loadEntries);
+  const config = useSandbox<ChannelConfigList>("connected-sandbox", loadConfig);
+  const retryAll = useRetryAll(brands.retry, entries.retry, config.retry);
+  const refreshAll = useRetryAll(entries.refresh, config.refresh);
+
+  const failed = [brands, entries, config].find((s) => s.state.status === "error");
+  if (failed?.state.error) {
+    return (
+      <>
+        <Header />
+        <ConnectionError error={failed.state.error} onRetry={retryAll} />
+      </>
+    );
+  }
+  if (!brands.state.data || !entries.state.data || !config.state.data) {
+    return (
+      <>
+        <Header />
+        <LoadingState label="Loading calendar…" rows={3} kpis={4} />
+      </>
+    );
+  }
+  const items = entries.state.data.items;
+  const count = (s: string) => items.filter((e) => e.status === s).length;
+  return (
+    <>
+      <Header onRefresh={refreshAll} />
+      <div className="stack">
+        <Notice tone="info" icon="lock">
+          Planning and scheduling preparation only. A prepared schedule is never sent: live publishing is OFF, paid usage is OFF and
+          production is on HOLD. Approvals here are sandbox decisions, not the human release GO.
+        </Notice>
+        <div className="grid grid-kpi">
+          <KpiCard label="Entries this week" value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${start} → ${addDays(start, 6)}`} icon="calendar" />
+          <KpiCard label="Waiting for a human" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="Portfolio or draft approvals" icon="approvals" tone="amber" />
+          <KpiCard label="Approved" value={count("APPROVED")} note="Ready to prepare a schedule" icon="check" tone="green" />
+          <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="W14 prepared; publishing blocked" icon="lock" testId="kpi-prepared" />
+        </div>
+
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2>Week of {start} <SyntheticLabel /></h2>
+              <p>From GET /sandbox/v1/calendar/entries · 7 WhatsApp + 3 YouTube channels only</p>
+            </div>
+            <div className="row">
+              {brands.state.data.items.length > 1 && (
+                <select className="select" aria-label="Brand" value={brand} onChange={(e) => { setBrandId(e.target.value); setSelected(null); }}>
+                  {brands.state.data.items.map((b) => <option key={b.brand_id} value={b.brand_id}>{b.name}</option>)}
+                </select>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week">←</button>
+              <input className="input" type="date" aria-label="Week start" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
+              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week">→</button>
+            </div>
+          </div>
+          {config.state.data.items.length === 0 ? (
+            <EmptyState icon="calendar" title="No authorized channels">No WhatsApp or YouTube channel is in the planning scope for this brand.</EmptyState>
+          ) : (
+            <WeekGrid days={days} config={config.state.data.items} entries={items} selected={selected} onSelect={setSelected} />
+          )}
+          {items.length === 0 && <p className="small muted card-pad">No entries in this week yet. Propose a plan below or move to another week.</p>}
+        </section>
+
+        {selected && <EntryDetail key={selected} entryId={selected} onChanged={refreshAll} onClose={() => setSelected(null)} />}
+        <PlanPanel brandId={brand} start={start} onDone={refreshAll} />
+        <ConfigPanel brandId={brand} config={config.state.data.items} onSaved={refreshAll} />
+      </div>
+    </>
+  );
+}
+
+export function CalendarView({ mode }: { mode: ApiMode }) {
+  if (mode === "offline-demo") {
+    return (
+      <>
+        <Header />
+        <Notice tone="warn">The content calendar is stored by the local backend. Offline Demo Mode has no calendar to show.</Notice>
+      </>
+    );
+  }
+  return <ConnectedCalendar />;
+}
