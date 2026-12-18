@@ -143,11 +143,17 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Watchdog: `./dev.sh up` now registers and starts it before backend/frontend (:8090). Freeze consumers are not wired yet; live outage drill needs a named human for reset.
 - Tests (AI-run): backend 209 → **321 passed** · contracts ok×3 · offline Playwright 40/40 · connected 11 → **12/12** · health 6/6. An intermittent cancellation failure (1 in 4) was a real race, fixed with a deterministic regression test.
 
+## Checkpoint #17 (2026-12-18, session 11: H0 readiness consolidation)
+- H0 = Mission 72 M00 (T00 + T49 start; leaves QA501-Q04-01, Q10-01, Q10-04). Intake draft built from repo facts (`tools/h0/build_h0_intake.py`) and checked with the Bible's `preflight.py`: h0 14 / discovery 166 missing paths, all human inputs. What-if: 14 task-specific sandbox commands pass the command-structure checks.
+- Evidence (AI-run, synthetic, not gate evidence): `docs/h0/evidence/sandbox_tasks/` (14/14 exit 0), `verification_20261218/` (backend 321, contracts ok×3, credential isolation PASS 9/9 + 1 N/A, guard 3/3, DB rev 0003 with audit valid, health 6/6), `release_integrity/laptop_reverify.log` (PASS 490).
+- Fix: the credential-isolation check reports an absent legacy `bn_proto_test` as N/A (verified via pg_database), never as PASS.
+- Docs: `docs/h0/H0_READINESS_MATRIX.md`, `docs/h0/H0_CLIENT_READINESS_REPORT.md`, T00 package Part E.
+
 ## Next actions (in order)
 0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
-3. AI sandbox (allowed now): Central Brain V1 (next, developer-directed); T03/T22 prototypes. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
+3. AI sandbox (allowed now): H0 technical work is complete (see `docs/h0/H0_READINESS_MATRIX.md` §7); remaining H0 items are human inputs. Optional sandbox next: wire the watchdog freeze check into approvals/publish (needs publishing owner); T03 alignment. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.

@@ -1,0 +1,3 @@
+[bn] backend tests (throwaway Postgres :55432; Temporal :7233 for workflow tests)
+.....                                                                    [100%]
+5 passed in 6.69s

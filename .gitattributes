@@ -6,3 +6,4 @@ packages/schemas/** text eol=lf
 apps/frontend/src/contracts/generated.ts text eol=lf
 # Pinned registry snapshot is verified by SHA-256 at load time: byte-exact on every checkout.
 apps/backend/src/brain_nexus/prompt_registry/data/** -text
+docs/h0/evidence/** -text

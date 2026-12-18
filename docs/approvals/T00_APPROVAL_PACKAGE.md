@@ -42,6 +42,23 @@ Choose **Accept**, **Reject** or **Amend** for each. ADR-0016 must be decided be
 - **AI helps** with drafting, tests and spec lookups. It does not count as the independent review and never signs.
 - **Realistic objective** (from `docs/h0/CAPACITY_ASSESSMENT.md`): contracts frozen, plus one synthetic end-to-end WhatsApp vertical slice, plus Guardian/metering foundations with mocks. T19/T47/T50/T51 are reported honestly as HELD.
 
+## Part E: Intake fields to supply (machine-checked, added 2026-12-18)
+The Bible's own checker (`runtime/preflight.py --phase h0`) was run on the AI-built intake draft
+`docs/h0/intake/H0_INTAKE_DRAFT.json`. It reports **14 missing paths, all human inputs, 0 technical gaps**.
+Supply references only (names or role handles), never credentials:
+
+| Intake path | Who to name | Blocker |
+|---|---|---|
+| `repository.integration_owner_ref` | L00 integration owner | B-03 |
+| `laneOwners.infra_guardian` / `core_security_ledger` / `data_api` / `content_media` / `dashboard_client` | L01 / L02 / L03 / L04 / L05 leads | B-03 |
+| `sublaneOwners.L02-A` / `L02-B` / `L02-C` | sublane owners | B-03 |
+| `laneOwners.independent_qa` (must differ from every maker) | L06 independent QA | B-04 |
+| `laneOwners.release_approver` (must differ from QA and makers) + backup | release approver | B-05 |
+| `privateOwnerRefs.infra / billing / primaryOnCall / backupOnCall / founder` | owners | B-03, B-16 |
+| per task: `owner_ref`, `estimate_minutes`, `eta`; `capacity_evidence_ref`; `reviewed_at` | lane owners + each developer | B-03, B-14 |
+
+The discovery phase adds 166 paths of the same kinds. Full list: `docs/h0/intake/PREFLIGHT_discovery.json`. Status matrix: `docs/h0/H0_READINESS_MATRIX.md`.
+
 ## Sign-off
 | Role | Name | Decision | UTC timestamp | Signature ref |
 |---|---|---|---|---|

@@ -1,0 +1,12 @@
+[PASS] docker engine reachable - 29.4.1
+[PASS] compose services healthy - {"objectstore": "healthy", "postgres": "healthy", "temporal": "healthy"}
+[PASS] postgres major version 16 - server_version_num=160016
+[PASS] pgvector extension + distance op - vector=['0.8.7', '1.000']
+[PASS] forced RLS isolates tenants, denies cross-tenant write - visibility={'visible_b': '1', 'visible_a': '1'} cross_tenant_insert_denied=True probe_role_left=0
+[PASS] temporal cluster health - SERVING
+[PASS] temporal namespace brain-nexus-dev - namespace brain-nexus-dev rc=0
+[PASS] temporal web UI reachable - HTTP 200
+[PASS] garage node status - rc=0
+[PASS] garage admin /health - HTTP 200
+[PASS] S3 PUT/GET/DELETE round trip (ephemeral key) - PUT/GET/DELETE=[200, 200, 204]
+overall=PASS -> C:\Users\ABHISHEK KUMAR\Desktop\InsideEdge\brainnexus\docs\h0\evidence\infra\04_verify_dev_stack.json

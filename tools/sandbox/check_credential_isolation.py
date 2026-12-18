@@ -33,16 +33,22 @@ def read_env(p: Path) -> dict[str, str]:
 sandbox = read_env(ROOT / ".local" / "sandbox.env")
 compose = read_env(ROOT / "infra" / "compose" / ".env")
 port = int(compose.get("POSTGRES_PORT", "5432"))
-results: list[tuple[str, bool, str]] = []
+results: list[tuple[str, bool | None, str]] = []  # ok=None means N/A (not exercised; never counted as PASS)
 
 
-def check(name: str, ok: bool, detail: str = "") -> None:
+def check(name: str, ok: bool | None, detail: str = "") -> None:
     results.append((name, ok, detail))
 
 
 def app_connect(db: str):
     return psycopg.connect(host="127.0.0.1", port=port, user="bn_sandbox_app",
                            password=sandbox["BN_SANDBOX_APP_PASSWORD"], dbname=db, connect_timeout=5)
+
+
+def legacy_test_db_exists() -> bool:
+    with psycopg.connect(host="127.0.0.1", port=port, user=compose["POSTGRES_USER"],
+                         password=compose["POSTGRES_PASSWORD"], dbname="postgres") as c:
+        return c.execute("SELECT 1 FROM pg_database WHERE datname='bn_proto_test'").fetchone() is not None
 
 
 # 1. role separation
@@ -57,7 +63,12 @@ for other in ("bn_proto_test", "postgres", compose.get("POSTGRES_DB", "brain_nex
         with app_connect(other):
             check(f"bn_sandbox_app denied on {other}", False, "connected")
     except psycopg.OperationalError as e:
-        check(f"bn_sandbox_app denied on {other}", "permission denied" in str(e), str(e).splitlines()[0][:90])
+        msg = str(e).splitlines()[0][:90]
+        if other == "bn_proto_test" and "does not exist" in str(e) and not legacy_test_db_exists():
+            # Legacy desktop-only DB. Absent on a fresh cluster, so there is nothing to deny: N/A, not PASS.
+            check(f"bn_sandbox_app denied on {other}", None, "N/A: database absent on this cluster (verified via pg_database)")
+        else:
+            check(f"bn_sandbox_app denied on {other}", "permission denied" in str(e), msg)
 with psycopg.connect(host="127.0.0.1", port=port, user=compose["POSTGRES_USER"], password=compose["POSTGRES_PASSWORD"],
                      dbname="postgres") as c:
     attrs = c.execute("SELECT rolname, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolcanlogin FROM pg_roles"
@@ -99,7 +110,10 @@ check(f"no secret value in {len(scan)} tracked/log/build/report files", not hits
 
 width = max(len(n) for n, _, _ in results)
 for name, ok, detail in results:
-    print(f"[{'PASS' if ok else 'FAIL'}] {name:<{width}}  {detail}")
-failed = [n for n, ok, _ in results if not ok]
-print(f"overall={'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)}/{len(results)})")
+    print(f"[{'N/A' if ok is None else 'PASS' if ok else 'FAIL'}] {name:<{width}}  {detail}")
+failed = [n for n, ok, _ in results if ok is False]
+na = [n for n, ok, _ in results if ok is None]
+applicable = len(results) - len(na)
+print(f"overall={'PASS' if not failed else 'FAIL'} ({applicable - len(failed)}/{applicable} applicable"
+      f"{f', {len(na)} N/A' if na else ''})")
 sys.exit(1 if failed else 0)

@@ -1,0 +1,73 @@
+[bn] frontend typecheck, lint, build (.next-test), offline Playwright (port 3102)
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 52ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 909ms
+  Running TypeScript ...
+  Finished TypeScript in 2.6s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/2) ...
+✓ Generating static pages using 7 workers (2/2) in 287ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /api/sandbox/[...path]
+├ ƒ /approvals
+├ ƒ /health
+├ ƒ /platforms
+├ ƒ /spend
+├ ƒ /studio
+└ ƒ /workflows
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+Running 40 tests using 2 workers
+
+  ✓   2 [chromium] › e2e\console.spec.ts:31:5 › page / › SYNTHETIC label present (1.0s)
+  ✓   1 [chromium] › e2e\console.spec.ts:19:5 › page / › safety banner visible with all four safety values (1.1s)
+  ✓   4 [chromium] › e2e\console.spec.ts:63:5 › page / › keyboard: skip link reaches main (497ms)
+  ✓   3 [chromium] › e2e\console.spec.ts:37:5 › page / › a11y basics: one h1, landmarks, named controls (716ms)
+  ✓   5 [chromium] › e2e\console.spec.ts:71:5 › page / › no enabled live-publish control (383ms)
+  ✓   6 [chromium] › e2e\console.spec.ts:19:5 › page /platforms › safety banner visible with all four safety values (492ms)
+  ✓   7 [chromium] › e2e\console.spec.ts:31:5 › page /platforms › SYNTHETIC label present (418ms)
+  ✓   9 [chromium] › e2e\console.spec.ts:63:5 › page /platforms › keyboard: skip link reaches main (458ms)
+  ✓   8 [chromium] › e2e\console.spec.ts:37:5 › page /platforms › a11y basics: one h1, landmarks, named controls (979ms)
+  ✓  10 [chromium] › e2e\console.spec.ts:71:5 › page /platforms › no enabled live-publish control (573ms)
+  ✓  11 [chromium] › e2e\console.spec.ts:19:5 › page /approvals › safety banner visible with all four safety values (430ms)
+  ✓  12 [chromium] › e2e\console.spec.ts:31:5 › page /approvals › SYNTHETIC label present (380ms)
+  ✓  14 [chromium] › e2e\console.spec.ts:63:5 › page /approvals › keyboard: skip link reaches main (403ms)
+  ✓  13 [chromium] › e2e\console.spec.ts:37:5 › page /approvals › a11y basics: one h1, landmarks, named controls (568ms)
+  ✓  15 [chromium] › e2e\console.spec.ts:71:5 › page /approvals › no enabled live-publish control (302ms)
+  ✓  16 [chromium] › e2e\console.spec.ts:19:5 › page /spend › safety banner visible with all four safety values (324ms)
+  ✓  17 [chromium] › e2e\console.spec.ts:31:5 › page /spend › SYNTHETIC label present (275ms)
+  ✓  18 [chromium] › e2e\console.spec.ts:37:5 › page /spend › a11y basics: one h1, landmarks, named controls (395ms)
+  ✓  19 [chromium] › e2e\console.spec.ts:63:5 › page /spend › keyboard: skip link reaches main (308ms)
+  ✓  20 [chromium] › e2e\console.spec.ts:71:5 › page /spend › no enabled live-publish control (295ms)
+  ✓  22 [chromium] › e2e\console.spec.ts:104:1 › approvals: no named approver → every approve disabled; signal items HOLD (321ms)
+  ✓  21 [chromium] › e2e\console.spec.ts:80:1 › platforms: only WhatsApp/YouTube in planning scope; nothing live; website pending (522ms)
+  ✓  23 [chromium] › e2e\console.spec.ts:118:1 › spend: cap 0 → all real provider calls denied; usage synthetic (347ms)
+  ✓  25 [chromium] › e2e\contracts.spec.ts:31:3 › contracts › task statuses match AGENTS.md list (1ms)
+  ✓  26 [chromium] › e2e\contracts.spec.ts:36:3 › contracts › valid K01 envelope accepted (2ms)
+  ✓  27 [chromium] › e2e\contracts.spec.ts:39:3 › contracts › camelCase keys rejected at any depth (1ms)
+  ✓  28 [chromium] › e2e\contracts.spec.ts:44:3 › contracts › non-UTC / non-ms-Z timestamps rejected (5ms)
+  ✓  29 [chromium] › e2e\contracts.spec.ts:51:3 › contracts › occurred_at after received_at rejected (1ms)
+  ✓  30 [chromium] › e2e\contracts.spec.ts:54:3 › contracts › missing required field rejected (1ms)
+  ✓  31 [chromium] › e2e\contracts.spec.ts:59:3 › contracts › scope invariants (3ms)
+  ✓  32 [chromium] › e2e\contracts.spec.ts:69:3 › api client › mock mode is default and makes no network call (3ms)
+  ✓  33 [chromium] › e2e\contracts.spec.ts:83:3 › api client › invalid request scope rejected before any call (1ms)
+  ✓  34 [chromium] › e2e\contracts.spec.ts:87:3 › api client › live-local refuses non-loopback base URL (4ms)
+  ✓  35 [chromium] › e2e\contracts.spec.ts:90:3 › api client › live-local rejects camelCase response (stubbed fetch, no network) (5ms)
+  ✓  36 [chromium] › e2e\contracts.spec.ts:98:3 › guards › signal items never approvable, even with an approver (1ms)
+  ✓  37 [chromium] › e2e\contracts.spec.ts:103:3 › guards › no approver → nothing approvable; synthetic items never approvable (5ms)
+  ✓  38 [chromium] › e2e\contracts.spec.ts:109:3 › guards › zero spend cap denies real provider calls (2ms)
+  ✓  39 [chromium] › e2e\contracts.spec.ts:113:3 › guards › mock platform data: only WhatsApp x7 + YouTube x3 in scope, nothing live (3ms)
+  ✓  24 [chromium] › e2e\console.spec.ts:126:1 › dashboard: scope switcher keeps a valid snake_case scope (472ms)
+  ✓  40 [chromium] › e2e\mode.spec.ts:4:1 › offline demo mode shows the offline indicator and no connection error (343ms)
+
+  40 passed (11.1s)

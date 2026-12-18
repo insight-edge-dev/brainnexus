@@ -1,0 +1,15 @@
+observed_at_utc=2026-12-18T18:23:27Z
+git_head=d5f8ed525fbd594d5314b131d9859d7f9fa59e68
+--- outer archive (Downloads)
+8dadfadb791ed904ebcc33b62d201c439f12a8060e96a7a6305cb83ecca7c4db *BRAIN_NEXUS_V502_RC4_Current_Team_Handoff.zip
+18197431 bytes
+a00227ca4b0075eb840e6c64a01760b3b3503d7911fe9aae20e9cad8e5f65fd3 *BRAIN_NEXUS_V502_RC4_Current_Team_Handoff.zip.sha256
+112 bytes
+--- inner archive sidecar check
+BRAIN_NEXUS_V502_RC4_Corrective_Engineering_Handoff_HOLD.zip: OK
+--- verify_release.py verify-directory
+PASS 5.0.2-RC4: 490 directory files (manifest + 489 hashed)
+exit=0
+--- pinned manifest digests
+27f0cd928300bce7733fa73ac990d3ce43400c6b4c2e0c7494ad5b28ed26900b *reference/frozen_rc4/RELEASE_MANIFEST.json
+d8f05b210d575ccae669135e3e56b494fdfc21b902a9f0dd92bcf098c8e3476f *reference/frozen_rc4/verify_release.py
