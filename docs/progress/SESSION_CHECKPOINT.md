@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 8, AI agent) · checkpoint #10 (frontend premium UI redesign for client demo)
+- **Updated:** 2026-12-18 (session 8, AI agent) · checkpoint #11 (sandbox monorepo consolidation)
 - **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** session 8 → sandbox frontend redesign done and serving on :3100 (next: T22 watchdog prototype)
+- **Current task:** session 8 → sandbox monorepo `integration/monorepo-sandbox` @ `d86d3fd` verified; frontend :3100 served from it (next: approvals for backend move / single-root checkout / worktree removal; then T22 watchdog)
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -94,6 +94,14 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Verification (AI-run): tsc 0, eslint 0, next build 0; offline Playwright 40/40; connected integration 10 passed / 1 skipped (env-gated token test; token absence checked separately across 7 pages + static bundles); no browser console errors.
 - Runtime: backend :8000 untouched (same process). Frontend :3100 now serves the redesigned build (`.next-redesign`, PID at cutover 28844) with the **same** ephemeral dev token, carried over in memory from the old process (never written to disk). The old frontend process was stopped. `.next` was rebuilt as well, so `run_local_sandbox.sh` will also serve the redesign.
 - Side effect: test and demo runs created extra synthetic content requests and PENDING approvals in the sandbox (in-memory requests + `bn_proto_test` rows). They are synthetic and are cleared by re-running bootstrap/seed.
+
+## Checkpoint #11 (2026-12-18, session 8: sandbox monorepo consolidation)
+- Branch `integration/monorepo-sandbox` @ `d86d3fd` in the new worktree `D:/BN-worktrees/monorepo-sandbox` (from `main` @ `8ec4c72`). `--no-ff` merges of `proto/backend-foundation` and `proto/frontend-foundation` (history kept); `proto/watchdog` was already contained and has no watchdog code. Not merged to `main`.
+- Layout: `apps/backend`, `apps/frontend` (pure `git mv`), `packages/contracts/openapi.json` (single authoritative copy), `packages/schemas/`. Root `dev.sh` (setup/infra/sandbox/backend/frontend/watchdog/test/health/stop), `brain-nexus.code-workspace`, `apps/frontend/.env.example`, `.gitattributes`. Not created: `apps/watchdog`, `packages/api-client` (no code / a single consumer).
+- Hazard fixed in tooling: the backend pytest suite drops `bn_proto_test` and resets the `bn_proto_app` password. `./dev.sh test backend` always uses a throwaway Postgres container. Never run pytest against the dev stack.
+- Validation (AI-run, not gate evidence): contracts --check ok ×3; pytest 194 passed (parity with the original worktree: 194); tsc/eslint/build 0; offline Playwright 40/40; connected integration 10 passed + 1 env-gated skip; `verify_dev_stack.py` 11/11; token absent from pages, bundles and tracked files; live data intact (all pre-existing records unchanged, audit chain valid with its prefix preserved).
+- Runtime: frontend :3100 = `monorepo-sandbox/apps/frontend` (same in-memory session token). Backend :8000 = original process from `proto-backend` (not restarted; moving it needs `./dev.sh sandbox --yes`, which reseeds the synthetic DB).
+- Record, risks and rollback: `docs/progress/MONOREPO_MIGRATION.md` on the integration branch. Original worktrees kept; deleting them needs explicit authorization.
 
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
