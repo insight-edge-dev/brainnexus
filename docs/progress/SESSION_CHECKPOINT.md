@@ -184,7 +184,7 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 - **Database:** `bn_sandbox_dev` at `0004_calendar_scheduling`; audit chain valid (282 rows); publish_records 0; schedule_intents 0. Backups: `.local/backups/20261218T193603Z` (pre-migration) and `.local/backups/20261218T195745Z` (end of day). Git-ignored.
 - **Safety:** production HOLD · live publishing OFF · paid usage OFF · spend cap ₹0 · credential isolation 9/9 PASS · watchdog 0 open incidents · no credentials in outgoing commits.
 - **Pending sandbox approvals (human):** 25, incl. "Content portfolio 2026-12-18 (18 items)". The AI does not decide them.
-- **GitHub:** NOT pushed, NOT merged (spec-derived registry snapshot + H0 docs in the 12 outgoing commits; public repo). Details and unblock options: `CURRENT_STATUS.md` (Git line). Local handover bundle: `.local/handover/` (private channel only).
+- **GitHub:** integration branch pushed to the PUBLIC repo at `7e8fc9c` on the owner's explicit instruction after a confidentiality warning (spec-derived registry snapshot + H0 docs now public; owner-accepted deviation, B-02). `main` NOT merged (`origin/main` = `421558b`). Details and unblock options: `CURRENT_STATUS.md` (Git line). Local handover bundle: `.local/handover/` (private channel only).
 - **Formal:** H0 acceptance PENDING; T00 unsigned.
 - **Resume tomorrow:**
   ```bash
