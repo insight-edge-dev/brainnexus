@@ -120,7 +120,16 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - VS Code opened with `brain-nexus.code-workspace` (single root `D:/BRAIN NEXUS`).
 - Kept for rollback (do not delete without authorization): `D:/BN-worktrees/proto-*`, `D:/BN-worktrees/monorepo-sandbox` (detached at `d86d3fd`), legacy DB `bn_proto_test`.
 
+## Checkpoint #14 (2026-12-18, session 10: GitHub sync and laptop handoff preparation)
+- Inventory: `D:/BRAIN NEXUS` on `integration/monorepo-sandbox`, HEAD was `1643024` (clean). `main` `8e1251e` is 8 commits ahead of `origin/main` (`1f1e485`). The `proto/backend-foundation`, `proto/frontend-foundation` and `proto/watchdog` branches are ancestors of the integration branch (no unique history; `proto/watchdog` has no watchdog code). Worktrees under `D:/BN-worktrees/*` are kept.
+- **Push BLOCKED:** `gh` is not logged in. An unauthenticated GitHub API read returned `insight-edge-dev/brainnexus` as **`visibility: public`** (organization-owned). Per the developer's instruction, nothing was pushed. What is already public: 3 commits of H0 docs (no reference archives, no dumps, no `.env`) and the commit author e-mail.
+- Secret audit (all 6 refs, 549 objects): the 9 real values in `.local/sandbox.env` and `infra/compose/.env` were searched in every blob. App DB password, audit HMAC key, bearer token, Postgres password and Garage secrets: **0 occurrences**. Only non-secret identifiers matched (DB user and DB name, audit key ID label). Pattern scan (GitHub/OpenAI/AWS/Google/Slack keys, private keys, DSNs with passwords): only the placeholders in `infra/compose/.env.example`. No e-mail addresses or phone numbers in file contents.
+- `.gitignore` hardened: `*.dump`, `*.pgdump`, `*.backup`, `*.sql.gz|bz2`, `backups/`, `*.log`, `logs/` (curated `docs/**/evidence/**/*.log` stay tracked). Frontend `.env.example` comment fixed (no more reference to the removed `sandbox --yes`).
+- New `docs/setup/LAPTOP_SETUP.md`: portable setup, reference checksums (outer `8dadfadb…c4db`, inner `19ae96c8…7497`, both re-verified against `docs/h0/RELEASE_VERIFICATION.md`; `verify-directory` PASS 490), separate-transfer list, fresh credentials on the laptop, and caveats on restoring a DB under a different audit key.
+- No code changes; the tests were not re-run (the last full results are in checkpoint #13). Central Brain V1 and T22 watchdog: NOT STARTED.
+
 ## Next actions (in order)
+0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 3. AI sandbox (allowed now): Central Brain V1 (next, developer-directed); T03/T22 prototypes. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.

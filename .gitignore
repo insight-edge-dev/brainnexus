@@ -31,3 +31,16 @@ Thumbs.db
 
 # Local-only secrets, sandbox state and database backups (./dev.sh). Never commit.
 .local/
+
+# Database dumps/backups anywhere in the tree (the sandbox DB is restored from .local/backups, never from Git)
+*.dump
+*.pgdump
+*.backup
+*.sql.gz
+*.sql.bz2
+backups/
+
+# Logs. Curated H0 evidence logs under docs/**/evidence/ stay tracked; any other log is local-only.
+*.log
+logs/
+!docs/**/evidence/**/*.log
