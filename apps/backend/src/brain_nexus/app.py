@@ -21,6 +21,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_s
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
+from brain_nexus.sandbox.calendar_router import build_calendar_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 STATUS = {
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
     app.include_router(build_router(sandbox))
+    app.include_router(build_calendar_router(sandbox))
 
     @app.get("/healthz")
     def healthz() -> dict:

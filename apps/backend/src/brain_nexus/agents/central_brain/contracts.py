@@ -30,6 +30,33 @@ class BrainModel(BaseModel):
 
 
 # ---- objective + intent ----------------------------------------------------------------------
+class ResearchInput(BrainModel):
+    """A caller-supplied research note (W05). Untrusted data and a hypothesis, never evidence: the
+    sandbox has no authorized research provider, so nothing here is fetched or verified."""
+
+    input_id: Annotated[str, Field(min_length=1, max_length=64)]
+    kind: Literal["audience_question", "topic_request", "performance_note", "trend_note"]
+    text: Annotated[str, Field(min_length=3, max_length=500)]
+    source_ref: Annotated[str, Field(min_length=1, max_length=200)]
+    observed_on: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    synthetic: bool = True
+
+
+class PortfolioParams(BrainModel):
+    """W05 opportunity scoring + calendar proposal for the brand's authorized channels."""
+
+    start_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    horizon_days: Annotated[int, Field(ge=1, le=14)] = 7
+    channel_ids: tuple[NonEmpty, ...] = ()  # empty = every authorized planning-scope channel
+    research_inputs: Annotated[tuple[ResearchInput, ...], Field(max_length=20)] = ()
+
+
+class ScheduleParams(BrainModel):
+    """W14 scheduling preparation for one approved calendar entry (publishing stays blocked)."""
+
+    entry_id: NonEmpty
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -40,10 +67,23 @@ class ObjectiveRequest(BrainModel):
     platform: NonEmpty
     channel_id: NonEmpty
     format: Annotated[str, Field(min_length=1, max_length=64)] = "text"
+    calendar_entry_id: NonEmpty | None = None  # W12/W09 drafting for a planned calendar entry
+    portfolio: PortfolioParams | None = None  # W05 (platform/channel "portfolio")
+    schedule: ScheduleParams | None = None  # W14
+
+    @model_validator(mode="after")
+    def _one_structured_mode(self) -> "ObjectiveRequest":
+        if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule)) > 1:
+            raise ValueError("at most one of calendar_entry_id, portfolio, schedule")
+        if (self.portfolio is not None) != (self.platform == "portfolio"):
+            raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
+        return self
 
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
+    PORTFOLIO_PLANNING = "PORTFOLIO_PLANNING"  # W05: structured request, not free-text inference
+    SCHEDULE_PREPARATION = "SCHEDULE_PREPARATION"  # W14: structured request; publishing stays blocked
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
@@ -193,7 +233,7 @@ class PlanStep(BrainModel):
 
 class ApprovalRequirement(BrainModel):
     required: Literal[True] = True  # V1 never auto-approves
-    level: Literal["sandbox_review", "L4_qualified_human"]
+    level: Literal["sandbox_review", "L4_qualified_human", "verified_prior_approval"]
     approver_role: NonEmpty
     risk: RiskClass
     reasons: tuple[str, ...]
@@ -309,20 +349,23 @@ class ExecutionStatus(str, Enum):
     PLANNED = "PLANNED"
     RUNNING = "RUNNING"
     AWAITING_APPROVAL = "AWAITING_APPROVAL"  # terminal for the Brain: a human decides next
+    PREPARED = "PREPARED"  # W14 terminal: schedule intent prepared; NOT published (publishing blocked)
     HELD = "HELD"
     DENIED = "DENIED"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
 
 
-TERMINAL = frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD, ExecutionStatus.DENIED,
+TERMINAL = frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.PREPARED, ExecutionStatus.HELD,
+                      ExecutionStatus.DENIED,
                       ExecutionStatus.FAILED, ExecutionStatus.CANCELLED})
 ALLOWED_TRANSITIONS: dict[ExecutionStatus, frozenset[ExecutionStatus]] = {
     ExecutionStatus.RECEIVED: frozenset({ExecutionStatus.PLANNED, ExecutionStatus.DENIED, ExecutionStatus.HELD,
                                          ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}),
     ExecutionStatus.PLANNED: frozenset({ExecutionStatus.RUNNING, ExecutionStatus.HELD, ExecutionStatus.FAILED,
                                         ExecutionStatus.CANCELLED}),
-    ExecutionStatus.RUNNING: frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD,
+    ExecutionStatus.RUNNING: frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.PREPARED,
+                                        ExecutionStatus.HELD,
                                         ExecutionStatus.FAILED, ExecutionStatus.DENIED, ExecutionStatus.CANCELLED}),
     **{s: frozenset() for s in TERMINAL},
 }

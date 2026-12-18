@@ -45,9 +45,16 @@ from brain_nexus.agents.central_brain.contracts import (
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
-PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}}
+PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set()}
+ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
-                (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09"}
+                (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
+                (IntentKind.PORTFOLIO_PLANNING, "portfolio"): "W05",
+                (IntentKind.SCHEDULE_PREPARATION, "whatsapp"): "W14",
+                (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14"}
+# The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
+# idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
+PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"}))}
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -99,7 +106,7 @@ class Planner:
 
     def route(self, workflow_id: str, index: int, role_id: str, platform: str) -> RoutingDecision:
         reg = self.registry
-        labels = PLATFORM_LABELS.get(platform, set()) | {"Cross-platform"}
+        labels = PLATFORM_LABELS.get(platform, set()) | ALWAYS_LABELS
         rejected: list[RejectedCandidate] = []
         eligible: list[tuple[int, str]] = []
         for cid in reg.mapped_capabilities(role_id, workflow_id):
@@ -126,7 +133,16 @@ class Planner:
         restrictions = [f"tools limited to {list(reg.agents[role_id].allowed_tools)}",
                         "mock provider only; real spend cap 0", "agent output cannot grant permissions",
                         "no delegation: receivers are assigned by the planner only"]
-        if role_id in PUBLISH_ROLES:
+        prep = PREPARE_ONLY_STEPS.get((workflow_id, index))
+        if role_id in PUBLISH_ROLES and prep is not None:
+            keep = [e for e in eligible if e[1] == prep[0]]
+            for _, other in eligible:
+                if other != prep[0]:
+                    rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                                      reason="publishing step: only the prepare-only capability runs"))
+            eligible = keep
+            restrictions.append("prepare only: intent and lock; no publishing adapter; never submits")
+        elif role_id in PUBLISH_ROLES:
             return RoutingDecision(workflow_step_index=index, role_id=role_id, capability_id=None,
                                    selected_because=("publishing role: live publishing is OFF; human approval first",),
                                    rejected=tuple(rejected), restrictions=tuple(restrictions), authorized=False)
@@ -161,7 +177,8 @@ class Planner:
             sid = f"s{st.index}"
             if blocked:
                 disp = StepDisposition.NOT_REACHED
-            elif st.owner_id in PUBLISH_ROLES:
+            elif st.owner_id in PUBLISH_ROLES and not (
+                    (wf_id, st.index) in PREPARE_ONLY_STEPS and r.authorized and r.capability_id):
                 disp, blocked = StepDisposition.BLOCKED_BY_POLICY, True
             elif r.authorized and r.capability_id:
                 disp = StepDisposition.EXECUTE
@@ -196,13 +213,19 @@ class Planner:
         prop = ctx.get("property")
         if prop and prop.value and prop.value.get("risk_class") == "REGULATED":
             risk = RiskClass.REGULATED
-        approval = ApprovalRequirement(
-            level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
-            approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
-            reasons=tuple(r for r in (
-                "V1 never auto-approves; a human decides every item",
-                "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)" if risk is RiskClass.REGULATED
-                else None, "creator cannot approve itself (R16-02)") if r))
+        if wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
+            approval = ApprovalRequirement(
+                level="verified_prior_approval", approver_role="sandbox_approver", risk=risk,
+                reasons=("scheduling needs a prior human GO of the exact content hash (verified in step 2)",
+                         "publishing additionally blocked: live publishing OFF"))
+        else:
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "V1 never auto-approves; a human decides every item",
+                    "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)"
+                    if risk is RiskClass.REGULATED else None, "creator cannot approve itself (R16-02)") if r))
         units = sum(s.max_units for s in steps if s.disposition is StepDisposition.EXECUTE)
         plan = ExecutionPlan(
             plan_id=str(uuid.uuid4()), workflow_id=wf_id, workflow_name=wf.name,
@@ -255,7 +278,9 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
             errors.append(f"{s.step_id}: timeout exceeds the limit")
         if s.disposition is StepDisposition.EXECUTE:
             budget += s.timeout_s * s.max_attempts
-            if s.role_id in PUBLISH_ROLES:
+            prep = PREPARE_ONLY_STEPS.get((plan.workflow_id, s.workflow_step_index))
+            if s.role_id in PUBLISH_ROLES and not (prep and s.capability_id == prep[0]
+                                                   and set(s.allowed_tools) <= prep[1]):
                 errors.append(f"{s.step_id}: publishing step cannot execute")
             d = registry.authorize_step(s.role_id, s.capability_id, plan.workflow_id)
             if d.decision is not Decision.ALLOW:

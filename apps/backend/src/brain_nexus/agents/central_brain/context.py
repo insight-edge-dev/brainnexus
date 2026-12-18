@@ -95,7 +95,11 @@ class ContextEngine:
         return scope, {"tenant": dict(tenant), "brand": dict(brand), "property": dict(prop) if prop else None}
 
     def assemble(self, p: Principal, req: ObjectiveRequest, obj: NormalizedObjective,
-                 workflow_capabilities: list[dict[str, Any]], limits: dict[str, Any]) -> ExecutionContext:
+                 workflow_capabilities: list[dict[str, Any]], limits: dict[str, Any],
+                 extra_items: tuple[ContextItem, ...] = (),
+                 knowledge: dict[str, Any] | None = None) -> ExecutionContext:
+        """``extra_items``: deterministic facts the service read for W05/W14 (calendar, approvals...).
+        ``knowledge``: retrieval override {"tags", "prefer_ids", "limit"} (calendar-grounded drafting, W05)."""
         from brain_nexus.sandbox.service import channels_for_brand  # single source of channel config
 
         scope, rows = self.resolve_scope(p, req)
@@ -117,7 +121,18 @@ class ContextEngine:
             if prop else None, source="db:properties", trust=Trust.SYSTEM))
 
         channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
-        if channel is None or channel["platform"] != obj.platform:
+        if obj.platform == "portfolio":  # W05: every authorized planning channel (or the requested subset)
+            allowed = [c for c in channels_for_brand(scope.brand_id or "")
+                       if c["planning_scope"] and c["platform"] in PLANNING_PLATFORMS]
+            wanted = set(req.portfolio.channel_ids) if req.portfolio and req.portfolio.channel_ids else None
+            ok = wanted is None or wanted <= {c["channel_id"] for c in allowed}
+            chosen = [c for c in allowed if wanted is None or c["channel_id"] in wanted]
+            items.append(ContextItem(
+                key="channel", status=ContextStatus.AVAILABLE if ok and chosen else ContextStatus.NOT_AUTHORIZED,
+                value={"channels": [{"channel_id": c["channel_id"], "platform": c["platform"], "label": c["label"],
+                                     "live_enabled": c["live_enabled"]} for c in chosen]} if ok else None,
+                source="config:channels_for_brand", trust=Trust.SYSTEM))
+        elif channel is None or channel["platform"] != obj.platform:
             items.append(ContextItem(key="channel", status=ContextStatus.NOT_AUTHORIZED, value=None,
                                      source="config:channels_for_brand", trust=Trust.SYSTEM))
         else:
@@ -143,6 +158,7 @@ class ContextEngine:
                     dropped.append(str(r["item_id"]))
                     continue
                 kept.append({"item_id": str(r["item_id"]), "kind": r["kind"], "title": r["title"],
+                             "tags": list(r.get("tags") or []),
                              "content": r["content"], "source_ref": r["source_ref"], "version": r["version"]})
             items.append(ContextItem(key=key, status=ContextStatus.AVAILABLE if kept else ContextStatus.MISSING,
                                      value=kept or None, source="db:memory_items", trust=Trust.TRUSTED,
@@ -150,7 +166,18 @@ class ContextEngine:
 
         mem_item("brand_guidelines", ("guideline", "tone"))
         mem_item("audience", ("audience",))
-        mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords))
+        if knowledge is None:
+            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords))
+        else:
+            mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
+            prefer = list(knowledge.get("prefer_ids", ()))
+            tk = items[-1]
+            vals = list(tk.value or [])
+            if prefer:  # the calendar entry's grounding items only, in the planned order
+                vals = sorted((k for k in vals if k["item_id"] in prefer), key=lambda k: prefer.index(k["item_id"]))
+            vals = vals[: int(knowledge.get("limit", 6))]
+            items[-1] = tk.model_copy(update={"value": vals or None, "ref_ids": tuple(k["item_id"] for k in vals),
+                                              "status": ContextStatus.AVAILABLE if vals else ContextStatus.MISSING})
         history = mem.content_history(mp, scope.brand_id or "", limit=20)
         items.append(ContextItem(key="content_history", status=ContextStatus.AVAILABLE,
                                  value=[{"item_id": str(h["item_id"]), "title": h["title"], "review": h["review"]}
@@ -164,6 +191,7 @@ class ContextEngine:
                                  source="config:central_brain_limits", trust=Trust.SYSTEM))
         items.append(ContextItem(key="available_capabilities", status=ContextStatus.AVAILABLE,
                                  value=workflow_capabilities, source="registry:pinned_snapshot", trust=Trust.SYSTEM))
+        items.extend(extra_items)
         if dropped:
             items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
                                      value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},

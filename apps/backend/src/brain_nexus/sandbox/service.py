@@ -672,9 +672,12 @@ class SandboxService:
     def _brain_call(self, fn, *args):
         from brain_nexus.agents.central_brain.context import ContextScopeError
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
+        from brain_nexus.publishing.calendar import CalendarError
 
         try:
             return fn(*args)
+        except CalendarError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
         except ContextScopeError as e:
             raise SandboxError(e.status, e.code, e.message) from e
         except IdempotencyConflict as e:

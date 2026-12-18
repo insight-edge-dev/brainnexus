@@ -32,6 +32,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
+from brain_nexus.agents.central_brain import pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -43,6 +44,7 @@ from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.publishing.calendar import CalendarError, CalendarStore
 
 DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
 HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
@@ -85,6 +87,7 @@ class CentralBrain:
         self.planner = Planner(self.registry, self.limits)
         self.engine = StepEngine(self.registry, self.gateway)
         self.memory = BrandMemory(self.db)
+        self.calendar = CalendarStore(self.db, self.settings)
 
     # ---- helpers ----------------------------------------------------------------------------------
     def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
@@ -114,7 +117,9 @@ class CentralBrain:
             _, rows = self.context_engine.resolve_scope(p, req)
             regulated = bool(rows["property"] and rows["property"]["risk_class"] == "REGULATED")
             obj = normalize(req, regulated)
-            ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump())
+            extra, knowledge = pipeline.extra_context(self, p, req, obj)
+            ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
+                                               extra_items=extra, knowledge=knowledge)
             plan = self.planner.plan(obj, ctx)
         except ContextScopeError as e:
             row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.DENIED, reason=e.message,
@@ -189,6 +194,13 @@ class CentralBrain:
                     "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
                     "author_role": author, "reviewer_role": step.role_id,
                     "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        try:
+            if plan.workflow_id == "W05":
+                return pipeline.w05_inputs(plan, key, ctx, by_role, ctx.scope.brand_id or "")
+            if plan.workflow_id == "W14":
+                return pipeline.w14_inputs(plan, key, ctx, by_role, ctx.scope.tenant_id)
+        except KeyError as e:
+            raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if plan.workflow_id == "W09":
             return self._w09_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}")
@@ -292,7 +304,7 @@ class CentralBrain:
         row = self._row(tenant_id, brand_id, execution_id)
         current = ExecutionStatus(row["status"])
         if current in {ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD, ExecutionStatus.DENIED,
-                       ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}:
+                       ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.PREPARED}:
             return {"status": current.value, "approval_id": str(row["approval_id"]) if row["approval_id"] else None}
         target = ExecutionStatus(status)
         if target is not ExecutionStatus.AWAITING_APPROVAL:
@@ -300,7 +312,17 @@ class CentralBrain:
                                         reason=(failure or {}).get("message", target.value), fields={"failure": failure})
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
-        role_out = {s.role_id: outputs.get(s.step_id) for s in plan.steps}
+        role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
+        if plan.workflow_id in ("W05", "W14"):
+            fin = pipeline.finalize_w05 if plan.workflow_id == "W05" else pipeline.finalize_w14
+            st, fields, detail = fin(self, row, plan, role_out)
+            reason = {"AWAITING_APPROVAL": "portfolio proposed; pending human approval",
+                      "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
+                st, (fields.get("failure") or {}).get("message", st))
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         executed = [s for s in plan.steps if s.disposition is StepDisposition.EXECUTE]
         # The candidate is the Platform Adaptation output (W12 C036 / W09 C027); the verdict is the
         # last executed step's (W12 A43 provenance review / W09 A22 creative QA).
@@ -376,6 +398,13 @@ class CentralBrain:
         row = self.store.find_by_approval(p.scope.tenant_id, p.scope.brand_id, approval_id)
         if row is None or not row.get("result"):
             return
+        if row.get("spec_workflow_id") == "W05":
+            changed = pipeline.on_portfolio_decision(self, p.actor_id, row, approval_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "calendar_entries": changed},
+                              audit_type="brain.approval.recorded")
+            return
+        pipeline.on_content_decision(self, p.actor_id, row, approval_id, decision)
         brand = row["brand_id"]
         reviewer = Principal(actor_id=p.actor_id, roles=p.roles,
                              scope=Scope(tenant_id=row["tenant_id"], brand_id=brand, property_id=row["property_id"]),
@@ -386,6 +415,68 @@ class CentralBrain:
         self.store.record(row["tenant_id"], brand, str(row["execution_id"]), "approval",
                           {"approval_id": approval_id, "decision": decision, "feedback_item_id": str(fid)},
                           audit_type="brain.approval.recorded")
+
+    # ---- integrated pipeline (calendar) --------------------------------------------------------------
+    def plan_portfolio(self, p: Principal, brand_id: str, property_id: str | None, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W05: opportunity scoring + ideation -> proposed calendar entries pending one human approval."""
+        req = ObjectiveRequest(
+            objective=f"Plan the content portfolio and calendar from {params.start_date} for {params.horizon_days} days",
+            brand_id=brand_id, property_id=property_id, platform="portfolio", channel_id="portfolio",
+            format="portfolio", portfolio=params)
+        return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
+
+    def generate_for_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
+        """W12 (WhatsApp) or W09 (YouTube) for one planned entry, grounded in the entry's knowledge."""
+        t, b = p.scope.tenant_id, p.scope.brand_id
+        entry = self.calendar.get_entry(t, b, entry_id)
+        if entry is None:
+            raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        brand = entry["brand_id"]
+        if entry["status"] not in ("PLANNED", "REJECTED"):
+            raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; drafting needs PLANNED or "
+                                                           "REJECTED (approve the portfolio first)")
+        self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
+                                 expected_version=entry["version"], correlation_id=correlation_id)
+        req = ObjectiveRequest(
+            objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
+                       f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
+            brand_id=brand, property_id=entry["property_id"], platform=entry["platform"],
+            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id)
+        try:
+            _, view = self.submit(p, req, f"calendar-generate:{entry_id}:{idem}", correlation_id)
+        except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
+            self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
+                                     reason="drafting failed to start", fields={"last_error": type(e).__name__},
+                                     correlation_id=correlation_id)
+            raise
+        fields = {"content_execution_id": uuid.UUID(view["execution_id"])}
+        if view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
+            self.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
+                                     reason=f"{view['spec_workflow_id']} draft pending human approval",
+                                     fields={**fields, "approval_id": uuid.UUID(view["approval_id"]),
+                                             "last_error": None}, correlation_id=correlation_id)
+        else:
+            msg = ((view.get("failure") or {}).get("message") or view["status"])[:300]
+            self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
+                                     reason=f"drafting ended {view['status']}", fields={**fields, "last_error": msg},
+                                     correlation_id=correlation_id)
+        return view
+
+    def schedule_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W14 scheduling preparation for an APPROVED entry. Never publishes."""
+        entry = self.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
+        if entry is None:
+            raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        if entry["status"] != "APPROVED":
+            raise CalendarError(409, "NOT_APPROVED", f"entry is {entry['status']}; scheduling needs human approval")
+        from brain_nexus.agents.central_brain.contracts import ScheduleParams
+
+        req = ObjectiveRequest(objective=f"Prepare the publication schedule for calendar entry {entry_id}",
+                               brand_id=entry["brand_id"], property_id=entry["property_id"],
+                               platform=entry["platform"], channel_id=entry["channel_id"], format=entry["format"],
+                               schedule=ScheduleParams(entry_id=entry_id))
+        return self.submit(p, req, f"calendar-schedule:{entry_id}:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

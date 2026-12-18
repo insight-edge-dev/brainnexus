@@ -183,5 +183,5 @@ def test_declared_acceptance_tests_exist():
     for impl in sk.IMPLEMENTATIONS:
         for t in impl.tests:
             mod, fn = t.split("::")
-            assert mod in {"test_cb_skills", "test_cb_video_skills"}, t
+            assert mod in {"test_cb_skills", "test_cb_video_skills", "test_cb_portfolio_skills", "test_cb_schedule_skills"}, t
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t
