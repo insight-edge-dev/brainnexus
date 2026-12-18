@@ -6,12 +6,15 @@ Revises: 0001_initial
 
 from alembic import op
 
+from brain_nexus.config.settings import load_settings
+
 revision = "0002_sandbox_approvals"
 down_revision = "0001_initial"
 branch_labels = None
 depends_on = None
 
-APP_ROLE = "bn_proto_app"
+# The target's application role (bn_sandbox_app for BN_ENV=dev, bn_proto_app for BN_ENV=test).
+APP_ROLE = load_settings().db.app_role
 
 
 def upgrade() -> None:

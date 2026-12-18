@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import os
 import socket
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -118,16 +121,68 @@ def channels_for_brand(brand_id: str) -> list[dict[str, Any]]:
 
 
 class SandboxState:
-    """Process-local sandbox state. Synthetic data only; never used as gate evidence."""
+    """Sandbox API state. Synthetic data only; never used as gate evidence.
 
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
+    In memory by default (tests). With ``path`` (``BN_SANDBOX_STATE_FILE``; ``./dev.sh`` uses the
+    git-ignored ``.local/data/sandbox_state.json``) it is loaded at start and rewritten atomically
+    after every change, so a restart keeps Studio requests, drafts, receipts, workflow records and
+    idempotency replays. An unreadable file stops start-up instead of being overwritten.
+    """
+
+    VERSION = 1
+
+    def __init__(self, path: str | None = None) -> None:
+        self.lock = threading.RLock()
         self.idempotency: dict[tuple[str, str, str], tuple[str, int, dict[str, Any]]] = {}
         self.key_locks: dict[tuple[str, str, str], threading.Lock] = {}
         self.requests: dict[str, dict[str, Any]] = {}
         self.assets: dict[str, dict[str, Any]] = {}
         self.receipts: dict[str, dict[str, Any]] = {}
         self.workflows: list[dict[str, Any]] = []
+        self.path = Path(path) if path else None
+        if self.path is not None and self.path.is_file():
+            self._load()
+
+    @staticmethod
+    def _encode(o: Any) -> Any:
+        if isinstance(o, datetime):  # e.g. receipt created_at; restored by _decode
+            return {"$datetime": o.isoformat()}
+        raise TypeError(f"sandbox state: cannot store {type(o).__name__}")
+
+    @staticmethod
+    def _decode(d: dict[str, Any]) -> Any:
+        if len(d) == 1 and "$datetime" in d:
+            return datetime.fromisoformat(d["$datetime"])
+        return d
+
+    def _load(self) -> None:
+        assert self.path is not None
+        data = json.loads(self.path.read_text(encoding="utf-8"), object_hook=self._decode)
+        if data.get("version") != self.VERSION:
+            raise RuntimeError(f"unsupported sandbox state file version in {self.path}")
+        self.requests = data["requests"]
+        self.assets = data["assets"]
+        self.receipts = data["receipts"]
+        self.workflows = data["workflows"]
+        self.idempotency = {(i["tenant_id"], i["operation"], i["key"]): (i["body_sha256"], i["status"], i["body"])
+                            for i in data["idempotency"]}
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        with self.lock:
+            data = {
+                "version": self.VERSION, "synthetic": True,
+                "requests": self.requests, "assets": self.assets, "receipts": self.receipts,
+                "workflows": self.workflows,
+                "idempotency": [{"tenant_id": t, "operation": o, "key": k, "body_sha256": v[0], "status": v[1],
+                                 "body": v[2]} for (t, o, k), v in self.idempotency.items()],
+            }
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            # Serialise before touching the file: a failure leaves the previous file intact.
+            tmp.write_text(json.dumps(data, sort_keys=True, default=self._encode), encoding="utf-8")
+            os.replace(tmp, self.path)
 
     def key_lock(self, tenant: str, op: str, key: str) -> threading.Lock:
         k = (tenant, op, key)
@@ -144,7 +199,7 @@ class SandboxService:
         self.settings = settings
         self.db = db
         self.authn = authn
-        self.state = state or SandboxState()
+        self.state = state or SandboxState(settings.sandbox_state_file)
 
     # ---- auth / errors -------------------------------------------------------------
     def principal(self, authorization: str | None) -> Principal:
@@ -173,7 +228,9 @@ class SandboxService:
         return rec[1], rec[2]
 
     def _save_idem(self, p: Principal, op: str, key: str, body_hash: str, status: int, body: dict) -> None:
-        self.state.idempotency[(p.scope.tenant_id, op, key)] = (body_hash, status, body)
+        with self.state.lock:
+            self.state.idempotency[(p.scope.tenant_id, op, key)] = (body_hash, status, body)
+            self.state.save()
 
     # ---- helpers -------------------------------------------------------------------
     def _brands_in_scope(self, conn: Connection, p: Principal) -> list[dict[str, Any]]:
@@ -354,6 +411,7 @@ class SandboxService:
         }
         with self.state.lock:
             self.state.receipts[rid] = rec
+            self.state.save()
         return {k: v for k, v in rec.items() if not k.startswith("_")} | {
             "created_at": format_utc(rec["created_at"])}
 
@@ -437,7 +495,7 @@ class SandboxService:
         rows = [dict(r) for r in rows]
         key = self.settings.audit_hmac_key
         if key:
-            ok, reason = audit.verify_chain(rows, key)
+            ok, reason = audit.verify_chain_keys(rows, {self.settings.audit_key_id: key})
         else:
             ok, reason = False, "audit_key_missing"
         items: list[dict[str, Any]] = []
@@ -580,7 +638,7 @@ class SandboxService:
                     "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
                 })
             created = {"request_id": request_id, "workflow_id": workflow_id, "status": status, "synthetic": True}
-            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
+            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)  # persists state
             return 202, created
 
     def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,

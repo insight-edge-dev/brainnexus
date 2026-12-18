@@ -110,6 +110,81 @@ def verify_chain(rows: list[dict], key: bytes) -> tuple[bool, str]:
     return True, "ok"
 
 
+# ---- key rotation -------------------------------------------------------------------------
+# A chain may span several HMAC keys (``key_id`` per row). Rows under a key that is no longer
+# available (e.g. an ephemeral in-memory dev key that died with its process) cannot be HMAC-checked.
+# They are accepted only when the first later row under a known key is an ``audit.key_rotated``
+# record that pins them: retired key id, last index, head hash and a SHA-256 over the retired rows'
+# full content. That record is HMAC'd with the new key and linked by prev_hash, so any later edit,
+# deletion or insertion in the retired segment is detected. What cannot be re-proven is the old
+# HMACs themselves; the rotation record carries the attestation of the check made before retirement.
+ROTATION_EVENT = "audit.key_rotated"
+
+
+def segment_digest(rows: list[dict]) -> str:
+    body = [
+        {k: r[k] for k in ("tenant_id", "chain_index", "event", "prev_hash", "record_hash", "key_id")}
+        for r in rows
+    ]
+    return hashlib.sha256(canonical_json(body)).hexdigest()
+
+
+def rotation_detail(retired_rows: list[dict], attestation: dict) -> dict:
+    key_ids = sorted({r["key_id"] for r in retired_rows})
+    if len(key_ids) != 1:
+        raise ValueError(f"retired segment must use exactly one key_id, got {key_ids}")
+    return {
+        "retired_key_id": key_ids[0],
+        "retired_from_index": int(retired_rows[0]["chain_index"]),
+        "retired_through_index": int(retired_rows[-1]["chain_index"]),
+        "retired_head_hash": retired_rows[-1]["record_hash"],
+        "retired_segment_sha256": segment_digest(retired_rows),
+        "attestation": attestation,
+    }
+
+
+def verify_chain_keys(rows: list[dict], keys: dict[str, bytes]) -> tuple[bool, str]:
+    """Verify one tenant's chain (ordered by chain_index) against the keys known by key_id."""
+    prev = GENESIS
+    pending: list[dict] = []  # consecutive rows under unknown keys, waiting for a rotation record
+    anchored: list[str] = []
+    for i, r in enumerate(rows, start=1):
+        if r["chain_index"] != i:
+            return False, f"gap at {i}"
+        if r["prev_hash"] != prev:
+            return False, f"prev_hash mismatch at {i}"
+        key = keys.get(r["key_id"])
+        if key is None:
+            pending.append(r)
+            prev = r["record_hash"]
+            continue
+        expect = record_hash(
+            key, tenant_id=r["tenant_id"], chain_index=i, prev_hash=prev, event=r["event"], key_id=r["key_id"]
+        )
+        if not hmac.compare_digest(expect, r["record_hash"]):
+            return False, f"hmac mismatch at {i}"
+        if pending:
+            env = (r["event"] or {}).get("envelope", {})
+            d = (r["event"] or {}).get("detail", {})
+            try:
+                expected = rotation_detail(pending, d.get("attestation"))
+            except ValueError as e:
+                return False, f"unverifiable rows before {i}: {e}"
+            if env.get("event_type") != ROTATION_EVENT or {k: d.get(k) for k in expected} != expected:
+                return False, (f"rows {pending[0]['chain_index']}..{pending[-1]['chain_index']} use unknown key "
+                               f"{pending[0]['key_id']!r} and row {i} is not a matching key-rotation record")
+            anchored.append(f"{pending[0]['chain_index']}..{pending[-1]['chain_index']} "
+                            f"(retired key {pending[0]['key_id']}, anchored at {i})")
+            pending = []
+        prev = r["record_hash"]
+    if pending:
+        return False, (f"rows {pending[0]['chain_index']}..{pending[-1]['chain_index']} use unknown key "
+                       f"{pending[0]['key_id']!r} with no key-rotation record")
+    if not anchored:
+        return True, "ok"
+    return True, "ok; retired-key rows " + ", ".join(anchored) + " verified by linkage and pinned digest"
+
+
 def load_chain(conn: Connection, tenant_id: str) -> list[dict]:
     res = conn.execute(
         text(

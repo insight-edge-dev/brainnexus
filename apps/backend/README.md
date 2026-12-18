@@ -33,12 +33,21 @@ src/brain_nexus/
 You need the local compose stack running (Postgres 16 + pgvector at 127.0.0.1:5432, Temporal dev server at 127.0.0.1:7233 with namespace `brain-nexus-dev`).
 ```
 uv sync --system-certs                          # per-command system trust store (B-18 AVG interception)
-uv run --system-certs pytest                    # creates/drops bn_proto_test AND resets the bn_proto_app password
-# WARNING: never point this at the Postgres used by a running sandbox. From the repo root use
-#   ./dev.sh test backend   # runs the suite against a throwaway Postgres container
+# From the repo root (the only supported way): the suite drops/recreates the disposable bn_proto_test
+./dev.sh test backend          # throwaway Postgres container; sets BN_TEST_PG_DISPOSABLE=1
 uv run --system-certs python scripts/export_schemas.py --check
 ```
-Admin credentials are read at runtime from `BN_COMPOSE_ENV_FILE` (default: the repo's `infra/compose/.env`, falling back to `D:/BRAIN NEXUS/infra/compose/.env` when the git-ignored file is absent, e.g. in a worktree) or env vars. The tests generate an ephemeral app-role password, audit HMAC key and dev tokens in memory. Nothing secret is written to disk. The suite creates the roles `bn_proto_owner` (NOLOGIN) and `bn_proto_app`. Roles are cluster-global in PostgreSQL, and their only database privilege is CONNECT on `bn_proto_test`. To remove them: `BN_PROTO_APP_PASSWORD=x uv run python scripts/bootstrap_db.py --teardown`.
+Two database targets, selected by `BN_ENV` (`config/settings.py`): `dev` → the persistent sandbox `bn_sandbox_dev`
+(roles `bn_sandbox_owner`/`bn_sandbox_app`, managed by `scripts/sandbox_db.py` via `./dev.sh sandbox …`), `test` →
+the disposable `bn_proto_test` (roles `bn_proto_owner`/`bn_proto_app`). Destructive setup (`infra/bootstrap.py`
+`recreate_database`/`teardown`) fails closed unless the target is non-persistent, `BN_TEST_PG_DISPOSABLE=1` is set and
+the cluster holds no persistent database (`bn_sandbox_dev` or any database commented `bn:persistent`); pytest then stops
+with exit 4 before touching anything. Admin credentials come from `BN_COMPOSE_ENV_FILE` (default: the repo's git-ignored
+`infra/compose/.env`). Tests generate an ephemeral app-role password, audit HMAC key and dev tokens in memory.
+
+The sandbox audit chain supports key rotation (`core/audit.py`): rows under a retired key are accepted only when an
+HMAC'd `audit.key_rotated` record pins their range, head hash and content digest. `SandboxState` persists the sandbox
+API's process state to `BN_SANDBOX_STATE_FILE` when set (`./dev.sh` uses `.local/data/sandbox_state.json`).
 
 ## What each invariant test proves
 | AGENTS.md invariant | Test(s) | Proof |

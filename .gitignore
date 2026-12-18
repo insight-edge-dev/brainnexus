@@ -28,3 +28,6 @@ Thumbs.db
 
 # Root dev runner (./dev.sh): PID files and logs
 .run/
+
+# Local-only secrets, sandbox state and database backups (./dev.sh). Never commit.
+.local/

@@ -36,6 +36,9 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] Dev 1: generate OpenAPI from the backend prototype → typed frontend client; T03 handoff prototype (Temporal-durable, ADR-0026)
 - [ ] Dev 2: T22 watchdog prototype as a separate process (ADR-0024); frontend against the live backend prototype
 - [ ] Fold the C-16…C-24 hardening items into ADR-0016 before the T04 freeze (L00)
+- [x] Single-root sandbox monorepo in `D:/BRAIN NEXUS` with persistent `bn_sandbox_dev` and isolated test DBs (2026-12-18, checkpoint #12)
+- [ ] Next (developer-directed): Central Brain V1 in the sandbox
+- [ ] HUMAN (later): authorize removal of `D:/BN-worktrees/*` and of the legacy `bn_proto_test` DB/roles once the single root is accepted
 
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).

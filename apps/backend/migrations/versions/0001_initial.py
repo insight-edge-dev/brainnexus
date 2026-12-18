@@ -9,12 +9,15 @@ Revision ID: 0001_initial
 
 from alembic import op
 
+from brain_nexus.config.settings import load_settings
+
 revision = "0001_initial"
 down_revision = None
 branch_labels = None
 depends_on = None
 
-APP_ROLE = "bn_proto_app"
+# The target's application role (bn_sandbox_app for BN_ENV=dev, bn_proto_app for BN_ENV=test).
+APP_ROLE = load_settings().db.app_role
 
 TENANT_PRED = "tenant_id = current_setting('app.tenant_id', true)"
 BRAND_PRED = TENANT_PRED + " AND brand_id = current_setting('app.brand_id', true)"

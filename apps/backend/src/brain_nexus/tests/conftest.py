@@ -1,5 +1,6 @@
 """Test fixtures (PROTOTYPE). Ephemeral secrets are generated in memory per run; the only
-database touched is bn_proto_test (dropped and recreated per session)."""
+database touched is the disposable bn_proto_test (dropped and recreated per session), and only on
+a throwaway cluster: see infra.bootstrap.assert_disposable_cluster. Run via ./dev.sh test backend."""
 
 from __future__ import annotations
 
@@ -59,7 +60,10 @@ def settings():
 
 @pytest.fixture(scope="session")
 def admin_engine(settings):
-    bootstrap.recreate_database(settings, os.environ["BN_PROTO_APP_PASSWORD"])
+    try:
+        bootstrap.recreate_database(settings, os.environ["BN_PROTO_APP_PASSWORD"])
+    except bootstrap.DestructiveOperationRefused as e:  # fail closed: never drop data on a shared cluster
+        pytest.exit(f"REFUSED destructive test setup: {e}", returncode=4)
     bootstrap.migrate(settings)
     eng = create_engine(settings.admin_dsn(TEST_DB_NAME))
     with eng.begin() as c:

@@ -287,3 +287,29 @@ def test_agents_calendar_receipts(client):
     assert len(items) == 20 and all(i["status"] == "PLANNED_SYNTHETIC" for i in items)
     r = client.get("/sandbox/v1/receipts", headers=H_PUB)
     assert r.status_code == 200 and all(i["synthetic"] is True for i in r.json()["items"])
+
+
+def test_decision_receipt_and_replay_survive_restart(db, settings, admin_engine, tmp_path):
+    """With a state file (as ./dev.sh runs it) a GO decision's receipt and its idempotent replay
+    are written to disk and served unchanged by a new app instance (restart)."""
+    from dataclasses import replace
+
+    state_file = str(tmp_path / "sandbox_state.json")
+    persistent = replace(settings, sandbox_state_file=state_file)
+    authn = DevTokenAuthenticator(EXTENDED)
+    appr_id = insert_approval(admin_engine, subject_ref="sandbox:content:restart-item", asset_sha256="f" * 64,
+                              risk_class="standard", property_id=P_STD, decision="PENDING")
+    h = {**H_APP, **_idem()}
+    body = {"decision": "approve", "asset_hash": "f" * 64, "note": "restart check"}
+    first = TestClient(create_app(settings=persistent, db=db, authn=authn))
+    r1 = first.post(f"/sandbox/v1/approvals/{appr_id}/decision", headers=h, json=body)
+    assert r1.status_code == 200, r1.text
+    receipt = r1.json()["receipt"]
+    receipts_before = first.get("/sandbox/v1/receipts", headers=H_APP).json()["items"]
+
+    second = TestClient(create_app(settings=persistent, db=db, authn=authn))  # fresh process state
+    assert second.get("/sandbox/v1/receipts", headers=H_APP).json()["items"] == receipts_before
+    assert receipt in receipts_before
+    r2 = second.post(f"/sandbox/v1/approvals/{appr_id}/decision", headers=h, json=body)
+    assert r2.status_code == 200 and r2.json() == r1.json()  # replay, no second receipt
+    assert len(second.get("/sandbox/v1/receipts", headers=H_APP).json()["items"]) == len(receipts_before)

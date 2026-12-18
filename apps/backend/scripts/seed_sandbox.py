@@ -1,4 +1,4 @@
-"""Seed synthetic sandbox rows into bn_proto_test (PROTOTYPE, local dev only).
+"""Seed synthetic sandbox rows into the BN_ENV database (PROTOTYPE, local dev only; normally bn_sandbox_dev).
 
 Idempotent. Uses admin credentials only to insert neutral synthetic tenants,
 brands, properties and 4 sandbox approval items. No client data, no secrets.
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sqlalchemy import create_engine, text  # noqa: E402
 
-from brain_nexus.config.settings import TEST_DB_NAME, load_settings  # noqa: E402
+from brain_nexus.config.settings import load_settings  # noqa: E402
 
 TENANTS = [("tenant-synthetic-1", "Tenant 1 (synthetic)"), ("tenant-synthetic-2", "Tenant 2 (synthetic)")]
 BRANDS = [
@@ -45,7 +45,7 @@ APPROVALS = [
 
 def main() -> int:
     s = load_settings()
-    eng = create_engine(s.admin_dsn(TEST_DB_NAME))
+    eng = create_engine(s.admin_dsn(s.db.name))
     now = datetime.now(timezone.utc)
     with eng.begin() as c:
         for tid, name in TENANTS:
@@ -68,7 +68,7 @@ def main() -> int:
                 " 'PENDING', 'SYNTHETIC', true, :c, NULL) ON CONFLICT (approval_id) DO NOTHING"),
                 {"a": aid, "b": brand, "p": prop, "s": subject_full, "h": sha, "r": risk, "c": now})
     eng.dispose()
-    print("seeded synthetic sandbox data into", TEST_DB_NAME)
+    print("seeded synthetic sandbox data into", s.db.name)
     return 0
 
 
