@@ -1,0 +1,76 @@
+"""Seed synthetic sandbox rows into bn_proto_test (PROTOTYPE, local dev only).
+
+Idempotent. Uses admin credentials only to insert neutral synthetic tenants,
+brands, properties and 4 sandbox approval items. No client data, no secrets.
+
+Usage: BN_ENV=dev uv run python scripts/seed_sandbox.py
+"""
+
+from __future__ import annotations
+
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from sqlalchemy import create_engine, text  # noqa: E402
+
+from brain_nexus.config.settings import TEST_DB_NAME, load_settings  # noqa: E402
+
+TENANTS = [("tenant-synthetic-1", "Tenant 1 (synthetic)"), ("tenant-synthetic-2", "Tenant 2 (synthetic)")]
+BRANDS = [
+    ("brand-synthetic-a", "tenant-synthetic-1", "Brand A (synthetic)"),
+    ("brand-synthetic-b", "tenant-synthetic-1", "Brand B (synthetic)"),
+    ("brand-synthetic-c", "tenant-synthetic-2", "Brand C (synthetic)"),
+]
+PROPERTIES = [
+    ("property-synthetic-a1", "tenant-synthetic-1", "brand-synthetic-a", "standard-demo", "STANDARD"),
+    ("property-synthetic-a2", "tenant-synthetic-1", "brand-synthetic-a", "generic-trading", "REGULATED"),
+    ("property-synthetic-b1", "tenant-synthetic-1", "brand-synthetic-b", "standard-demo-2", "STANDARD"),
+    ("property-synthetic-c1", "tenant-synthetic-2", "brand-synthetic-c", "standard-demo-3", "STANDARD"),
+]
+APPROVALS = [
+    ("sandbox-approval-content-1", "brand-synthetic-a", "property-synthetic-a1",
+     "sandbox:content:explainer", "a" * 64, "standard", "Educational explainer draft (synthetic)"),
+    ("sandbox-approval-regulated-1", "brand-synthetic-a", "property-synthetic-a2",
+     "sandbox:regulated:market-education", "b" * 64, "regulated", "Market-education short script (synthetic)"),
+    ("sandbox-approval-signal-1", "brand-synthetic-a", "property-synthetic-a1",
+     "sandbox:signal:daily-signal", "c" * 64, "regulated", "Daily buy/sell signal post (synthetic)"),
+    ("sandbox-approval-content-2", "brand-synthetic-b", "property-synthetic-b1",
+     "sandbox:content:community-update", "d" * 64, "standard", "Community update draft (synthetic)"),
+]
+
+
+def main() -> int:
+    s = load_settings()
+    eng = create_engine(s.admin_dsn(TEST_DB_NAME))
+    now = datetime.now(timezone.utc)
+    with eng.begin() as c:
+        for tid, name in TENANTS:
+            c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :n) ON CONFLICT (tenant_id) DO NOTHING"),
+                      {"t": tid, "n": name})
+        for bid, tid, name in BRANDS:
+            c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
+                           " ON CONFLICT (brand_id) DO NOTHING"), {"b": bid, "t": tid, "n": name})
+        for pid, tid, bid, slug, risk in PROPERTIES:
+            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
+                           " VALUES (:p, :t, :b, :s, :r) ON CONFLICT (property_id) DO NOTHING"),
+                      {"p": pid, "t": tid, "b": bid, "s": slug, "r": risk})
+        for key, brand, prop, subject, sha, risk, title in APPROVALS:
+            aid = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-sandbox-approval:{key}")
+            subject_full = f"{subject}" if title.lower() in subject.lower() else f"{subject}:{title}"
+            c.execute(text(
+                "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256,"
+                " author_id, risk_class, level, decision, source, synthetic, created_at, approver_kind)"
+                " VALUES (:a, 'tenant-synthetic-1', :b, :p, :s, :h, 'sandbox-agent', :r, 'sandbox_review',"
+                " 'PENDING', 'SYNTHETIC', true, :c, NULL) ON CONFLICT (approval_id) DO NOTHING"),
+                {"a": aid, "b": brand, "p": prop, "s": subject_full, "h": sha, "r": risk, "c": now})
+    eng.dispose()
+    print("seeded synthetic sandbox data into", TEST_DB_NAME)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

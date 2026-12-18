@@ -47,5 +47,6 @@ class ContentTaskResult:
     reservation_id: str | None = None
     draft_sha256: str | None = None
     approval_id: str | None = None
+    draft: str | None = None
     synthetic: bool = True
     draft_attempt: int = 0

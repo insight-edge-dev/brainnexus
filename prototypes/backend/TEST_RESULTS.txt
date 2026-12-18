@@ -182,3 +182,12 @@ src/brain_nexus/tests/test_workflow.py::test_spend_denied_is_non_retryable_and_f
 src/brain_nexus/tests/test_workflow.py::test_langgraph_is_bounded_and_uses_one_reservation PASSED [100%]
 
 ============================ 169 passed in 12.86s =============================
+
+=== sandbox wave 1 run — 2026-12-18T09:48Z (AI recovery re-run) ===
+PROTOTYPE TEST RUN — NOT GATE EVIDENCE.
+command: uv run --system-certs pytest -q src/brain_nexus/tests/test_sandbox_api.py
+result: 25 passed in 3.48s
+command: uv run --system-certs pytest -q
+result: 194 passed in 7.63s
+command: uv run python scripts/export_openapi.py --check
+result: ok

@@ -48,6 +48,6 @@ class ContentTaskWorkflow:
         )
         return ContentTaskResult(
             status=appr.status, reason="AWAITING_HUMAN_APPROVAL", reservation_id=res.reservation_id,
-            draft_sha256=draft.draft_sha256, approval_id=appr.approval_id, synthetic=draft.synthetic,
-            draft_attempt=draft.attempt,
+            draft_sha256=draft.draft_sha256, approval_id=appr.approval_id, draft=draft.draft,
+            synthetic=draft.synthetic, draft_attempt=draft.attempt,
         )

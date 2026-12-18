@@ -12,6 +12,7 @@ import uuid
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings, load_settings
@@ -19,6 +20,8 @@ from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_scope
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
+from brain_nexus.sandbox.router import build_router
+from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -43,9 +46,50 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
 
+    sandbox = SandboxService(settings, db, authn)
+    app.state.sandbox = sandbox
+
+    @app.middleware("http")
+    async def _correlation(request: Request, call_next):
+        import re
+
+        cid = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", cid):
+            cid = str(uuid.uuid4())
+        request.state.correlation_id = cid
+        response = await call_next(request)
+        response.headers["X-Correlation-ID"] = cid
+        return response
+
+    def _sandbox_error(status: int, code: str, message: str, cid: str, retryable: bool = False,
+                       details: dict | None = None) -> JSONResponse:
+        return JSONResponse(status_code=status, content={
+            "error_code": code, "message": message, "correlation_id": cid,
+            "retryable": retryable, "details": details,
+        })
+
+    @app.exception_handler(SandboxError)
+    async def _sandbox_http_error(request: Request, exc: SandboxError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        if request.url.path.startswith("/sandbox/"):
+            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+                                  details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
+
+    @app.exception_handler(ValidationError)
+    async def _pydantic_validation(request: Request, exc: ValidationError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        if request.url.path.startswith("/sandbox/"):
+            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+                                  details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
+        return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
+
+    app.include_router(build_router(sandbox))
 
     @app.get("/healthz")
     def healthz() -> dict:
