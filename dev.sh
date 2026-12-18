@@ -226,7 +226,7 @@ test_backend() {
   say "backend tests (throwaway Postgres :$CI_PG_PORT; Temporal :7233 for workflow tests)"
   ci_pg_start; trap ci_pg_stop EXIT
   (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
-    "$(py)" -m pytest -q -p no:cacheprovider)
+    "$(py)" -m pytest -q -p no:cacheprovider "$@")
 }
 test_contracts() {
   say "contract consistency (OpenAPI + JSON Schemas + generated TS types)"
@@ -249,7 +249,7 @@ test_integration() {
 }
 cmd_test() {
   case "${1:-all}" in
-    backend) test_backend ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
+    backend) shift; test_backend "$@" ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
     all) test_contracts && test_backend && test_frontend ;;
     *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|all]" ;;
   esac

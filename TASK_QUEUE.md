@@ -34,7 +34,7 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [x] Backend foundation prototype (proto/backend-foundation, 169/169) · [x] Frontend prototype (proto/frontend-foundation, 39/39)
 - [x] Execution packs T03, T05, T06, T22, T42 (`docs/tasks/`) with Dev 1/Dev 2 prompts
 - [ ] Dev 1: generate OpenAPI from the backend prototype → typed frontend client; T03 handoff prototype (Temporal-durable, ADR-0026)
-- [x] Dev 2: T22 watchdog **foundation** as a separate process (ADR-0024): `analytics/watchdog`, `./dev.sh watchdog`, 27 tests incl. an out-of-process outage drill (2026-12-18, `08ccb10`). Frontend runs against the live backend (connected 12/12).
+- [x] Dev 2: T22 watchdog **foundation** as a separate process (ADR-0024): `analytics/watchdog`, `./dev.sh watchdog`, 39 tests (incl. parametrized cases) with an out-of-process outage drill (2026-12-18, `08ccb10`). Frontend runs against the live backend (connected 12/12).
 - [ ] Fold the C-16…C-24 hardening items into ADR-0016 before the T04 freeze (L00)
 - [x] Single-root sandbox monorepo in `D:/BRAIN NEXUS` with persistent `bn_sandbox_dev` and isolated test DBs (2026-12-18, checkpoint #12)
 - [x] Laptop handoff pack: `docs/setup/LAPTOP_SETUP.md`, secret audit of all branches (no credentials found), `.gitignore` hardened (2026-12-18, checkpoint #14). Push is blocked until the repo is private.
