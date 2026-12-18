@@ -44,6 +44,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 
+DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
 HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
 DENIED_FAILURES = {FailureClass.SCOPE_DENIED, FailureClass.POLICY_BLOCKED, FailureClass.TOOL_DENIED,
                    FailureClass.AGENT_NOT_EXECUTABLE, FailureClass.CAPABILITY_UNSUPPORTED}
@@ -275,6 +276,16 @@ class CentralBrain:
         agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}),
                           scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
         obj = NormalizedObjective.model_validate(row["normalized"])
+        # Repetition check against this brand's prior drafts (before recording this one). Advisory only:
+        # it is shown to the human reviewer, who decides; it never approves or blocks by itself.
+        similar = self.memory.duplicates(agent, brand_id, payload, threshold=DUPLICATE_THRESHOLD)
+        findings = list(review.get("findings", []))
+        if similar:
+            findings.append({"rule": "memory.near_duplicate", "severity": "INFO",
+                             "detail": "near-duplicate of prior brand content: " + "; ".join(
+                                 f"{s['title']} ({s['similarity']}, {s['review']})" for s in similar[:3])})
+            self.store.record(tenant_id, brand_id, execution_id, "memory",
+                              {"near_duplicates": similar[:5], "threshold": DUPLICATE_THRESHOLD})
         mem_id = self.memory.record_content(agent, brand_id, title=title, content=payload,
                                             source_ref=f"brain:{execution_id}:{sha[:16]}",
                                             tags=topic_tags(obj.keywords)[:8])
@@ -282,7 +293,7 @@ class CentralBrain:
                           {"memory_item_id": str(mem_id), "kind": "content_history", "status": "pending_approval",
                            "trust": "quarantined"})
         result = {"title": title, "payload": payload, "payload_sha256": sha, "review_summary": review.get("summary"),
-                  "claims": review.get("claims", []), "findings": review.get("findings", []),
+                  "claims": review.get("claims", []), "findings": findings, "similar_prior_content": similar[:5],
                   "approval_level": plan.approval.level, "approver_role": plan.approval.approver_role,
                   "memory_item_id": str(mem_id), "synthetic": True}
         new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.AWAITING_APPROVAL,

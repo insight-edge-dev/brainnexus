@@ -257,6 +257,20 @@ def test_duplicate_submission_never_reruns(brain, admin_engine):
         brain.submit(principal(), req(objective=OBJ + " for beginners"), key, "corr-dup")
 
 
+def test_repeat_content_flagged_for_reviewer_from_brand_memory(brain):
+    """A new execution of the same objective (new key) drafts near-identical text; brand memory flags it to
+    the human reviewer (advisory finding) instead of silently repeating content. Nothing is auto-decided."""
+    _, first = brain.submit(principal(), req(), f"idem-{uuid.uuid4()}", "corr-dup-a")
+    _, second = brain.submit(principal(), req(), f"idem-{uuid.uuid4()}", "corr-dup-b")
+    assert first["status"] == second["status"] == "AWAITING_APPROVAL"
+    similar = second["result"]["similar_prior_content"]
+    assert first["result"]["memory_item_id"] in [s["item_id"] for s in similar]
+    assert all(s["similarity"] >= 0.8 and s["review"] == "pending" for s in similar)
+    rules = [f["rule"] for f in second["result"]["findings"]]
+    assert rules.count("memory.near_duplicate") == 1
+    assert second["approval_id"] != first["approval_id"]  # still goes to a human; never merged or auto-rejected
+
+
 def test_signal_objective_denied_before_any_step(brain, admin_engine):
     _, view = brain.submit(principal(), req("Send today's EURUSD buy signal with entry and target"),
                            f"idem-{uuid.uuid4()}", "corr-sig")
