@@ -1,22 +1,22 @@
-import type { Metadata } from "next";
-import Link from "next/link";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { SafetyBanner } from "../src/components/SafetyBanner";
-import { ModeIndicator } from "../src/components/ModeIndicator";
+import { SyntheticLabel } from "../src/components/SyntheticLabel";
+import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
+import { Sidebar } from "../src/components/shell/Sidebar";
+import { Topbar } from "../src/components/shell/Topbar";
 import { getApiMode } from "../src/lib/mode";
+import { PROTOTYPE_VERSION, RELEASE_REF } from "../src/lib/nav";
 
 export const metadata: Metadata = {
-  title: "BRAIN NEXUS operator console — PROTOTYPE",
+  title: "BRAIN NEXUS — AI Content Automation Command Center (PROTOTYPE)",
   description: "PROTOTYPE — not the official baseline; not evidence for any task/gate.",
 };
 
-const NAV = [
-  { href: "/", label: "Dashboard" },
-  { href: "/platforms", label: "Platforms" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/spend", label: "Spend" },
-];
+export const viewport: Viewport = {
+  themeColor: "#0B1120",
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const mode = getApiMode();
@@ -24,29 +24,28 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <a className="skip-link" href="#main">Skip to main content</a>
-        <header>
-          <SafetyBanner />
-          <ModeIndicator mode={mode} />
-          <p className="proto-note">
-            PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is{" "}
-            <span className="synthetic-label">SYNTHETIC</span>.
-          </p>
-          <nav aria-label="Primary">
-            <ul>
-              {NAV.map((n) => (
-                <li key={n.href}>
-                  <Link href={n.href}>{n.label}</Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </header>
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
-        <footer>
-          <p>BRAIN NEXUS 5.0.2-RC4 frontend prototype · Engineering sandbox only · No real provider calls.</p>
-        </footer>
+        <ShellStatusProvider mode={mode}>
+          <div className="app">
+            <Sidebar />
+            <div className="workspace">
+              <Topbar />
+              <SafetyBanner />
+              <main id="main" tabIndex={-1}>
+                {children}
+              </main>
+              <footer className="app-footer">
+                <p>
+                  PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is{" "}
+                  <SyntheticLabel />.
+                </p>
+                <p>
+                  BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real
+                  provider calls.
+                </p>
+              </footer>
+            </div>
+          </div>
+        </ShellStatusProvider>
       </body>
     </html>
   );

@@ -51,7 +51,11 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
     setState({ status: "loading", data: null, error: null });
     setAttempt((n) => n + 1);
   }, []);
-  return { state, retry };
+  /** Re-fetch while keeping the current data on screen (no loading flash). */
+  const refresh = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
+  return { state, retry, refresh };
 }
 
 export function useRetryAll(...retries: (() => void)[]) {

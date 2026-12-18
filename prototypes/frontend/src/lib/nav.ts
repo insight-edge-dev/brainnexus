@@ -1,0 +1,62 @@
+import type { IconName } from "../components/ui/Icon";
+
+/**
+ * Primary navigation. Only implemented modules carry an href; planned modules
+ * are shown as non-interactive entries labelled "Planned" (no fake functionality).
+ */
+export interface NavEntry {
+  label: string;
+  icon: IconName;
+  href?: string;
+  planned?: boolean;
+}
+
+export interface NavGroup {
+  label: string;
+  items: NavEntry[];
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Workspace",
+    items: [
+      { href: "/", label: "Overview", icon: "overview" },
+      { href: "/studio", label: "Content Studio", icon: "studio" },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { href: "/platforms", label: "Platforms & Channels", icon: "platforms" },
+      { href: "/workflows", label: "Workflows", icon: "workflows" },
+      { href: "/approvals", label: "Approvals", icon: "approvals" },
+      { label: "Brand Memory", icon: "brand", planned: true },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [
+      { label: "Analytics", icon: "analytics", planned: true },
+      { href: "/spend", label: "Spend & Usage", icon: "spend" },
+      { href: "/health", label: "System Health", icon: "health" },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [{ label: "Settings", icon: "settings", planned: true }],
+  },
+];
+
+export function findNav(pathname: string): { group: string; entry: NavEntry } | null {
+  for (const g of NAV_GROUPS) {
+    for (const e of g.items) {
+      if (e.href && (e.href === "/" ? pathname === "/" : pathname === e.href || pathname.startsWith(`${e.href}/`))) {
+        return { group: g.label, entry: e };
+      }
+    }
+  }
+  return null;
+}
+
+export const PROTOTYPE_VERSION = "0.0.0-prototype";
+export const RELEASE_REF = "5.0.2-RC4";

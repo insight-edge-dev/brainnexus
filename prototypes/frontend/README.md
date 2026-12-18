@@ -8,14 +8,24 @@ Release context: 5.0.2-RC4 · Engineering GO · **Production HOLD** · **Live pu
 
 ## What it is
 
-A Next.js (App Router) + TypeScript (strict) operator console skeleton with Playwright tests.
+A Next.js (App Router) + TypeScript (strict) operator console with Playwright tests. Premium dark UI (design tokens in
+`app/globals.css`, inline SVG icons in `src/components/ui/Icon.tsx`; no UI dependencies added). The application shell
+(`src/components/shell/`) has a sidebar (planned modules are labelled and are not links), a topbar (breadcrumbs, mode,
+live health, operator) and a compact safety strip on every page: Production HOLD · Live publishing OFF · Paid usage
+OFF · Spend cap ₹0 · Synthetic data · Sandbox prototype.
 
 | Route | Content |
 |---|---|
-| `/` | Dashboard: global safety banner (on every page via the layout), tenant/brand/property scope switcher over mock data, summary |
-| `/platforms` | 7 WhatsApp + 3 YouTube placeholder rows: "Planning scope / live OFF". All other platforms OFF. Website / website builder: "Pending owner decision" (not built) |
-| `/approvals` | Mock approval queue. Approve is disabled unless a named human approver is configured (`BN_PROTO_NAMED_APPROVER`, server-side). Synthetic items are never approvable either. Regulated items carry a REGULATED badge; buy/sell signal items show **HOLD** and are never approvable (ADR-0020, PROPOSED) |
-| `/spend` | Spend cap 0 → all real provider calls denied (ADR-0017, PROPOSED); mock provider usage labelled SYNTHETIC |
+| `/` | Overview: KPI grid (channels in scope, pending approvals, brands, real spend, health, services), content pipeline (implemented vs planned stages), WhatsApp/YouTube platform cards, approval preview, live system health, recent activity (workflows, content requests, receipts, audit) |
+| `/studio` | Content Studio (connected only): brand/property/authorized-channel/format/topic/brief → `POST /sandbox/v1/content-requests` (Temporal `ContentTaskWorkflow`, mock provider) → steps, draft preview, claim check, approval status. Offline mode shows no simulated output |
+| `/platforms` | Platform cards + searchable/filterable channel table (19 records; 7 WhatsApp + 3 YouTube authorized for planning; all others OFF / pending owner decision; every live control disabled) |
+| `/workflows` | Workflow executions + agent roster from the sandbox API |
+| `/approvals` | Status tabs, detail panel with content preview. Connected mode: Approve/Reject are enabled only for PENDING non-signal items when the backend context grants `sandbox_approver`, always behind a confirmation dialog, with an Idempotency-Key; the backend issues a synthetic receipt only. Signal items stay HOLD. Offline mode keeps the named-approver guard (all disabled) |
+| `/spend` | Real spend, ₹0 cap, remaining budget, denied attempts, provider access (real provider blocked at cap 0), mock usage ledger |
+| `/health` | Service health, audit-chain validity, backend safety flags, sandbox receipts |
+
+`BN_NEXT_DIST_DIR` (optional) builds/serves from another directory, so a new build can be verified while the old one is
+still served. `BN_E2E_PORT` (optional) moves the offline Playwright server off port 3100.
 
 Client Studio is **not** rebuilt here. It stays a separate product (ADR-0019, PROPOSED).
 

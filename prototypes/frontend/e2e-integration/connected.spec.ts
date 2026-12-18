@@ -43,11 +43,88 @@ test("connected platforms come from /sandbox/v1/channels (19 rows, live OFF)", a
 
 test("connected approvals come from /sandbox/v1/approvals with HOLD signal", async ({ page }) => {
   await page.goto("/approvals");
-  await expect(page.getByTestId("approval-row")).toHaveCount(3, { timeout: 15_000 });
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  // The seeded queue has 3 items; drafts created in Content Studio add more.
+  expect(await page.getByTestId("approval-row").count()).toBeGreaterThanOrEqual(3);
   const signal = page.locator("[data-testid=approval-row][data-kind=signal]");
   await expect(signal).toHaveCount(1);
   await expect(signal.getByTestId("hold-badge")).toHaveText("HOLD");
-  for (const b of await page.getByTestId("approve-button").all()) await expect(b).toBeDisabled();
+  await expect(signal.getByTestId("approve-button")).toBeDisabled();
+  await expect(signal.getByTestId("reject-button")).toBeDisabled();
+  await expect(signal).toContainText("not approvable");
+  // Decided items can never be decided again.
+  for (const b of await page.locator("[data-testid=approval-row]:not([data-decision=PENDING]) [data-testid=approve-button]").all()) {
+    await expect(b).toBeDisabled();
+  }
+});
+
+test("sandbox approval needs explicit confirmation; cancel changes nothing", async ({ page }) => {
+  await page.goto("/approvals");
+  const pending = page.locator("[data-testid=approval-row][data-decision=PENDING]:not([data-kind=signal])");
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  test.skip((await pending.count()) === 0, "no pending non-signal approval left in the sandbox");
+  const before = await page.locator("[data-testid=approval-row][data-decision=PENDING]").count();
+  await pending.first().getByTestId("approve-button").click();
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("sandbox decision");
+  await dialog.getByTestId("confirm-cancel").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("[data-testid=approval-row][data-decision=PENDING]")).toHaveCount(before);
+  await expect(page.getByTestId("decision-result")).toHaveCount(0);
+});
+
+test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  for (const name of ["Overview", "Content Studio", "Platforms & Channels", "Workflows", "Approvals", "Spend & Usage", "System Health"]) {
+    await expect(nav.getByRole("link", { name })).toBeVisible();
+  }
+  for (const name of ["Brand Memory", "Analytics", "Settings"]) {
+    await expect(nav.getByRole("link", { name })).toHaveCount(0);
+    await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
+  }
+  await expect(page.getByTestId("health-indicator")).toContainText("All systems operational", { timeout: 15_000 });
+  await expect(page.getByTestId("operator-profile")).toContainText("sandbox-operator");
+  for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Synthetic data", "Sandbox prototype"]) {
+    await expect(page.getByTestId("safety-banner")).toContainText(t);
+  }
+});
+
+test("dashboard sections render from live data", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("kpi-grid")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("pipeline")).toContainText("Publishing");
+  await expect(page.getByTestId("platform-card-whatsapp")).toContainText("Configured");
+  await expect(page.getByTestId("platform-card-youtube")).toBeVisible();
+  await expect(page.getByTestId("approval-preview")).toBeVisible();
+  await expect(page.getByTestId("recent-activity")).toBeVisible();
+});
+
+test("workflows and system health pages load from the backend", async ({ page }) => {
+  await page.goto("/workflows");
+  await expect(page.getByRole("heading", { name: "Agent roster" })).toBeVisible({ timeout: 15_000 });
+  await page.goto("/health");
+  await expect(page.getByTestId("health-services")).toContainText("database ok", { timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Audit chain" })).toBeVisible();
+});
+
+test("content studio runs the sandbox workflow and queues an approval", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  const channel = page.getByLabel("Authorized channel");
+  const options = await channel.locator("option").allTextContents();
+  expect(options.length).toBe(10);
+  for (const o of options) expect(o).toMatch(/^(WhatsApp|YouTube) channel \d$/);
+  await page.getByLabel("Content topic").fill("Integration test topic (synthetic)");
+  await page.getByLabel("Content brief").fill("Short synthetic brief for the sandbox workflow.");
+  await page.getByTestId("generate-button").click();
+  const result = page.getByTestId("studio-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("studio-draft")).not.toBeEmpty();
+  await expect(page.getByTestId("studio-steps")).toContainText("Generate draft");
+  await expect(result).toContainText("Submitted to the approval queue");
 });
 
 test("connected spend page shows cap 0 and synthetic provider rows", async ({ page }) => {

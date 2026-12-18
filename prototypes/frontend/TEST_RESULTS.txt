@@ -93,3 +93,12 @@ command: npm run lint -> exit 0
 command: npm run build -> exit 0
 command: npm run test:e2e -> 40 passed (3.7s) [offline-demo mode]
 command: BN_RUN_INTEGRATION=1 npm run test:integration -> 6 passed (1.7s) [connected sandbox against local 127.0.0.1:8000]
+
+=== premium UI redesign run (AI-executed; prototype, not gate evidence)
+run_at_utc: 2026-12-18T11:14:09Z
+tsc --noEmit: exit 0
+eslint .: exit 0
+next build (.next and .next-redesign): exit 0 — routes / /studio /platforms /workflows /approvals /spend /health
+playwright (offline-demo, e2e/): 40 passed
+playwright integration (connected sandbox, e2e-integration/): 10 passed, 1 skipped (token test needs BN_SANDBOX_API_TOKEN in the test process; a separate check confirmed the token is absent from 7 page HTML responses and all static bundles)
+browser console: no errors on any page (only the expected 404 on an unknown route)

@@ -1,0 +1,48 @@
+"use client";
+
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import type { ContextResponse, HealthResponse } from "../../contracts/generated";
+import type { ApiMode } from "../../lib/mode";
+import { sandboxApi } from "../../lib/sandbox-client";
+import { useSandbox, type SandboxState } from "../../lib/use-sandbox";
+
+/**
+ * Shell-level status (topbar + sidebar): backend health and operator context.
+ * Connected Sandbox Mode only; Offline Demo Mode makes no backend calls at all.
+ */
+interface ShellStatusValue {
+  mode: ApiMode;
+  health: SandboxState<HealthResponse>;
+  context: SandboxState<ContextResponse>;
+}
+
+const Ctx = createContext<ShellStatusValue | null>(null);
+const POLL_MS = 30_000;
+
+export function ShellStatusProvider({ mode, children }: { mode: ApiMode; children: ReactNode }) {
+  const health = useSandbox<HealthResponse>(mode, sandboxApi.systemHealth);
+  const context = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  const { refresh } = health;
+  useEffect(() => {
+    if (mode !== "connected-sandbox") return;
+    const t = window.setInterval(refresh, POLL_MS);
+    return () => window.clearInterval(t);
+  }, [mode, refresh]);
+  return <Ctx.Provider value={{ mode, health: health.state, context: context.state }}>{children}</Ctx.Provider>;
+}
+
+export function useShellStatus(): ShellStatusValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useShellStatus must be used inside ShellStatusProvider");
+  return v;
+}
+
+export type Tone = "ok" | "warn" | "bad" | "idle";
+
+/** Overall connection/health summary derived only from the real health response. */
+export function summarizeHealth(mode: ApiMode, h: SandboxState<HealthResponse>): { tone: Tone; label: string } {
+  if (mode === "offline-demo") return { tone: "idle", label: "Backend not connected" };
+  if (h.status === "error") return { tone: "bad", label: "Backend unreachable" };
+  if (h.status !== "ok" || !h.data) return { tone: "idle", label: "Checking health…" };
+  return h.data.status === "ok" ? { tone: "ok", label: "All systems operational" } : { tone: "warn", label: "Degraded" };
+}

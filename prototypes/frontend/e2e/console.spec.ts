@@ -24,7 +24,7 @@ for (const path of PAGES) {
       await expect(banner).toContainText("Production HOLD");
       await expect(banner).toContainText("Live publishing OFF");
       await expect(banner).toContainText("Paid usage OFF");
-      await expect(banner).toContainText("Spend cap 0");
+      await expect(banner).toContainText(/Spend cap ₹0/);
       expect(external).toEqual([]);
     });
 
