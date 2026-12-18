@@ -56,7 +56,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
   let body: string | undefined;
-  if (req.method === "POST") {
+  if (req.method === "POST" || req.method === "PUT") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }
@@ -81,4 +81,5 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 
 export const GET = proxy;
 export const POST = proxy;
+export const PUT = proxy;
 export const dynamic = "force-dynamic";

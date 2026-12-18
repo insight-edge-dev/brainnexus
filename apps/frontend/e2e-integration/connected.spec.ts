@@ -77,7 +77,7 @@ test("sandbox approval needs explicit confirmation; cancel changes nothing", asy
 test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  for (const name of ["Overview", "Content Studio", "Platforms & Channels", "Workflows", "Approvals", "Spend & Usage", "System Health"]) {
+  for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
   for (const name of ["Brand Memory", "Analytics", "Settings"]) {
@@ -177,6 +177,46 @@ test("connected spend page shows cap 0 and synthetic provider rows", async ({ pa
   await expect(page.getByTestId("real-calls")).toHaveText("ALL DENIED");
   await expect(page.getByTestId("provider-row")).toHaveCount(2);
   await expect(page.getByRole("table").getByTestId("synthetic-label")).toHaveCount(2);
+});
+
+test("content calendar loads real channels, config and entries (publishing blocked)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/calendar");
+  await expect(page.getByTestId("config-row")).toHaveCount(10, { timeout: 15_000 });
+  await expect(page.locator("[data-testid=config-row][data-platform=whatsapp]")).toHaveCount(7);
+  await expect(page.locator("[data-testid=config-row][data-platform=youtube]")).toHaveCount(3);
+  await expect(page.getByTestId("calendar-channel-row")).toHaveCount(10);
+  await expect(page.getByTestId("kpi-prepared")).toContainText("Prepared — not published");
+  await expect(page.locator("main")).toContainText("A prepared schedule is never sent");
+  await expect(page.getByTestId("live-publish-control")).toHaveCount(0);
+  await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  // No entry is ever labelled as published.
+  for (const b of await page.getByTestId("calendar-entry").all()) {
+    expect((await b.getAttribute("data-status")) ?? "").not.toMatch(/PUBLISHED/);
+  }
+  expect(external).toEqual([]);
+});
+
+test("content calendar proposes a W05 plan and shows the honest outcome", async ({ page }) => {
+  await page.goto("/calendar");
+  await expect(page.getByTestId("config-row")).toHaveCount(10, { timeout: 15_000 });
+  await page.getByTestId("plan-button").click();
+  const outcome = page.getByTestId("calendar-outcome");
+  await expect(outcome).toBeVisible({ timeout: 60_000 });
+  await expect(outcome).toContainText("W05");
+  // First run proposes entries pending one human approval; once every slot or topic is taken the
+  // planner HOLDs instead of inventing topics. Both are honest outcomes on a persistent sandbox.
+  const text = (await outcome.innerText()).toUpperCase();
+  expect(text.includes("AWAITING APPROVAL") || text.includes("HELD")).toBe(true);
+  if (text.includes("AWAITING APPROVAL")) {
+    await expect(outcome).toContainText("entries proposed");
+    const proposed = page.locator("[data-testid=calendar-entry][data-status=PROPOSED]");
+    await expect(proposed.first()).toBeVisible({ timeout: 15_000 });
+    await proposed.first().click();
+    await expect(page.getByTestId("calendar-detail")).toHaveAttribute("data-status", "PROPOSED");
+    await expect(page.getByTestId("calendar-detail")).toContainText("Waiting for the portfolio approval");
+    await expect(page.getByTestId("generate-button")).toHaveCount(0); // drafting needs the approval first
+  }
 });
 
 test("backend unavailable shows visible connection error with retry (no mock fallback)", async ({ page }) => {

@@ -42,7 +42,8 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] Next (sandbox): wire `analytics.watchdog.freeze.check` into the approval decision and publish gate (coordinate with the publishing owner, T22 pack); expose watchdog incidents read-only in the console health page
 - [ ] HUMAN: run a live outage drill of the dev watchdog (stop the backend > 30 s, then `./dev.sh watchdog ack|reset ID --actor "<your name>"`); the reset needs a named human, so the AI did not do it
 - [x] Second executable workflow: **W09 YouTube Shorts** (7 real handlers, 23 new tests; specs/manifests only, nothing rendered; 2026-12-19)
-- [ ] Next (sandbox): W05 opportunity scoring / ideation → content calendar (C011/C016/C017); W14 scheduling preparation (publish stays blocked); T03 handoff contract alignment of `AgentHandoff`
+- [x] **W05 opportunity scoring + content calendar + W14 scheduling preparation** (sandbox, 2026-12-19): 8 new executable pairs (A10 C011, A12 C016, A13 C017, A04 O04, A03 O03, A27 O27, A42 C037, A29 C040 prepare-only), migration 0004, `/sandbox/v1/calendar/*`, Content Calendar page; publish stays blocked; backend 382 passed, connected 15/15
+- [ ] Next (sandbox): **W10 static creative / carousel** for the authorized WhatsApp channels (spec/manifest only, no image generation); then compliance (W26 policy and rights change) and W20 memory retrieval / T03 `AgentHandoff` alignment
 - [ ] HUMAN (later): authorize removal of `D:/BN-worktrees/*` and of the legacy `bn_proto_test` DB/roles once the single root is accepted
 
 ## Analysis backlog

@@ -169,3 +169,10 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 - Engine changes: shared `skill_base.py`; planner fits per-step timeouts to the unchanged 300 s total (`PLAN_BUDGET` hold below 5 s); routing and `authorize_step` require the implementation to be declared for the workflow (bug found by tests); `finalize` generalized (candidate = A28, verdict = last executed step; W09 adds a `media` summary). Studio record gains `spec_workflow_id` and `media` (contracts regenerated).
 - Verified (AI-run): backend 344 passed · contracts ok×3 · frontend 40/40 · connected 13/13 · health 6/6 · watchdog 0 incidents · audit chain valid. Only the backend and frontend were restarted.
 - Next: W05 opportunity scoring / ideation and calendar; W14 scheduling preparation (publish blocked).
+
+## Checkpoint #20 (2026-12-19, session 12: W05 + content calendar + W14 scheduling preparation)
+- Integrated pipeline: W05 plan → human portfolio approval → W12/W09 draft per entry → human approval → W14 prepare. A prepared schedule is never sent (`publish_state` pinned to `NOT_PUBLISHED` by a DB CHECK; publish step BLOCKED_BY_POLICY; retry plan not armed).
+- Executable: 17 roles / 19 capabilities of 65 / 185 (A29 prepare-only). Migration `0004_calendar_scheduling` (4 tables, forced RLS, append-only events). API `/sandbox/v1/calendar/*`; console page `/calendar`.
+- Verified (AI-run): backend 382 passed · contracts ok×3 · frontend 40/40 · connected 15/15 · audit chain valid (282 rows) · publish_records 0. `bn_sandbox_dev` backed up, then migrated to 0004. Only the backend and frontend were restarted.
+- Left for a human: the W05 portfolio proposed on `bn_sandbox_dev` by the e2e run is PENDING in Approvals (the AI does not decide approvals on the persistent sandbox).
+- Next: W10 static creative / carousel (spec only), then compliance (W26) and W20 / T03 handoff alignment.

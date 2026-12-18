@@ -11,7 +11,18 @@ import type {
   ApprovalList,
   AuditResponse,
   BrandList,
+  CalendarActionResult,
+  CalendarCancel,
+  CalendarEntryDetail,
+  CalendarEntryList,
+  CalendarEntryOut,
+  CalendarExecutionSummary,
   CalendarList,
+  CalendarPlanCreate,
+  CalendarReschedule,
+  ChannelConfigItem,
+  ChannelConfigList,
+  ChannelConfigUpdate,
   ChannelList,
   ContentRequestCreate,
   ContentRequestCreated,
@@ -20,6 +31,8 @@ import type {
   ContextResponse,
   HealthResponse,
   ReceiptList,
+  ScheduleIntentList,
+  ScheduleIntentOut,
   SpendResponse,
   WorkflowExecutionList,
 } from "../contracts/generated";
@@ -84,11 +97,22 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
  * chosen by the caller (one key per user intent, so a double click cannot repeat it).
  */
 export async function sandboxPost<T>(path: string, body: unknown, idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<T> {
+  return sandboxSend<T>("POST", path, body, idempotencyKey, fetchImpl);
+}
+
+/** PUT through the BFF proxy (idempotent by definition: the body is the full new value). */
+export async function sandboxPut<T>(path: string, body: unknown, fetchImpl: typeof fetch = fetch): Promise<T> {
+  return sandboxSend<T>("PUT", path, body, null, fetchImpl);
+}
+
+async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
     res = await fetchImpl(`/api/sandbox/${path}`, {
-      method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json", "idempotency-key": idempotencyKey },
+      method,
+      headers,
       body: JSON.stringify(body),
       cache: "no-store",
     });
@@ -136,4 +160,25 @@ export const sandboxApi = {
     sandboxPost<ContentRequestCreated>("content-requests", body, idempotencyKey),
   decideApproval: (approvalId: string, body: ApprovalDecisionRequest, idempotencyKey: string) =>
     sandboxPost<ApprovalDecisionResponse>(`approvals/${idSegment(approvalId)}/decision`, body, idempotencyKey),
+  // Content calendar (W05 planning, drafting, W14 scheduling preparation; publishing stays blocked)
+  calendarEntries: (brandId: string, start: string, end: string) =>
+    sandboxGet<CalendarEntryList>(`calendar/entries?${new URLSearchParams({ brand_id: brandId, start, end })}`),
+  calendarEntry: (entryId: string) => sandboxGet<CalendarEntryDetail>(`calendar/entries/${idSegment(entryId)}`),
+  calendarSchedules: (brandId: string) =>
+    sandboxGet<ScheduleIntentList>(`calendar/schedules?${new URLSearchParams({ brand_id: brandId })}`),
+  calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),
+  updateCalendarConfig: (brandId: string, channelId: string, body: ChannelConfigUpdate) =>
+    sandboxPut<ChannelConfigItem>(`calendar/config/${idSegment(channelId)}?${new URLSearchParams({ brand_id: brandId })}`, body),
+  planCalendar: (body: CalendarPlanCreate, idempotencyKey: string) =>
+    sandboxPost<CalendarExecutionSummary>("calendar/plan", body, idempotencyKey),
+  generateEntry: (entryId: string, idempotencyKey: string) =>
+    sandboxPost<CalendarActionResult>(`calendar/entries/${idSegment(entryId)}/generate`, {}, idempotencyKey),
+  scheduleEntry: (entryId: string, idempotencyKey: string) =>
+    sandboxPost<CalendarActionResult>(`calendar/entries/${idSegment(entryId)}/schedule`, {}, idempotencyKey),
+  rescheduleEntry: (entryId: string, body: CalendarReschedule, idempotencyKey: string) =>
+    sandboxPost<CalendarEntryOut>(`calendar/entries/${idSegment(entryId)}/reschedule`, body, idempotencyKey),
+  cancelEntry: (entryId: string, body: CalendarCancel, idempotencyKey: string) =>
+    sandboxPost<CalendarEntryOut>(`calendar/entries/${idSegment(entryId)}/cancel`, body, idempotencyKey),
+  cancelSchedule: (intentId: string, body: CalendarCancel, idempotencyKey: string) =>
+    sandboxPost<ScheduleIntentOut>(`calendar/schedules/${idSegment(intentId)}/cancel`, body, idempotencyKey),
 };

@@ -38,6 +38,19 @@ def _hash(op: str, request: Request, body: Any) -> str:
                                      separators=(",", ":")).encode()).hexdigest()
 
 
+def summarize(view: dict[str, Any]) -> dict[str, Any]:
+    """Outcome of a Central Brain run for the calendar UI; never claims publication."""
+    res, fail = view.get("result") or {}, view.get("failure") or {}
+    return {"execution_id": view["execution_id"], "status": view["status"],
+            "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
+            "failure_code": fail.get("code") or fail.get("failure_class"), "failure_message": fail.get("message"),
+            "entry_ids": list(res.get("entry_ids", [])), "excluded_count": len(res.get("excluded", [])),
+            "unfilled_count": len(res.get("unfilled", [])), "notes": [str(n) for n in res.get("notes", [])][:20],
+            "intent_id": res.get("intent_id"),
+            "publish_state": "NOT_PUBLISHED" if res.get("kind") == "schedule" else None,
+            "published": False, "synthetic": True}
+
+
 def build_calendar_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/calendar")
 
@@ -116,7 +129,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                     start=parse_date(start) if start else None, end=parse_date(end) if end else None,
                     channel_id=channel_id, include_inactive=include_inactive)
         return {"items": [entry_out(e) for e in rows], "next_cursor": None,
-                "counts": dict(Counter(e["status"] for e in rows)), "synthetic": True}
+                "counts": dict(Counter(e["status"].lower() for e in rows)), "synthetic": True}
 
     @r.get("/entries/{entry_id}", response_model=m.CalendarEntryDetail)
     def entry(entry_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -157,7 +170,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
              correlation_id=corr(request))
         return next(x for x in brain.calendar.config(p.scope.tenant_id, b, [c]))
 
-    @r.post("/plan", status_code=202, response_model=m.BrainExecutionOut)
+    @r.post("/plan", status_code=202, response_model=m.CalendarExecutionSummary)
     def plan(body: m.CalendarPlanCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
@@ -172,7 +185,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         def run(key: str) -> dict[str, Any]:
             _, view = call(svc._brain_call, brain.plan_portfolio, p, b, body.property_id, params, key,
                                  corr(request))
-            return m.BrainExecutionOut.model_validate(view).model_dump(mode="json")
+            return summarize(view)
 
         return idem_post(p, request, "calendar_plan", body, 202, run)
 
@@ -209,7 +222,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         def run(key: str) -> dict[str, Any]:
             view = call(svc._brain_call, brain.generate_for_entry, p, entry_id, key, corr(request))
             e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
-            return {"entry": entry_out(e), "execution": m.BrainExecutionOut.model_validate(view).model_dump(mode="json"),
+            return {"entry": entry_out(e), "execution": summarize(view),
                     "synthetic": True}
 
         return idem_post(p, request, f"calendar_generate:{entry_id}", None, 202, run)
@@ -222,7 +235,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         def run(key: str) -> dict[str, Any]:
             _, view = call(svc._brain_call, brain.schedule_entry, p, entry_id, key, corr(request))
             e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
-            return {"entry": entry_out(e), "execution": m.BrainExecutionOut.model_validate(view).model_dump(mode="json"),
+            return {"entry": entry_out(e), "execution": summarize(view),
                     "synthetic": True}
 
         return idem_post(p, request, f"calendar_schedule:{entry_id}", None, 202, run)

@@ -1029,7 +1029,7 @@
           "execution": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/BrainExecutionOut"
+                "$ref": "#/components/schemas/CalendarExecutionSummary"
               },
               {
                 "type": "null"
@@ -1555,6 +1555,131 @@
           "created_at"
         ],
         "title": "CalendarEventOut",
+        "type": "object"
+      },
+      "CalendarExecutionSummary": {
+        "additionalProperties": false,
+        "description": "Compact Central Brain outcome for calendar actions (full view: GET /sandbox/v1/brain/executions/{id}).",
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "entry_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Ids",
+            "type": "array"
+          },
+          "excluded_count": {
+            "default": 0,
+            "title": "Excluded Count",
+            "type": "integer"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "intent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent Id"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "publish_state": {
+            "anyOf": [
+              {
+                "const": "NOT_PUBLISHED",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publish State"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "unfilled_count": {
+            "default": 0,
+            "title": "Unfilled Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id"
+        ],
+        "title": "CalendarExecutionSummary",
         "type": "object"
       },
       "CalendarList": {
@@ -4737,7 +4862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BrainExecutionOut"
+                  "$ref": "#/components/schemas/CalendarExecutionSummary"
                 }
               }
             },

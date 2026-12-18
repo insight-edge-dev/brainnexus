@@ -469,7 +469,7 @@ class CalendarEntryOut(ResponseModel):
 
 class CalendarEntryList(Page):
     items: list[CalendarEntryOut]
-    counts: dict[str, int]
+    counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
     synthetic: Literal[True] = True
 
 
@@ -519,7 +519,25 @@ class CalendarEntryDetail(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class CalendarExecutionSummary(ResponseModel):
+    """Compact Central Brain outcome for calendar actions (full view: GET /sandbox/v1/brain/executions/{id})."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    entry_ids: list[str] = Field(default_factory=list)
+    excluded_count: int = 0
+    unfilled_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+    intent_id: str | None = None
+    publish_state: Literal["NOT_PUBLISHED"] | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
 class CalendarActionResult(ResponseModel):
     entry: CalendarEntryOut
-    execution: BrainExecutionOut | None = None
+    execution: CalendarExecutionSummary | None = None
     synthetic: Literal[True] = True

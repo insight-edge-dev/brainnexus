@@ -174,7 +174,7 @@ export interface BrandList {
 
 export interface CalendarActionResult {
   "entry": CalendarEntryOut;
-  "execution"?: BrainExecutionOut | null;
+  "execution"?: CalendarExecutionSummary | null;
   "synthetic"?: true;
 }
 
@@ -254,6 +254,23 @@ export interface CalendarEventOut {
   "kind": string;
   "payload": Record<string, unknown>;
   "to_status": string | null;
+}
+
+export interface CalendarExecutionSummary {
+  "approval_id": string | null;
+  "entry_ids"?: string[];
+  "excluded_count"?: number;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "intent_id"?: string | null;
+  "notes"?: string[];
+  "publish_state"?: "NOT_PUBLISHED" | null;
+  "published"?: false;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "unfilled_count"?: number;
 }
 
 export interface CalendarList {

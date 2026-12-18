@@ -9,6 +9,7 @@ audit chain. Uses brand-a2 channels 2-3 (test_cb_api uses channel 1 of brand-a2)
 
 from __future__ import annotations
 
+import re
 import secrets
 import uuid
 from datetime import date, timedelta
@@ -71,6 +72,12 @@ def _approve(client, approval_id: str, decision: str = "approve") -> None:
     assert r.status_code == 200, r.text
 
 
+def _full(client, execution_id: str) -> dict:
+    r = client.get(f"/sandbox/v1/brain/executions/{execution_id}", headers=H)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def _entry(client, entry_id: str) -> dict:
     r = client.get(f"{BASE}/entries/{entry_id}", headers=H)
     assert r.status_code == 200, r.text
@@ -98,8 +105,10 @@ def planned(client):
     conflict = client.post(f"{BASE}/plan", headers=h, json={**body, "horizon_days": 2})
     assert conflict.status_code == 409 and conflict.json()["error_code"] == "IDEMPOTENCY_CONFLICT"
 
-    res = v["result"]
-    assert res["kind"] == "portfolio" and res["entry_ids"] and res["synthetic"] is True
+    assert v["published"] is False and v["entry_ids"] and v["synthetic"] is True
+    full = _full(client, v["execution_id"])
+    res = full["result"]
+    assert res["kind"] == "portfolio" and res["entry_ids"] == v["entry_ids"]
     entries = client.get(f"{BASE}/entries", headers=H, params={"brand_id": B2}).json()["items"]
     mine = [e for e in entries if e["entry_id"] in set(res["entry_ids"])]
     assert len(mine) == len(res["entry_ids"])
@@ -107,7 +116,7 @@ def planned(client):
     assert {e["channel_id"] for e in mine} <= {WA, YT}
     assert all(e["plan_approval_id"] == v["approval_id"] for e in mine)
     _approve(client, v["approval_id"])
-    return v, [_entry(client, e["entry_id"])["entry"] for e in mine]
+    return full, [_entry(client, e["entry_id"])["entry"] for e in mine]
 
 
 # ---- W05 ------------------------------------------------------------------------------------------
@@ -139,7 +148,7 @@ def test_portfolio_reject_discards(client):
     v = client.post(f"{BASE}/plan", headers={**H, **_idem()}, json=body).json()
     assert v["status"] == "AWAITING_APPROVAL", v.get("failure")
     _approve(client, v["approval_id"], "reject")
-    for eid in v["result"]["entry_ids"]:
+    for eid in v["entry_ids"]:
         assert _entry(client, eid)["entry"]["status"] == "DISCARDED"
 
 
@@ -149,7 +158,7 @@ def _draft_and_approve(client, entry_id: str) -> dict:
     assert r.status_code == 202, r.text
     out = r.json()
     ex = out["execution"]
-    assert ex["status"] == "AWAITING_APPROVAL", ex.get("failure")
+    assert ex["status"] == "AWAITING_APPROVAL", ex
     assert out["entry"]["status"] == "AWAITING_APPROVAL" and out["entry"]["approval_id"] == ex["approval_id"]
     # scheduling before content approval is refused
     r = client.post(f"{BASE}/entries/{entry_id}/schedule", headers={**H, **_idem()})
@@ -164,7 +173,7 @@ def test_drafting_requires_planned(client, planned):
     body = {"brand_id": B2, "property_id": P_B2, "start_date": (START + timedelta(days=40)).isoformat(),
             "horizon_days": 1, "channel_ids": [WA3]}
     v = client.post(f"{BASE}/plan", headers={**H, **_idem()}, json=body).json()
-    eid = v["result"]["entry_ids"][0]
+    eid = v["entry_ids"][0]
     r = client.post(f"{BASE}/entries/{eid}/generate", headers={**H, **_idem()})
     assert r.status_code == 409 and r.json()["error_code"] == "ILLEGAL_TRANSITION"  # still PROPOSED
 
@@ -177,7 +186,8 @@ def test_youtube_entry_drafts_w09_grounded_in_entry(client, planned):
     r = client.post(f"{BASE}/entries/{yt[0]['entry_id']}/generate", headers={**H, **_idem()})
     assert r.status_code == 202, r.text
     ex = r.json()["execution"]
-    assert ex["spec_workflow_id"] == "W09" and ex["status"] == "AWAITING_APPROVAL", ex.get("failure")
+    assert ex["spec_workflow_id"] == "W09" and ex["status"] == "AWAITING_APPROVAL", ex
+    ex = _full(client, ex["execution_id"])
     assert ex["objective"]["calendar_entry_id"] == yt[0]["entry_id"]
     assert ex["result"]["media"]["rendered"] is False
 
@@ -195,7 +205,9 @@ def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, 
     assert r.status_code == 202, r.text
     out = r.json()
     sx = out["execution"]
-    assert sx["spec_workflow_id"] == "W14" and sx["status"] == "PREPARED", sx.get("failure")
+    assert sx["spec_workflow_id"] == "W14" and sx["status"] == "PREPARED", sx
+    assert sx["published"] is False and sx["publish_state"] == "NOT_PUBLISHED" and sx["intent_id"]
+    sx = _full(client, sx["execution_id"])
     res = sx["result"]
     assert res["published"] is False and res["submitted"] is False and res["publish_state"] == "NOT_PUBLISHED"
     assert res["retry_plan"]["armed"] is False
@@ -254,7 +266,7 @@ def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, 
 
     # re-prepare, then cancel the schedule: entry returns to APPROVED
     r = client.post(f"{BASE}/entries/{first['entry_id']}/schedule", headers={**H, **_idem()})
-    assert r.json()["execution"]["status"] == "PREPARED", r.json()["execution"].get("failure")
+    assert r.json()["execution"]["status"] == "PREPARED", r.json()["execution"]
     new = [s for s in _entry(client, first["entry_id"])["schedules"] if s["state"] == "PREPARED"]
     assert len(new) == 1
     r = client.post(f"{BASE}/schedules/{new[0]['intent_id']}/cancel", headers={**H, **_idem()},
@@ -363,3 +375,37 @@ def test_audit_chain_valid_with_calendar_events(planned, admin_engine, settings)
     assert audit.verify_chain_keys(rows, {settings.audit_key_id: settings.audit_hmac_key})[0]
     types = {r["event"]["envelope"]["event_type"] for r in rows}
     assert any(t.startswith("calendar.") for t in types)
+
+
+SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+UTC_MS_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+
+
+def _wire_errors(value, path="$") -> list[str]:
+    """Same rules as the frontend's validateWire: snake_case keys, *_at values in UTC ms Z."""
+    out: list[str] = []
+    if isinstance(value, list):
+        for i, v in enumerate(value):
+            out += _wire_errors(v, f"{path}[{i}]")
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if not SNAKE.match(k):
+                out.append(f"{path}.{k}")
+            if re.search(r"(_at|_until)$", k) and v is not None and not UTC_MS_Z.match(str(v)):
+                out.append(f"{path}.{k}={v}")
+            out += _wire_errors(v, f"{path}.{k}")
+    return out
+
+
+def test_calendar_responses_follow_the_wire_contract(client, planned):
+    _, entries = planned
+    bodies = [client.get(f"{BASE}/entries", headers=H, params={"brand_id": B2}).json(),
+              client.get(f"{BASE}/entries/{entries[0]['entry_id']}", headers=H).json(),
+              client.get(f"{BASE}/schedules", headers=H, params={"brand_id": B2}).json(),
+              client.get(f"{BASE}/config", headers=H, params={"brand_id": B2}).json(),
+              client.post(f"{BASE}/plan", headers={**H, **_idem()},
+                          json={"brand_id": B2, "start_date": (START + timedelta(days=90)).isoformat(),
+                                "horizon_days": 1, "channel_ids": [WA3]}).json()]
+    assert bodies[0]["counts"] and all(k.islower() for k in bodies[0]["counts"])
+    for b in bodies:
+        assert _wire_errors(b) == []

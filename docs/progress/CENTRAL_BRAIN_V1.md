@@ -47,11 +47,13 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 9 roles / 11 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 |
-| Tested | 9 / 11 | unit + integration tests per pair |
-| Executable | 9 / 11 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
+| Implemented | 17 roles / 19 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) |
+| Tested | 17 / 19 | unit + integration tests per pair |
+| Executable | 17 / 19 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
-The other 56 roles are `REGISTERED` and cannot run: the engine denies them (`registry.not_implemented`).
+A29 (publisher) is executable **only** for W14 step 3 (`C040`, tool `idempotency store`). The W14 publish
+step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 48 roles are
+`REGISTERED` and cannot run: the engine denies them (`registry.not_implemented`).
 No empty stubs were created to inflate the count.
 
 ## W09 YouTube Shorts (2026-12-19)
@@ -79,12 +81,53 @@ configuration, not platform facts. Check them against the platform's published r
 render. Studio: choose a YouTube channel plus the Central Brain engine. The result shows the
 short-video package and the SRT.
 
-## Interfaces
+## W05 portfolio + content calendar + W14 scheduling preparation (2026-12-19)
+
+Integrated pipeline: brand context → **W05** opportunity scoring and ideation → one human approval of the
+portfolio → calendar entries `PLANNED` → **W12** (WhatsApp) or **W09** (YouTube) draft grounded in the
+entry's knowledge → human approval → **W14** scheduling preparation → `PREPARED` (never published).
+
+| W05 step | Pair | What it does |
+|---|---|---|
+| 1 | A10 C011 | candidates from approved brand knowledge + caller research inputs (untrusted, sanitized; instruction-like inputs quarantined; research older than 30 days or dated in the future excluded). Excludes signal/promise wording, topics already active on the calendar, topics without knowledge support and near-duplicates of past content (Jaccard ≥ 0.8). Score = audience 0.25 + support 0.25 + novelty 0.25 + evidence 0.10 − risk 0.15. `market_research` and `audience` are reported MISSING, never invented |
+| 2 | A12 C016 | fills the channel slots from the posting configuration: per-channel topic diversity, ≤ 2 channels per topic per platform, category share ≤ 0.5 (relaxed with a note), YouTube needs ≥ 2 knowledge items; unfilled slots are reported |
+| 3 | A13 C017 | angle per platform + brand-guideline alignment (ALIGNED / UNVERIFIED / CONFLICT); cross-brand sharing is `false` |
+| 4 | A04 O04 | ranked, prioritized recommendation (P1–P3), L4 approval when financial, hashed decision record; recommendation only |
+| 5 | A03 O03 | deterministic entry IDs (uuid5 of decision hash + slot), workflow per platform, skips slot/topic conflicts |
+
+| W14 step | Pair | What it does |
+|---|---|---|
+| 1 | A27 O27 | eligibility: entry APPROVED, slot in the future, no other prepared post within the channel's minimum gap, no duplicate topic, platform authorized; trend-origin topics are manual-only |
+| 2 | A42 C037 | preflight: approval present, GO, hash matches the approved content, fresh (≤ 14 days, not expired), authenticated approver ≠ author, level sufficient (L4 for financial), channel in scope. Best verdict is `PREPARE_ONLY` (live is OFF). Reports `approval_attestation`: the sandbox dev token is not a human attestation, so it says `SANDBOX_SYNTHETIC_UNATTESTED`, never valid for a real publication (T50) |
+| 3 | A29 C040 | prepared intent: idempotency key from the hashes, `publish_state = NOT_PUBLISHED` (pinned by a DB CHECK), retry plan **not armed** ("never auto-resend") |
+| 4–6 | A29 publish / verification | `BLOCKED_BY_POLICY` / `NOT_REACHED` |
+
+Calendar (`publishing/calendar.py`, migration `0004_calendar_scheduling`): per-channel posting configuration
+(timezone, posts per week, slots, minimum gap; documented sandbox defaults until saved), entries with
+statuses PROPOSED → PLANNED → DRAFTING → AWAITING_APPROVAL → APPROVED/REJECTED → SCHEDULE_PREPARED (plus
+CANCELLED/DISCARDED), duplicate prevention by partial unique indexes (slot and topic per channel),
+optimistic versioning for reschedule, rescheduling supersedes a prepared intent, cancellation, DST-safe
+local→UTC conversion (non-existent local times refused; ambiguous ones use the first occurrence and are noted),
+append-only `calendar_events` plus an HMAC audit row per change. RLS is forced on all four new tables.
+Only the 7 WhatsApp + 3 YouTube planning-scope channels are accepted; all others are refused (403).
+
+Bug fixes found by the new tests: `finalize` let a blocked step's empty output overwrite the executed step
+of the same role (A29 appears twice in W14); the drafting objective put the category tag in the `Topic:` line,
+which clipped every W09 cover headline; calendar status counts used upper-case keys that broke the
+frontend's snake_case wire validator.
+
 
 - API (sandbox, Bearer + `Idempotency-Key`):
   - `GET /sandbox/v1/brain/registry`
   - `POST /sandbox/v1/brain/executions` (202 new · 200 replay · 409 key reuse with a different body · 403 scope)
   - `GET /sandbox/v1/brain/executions[/{id}]` (tenant/brand isolated)
+- Calendar API (sandbox, Bearer; POSTs need `Idempotency-Key`; writes need `publisher` or `brand_editor`):
+  - `GET /sandbox/v1/calendar/entries?brand_id&start&end&channel_id` · `GET /calendar/entries/{id}` (events + schedules)
+  - `POST /calendar/plan` (W05) · `POST /calendar/entries` (manual entry) · `POST /calendar/entries/{id}/generate|schedule|reschedule|cancel`
+  - `GET /calendar/schedules` · `POST /calendar/schedules/{intent_id}/cancel` · `GET /calendar/config` · `PUT /calendar/config/{channel_id}`
+  - Actions return a compact execution summary; the full view stays at `GET /sandbox/v1/brain/executions/{id}`.
+- Console: **Content Calendar** page (`/calendar`): weekly grid per channel, plan (W05), draft, prepare,
+  reschedule, cancel, posting configuration. A prepared schedule is labelled "Prepared — not published".
 - Content Studio: the "Execution engine" selector. `sandbox_workflow` stays the default and
   `central_brain` is opt-in. Approvals of `brain:*` items are recorded as brand-memory feedback.
 - Seed: `./dev.sh sandbox init` idempotently adds the synthetic knowledge pack for `brand-synthetic-a`.
@@ -103,11 +146,26 @@ example objective reached `AWAITING_APPROVAL` with the 4 steps above and an L4 a
 · `./dev.sh test integration` **13/13**. This includes the live Studio W09 run on `bn_sandbox_dev`, which ended
 at a pending approval. `./dev.sh health` 6/6 · watchdog 0 open incidents · audit chain valid (134 rows).
 
+## Verified on 2026-12-19 (AI-run; laptop; W05 + calendar + W14)
+
+`./dev.sh test backend` **382 passed** (adds `test_cb_portfolio_skills`, `test_cb_schedule_skills`,
+`test_calendar_pipeline` on the throwaway DB) · contracts ok×3 · frontend tsc + eslint + build + offline
+Playwright **40/40** · `./dev.sh test integration` **15/15** (2 new calendar tests on `bn_sandbox_dev`) ·
+`bn_sandbox_dev` migrated to `0004_calendar_scheduling` after a backup (`.local/backups/20261218T193603Z`) ·
+audit chain valid (282 rows) · `publish_records` 0 · watchdog OK. Only the backend and frontend were restarted.
+No approval on the persistent sandbox was decided by the AI: the proposed portfolio waits for a human.
+
 ## Limitations (deliberate)
 
 - Routing and drafting are deterministic templates over approved brand knowledge. This is **not**
   LLM reasoning and should not be described as such. The provider gateway is mock-only (₹0 cap).
-- Supported: educational WhatsApp text (W12) and educational YouTube Shorts as a planned package (W09).
+- Supported: educational WhatsApp text (W12), educational YouTube Shorts as a planned package (W09),
+  portfolio planning (W05) and scheduling **preparation** (W14). Nothing is ever submitted or published.
+- W05 ideas come only from approved brand knowledge and caller-supplied inputs; with few knowledge items the
+  planner runs out of topics and HOLDs instead of inventing them. No trend, competitor or market data exists.
+- The sandbox has one dev token that both requests and approves; approvals are recorded as
+  `SANDBOX_SYNTHETIC` and W14 reports them as unattested. Separation of requester and approver is only
+  enforced against the agent author, not between two humans, until real identities exist.
   Long-form YouTube, other platforms and other intents are refused or held with a reason. W09 renders nothing.
 - Claim typing is conservative: every factual sentence needs brand-knowledge support or it is flagged.
   No external market research is fetched (MISSING by design).
