@@ -1,0 +1,196 @@
+{
+  "record": "single-root monorepo finalisation",
+  "date": "2026-12-18",
+  "synthetic": true,
+  "not_gate_evidence": "AI-run sandbox migration (ADR-0021); no task, gate or T00 status changes",
+  "git": {
+    "active_root": "D:/BRAIN NEXUS",
+    "branch": "integration/monorepo-sandbox",
+    "main_unchanged_at": "8e1251eaeb0c643efcc95cd6ecd0cb60d761444f",
+    "merge_of_main_into_integration": "b019b6a",
+    "pushed": false,
+    "worktrees": {
+      "D:/BN-worktrees/monorepo-sandbox": "detached HEAD d86d3fd (kept)",
+      "D:/BN-worktrees/proto-backend": "proto/backend-foundation 8e155c3 (kept)",
+      "D:/BN-worktrees/proto-frontend": "proto/frontend-foundation 1dc89d6 (kept)",
+      "D:/BN-worktrees/proto-watchdog": "proto/watchdog 7142e13 (kept)"
+    }
+  },
+  "backup": {
+    "dir": ".local/backups/20261218T113059Z (git-ignored)",
+    "sha256": {
+      "bn_proto_test.dump": "3202815cc1b13c4f45cb6124de7a13d504bc4cd93dae9702255988fa62f4d1de",
+      "bn_proto_test.schema.sql": "53122daa60302a85ff312b347a21cf1a78bcbde6f2993d078af8a9774dd7fc9a",
+      "cluster_full.sql.gz": "10ca5615ab6e0a4459f2d66cfe968f621d9683d80fa1434c702f53fe4d99ff44",
+      "roles_no_passwords.sql": "813b074f6bd821085a15b40c67e935ca1eefed74665e0a3272381cfa96689615"
+    },
+    "final_source_dump_sha256": "4f94c5b6b89d561d3f7e7731198bf37eb4ab6107243889a26f1b51eabfb76d35",
+    "restore_tests": {
+      "custom_dump": "identical per-table digests",
+      "cluster_dump": "identical per-table digests"
+    }
+  },
+  "pre_migration": {
+    "database": "bn_proto_test",
+    "alembic_revision": "0002_sandbox_approvals",
+    "tables": {
+      "alembic_version": {
+        "rows": 1,
+        "digest": "ba19a8f88043d55a68fd58dd08e72333"
+      },
+      "approvals": {
+        "rows": 12,
+        "digest": "2260cca12cce11361a5f936c29c3be52"
+      },
+      "audit_log": {
+        "rows": 40,
+        "digest": "1e2fcc6cf21cc5d88b2a69ec5f511835"
+      },
+      "brands": {
+        "rows": 3,
+        "digest": "92695e91ac4967048053d46821db875f"
+      },
+      "idempotency_keys": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "kill_switches": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "memory_items": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "properties": {
+        "rows": 4,
+        "digest": "4a0ba6922d793c349c0939fd6b2b3be1"
+      },
+      "publish_records": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "spend_accounts": {
+        "rows": 1,
+        "digest": "db658be9ba7a432fdc0a47067150109a"
+      },
+      "spend_ledger": {
+        "rows": 16,
+        "digest": "cc0156d71ac1c7d59a94f64495dfdba0"
+      },
+      "spend_limits": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "spend_reservations": {
+        "rows": 8,
+        "digest": "9bd085d6b8c66e860b8b74c56a7d58a6"
+      },
+      "tasks": {
+        "rows": 0,
+        "digest": "empty"
+      },
+      "tenants": {
+        "rows": 2,
+        "digest": "7a79e60c35cf348b9467f3578cb9379f"
+      }
+    },
+    "api_state": {
+      "content_requests": 8,
+      "assets": 8,
+      "workflows": 8,
+      "receipts": 0,
+      "approvals_visible_to_token": 11,
+      "audit_rows": 40
+    },
+    "api_export_sha256": "73f9334dc8c28011852ec99060b4059802ed033ecf830b63026fe88fc8c9ff3b"
+  },
+  "migration": {
+    "target": "bn_sandbox_dev",
+    "verification": "15 tables identical (rows + content digest); owners, effective ACLs, RLS, policies, triggers identical; identical to pre-migration digest",
+    "legacy_database": "bn_proto_test untouched; identical to pre-migration digest after all validation"
+  },
+  "audit": {
+    "retired_key_id": "dev-ephemeral",
+    "new_key_id": "sandbox-dev-20261218",
+    "rotation_record_index": 41,
+    "retired_head": "18905ca40cd1761bdf76394f62223a3e6be6b3e6e01615e18b435569ae9f8d67",
+    "attestation": {
+      "chain_valid": true,
+      "chain_reason": "ok",
+      "rows": 40,
+      "verified_at": "2026-12-18T11:43:53Z",
+      "export_sha256": "73f9334dc8c28011852ec99060b4059802ed033ecf830b63026fe88fc8c9ff3b"
+    },
+    "final": {
+      "tenant-synthetic-1": {
+        "head": "664d455e1b5a5e3b69bb0325f32cb971f173f39048a5007414ddddbec17b8434",
+        "reason": "ok; retired-key rows 1..40 (retired key dev-ephemeral, anchored at 41) verified by linkage and pinned digest",
+        "rows": 46,
+        "valid": true
+      }
+    }
+  },
+  "final_state": {
+    "revision": "0002_sandbox_approvals",
+    "tables": {
+      "alembic_version": 1,
+      "approvals": 13,
+      "audit_log": 46,
+      "brands": 3,
+      "idempotency_keys": 0,
+      "kill_switches": 0,
+      "memory_items": 0,
+      "properties": 4,
+      "publish_records": 0,
+      "spend_accounts": 1,
+      "spend_ledger": 18,
+      "spend_limits": 0,
+      "spend_reservations": 9,
+      "tasks": 0,
+      "tenants": 2
+    },
+    "state_file": {
+      "assets": 9,
+      "idempotency": 2,
+      "receipts": 1,
+      "requests": 9,
+      "workflows": 9
+    }
+  },
+  "runtime": {
+    "backend": {
+      "url": "http://127.0.0.1:8000",
+      "source": "D:/BRAIN NEXUS/apps/backend",
+      "interpreter_parent": "D:/BRAIN NEXUS/apps/backend/.venv/Scripts/python.exe",
+      "db_session": "bn_sandbox_app@bn_sandbox_dev"
+    },
+    "frontend": {
+      "url": "http://127.0.0.1:3100",
+      "source": "D:/BRAIN NEXUS/apps/frontend",
+      "build": ".next"
+    },
+    "temporal_ui": "http://127.0.0.1:8233",
+    "compose": {
+      "project": "brain-nexus-dev",
+      "working_dir": "D:/BRAIN NEXUS/infra/compose",
+      "recreated": false
+    }
+  },
+  "validation": {
+    "backend_pytest": "209 passed",
+    "contracts": "ok x3",
+    "frontend_tsc_eslint_build": "exit 0",
+    "offline_playwright": "40/40",
+    "connected_integration": "11/11, 0 skipped",
+    "credential_isolation": "12/12",
+    "guard_check_live_cluster": "3/3 refused, digests unchanged",
+    "infra_verify_dev_stack": "11/11 PASS",
+    "preservation_compare": "0 differences (after cutover, after restart cycle 2)"
+  },
+  "defects_found": [
+    "state file could not serialise receipt datetimes (fixed; test added; one synthetic test approval re-issued)",
+    "generated contracts failed --check on a CRLF checkout (fixed via .gitattributes eol=lf)",
+    "default CONNECT for PUBLIC on postgres/template1/brain_nexus_dev (revoked)"
+  ]
+}

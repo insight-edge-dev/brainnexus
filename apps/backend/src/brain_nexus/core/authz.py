@@ -1,0 +1,102 @@
+"""Deterministic authN/authZ STUB (PROTOTYPE, dev/test only — NOT production authentication).
+
+* Bearer tokens come from ``BN_PROTO_DEV_TOKENS`` (JSON: token -> principal). Only SHA-256
+  digests are kept in memory; comparison is constant-time.
+* Scope is derived from the authenticated principal, never from the payload. A payload
+  scope is a claim that must match exactly, otherwise DENY.
+* Deny by default: anything missing, malformed, unknown or ambiguous is denied.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+from dataclasses import dataclass
+
+from brain_nexus.config.settings import ALLOWED_ENVS
+from brain_nexus.core.contracts import ErrorCode, Scope
+
+
+class AuthError(Exception):
+    def __init__(self, code: ErrorCode, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Principal:
+    actor_id: str
+    roles: frozenset[str]
+    scope: Scope
+    human: bool = False
+
+
+def _digest(token: str) -> bytes:
+    return hashlib.sha256(token.encode("utf-8")).digest()
+
+
+class DevTokenAuthenticator:
+    """Static dev bearer tokens. Refuses to exist outside BN_ENV in {dev,test}."""
+
+    def __init__(self, table: dict[str, dict]):
+        env = os.environ.get("BN_ENV", "dev")
+        if env not in ALLOWED_ENVS:
+            raise RuntimeError("dev token authenticator is forbidden outside dev/test")
+        self._entries: list[tuple[bytes, Principal]] = []
+        for token, spec in table.items():
+            if len(token) < 24:
+                raise ValueError("dev tokens must be >= 24 chars")
+            principal = Principal(
+                actor_id=spec["actor_id"],
+                roles=frozenset(spec.get("roles", [])),
+                scope=Scope(
+                    tenant_id=spec["tenant_id"],
+                    brand_id=spec.get("brand_id"),
+                    property_id=spec.get("property_id"),
+                ),
+                human=bool(spec.get("human", False)),
+            )
+            self._entries.append((_digest(token), principal))
+
+    @classmethod
+    def from_env(cls) -> "DevTokenAuthenticator":
+        raw = os.environ.get("BN_PROTO_DEV_TOKENS", "{}")
+        return cls(json.loads(raw))
+
+    def authenticate(self, authorization: str | None) -> Principal:
+        if not authorization:
+            raise AuthError(ErrorCode.UNAUTHENTICATED, "missing bearer token")
+        parts = authorization.split(" ")
+        if len(parts) != 2 or parts[0] != "Bearer" or not parts[1]:
+            raise AuthError(ErrorCode.UNAUTHENTICATED, "malformed authorization header")
+        d = _digest(parts[1])
+        match: Principal | None = None
+        for known, principal in self._entries:  # constant-time per entry, scan all
+            if hmac.compare_digest(known, d):
+                match = principal
+        if match is None:
+            raise AuthError(ErrorCode.UNAUTHENTICATED, "unknown token")
+        return match
+
+
+def authorize_scope(principal: Principal, claim: Scope) -> Scope:
+    """Exact-scope check. Returns the principal-derived scope (the authority)."""
+    s = principal.scope
+    if (claim.tenant_id, claim.brand_id, claim.property_id) != (s.tenant_id, s.brand_id, s.property_id):
+        raise AuthError(ErrorCode.SCOPE_MISMATCH, "claimed scope does not match authenticated scope")
+    return s
+
+
+def authorize_brand(principal: Principal, tenant_id: str, brand_id: str) -> None:
+    """Brand-level access (memory reads): exact tenant and brand required."""
+    s = principal.scope
+    if s.tenant_id != tenant_id or s.brand_id is None or s.brand_id != brand_id:
+        raise AuthError(ErrorCode.FORBIDDEN, "cross-brand access denied")
+
+
+def require_role(principal: Principal, role: str) -> None:
+    if role not in principal.roles:
+        raise AuthError(ErrorCode.FORBIDDEN, f"role {role!r} required")

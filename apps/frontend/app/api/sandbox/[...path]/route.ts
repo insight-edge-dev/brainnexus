@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from "next/server";
+
+/**
+ * Same-origin BFF proxy for Connected Sandbox Mode.
+ * The backend bearer token is read from a server-only env var (never NEXT_PUBLIC_*)
+ * and is never sent to the browser. Only loopback backends are allowed.
+ */
+const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+const SEGMENT = /^[A-Za-z0-9_.-]+$/;
+
+function backendBase(): string | null {
+  const base = (process.env.BN_SANDBOX_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
+  return LOOPBACK.test(base) ? base : null;
+}
+
+function unavailable(message: string, status: number, code: string): NextResponse {
+  return NextResponse.json(
+    {
+      error_code: code,
+      message,
+      correlation_id: crypto.randomUUID(),
+      retryable: true,
+      details: null,
+    },
+    { status },
+  );
+}
+
+async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  if (!path || path.length === 0 || !path.every((s) => SEGMENT.test(s))) {
+    return unavailable("Invalid sandbox API path.", 400, "VALIDATION_FAILED");
+  }
+  const base = backendBase();
+  if (!base) {
+    return unavailable("BN_SANDBOX_API_BASE must be a loopback http URL.", 503, "CONFIG_ERROR");
+  }
+  const token = process.env.BN_SANDBOX_API_TOKEN;
+  if (!token) {
+    return unavailable(
+      "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
+      503,
+      "SANDBOX_TOKEN_NOT_CONFIGURED",
+    );
+  }
+  const target = new URL(`${base}/sandbox/v1/${path.join("/")}`);
+  const incoming = new URL(req.url);
+  target.search = incoming.search;
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    accept: "application/json",
+  };
+  const cid = req.headers.get("x-correlation-id");
+  if (cid) headers["X-Correlation-ID"] = cid;
+  const idem = req.headers.get("idempotency-key");
+  if (idem) headers["Idempotency-Key"] = idem;
+  let body: string | undefined;
+  if (req.method === "POST") {
+    headers["content-type"] = "application/json";
+    body = await req.text();
+  }
+
+  try {
+    const res = await fetch(target, { method: req.method, headers, body, cache: "no-store" });
+    const data = await res.arrayBuffer();
+    const outHeaders: Record<string, string> = {
+      "content-type": res.headers.get("content-type") ?? "application/json",
+    };
+    const resCid = res.headers.get("x-correlation-id");
+    if (resCid) outHeaders["X-Correlation-ID"] = resCid;
+    return new NextResponse(data, { status: res.status, headers: outHeaders });
+  } catch {
+    return unavailable(
+      `Cannot reach the local sandbox backend at ${base}. Start the backend and retry.`,
+      503,
+      "BACKEND_UNAVAILABLE",
+    );
+  }
+}
+
+export const GET = proxy;
+export const POST = proxy;
+export const dynamic = "force-dynamic";

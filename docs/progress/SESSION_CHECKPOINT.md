@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 8, AI agent) · checkpoint #11 (sandbox monorepo consolidation)
+- **Updated:** 2026-12-18 (session 9, AI agent) · checkpoint #13 (independent re-verification of the single root)
 - **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** session 8 → sandbox monorepo `integration/monorepo-sandbox` @ `d86d3fd` verified; frontend :3100 served from it (next: approvals for backend move / single-root checkout / worktree removal; then T22 watchdog)
+- **Current task:** none in progress. Single-root migration complete (checkpoint #12) and independently re-verified (checkpoint #13). Next developer-directed task: Central Brain V1 (sandbox).
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -103,10 +103,36 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Runtime: frontend :3100 = `monorepo-sandbox/apps/frontend` (same in-memory session token). Backend :8000 = original process from `proto-backend` (not restarted; moving it needs `./dev.sh sandbox --yes`, which reseeds the synthetic DB).
 - Record, risks and rollback: `docs/progress/MONOREPO_MIGRATION.md` on the integration branch. Original worktrees kept; deleting them needs explicit authorization.
 
+## Checkpoint #12 (2026-12-18, session 9: single-root monorepo finalised)
+- Developer decisions: migrate the backend preserving data; `D:/BRAIN NEXUS` = active integration checkout; keep old worktrees.
+- `D:/BRAIN NEXUS` → `integration/monorepo-sandbox` (worktree `monorepo-sandbox` detached at `d86d3fd` to free the branch). `main` merged INTO integration (`b019b6a`); `main` itself unchanged at `8e1251e`. Nothing pushed.
+- DB separation: persistent `bn_sandbox_dev` (`bn_sandbox_owner`/`bn_sandbox_app`, marker `bn:persistent`) vs disposable `bn_proto_test` (tests, throwaway container only). Destructive setup fails closed (flag + no persistent DB on the cluster); reset needs typed confirmation + backup. Default PUBLIC CONNECT revoked on shared DBs.
+- Data: backup `.local/backups/20261218T113059Z` (restores verified) → legacy data copied to `bn_sandbox_dev` (15 tables identical; ACL/RLS/policies identical). In-memory API state exported via the BFF and persisted to `.local/data/sandbox_state.json`. Audit key rotated (`dev-ephemeral` → `sandbox-dev-20261218`, rotation record 41 pins rows 1..40). Legacy `bn_proto_test` untouched.
+- Runtime: backend :8000 and frontend :3100 from `D:/BRAIN NEXUS/apps/*`; infra containers never recreated. Secrets in `.local/sandbox.env` (git-ignored, ACL-restricted).
+- Validation (AI-run, not gate evidence): pytest 209; contracts ok×3; tsc/eslint/build 0; offline Playwright 40/40; connected 11/11 with 0 skips; credential isolation 12/12; guard-check 3/3 refused; verify_dev_stack 11/11; preservation compare 0 differences after cutover and after a full restart cycle. Evidence: `docs/sandbox/evidence/2026-12-18_single_root_migration.json`.
+- Defect fixed during validation: state file could not serialise receipt datetimes (one synthetic test approval re-issued).
+
+## Checkpoint #13 (2026-12-18 17:35 IST, session 9: independent re-verification)
+- A second AI session re-ran everything on `D:/BRAIN NEXUS` (`integration/monorepo-sandbox`) without changing code: `./dev.sh status` all OK; `sandbox guard-check` refuses all 3 destructive paths; contracts ok ×3; backend pytest 209 passed (throwaway Postgres, container removed); offline Playwright 40/40; connected integration 11/11, **0 skipped** (the token test runs now); `tools/sandbox/check_credential_isolation.py` 12/12; working tree clean after the tests.
+- Runtime confirmed: backend :8000 = `D:/BRAIN NEXUS/apps/backend/.venv`; frontend :3100 serves `D:/BRAIN NEXUS/apps/frontend/.next` (served buildId matches; old worktree builds differ). No tracked code/script references the old worktrees (only history records).
+- Data: every record in the pre-migration API snapshot (10 approvals, 7 content requests, 7 workflows, 19 channels, 1 brand) is present in `bn_sandbox_dev` with identical content and decisions; audit chain valid.
+- New restore point: `./dev.sh sandbox backup` → `.local/backups/20261218T120212Z` (git-ignored).
+- VS Code opened with `brain-nexus.code-workspace` (single root `D:/BRAIN NEXUS`).
+- Kept for rollback (do not delete without authorization): `D:/BN-worktrees/proto-*`, `D:/BN-worktrees/monorepo-sandbox` (detached at `d86d3fd`), legacy DB `bn_proto_test`.
+
+## Checkpoint #14 (2026-12-18, session 10: GitHub sync and laptop handoff preparation)
+- Inventory: `D:/BRAIN NEXUS` on `integration/monorepo-sandbox`, HEAD was `1643024` (clean). `main` `8e1251e` is 8 commits ahead of `origin/main` (`1f1e485`). The `proto/backend-foundation`, `proto/frontend-foundation` and `proto/watchdog` branches are ancestors of the integration branch (no unique history; `proto/watchdog` has no watchdog code). Worktrees under `D:/BN-worktrees/*` are kept.
+- **Push BLOCKED:** `gh` is not logged in. An unauthenticated GitHub API read returned `insight-edge-dev/brainnexus` as **`visibility: public`** (organization-owned). Per the developer's instruction, nothing was pushed. What is already public: 3 commits of H0 docs (no reference archives, no dumps, no `.env`) and the commit author e-mail.
+- Secret audit (all 6 refs, 549 objects): the 9 real values in `.local/sandbox.env` and `infra/compose/.env` were searched in every blob. App DB password, audit HMAC key, bearer token, Postgres password and Garage secrets: **0 occurrences**. Only non-secret identifiers matched (DB user and DB name, audit key ID label). Pattern scan (GitHub/OpenAI/AWS/Google/Slack keys, private keys, DSNs with passwords): only the placeholders in `infra/compose/.env.example`. No e-mail addresses or phone numbers in file contents.
+- `.gitignore` hardened: `*.dump`, `*.pgdump`, `*.backup`, `*.sql.gz|bz2`, `backups/`, `*.log`, `logs/` (curated `docs/**/evidence/**/*.log` stay tracked). Frontend `.env.example` comment fixed (no more reference to the removed `sandbox --yes`).
+- New `docs/setup/LAPTOP_SETUP.md`: portable setup, reference checksums (outer `8dadfadb…c4db`, inner `19ae96c8…7497`, both re-verified against `docs/h0/RELEASE_VERIFICATION.md`; `verify-directory` PASS 490), separate-transfer list, fresh credentials on the laptop, and caveats on restoring a DB under a different audit key.
+- No code changes; the tests were not re-run (the last full results are in checkpoint #13). Central Brain V1 and T22 watchdog: NOT STARTED.
+
 ## Next actions (in order)
+0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
-3. AI sandbox (allowed now): OpenAPI → frontend types; T03/T22 prototypes. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
+3. AI sandbox (allowed now): Central Brain V1 (next, developer-directed); T03/T22 prototypes. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.

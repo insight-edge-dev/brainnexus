@@ -1,0 +1,6 @@
+# Shell scripts must keep LF line endings (bash fails on CRLF).
+*.sh text eol=lf
+# Generated contracts are compared byte-for-byte by `./dev.sh test contracts`: keep LF on every checkout.
+packages/contracts/** text eol=lf
+packages/schemas/** text eol=lf
+apps/frontend/src/contracts/generated.ts text eol=lf

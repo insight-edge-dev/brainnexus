@@ -1,0 +1,28 @@
+"""Worker factory (PROTOTYPE). Task queues must be prefixed ``proto-``."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+from temporalio.client import Client
+from temporalio.worker import Worker
+
+from brain_nexus.config.settings import TASK_QUEUE_PREFIX, TEMPORAL_NAMESPACE, TEMPORAL_TARGET
+from brain_nexus.workflows.activities import ContentActivities
+from brain_nexus.workflows.content_task import ContentTaskWorkflow
+
+
+async def connect() -> Client:
+    return await Client.connect(TEMPORAL_TARGET, namespace=TEMPORAL_NAMESPACE)
+
+
+def build_worker(client: Client, task_queue: str, acts: ContentActivities, executor: ThreadPoolExecutor) -> Worker:
+    if not task_queue.startswith(TASK_QUEUE_PREFIX):
+        raise ValueError(f"task queue must start with {TASK_QUEUE_PREFIX!r}")
+    return Worker(
+        client,
+        task_queue=task_queue,
+        workflows=[ContentTaskWorkflow],
+        activities=[acts.reserve_spend, acts.generate_draft, acts.request_approval],
+        activity_executor=executor,
+    )

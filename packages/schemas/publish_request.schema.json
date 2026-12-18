@@ -1,0 +1,209 @@
+{
+  "$comment": "PROTOTYPE schema 0.1.0-proto; generated from brain_nexus.core.contracts; not frozen",
+  "$defs": {
+    "EvidenceReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "kind": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "receipt_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Receipt Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/EvidenceSource"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "kind",
+        "source",
+        "synthetic",
+        "observed_at",
+        "digest"
+      ],
+      "title": "EvidenceReceipt",
+      "type": "object"
+    },
+    "EvidenceSource": {
+      "enum": [
+        "PRIVATE_ACTUAL",
+        "SYNTHETIC"
+      ],
+      "title": "EvidenceSource",
+      "type": "string"
+    },
+    "PublishMode": {
+      "enum": [
+        "sandbox",
+        "live"
+      ],
+      "title": "PublishMode",
+      "type": "string"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Account Id",
+          "type": "string"
+        },
+        "format": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Format",
+          "type": "string"
+        },
+        "platform": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Platform",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        }
+      },
+      "required": [
+        "scope",
+        "platform",
+        "account_id",
+        "format"
+      ],
+      "title": "Route",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "Canonical scope. All three keys are required; brand/property are nullable.",
+      "properties": {
+        "brand_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Brand Id"
+        },
+        "property_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Property Id"
+        },
+        "tenant_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tenant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "brand_id",
+        "property_id"
+      ],
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approval_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Approval Id"
+    },
+    "asset_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Asset Sha256",
+      "type": "string"
+    },
+    "author_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Author Id",
+      "type": "string"
+    },
+    "config_generation": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Config Generation",
+      "type": "integer"
+    },
+    "evidence": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/EvidenceReceipt"
+      },
+      "title": "Evidence",
+      "type": "array"
+    },
+    "idempotency_key": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "mode": {
+      "$ref": "#/$defs/PublishMode"
+    },
+    "route": {
+      "$ref": "#/$defs/Route"
+    }
+  },
+  "required": [
+    "route",
+    "asset_sha256",
+    "idempotency_key",
+    "config_generation",
+    "mode",
+    "author_id"
+  ],
+  "title": "PublishRequest",
+  "type": "object"
+}

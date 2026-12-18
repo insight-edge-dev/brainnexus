@@ -6,4 +6,5 @@
 - Run Python against `reference/` with `-I` and pass paths as arguments; never execute from inside the extracted archives.
 - Regenerate H0 views after registry questions: `python tools/h0/build_h0_artifacts.py reference/frozen_rc4 docs/h0`.
 - When you read a reference file in full, mark it in `docs/h0/SPEC_COVERAGE.json` and rerun `tools/h0/build_spec_inventory.py`.
+- Sandbox monorepo (`integration/monorepo-sandbox`, checked out in `D:/BRAIN NEXUS`): use `./dev.sh help`. Start with `./dev.sh up` (never resets data). The persistent DB is `bn_sandbox_dev`; tests use a disposable `bn_proto_test` in a throwaway container and are refused on any cluster holding a persistent DB. Run backend tests only with `./dev.sh test backend`. Never run `./dev.sh sandbox reset` without the user's explicit request. Regenerate contracts with `apps/backend/scripts/export_openapi.py` then `npm run gen:api` in `apps/frontend`.
 - Host is Windows: prefer the Bash tool for POSIX scripts; the official `run_candidate_rc4.sh` needs a POSIX host for a clean run.

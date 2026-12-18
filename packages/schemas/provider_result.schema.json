@@ -1,0 +1,47 @@
+{
+  "$comment": "PROTOTYPE schema 0.1.0-proto; generated from brain_nexus.core.contracts; not frozen",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "output": {
+      "title": "Output",
+      "type": "string"
+    },
+    "provider_account_ref": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Provider Account Ref",
+      "type": "string"
+    },
+    "provider_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "reservation_id": {
+      "format": "uuid",
+      "title": "Reservation Id",
+      "type": "string"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "units": {
+      "minimum": 0,
+      "title": "Units",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "provider_id",
+    "output",
+    "synthetic",
+    "provider_account_ref",
+    "units",
+    "reservation_id"
+  ],
+  "title": "ProviderResult",
+  "type": "object"
+}

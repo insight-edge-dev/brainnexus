@@ -4,7 +4,7 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 
 ## Now (H0, humans) — consolidated in `docs/approvals/T00_APPROVAL_PACKAGE.md`
 - [x] Re-enable AMD SVM (B-08), done 2026-12-18 12:25
-- [ ] Confirm the GitHub remote is private and protect `main` (B-02)
+- [ ] **URGENT (B-02):** the GitHub repo `insight-edge-dev/brainnexus` is **PUBLIC** (checked via the API on 2026-12-18). Make it private (Settings › General › Danger Zone › Change visibility), review who has access, protect `main`, then authorize the push of `integration/monorepo-sandbox` + `main`. Decide whether the already-public H0 docs and author e-mail need follow-up.
 - [ ] L00 + L06 acknowledge the H0 start (UTC) — B-01
 - [ ] Name lane leads, a third reviewer and the release approver + backup — B-03/B-04/B-05
 - [ ] Approve a private remote — B-02
@@ -36,6 +36,10 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] Dev 1: generate OpenAPI from the backend prototype → typed frontend client; T03 handoff prototype (Temporal-durable, ADR-0026)
 - [ ] Dev 2: T22 watchdog prototype as a separate process (ADR-0024); frontend against the live backend prototype
 - [ ] Fold the C-16…C-24 hardening items into ADR-0016 before the T04 freeze (L00)
+- [x] Single-root sandbox monorepo in `D:/BRAIN NEXUS` with persistent `bn_sandbox_dev` and isolated test DBs (2026-12-18, checkpoint #12)
+- [x] Laptop handoff pack: `docs/setup/LAPTOP_SETUP.md`, secret audit of all branches (no credentials found), `.gitignore` hardened (2026-12-18, checkpoint #14). Push is blocked until the repo is private.
+- [ ] **Next (developer-directed): Central Brain V1** in `apps/backend` (sandbox). The scope comes from the spec's shared-runtime definition (`docs/spec_analysis/batch_F1_master_specification.md` §"shared runtime"): one engine that (1) loads a role manifest by ID/version from registry data, (2) deterministically validates tenant/brand/task/tool scope and the context passport, (3) acquires a bounded worker lease, (4) runs the configured tool or the zero-spend mock model through the provider gateway, (5) validates the result schema, (6) attaches a synthetic evidence receipt, and (7) routes to independent review (approval queue). It runs as a Temporal activity, with LangGraph only inside the activity. Required tests: cross-brand denial, unauthorized tool denial, unapproved paid call denial, schema-invalid result rejected, duplicate idempotency key never double-executes, synthetic evidence cannot satisfy a gate. Start: `./dev.sh up`; test: `./dev.sh test backend`.
+- [ ] HUMAN (later): authorize removal of `D:/BN-worktrees/*` and of the legacy `bn_proto_test` DB/roles once the single root is accepted
 
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).

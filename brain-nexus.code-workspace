@@ -1,0 +1,58 @@
+{
+  "folders": [
+    {
+      "name": "BRAIN NEXUS",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv/Scripts/python.exe",
+    "python.analysis.extraPaths": [
+      "${workspaceFolder}/apps/backend/src"
+    ],
+    "python.testing.pytestEnabled": false,
+    "typescript.tsdk": "apps/frontend/node_modules/typescript/lib",
+    "eslint.workingDirectories": [
+      "apps/frontend"
+    ],
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true,
+      "apps/frontend/.next*": true,
+      "apps/frontend/test-results": true,
+      "apps/frontend/playwright-report": true,
+      ".run": true,
+      "apps/frontend/.next-test": true
+    },
+    "search.exclude": {
+      "**/node_modules": true,
+      "**/.venv": true,
+      "apps/frontend/.next*": true,
+      "reference": true,
+      "reference_runs": true,
+      "packages/contracts/openapi.json": true,
+      ".local": true,
+      ".run": true,
+      "apps/frontend/.next-test": true
+    },
+    "files.readonlyInclude": {
+      "reference/**": true
+    },
+    "files.eol": "\n",
+    "files.watcherExclude": {
+      "**/node_modules/**": true,
+      "**/.venv/**": true,
+      "apps/frontend/.next*/**": true,
+      ".local/**": true,
+      ".run/**": true,
+      "reference/**": true,
+      "reference_runs/**": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-python.python",
+      "dbaeumer.vscode-eslint"
+    ]
+  }
+}

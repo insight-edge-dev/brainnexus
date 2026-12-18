@@ -29,6 +29,9 @@ Older editions are history. **Never edit anything under `reference/` or the ZIPs
 - Per-brand memory by default; cross-brand sharing disabled; untrusted input quarantined.
 - One publisher per physical account through the sole delivery gateway; disabled platforms must provably deny.
 
+## Repository layout (sandbox branch `integration/monorepo-sandbox`)
+`apps/backend` (agents/Central Brain stay here) · `apps/frontend` · `packages/contracts/openapi.json` (single API contract; regenerate, never hand-edit) · `packages/schemas` · `infra/compose` · root `./dev.sh`. Backend tests drop their DB: run them only via `./dev.sh test backend` (throwaway Postgres).
+
 ## Workflow
 - Branch `feat/<TASK-ID>-<slug>` in its own worktree; one agent per worktree; never edit files owned by another active task.
 - Change shared contracts only in a dedicated PR reviewed by L00.

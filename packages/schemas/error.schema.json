@@ -1,0 +1,48 @@
+{
+  "$comment": "PROTOTYPE schema 0.1.0-proto; generated from brain_nexus.core.contracts; not frozen",
+  "$defs": {
+    "ErrorCode": {
+      "enum": [
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "SCOPE_MISMATCH",
+        "ACTOR_MISMATCH",
+        "VALIDATION_FAILED",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND"
+      ],
+      "title": "ErrorCode",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Typed error (field set from legacy ErrorV41, per ADR-0016 C-13).",
+  "properties": {
+    "code": {
+      "$ref": "#/$defs/ErrorCode"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "retryable": {
+      "default": false,
+      "title": "Retryable",
+      "type": "boolean"
+    },
+    "trace_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "trace_id"
+  ],
+  "title": "Error",
+  "type": "object"
+}

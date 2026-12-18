@@ -1,0 +1,149 @@
+"""FastAPI app (PROTOTYPE, minimal).
+
+``POST /v501/tasks`` is a prototype route only: it is NOT one of the 52 reference
+``/v501`` operations (ADR-0016 §4/§5); the canonical HTTP style is open question Q2.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+
+from fastapi import FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from sqlalchemy import text
+
+from brain_nexus.config.settings import Settings, load_settings
+from brain_nexus.core import audit
+from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_scope
+from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
+from brain_nexus.infra.db import Database
+from brain_nexus.sandbox.router import build_router
+from brain_nexus.sandbox.service import SandboxError, SandboxService
+
+STATUS = {
+    ErrorCode.UNAUTHENTICATED: 401,
+    ErrorCode.FORBIDDEN: 403,
+    ErrorCode.SCOPE_MISMATCH: 403,
+    ErrorCode.ACTOR_MISMATCH: 403,
+    ErrorCode.VALIDATION_FAILED: 400,
+    ErrorCode.IDEMPOTENCY_CONFLICT: 409,
+    ErrorCode.NOT_FOUND: 404,
+}
+
+
+def _err(code: ErrorCode, msg: str, trace: str) -> JSONResponse:
+    body = Error(code=code, message=msg, trace_id=trace)
+    return JSONResponse(status_code=STATUS[code], content=body.model_dump(mode="json"))
+
+
+def create_app(settings: Settings | None = None, db: Database | None = None,
+               authn: DevTokenAuthenticator | None = None) -> FastAPI:
+    settings = settings or load_settings()
+    db = db or Database(settings.app_dsn())
+    authn = authn or DevTokenAuthenticator.from_env()
+    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+
+    sandbox = SandboxService(settings, db, authn)
+    app.state.sandbox = sandbox
+
+    @app.middleware("http")
+    async def _correlation(request: Request, call_next):
+        import re
+
+        cid = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", cid):
+            cid = str(uuid.uuid4())
+        request.state.correlation_id = cid
+        response = await call_next(request)
+        response.headers["X-Correlation-ID"] = cid
+        return response
+
+    def _sandbox_error(status: int, code: str, message: str, cid: str, retryable: bool = False,
+                       details: dict | None = None) -> JSONResponse:
+        return JSONResponse(status_code=status, content={
+            "error_code": code, "message": message, "correlation_id": cid,
+            "retryable": retryable, "details": details,
+        })
+
+    @app.exception_handler(SandboxError)
+    async def _sandbox_http_error(request: Request, exc: SandboxError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, exc: RequestValidationError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        if request.url.path.startswith("/sandbox/"):
+            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+                                  details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
+        return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
+
+    @app.exception_handler(ValidationError)
+    async def _pydantic_validation(request: Request, exc: ValidationError):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        if request.url.path.startswith("/sandbox/"):
+            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+                                  details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
+        return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
+
+    app.include_router(build_router(sandbox))
+
+    @app.get("/healthz")
+    def healthz() -> dict:
+        return {"status": "ok", "prototype": True, "live_side_effects": False}
+
+    @app.post("/v501/tasks", response_model=Ack, status_code=202)
+    def submit_task(envelope: K01Envelope, authorization: str | None = Header(default=None)):
+        trace = envelope.trace_id
+        try:
+            p = authn.authenticate(authorization)
+            scope = authorize_scope(p, envelope.scope_claim())
+        except AuthError as e:
+            return _err(e.code, e.message, trace)
+        if envelope.actor_id != p.actor_id:
+            return _err(ErrorCode.ACTOR_MISMATCH, "actor_id must equal the authenticated actor", trace)
+        if envelope.event_type != "task.submitted":
+            return _err(ErrorCode.VALIDATION_FAILED, "event_type must be task.submitted", trace)
+        req_hash = hashlib.sha256(
+            envelope.model_dump_json(exclude={"received_at", "trace_id"}).encode()
+        ).hexdigest()
+        with db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('task:' || :t || ':' || :k))"),
+                         {"t": scope.tenant_id, "k": envelope.idempotency_key})
+            prior = conn.execute(
+                text("SELECT request_sha256, result_ref FROM idempotency_keys"
+                     " WHERE tenant_id=:t AND operation='submit_task' AND idempotency_key=:k"),
+                {"t": scope.tenant_id, "k": envelope.idempotency_key},
+            ).first()
+            if prior is not None:
+                if prior[0] != req_hash:
+                    return _err(ErrorCode.IDEMPOTENCY_CONFLICT,
+                                "idempotency key reused with a different request", trace)
+                ack = Ack(record_id=prior[1], status=AckStatus.duplicate, trace_id=trace)
+                return JSONResponse(status_code=200, content=ack.model_dump(mode="json"))
+            task_id = uuid.uuid4()  # opaque server task id; never an authorization token
+            conn.execute(
+                text(
+                    "INSERT INTO tasks (task_id, tenant_id, brand_id, property_id, client_task_id, event_id,"
+                    " event_type, correlation_id, actor_id, idempotency_key, payload_ref, status)"
+                    " VALUES (:id, :t, :b, :p, :ct, :e, :et, :c, :a, :k, :pr, 'accepted')"
+                ),
+                {"id": task_id, "t": scope.tenant_id, "b": scope.brand_id, "p": scope.property_id,
+                 "ct": envelope.task_id, "e": envelope.event_id, "et": envelope.event_type,
+                 "c": envelope.correlation_id, "a": p.actor_id, "k": envelope.idempotency_key,
+                 "pr": envelope.payload_ref},
+            )
+            conn.execute(
+                text("INSERT INTO idempotency_keys (tenant_id, operation, idempotency_key, request_sha256,"
+                     " result_ref) VALUES (:t, 'submit_task', :k, :h, :r)"),
+                {"t": scope.tenant_id, "k": envelope.idempotency_key, "h": req_hash, "r": str(task_id)},
+            )
+            audit.append(conn, settings.audit_hmac_key, settings.audit_key_id,
+                         envelope.model_copy(update={"status": EventStatus.accepted}),
+                         {"server_task_id": str(task_id)})
+        return Ack(record_id=str(task_id), status=AckStatus.accepted, trace_id=trace)
+
+    return app

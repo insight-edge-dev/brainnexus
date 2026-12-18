@@ -1,0 +1,185 @@
+"""FastAPI routes for the provisional /sandbox/v1 contract (PROTOTYPE)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Header, Request, Response
+from fastapi.responses import JSONResponse
+
+from brain_nexus.sandbox import models as m
+from brain_nexus.sandbox.models import ApprovalDecisionRequest, ContentRequestCreate
+from brain_nexus.sandbox.service import SandboxError, SandboxService
+
+
+def _int_param(value: str | None, name: str, default: int, lo: int, hi: int) -> int:
+    if value is None:
+        return default
+    try:
+        n = int(value)
+    except ValueError as e:
+        raise SandboxError(422, "VALIDATION_FAILED", f"{name} must be an integer") from e
+    if n < lo or n > hi:
+        raise SandboxError(422, "VALIDATION_FAILED", f"{name} must be between {lo} and {hi}")
+    return n
+
+
+def _page(items: list[dict[str, Any]], request: Request, limit: int, cursor: str | None,
+          extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    start = _int_param(cursor, "cursor", 0, 0, 10**9)
+    page_items = items[start:start + limit]
+    next_cursor = str(start + limit) if start + limit < len(items) else None
+    body: dict[str, Any] = {"items": page_items, "next_cursor": next_cursor, **(extra or {})}
+    return body
+
+
+def _idem_key(request: Request) -> str:
+    key = request.headers.get("Idempotency-Key")
+    if not key or not key.strip():
+        raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+    return key
+
+
+def build_router(svc: SandboxService) -> APIRouter:
+    r = APIRouter(prefix="/sandbox/v1")
+
+    def corr(request: Request) -> str:
+        return getattr(request.state, "correlation_id", "missing-correlation-id")
+
+    @r.get("/system/health", response_model=m.HealthResponse)
+    def system_health() -> dict[str, Any]:
+        return svc.system_health()
+
+    @r.get("/context", response_model=m.ContextResponse)
+    def context(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.context(p)
+
+    @r.get("/brands", response_model=m.BrandList)
+    def brands(request: Request, limit: str | None = None, cursor: str | None = None,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.brands(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/channels", response_model=m.ChannelList)
+    def channels(request: Request, limit: str | None = None, cursor: str | None = None,
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.channels(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/workflows/executions", response_model=m.WorkflowExecutionList)
+    def workflows(request: Request, limit: str | None = None, cursor: str | None = None,
+                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.list_workflows(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/agents", response_model=m.AgentList)
+    def agents(request: Request, limit: str | None = None, cursor: str | None = None,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.list_agents(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/approvals", response_model=m.ApprovalList)
+    def approvals(request: Request, limit: str | None = None, cursor: str | None = None,
+                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.list_approvals(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse)
+    def decide(approval_id: str, body: ApprovalDecisionRequest, request: Request,
+               authorization: str | None = Header(default=None),
+               idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+        p = svc.principal(authorization)
+        key = _idem_key(request)
+        body_hash = _body_hash(request, body)
+        lock = svc.state.key_lock(p.scope.tenant_id, "approval_decision", key)
+        with lock:
+            prior = svc._check_idem(p, "approval_decision", key, body_hash)
+            if prior is not None:
+                return JSONResponse(status_code=prior[0], content=prior[1])
+            result = svc.decide_approval(p, approval_id, body)
+            svc._save_idem(p, "approval_decision", key, body_hash, 200, result)
+            return JSONResponse(status_code=200, content=result)
+
+    @r.get("/media/{asset_id}", response_model=m.MediaMetadata)
+    def media_metadata(asset_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.media_metadata(p, asset_id)
+
+    @r.get("/media/{asset_id}/content")
+    def media_content(asset_id: str, authorization: str | None = Header(default=None)) -> Response:
+        p = svc.principal(authorization)
+        data, mime = svc.media_content(p, asset_id)
+        return Response(content=data, media_type=mime)
+
+    @r.get("/receipts", response_model=m.ReceiptList)
+    def receipts(request: Request, limit: str | None = None, cursor: str | None = None,
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.list_receipts(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/spend", response_model=m.SpendResponse)
+    def spend(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.spend(p)
+
+    @r.get("/audit", response_model=m.AuditResponse)
+    def audit_log(request: Request, limit: str | None = None, cursor: str | None = None,
+                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        result = svc.audit_rows(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(result["items"], request, lim, cursor, {
+            "chain_valid": result["chain_valid"], "chain_reason": result["chain_reason"], "synthetic": True})
+
+    @r.get("/calendar", response_model=m.CalendarList)
+    def calendar(request: Request, limit: str | None = None, cursor: str | None = None,
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.calendar(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/content-requests", response_model=m.ContentRequestList)
+    def list_content_requests(request: Request, limit: str | None = None, cursor: str | None = None,
+                              authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.content_requests(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut)
+    def get_content_request(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.content_request(p, request_id)
+
+    @r.post("/content-requests", status_code=202, response_model=m.ContentRequestCreated)
+    def create_content_request(body: ContentRequestCreate, request: Request,
+                               authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        key = _idem_key(request)
+        status, result = svc.create_content_request(p, body, key, corr(request))
+        return JSONResponse(status_code=status, content=result)
+
+    return r
+
+
+def _body_hash(request: Request, body: Any) -> str:
+    import hashlib
+    import json
+
+    raw = body.model_dump(mode="json")
+    return hashlib.sha256(json.dumps({"op": "approval_decision", "path": request.url.path, "body": raw},
+                                     sort_keys=True, separators=(",", ":")).encode()).hexdigest()

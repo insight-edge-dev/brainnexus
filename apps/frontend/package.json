@@ -1,0 +1,31 @@
+{
+  "name": "brain-nexus-frontend-prototype",
+  "version": "0.0.0-prototype",
+  "private": true,
+  "description": "PROTOTYPE — not the official baseline; not evidence for any task/gate.",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3100",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3100",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test:e2e": "playwright test",
+    "gen:api": "node scripts/gen_api.mjs",
+    "gen:api:check": "node scripts/gen_api.mjs --check",
+    "test:integration": "playwright test -c playwright.integration.config.ts"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "typescript": "6.0.3"
+  }
+}
