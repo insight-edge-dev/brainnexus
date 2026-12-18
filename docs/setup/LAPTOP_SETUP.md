@@ -173,3 +173,12 @@ Read `CURRENT_STATUS.md`, `TASK_QUEUE.md` and the latest entry of `docs/progress
 2. **Keep the records:** restore the dump, then pin the old rows with `scripts/sandbox_db.py rotate-audit-key` (needs a human attestation file; see `apps/backend/src/brain_nexus/core/audit.py`). Transferring the desktop audit key instead is discouraged.
 
 There is no `./dev.sh` restore command yet. Write down the exact steps the first time you restore and add them here.
+
+## 13. Notes from the first fresh-machine run (2026-12-18, Windows laptop)
+
+- **Port 5432 already taken** (e.g. a native PostgreSQL Windows service): set `POSTGRES_PORT=15432` (any free port) in `infra/compose/.env`. `dev.sh`, the backend settings and the tools all read it. Do not stop someone else's database service.
+- **Garage commands in Git Bash**: prefix with `MSYS_NO_PATHCONV=1`, otherwise `/garage` is rewritten to `C:/Program Files/Git/garage` and the exec fails.
+- **Archive names** may lack the ` (4)` suffix; trust the sha256, not the filename.
+- **Credential isolation on a fresh cluster** reports 9/10: the legacy `bn_proto_test` DB from the desktop does not exist, so "denied on bn_proto_test" fails with "database does not exist". Expected; not a leak.
+- **`uv`**: `py -3.12 -m pip install --user uv==0.13.17`, then add `%APPDATA%/Python/Python312/Scripts` to `PATH` for `./dev.sh setup`.
+- Node 24.11 passed every frontend suite (desktop used 26.15).

@@ -3,14 +3,14 @@
   "counts_for_gate": false,
   "synthetic": false,
   "executed_by": "AI agent (requires human witness to be relied on)",
-  "executed_at_utc": "2026-12-18T06:56:53+00:00",
+  "executed_at_utc": "2026-12-18T17:15:43+00:00",
   "compose_file": "infra/compose/compose.dev.yml",
   "overall": "PASS",
   "checks": [
     {
       "check": "docker engine reachable",
       "result": "PASS",
-      "detail": "29.10.2"
+      "detail": "29.4.1"
     },
     {
       "check": "compose services healthy",
