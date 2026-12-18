@@ -25,3 +25,6 @@ build/
 Thumbs.db
 .idea/
 .vscode/
+
+# Root dev runner (./dev.sh): PID files and logs
+.run/

@@ -39,6 +39,8 @@ Client Studio is **not** rebuilt here. It stays a separate product (ADR-0019, PR
 - `src/mock/data.ts`: all synthetic data.
 - `e2e/console.spec.ts`: browser tests. `e2e/contracts.spec.ts`: Node-only unit tests (validator, API client, guards).
 
+API types: `npm run gen:api` regenerates `src/contracts/generated.ts` from `../../packages/contracts/openapi.json` (the single authoritative copy, exported by `apps/backend/scripts/export_openapi.py`); `npm run gen:api:check` fails if they drift. From the repo root, `./dev.sh test frontend` and `./dev.sh test integration` wrap the commands below.
+
 ## Run (Windows host, AVG TLS interception = blocker B-18)
 
 ```bash

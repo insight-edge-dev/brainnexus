@@ -37,4 +37,4 @@
 - One delivery per idempotency key, even under concurrency.
 
 ## Generation
-The backend exports `prototypes/backend/contracts/openapi.json` (deterministic, sorted keys) with `scripts/export_openapi.py`. The frontend generates its types from that file with a pinned generator (`npm run gen:api`). CI-style check: regenerate, then `git diff --exit-code`.
+The backend exports `packages/contracts/openapi.json` (the single authoritative copy; monorepo layout on `integration/monorepo-sandbox`) (deterministic, sorted keys) with `scripts/export_openapi.py`. The frontend generates its types from that file with a pinned generator (`npm run gen:api`). CI-style check: regenerate, then `git diff --exit-code`.

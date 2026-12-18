@@ -48,6 +48,11 @@ BN_SANDBOX_API_TOKEN="$TOKEN" \
 NEXT_TELEMETRY_DISABLED=1 \
 npm run start >"$LOG_DIR/frontend.log" 2>&1 &
 FRONT_PID=$!
+if [ -n "${BN_SANDBOX_PID_DIR:-}" ]; then
+  mkdir -p "$BN_SANDBOX_PID_DIR"
+  echo "$BACK_PID" >"$BN_SANDBOX_PID_DIR/backend.pid"
+  echo "$FRONT_PID" >"$BN_SANDBOX_PID_DIR/frontend.pid"
+fi
 
 cleanup() {
   kill "$BACK_PID" "$FRONT_PID" 2>/dev/null || true

@@ -8,7 +8,8 @@
 ```
 pyproject.toml / uv.lock   Python ==3.12.*, exact pins, uv exclude-newer 2026-12-04 (ADR-0014: releases >=14 days old)
 alembic.ini, migrations/   one migration, 0001_initial (tables, FORCE RLS, policies, grants, append-only triggers)
-contracts/                 generated JSON Schemas + VERSION (scripts/export_schemas.py)
+(../../packages/schemas/)  generated JSON Schemas + VERSION (scripts/export_schemas.py)
+(../../packages/contracts/) openapi.json, the single authoritative API contract (scripts/export_openapi.py)
 scripts/                   export_schemas.py [--check], bootstrap_db.py [--teardown]
 src/brain_nexus/
   config/settings.py       env-only settings; refuses BN_ENV outside dev/test; live publishing cannot be enabled
@@ -32,10 +33,12 @@ src/brain_nexus/
 You need the local compose stack running (Postgres 16 + pgvector at 127.0.0.1:5432, Temporal dev server at 127.0.0.1:7233 with namespace `brain-nexus-dev`).
 ```
 uv sync --system-certs                          # per-command system trust store (B-18 AVG interception)
-uv run --system-certs pytest                    # creates/drops ONLY bn_proto_test
+uv run --system-certs pytest                    # creates/drops bn_proto_test AND resets the bn_proto_app password
+# WARNING: never point this at the Postgres used by a running sandbox. From the repo root use
+#   ./dev.sh test backend   # runs the suite against a throwaway Postgres container
 uv run --system-certs python scripts/export_schemas.py --check
 ```
-Admin credentials are read at runtime from `BN_COMPOSE_ENV_FILE` (default `D:/BRAIN NEXUS/infra/compose/.env`) or env vars. The tests generate an ephemeral app-role password, audit HMAC key and dev tokens in memory. Nothing secret is written to disk. The suite creates the roles `bn_proto_owner` (NOLOGIN) and `bn_proto_app`. Roles are cluster-global in PostgreSQL, and their only database privilege is CONNECT on `bn_proto_test`. To remove them: `BN_PROTO_APP_PASSWORD=x uv run python scripts/bootstrap_db.py --teardown`.
+Admin credentials are read at runtime from `BN_COMPOSE_ENV_FILE` (default: the repo's `infra/compose/.env`, falling back to `D:/BRAIN NEXUS/infra/compose/.env` when the git-ignored file is absent, e.g. in a worktree) or env vars. The tests generate an ephemeral app-role password, audit HMAC key and dev tokens in memory. Nothing secret is written to disk. The suite creates the roles `bn_proto_owner` (NOLOGIN) and `bn_proto_app`. Roles are cluster-global in PostgreSQL, and their only database privilege is CONNECT on `bn_proto_test`. To remove them: `BN_PROTO_APP_PASSWORD=x uv run python scripts/bootstrap_db.py --teardown`.
 
 ## What each invariant test proves
 | AGENTS.md invariant | Test(s) | Proof |
