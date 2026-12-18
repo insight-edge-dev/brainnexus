@@ -3,7 +3,7 @@
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
 ## Now (H0, humans) — consolidated in `docs/approvals/T00_APPROVAL_PACKAGE.md`
-- [ ] **Re-enable AMD SVM in UEFI (B-08 reopened 2026-12-18), which blocks all local infrastructure**
+- [x] Re-enable AMD SVM (B-08), done 2026-12-18 12:25
 - [ ] Confirm the GitHub remote is private and protect `main` (B-02)
 - [ ] L00 + L06 acknowledge the H0 start (UTC) — B-01
 - [ ] Name lane leads, a third reviewer and the release approver + backup — B-03/B-04/B-05
@@ -15,7 +15,7 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 - [ ] Decide on PROPOSED ADR-0016 (B-25), 0017 (B-26), 0018 (B-24), 0019 (B-22), 0020 (B-23) and the B-18 note
 - [x] Python 3.12 installed — B-09 (WSL2/Docker were resolved on 2026-12-17 and regressed on 2026-12-18, B-08)
 - [x] Decision drafts for B-18, B-22…B-26 (AI, 2026-12-18; awaiting human decision)
-- [ ] AI: once SVM is enabled, run compose up + `tools/infra/verify_dev_stack.py`; commit the evidence
+- [x] AI: local stack up + `verify_dev_stack.py` 11/11 PASS (2026-12-18)
 - [x] Clean official regression on POSIX — B-10 (934/934, AI-run; a human witness is still needed)
 
 ## Next (H2–8, after T00 sign-off), in dependency order

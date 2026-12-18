@@ -1,0 +1,66 @@
+{
+  "evidence_class": "local-dev-smoke",
+  "counts_for_gate": false,
+  "synthetic": false,
+  "executed_by": "AI agent (requires human witness to be relied on)",
+  "executed_at_utc": "2026-12-18T06:56:53+00:00",
+  "compose_file": "infra/compose/compose.dev.yml",
+  "overall": "PASS",
+  "checks": [
+    {
+      "check": "docker engine reachable",
+      "result": "PASS",
+      "detail": "29.10.2"
+    },
+    {
+      "check": "compose services healthy",
+      "result": "PASS",
+      "detail": "{\"objectstore\": \"healthy\", \"postgres\": \"healthy\", \"temporal\": \"healthy\"}"
+    },
+    {
+      "check": "postgres major version 16",
+      "result": "PASS",
+      "detail": "server_version_num=160016"
+    },
+    {
+      "check": "pgvector extension + distance op",
+      "result": "PASS",
+      "detail": "vector=['0.8.7', '1.000']"
+    },
+    {
+      "check": "forced RLS isolates tenants, denies cross-tenant write",
+      "result": "PASS",
+      "detail": "visibility={'visible_b': '1', 'visible_a': '1'} cross_tenant_insert_denied=True probe_role_left=0"
+    },
+    {
+      "check": "temporal cluster health",
+      "result": "PASS",
+      "detail": "SERVING"
+    },
+    {
+      "check": "temporal namespace brain-nexus-dev",
+      "result": "PASS",
+      "detail": "namespace brain-nexus-dev rc=0"
+    },
+    {
+      "check": "temporal web UI reachable",
+      "result": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "check": "garage node status",
+      "result": "PASS",
+      "detail": "rc=0"
+    },
+    {
+      "check": "garage admin /health",
+      "result": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "check": "S3 PUT/GET/DELETE round trip (ephemeral key)",
+      "result": "PASS",
+      "detail": "PUT/GET/DELETE=[200, 200, 204]"
+    }
+  ]
+}

@@ -39,11 +39,14 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Commands run: git log/status, docker desktop start, compose up (failed: no virtualization), systeminfo, build_spec_inventory.py, verify_dev_stack.py (preflight).
 - Capacity recalculation (item 16) is NOT done, because the developer-hours input (B-14) is still missing.
 
+## Checkpoint #4 (2026-12-18, after the 12:25 reboot)
+- The owner re-enabled SVM, and a hypervisor is detected. Docker 29.10.2 is running. `compose up --wait` exit 0: postgres, temporal and objectstore are healthy, with the 2026-12-17 volumes intact.
+- `python tools/infra/verify_dev_stack.py` → **11/11 PASS** (evidence: `docs/h0/evidence/infra/04_verify_dev_stack.json`). Confirmed afterwards: no ephemeral key and no `bn_probe` schema left behind. B-08 RESOLVED.
+
 ## Next actions (in order)
-1. HUMAN: enable SVM in UEFI (B-08). Then the AI runs `docker compose -f infra/compose/compose.dev.yml --env-file infra/compose/.env up -d --wait` and `python tools/infra/verify_dev_stack.py`, and commits `04_verify_dev_stack.json`.
-2. HUMAN: optionally move the Docker disk image to D:\DockerData using the Docker Desktop GUI (B-19).
-3. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
-4. AI (eligible only after T00): T01, T02 and T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
+1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
+2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
+3. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.

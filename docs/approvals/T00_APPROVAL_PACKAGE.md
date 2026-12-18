@@ -32,7 +32,7 @@ Choose **Accept**, **Reject** or **Amend** for each. ADR-0016 must be decided be
 **ADR-0017 consequence to note:** reference K24 requires an approved spend cap above 0 for production, so the T51 canary cannot pass while the cap is 0. Approving a cap is a separate decision and is not requested here.
 
 ## Part C: Workstation actions (physical or admin access)
-1. **B-08 (now blocking):** the AMD SVM Mode has been disabled in UEFI since the 2026-12-18 boot. Reboot, enable it in setup, and boot again. Then the AI agent runs `docker compose … up -d --wait` and `python tools/infra/verify_dev_stack.py`.
+1. **B-08:** resolved 2026-12-18 (SVM re-enabled; stack verified 11/11). If a BIOS reset turns SVM off again, re-enable it.
 2. **B-19:** in Docker Desktop, open Settings > Resources > Advanced, set the disk image location to `D:\DockerData`, then Apply & restart. C: has about 17 GB free.
 
 ## Part D: Two-developer parallel execution (after signing)
