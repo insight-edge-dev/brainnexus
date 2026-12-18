@@ -119,8 +119,8 @@ test_contracts() {
 }
 test_frontend() {
   say "frontend typecheck, lint, build, offline Playwright (port ${BN_E2E_PORT:-3102})"
-  (cd "$FRONTEND" && npx tsc --noEmit && npx eslint . && BN_NEXT_DIST_DIR="${BN_NEXT_DIST_DIR:-.next-test}" npx next build \
-    && BN_NEXT_DIST_DIR="${BN_NEXT_DIST_DIR:-.next-test}" BN_E2E_PORT="${BN_E2E_PORT:-3102}" npx playwright test)
+  (cd "$FRONTEND" && npx tsc --noEmit && npx eslint . && BN_NEXT_DIST_DIR="${BN_NEXT_DIST_DIR:-.next}" npx next build \
+    && BN_NEXT_DIST_DIR="${BN_NEXT_DIST_DIR:-.next}" BN_E2E_PORT="${BN_E2E_PORT:-3102}" npx playwright test)
 }
 test_integration() {
   say "connected integration tests against ${BN_E2E_BASE_URL:-http://127.0.0.1:3100} (creates synthetic content requests)"
