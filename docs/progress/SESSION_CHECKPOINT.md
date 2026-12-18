@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 3, AI agent) · checkpoint #1 (recovery)
-- **Latest local commit:** `1f1e485` "first commit" (owner; also on `origin/main` = github.com/insight-edge-dev/brainnexus, visibility UNVERIFIED because gh is not authenticated)
-- **Current task:** session 3 recovery → local infra re-activation and health verification
+- **Updated:** 2026-12-18 (session 6, AI agent) · checkpoint #8 (recovery after Freebuff interruption)
+- **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
+- **Current task:** session 6 recovery → verify and commit the interrupted sandbox wave 1 work
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -55,6 +55,29 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Verified by the coordinator: frontend tsc OK + Playwright 39/39; backend pytest 169/169; dev stack verifier 11/11 after the prototype work.
 - Prototype DB footprint: database `bn_proto_test` + cluster roles `bn_proto_owner`/`bn_proto_app` (CONNECT only on that DB). Remove them with `prototypes/backend/scripts/bootstrap_db.py --teardown`.
 - Known prototype limits: Playwright pinned to 2 workers (timeouts at the default); TS 6.0.3 (eslint-config-next); `langsmith` is a transitive dependency, never imported, tracing off; `POST /v501/tasks` is not a reference operation.
+
+## Checkpoint #7 (2026-12-18, session 5: integrated sandbox phase, wave 1 launched)
+- Developer instruction: do NOT record them as L00 and record no signatures until their designation is confirmed.
+- Shared provisional contract: `docs/sandbox/SANDBOX_API_SURFACE.md` (`/sandbox/v1`; not T04, not /v501 parity). Coordinator-owned.
+- New worktree `D:/BN-worktrees/proto-watchdog` (branch proto/watchdog from proto/backend-foundation) → `prototypes/watchdog/`.
+- Wave 1 agents (no commits; the coordinator re-runs tests and commits): backend M1–M8 (review, sandbox API + OpenAPI export, Central Brain subset, memory, WhatsApp lifecycle, mock media/Garage, security tests; progress in `prototypes/backend/PROGRESS.md`) · watchdog (T22 sandbox; SQLite state; :8090) · frontend wave 1 (Playwright root cause, gen:api pipeline, BFF data layer) · spec F1 (master spec) · spec F2 (tickets, capabilities, 4 machine-indexed files, C-01…C-24 matrix, 155-ticket lane proposal).
+- Wave 2 (after backend M2+ and frontend wave 1): wire the frontend pages to the live backend (dashboard views from Phase 8), Playwright e2e against the live stack.
+- Coverage accounting: 201 + 3 + **4 MACHINE_INDEXED** = 208 (the 4 machine-indexed files are being classified in F2).
+
+## Checkpoint #8 (2026-12-18, session 6: recovery after Freebuff interruption)
+- **Current branches:** `main` (D:/BRAIN NEXUS); `proto/backend-foundation` (D:/BN-worktrees/proto-backend); `proto/frontend-foundation` (D:/BN-worktrees/proto-frontend); `proto/watchdog` (D:/BN-worktrees/proto-watchdog; clean, no wave-1 files).
+- **Completed changes (local commits only):**
+  - Backend sandbox wave 1: `/sandbox/v1` router/service/models, correlation-ID middleware, workflows result `draft`, migration `0002_sandbox_approvals.py`, deterministic OpenAPI export, `seed_sandbox.py`, `run_local_sandbox.sh`, 25 sandbox API tests.
+  - Frontend sandbox wave 1: explicit modes (`connected-sandbox` default, `offline-demo`), server-only BFF proxy, generated API types (`gen:api`), `use-sandbox`/`sandbox-client`, connected views, mode indicator, connection error with retry, mode e2e + 6 connected integration tests.
+  - Main docs: `docs/sandbox/SANDBOX_API_SURFACE.md`, `docs/spec_analysis/batch_F1_master_specification.md` (F1 completed; ends with `chapters done`), this checkpoint.
+- **Incomplete changes (wave 1, not done before the interruption; not started in recovery):**
+  - Watchdog worktree: `prototypes/watchdog/` is absent; T22 sandbox not started.
+  - Spec F2 (tickets, capabilities, 4 machine-indexed files, C-01…C-24 matrix, 155-ticket lane proposal) has no output files.
+  - `prototypes/backend/PROGRESS.md` (named in checkpoint #7) does not exist.
+  - No pushes; T00 sign-off still absent.
+- **Test results (AI re-run 2026-12-18T09:48Z; prototype only, not gate evidence):** backend pytest 194/194 (25 in `test_sandbox_api.py`); backend OpenAPI `--check` ok; frontend `gen:api:check` ok, typecheck/lint/build exit 0, Playwright offline-demo 40/40, Playwright connected integration 6/6 against the local stack. Leftover dev servers were stopped. Full details in each prototype `TEST_RESULTS.txt`.
+- **Exact next task:** finish the remaining wave 1 outputs — spec F2, then T22 watchdog prototype (separate process on :8090, SQLite state); afterwards wave 2 frontend/backend wiring. T00 remains the gate for real tasks.
+- **Relevant paths:** `prototypes/backend/src/brain_nexus/sandbox/`, `prototypes/backend/scripts/`, `prototypes/backend/contracts/openapi.json`, `prototypes/frontend/app/api/sandbox/[...path]/route.ts`, `prototypes/frontend/src/contracts/generated.ts`, `prototypes/frontend/e2e-integration/connected.spec.ts`, `docs/sandbox/SANDBOX_API_SURFACE.md`.
 
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
