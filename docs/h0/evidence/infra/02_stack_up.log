@@ -1,0 +1,244 @@
+## 2026-12-17T09:41:22Z docker compose config (secrets redacted)
+name: brain-nexus-dev
+services:
+  objectstore:
+    deploy:
+      resources:
+        limits:
+          cpus: 1
+          memory: "536870912"
+    restart: unless-stopped
+    environment:
+      GARAGE_ADMIN_TOKEN: <redacted>
+      GARAGE_RPC_SECRET: <redacted>
+    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    networks:
+      bn-dev: null
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: D:\BRAIN NEXUS\infra\compose\garage\garage.toml
+        target: /etc/garage.toml
+        read_only: true
+        bind: {}
+      - type: volume
+        source: garagemeta
+        target: /var/lib/garage/meta
+        volume: {}
+      - type: volume
+        source: garagedata
+        target: /var/lib/garage/data
+        volume: {}
+    healthcheck:
+      test:
+        - CMD
+        - /garage
+        - status
+      timeout: 5s
+      interval: 10s
+      retries: 12
+      start_period: 5s
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 3900
+        published: "3900"
+        protocol: tcp
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 3903
+        published: "3903"
+        protocol: tcp
+  postgres:
+    deploy:
+      resources:
+        limits:
+          cpus: 2
+          memory: "2147483648"
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: brain_nexus_dev
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
+      POSTGRES_PASSWORD: <redacted>
+      POSTGRES_USER: brain_nexus
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    networks:
+      bn-dev: null
+    security_opt:
+      - no-new-privileges:true
+    shm_size: "268435456"
+    volumes:
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql/data
+        volume: {}
+      - type: bind
+        source: D:\BRAIN NEXUS\infra\compose\postgres\init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind: {}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      timeout: 3s
+      interval: 5s
+      retries: 20
+      start_period: 10s
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 5432
+        published: "5432"
+        protocol: tcp
+  temporal:
+    deploy:
+      resources:
+        limits:
+          cpus: 2
+          memory: "1073741824"
+    restart: unless-stopped
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --db-filename
+      - /data/temporal.db
+      - --namespace
+      - brain-nexus-dev
+      - --ui-port
+      - "8233"
+    image: temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    networks:
+      bn-dev: null
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: volume
+        source: temporaldata
+        target: /data
+        volume: {}
+    healthcheck:
+      test:
+        - CMD
+        - temporal
+        - operator
+        - cluster
+        - health
+        - --address
+        - 127.0.0.1:7233
+      timeout: 5s
+      interval: 10s
+      retries: 12
+      start_period: 15s
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 7233
+        published: "7233"
+        protocol: tcp
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 8233
+        published: "8233"
+        protocol: tcp
+networks:
+  bn-dev:
+    name: brain-nexus-dev
+    driver: bridge
+volumes:
+  garagedata:
+    name: brain-nexus-dev_garagedata
+  garagemeta:
+    name: brain-nexus-dev_garagemeta
+  pgdata:
+    name: brain-nexus-dev_pgdata
+  temporaldata:
+    name: brain-nexus-dev_temporaldata
+x-hardening:
+  logging:
+    driver: local
+    options:
+      max-file: "3"
+      max-size: 10m
+  networks:
+    - bn-dev
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+exit=0
+## up
+ Volume brain-nexus-dev_temporaldata Creating 
+ Volume brain-nexus-dev_pgdata Creating 
+ Volume brain-nexus-dev_garagedata Creating 
+ Volume brain-nexus-dev_garagemeta Creating 
+ Network brain-nexus-dev Creating 
+ Volume brain-nexus-dev_temporaldata Created 
+ Volume brain-nexus-dev_pgdata Created 
+ Volume brain-nexus-dev_garagedata Created 
+ Volume brain-nexus-dev_garagemeta Created 
+ Network brain-nexus-dev Created 
+ Container brain-nexus-dev-temporal-1 Creating 
+ Container brain-nexus-dev-postgres-1 Creating 
+ Container brain-nexus-dev-objectstore-1 Creating 
+ Container brain-nexus-dev-temporal-1 Created 
+ Container brain-nexus-dev-objectstore-1 Created 
+ Container brain-nexus-dev-postgres-1 Created 
+ Container brain-nexus-dev-temporal-1 Starting 
+ Container brain-nexus-dev-postgres-1 Starting 
+ Container brain-nexus-dev-objectstore-1 Starting 
+ Container brain-nexus-dev-temporal-1 Started 
+ Container brain-nexus-dev-postgres-1 Started 
+ Container brain-nexus-dev-objectstore-1 Started 
+ Container brain-nexus-dev-temporal-1 Waiting 
+ Container brain-nexus-dev-objectstore-1 Waiting 
+ Container brain-nexus-dev-postgres-1 Waiting 
+container brain-nexus-dev-temporal-1 is unhealthy
+exit=1
+NAME                            IMAGE                                                                                                           COMMAND                  SERVICE       CREATED         STATUS                                     PORTS
+brain-nexus-dev-objectstore-1   dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5                    "/garage server"         objectstore   2 seconds ago   Up 1 second (health: starting)             127.0.0.1:3900->3900/tcp, 127.0.0.1:3903->3903/tcp
+brain-nexus-dev-postgres-1      pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f   "docker-entrypoint.s…"   postgres      2 seconds ago   Up 2 seconds (health: starting)            127.0.0.1:5432->5432/tcp
+brain-nexus-dev-temporal-1      temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225              "temporal server sta…"   temporal      2 seconds ago   Up Less than a second (health: starting)   127.0.0.1:7233->7233/tcp, 127.0.0.1:8233->8233/tcp
+## 2026-12-17T09:41:51Z fix: temporal SQLite path not writable (volume root-owned; image runs uid 1000). Removing the EMPTY volume this session created ~2 min earlier and remounting on /home/temporal
+ Container brain-nexus-dev-temporal-1 Stopping 
+ Container brain-nexus-dev-temporal-1 Stopped 
+Going to remove brain-nexus-dev-temporal-1
+ Container brain-nexus-dev-temporal-1 Removing 
+ Container brain-nexus-dev-temporal-1 Removed 
+brain-nexus-dev_temporaldata
+ Container brain-nexus-dev-postgres-1 Running 
+ Container brain-nexus-dev-objectstore-1 Running 
+ Volume brain-nexus-dev_temporaldata Creating 
+ Volume brain-nexus-dev_temporaldata Created 
+ Container brain-nexus-dev-temporal-1 Creating 
+ Container brain-nexus-dev-temporal-1 Created 
+ Container brain-nexus-dev-temporal-1 Starting 
+ Container brain-nexus-dev-temporal-1 Started 
+ Container brain-nexus-dev-postgres-1 Waiting 
+ Container brain-nexus-dev-temporal-1 Waiting 
+ Container brain-nexus-dev-objectstore-1 Waiting 
+ Container brain-nexus-dev-objectstore-1 Healthy 
+ Container brain-nexus-dev-postgres-1 Healthy 
+ Container brain-nexus-dev-temporal-1 Healthy 
+exit=0
+NAME                            IMAGE                                                                                                           COMMAND                  SERVICE       CREATED          STATUS                    PORTS
+brain-nexus-dev-objectstore-1   dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5                    "/garage server"         objectstore   35 seconds ago   Up 34 seconds (healthy)   127.0.0.1:3900->3900/tcp, 127.0.0.1:3903->3903/tcp
+brain-nexus-dev-postgres-1      pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f   "docker-entrypoint.s…"   postgres      35 seconds ago   Up 35 seconds (healthy)   127.0.0.1:5432->5432/tcp
+brain-nexus-dev-temporal-1      temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225              "temporal server sta…"   temporal      6 seconds ago    Up 5 seconds (healthy)    127.0.0.1:7233->7233/tcp, 127.0.0.1:8233->8233/tcp

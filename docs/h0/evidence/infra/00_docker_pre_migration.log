@@ -1,0 +1,51 @@
+## 2026-12-17T09:38:25Z pre-migration inventory
+29.10.2 / client 29.10.2
+DockerRootDir=/var/lib/docker Driver=overlayfs OS=Docker Desktop CPUs=24 Mem=16725786624
+--- images
+REPOSITORY                 TAG       DIGEST                                                                    IMAGE ID       CREATED         SIZE
+hello-world                latest    sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1   8c1bdbe92e92   8 months ago    25.9kB
+docker/welcome-to-docker   latest    sha256:c4d56c24da4f009ecf8352146b43497fe78953edb4c679b841732beb97e588b0   c4d56c24da4f   16 months ago   22.2MB
+--- containers
+CONTAINER ID   IMAGE                             COMMAND                  CREATED          STATUS                     PORTS     NAMES
+595fa0607734   docker/welcome-to-docker:latest   "/docker-entrypoint.…"   19 minutes ago   Exited (0) 5 minutes ago             welcome-to-docker
+--- volumes
+DRIVER    VOLUME NAME
+--- networks
+NETWORK ID     NAME      DRIVER    SCOPE
+061c661901e7   bridge    bridge    local
+1edc93c7683b   host      host      local
+efa40c6cd039   none      null      local
+--- system df
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          2         1         22.21MB   25.87kB (0%)
+Containers      1         0         77.82kB   77.82kB (100%)
+Local Volumes   0         0         0B        0B
+Build Cache     0         0         0B        0B
+--- wsl
+  NAME              STATE           VERSION
+* Ubuntu            Stopped         2
+  docker-desktop    Running         2
+
+Name FreeGB UsedGB
+---- ------ ------
+C      16.8  282.9
+D      92.9  537.8
+E     139.2  792.3
+
+
+
+FullName                                                        GB
+--------                                                        --
+C:\Users\Admin\AppData\Local\Docker\wsl\disk\docker_data.vhdx 1.49
+C:\Users\Admin\AppData\Local\Docker\wsl\main\ext4.vhdx        0.09
+
+
+{
+  "AutoStart": false,
+  "DisplayedOnboarding": true,
+  "EngineTypeWindows": "wsl2",
+  "InferenceCanUseGPUVariant": true,
+  "LastContainerdSnapshotterEnable": 1797498952,
+  "LicenseTermsVersion": 2,
+  "SettingsVersion": 49
+}

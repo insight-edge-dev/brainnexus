@@ -1,0 +1,12 @@
+# 2026-12-18 session 3 - local stack restart attempt (AI agent)
+host last boot: 2026-12-18 12:01:52 (local)
+Docker Desktop started -> backend state: {"docker":"stopped","hasNoVirtualization":true}
+backend log: Wsl/Service/CreateInstance/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED
+wsl -d Ubuntu: "WSL2 is unable to start since virtualization is not enabled on this machine"
+Win32_ComputerSystem.HypervisorPresent = False
+Win32_Processor.VirtualizationFirmwareEnabled = False
+systeminfo: Hyper-V Requirements -> "Virtualization Enabled In Firmware: No" (VM Monitor Mode Extensions: Yes, SLAT: Yes)
+CPU: AMD64 Family 25 Model 33 (AMD) - firmware option is "SVM Mode" (BIOS: American Megatrends, 14-11-2022)
+conclusion: SVM disabled in UEFI firmware since the 2026-12-18 boot; on 2026-12-17 the same stack ran healthy (02_stack_up.log).
+impact: WSL2, Docker, local stack, POSIX regression all unavailable. Data volumes intact on C: docker_data.vhdx (2.67 GB, not modified).
+required human action: reboot -> UEFI setup -> enable SVM Mode (Advanced/CPU configuration) -> save -> boot; then rerun stack + verifier.

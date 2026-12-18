@@ -1,0 +1,79 @@
+## 2026-12-17T09:42:11Z garage bootstrap
+[2m2026-12-17T09:42:11.443844Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:11.488103Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+==== HEALTHY NODES ====
+ID                Hostname      Address         Tags  Zone  Capacity          DataAvail  ResyncQueue  Version
+58eb33c2dd1824b9  788a028bcf68  127.0.0.1:3901              NO ROLE ASSIGNED             0            v2.5.0
+node=58eb33c2dd1824b9…
+[2m2026-12-17T09:42:11.960134Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:12.008087Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+Role changes are staged but not yet committed.
+Use `garage layout show` to view staged role changes,
+and `garage layout apply` to enact staged changes.
+exit=0
+[2m2026-12-17T09:42:12.237944Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:12.280089Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+==== COMPUTATION OF A NEW PARTITION ASSIGNATION ====
+
+Partitions are replicated 1 times on at least 1 distinct zones.
+
+Optimal partition size:                     37.3 MiB
+Usable capacity / total cluster capacity:   9.3 GiB / 9.3 GiB (100.0 %)
+Effective capacity (replication factor 1):  9.3 GiB
+
+dev                 Tags  Partitions        Capacity  Usable capacity
+  58eb33c2dd1824b9  []    256 (256 new)     9.3 GiB   9.3 GiB (100.0%)
+  TOTAL                   256 (256 unique)  9.3 GiB   9.3 GiB (100.0%)
+
+
+New cluster layout with updated role assignment has been applied in cluster.
+Data will now be moved around between nodes accordingly.
+exit=0
+[2m2026-12-17T09:42:12.596053Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:12.644104Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+==== BUCKET INFORMATION ====
+Bucket:          940d6cd3e9c15ec90fb29f5b0cb0d467cdf9ec03f125e2a9239dd53d5c450973
+Created:         2026-12-17 09:42:12.644 +00:00
+
+Size:            0 B (0 B)
+Objects:         0
+
+Website access:  false
+
+Global alias:    bn-dev-artifacts
+
+==== KEYS FOR THIS BUCKET ====
+Permissions  Access key    Local aliases
+exit=0
+key create exit=0
+[2m2026-12-17T09:42:13.199724Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:13.244092Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+==== BUCKET INFORMATION ====
+Bucket:          940d6cd3e9c15ec90fb29f5b0cb0d467cdf9ec03f125e2a9239dd53d5c450973
+Created:         2026-12-17 09:42:12.644 +00:00
+
+Size:            0 B (0 B)
+Objects:         0
+
+Website access:  false
+
+Global alias:    bn-dev-artifacts
+
+==== KEYS FOR THIS BUCKET ====
+Permissions  Access key                          Local aliases
+RWO          GK<redacted-local-dev-key-id>  bn-dev  
+exit=0
+[2m2026-12-17T09:42:12.879512Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 127.0.0.1:3901, negotiating handshake...
+[2m2026-12-17T09:42:12.924096Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 58eb33c2dd1824b9
+==== ACCESS KEY INFORMATION ====
+Key ID:              GK<redacted-local-dev-key-id>
+Key name:            bn-dev
+Secret key:          <redacted>
+Created:             2026-12-17 09:42:12.924 +00:00
+Validity:            valid
+Expiration:          never
+
+Can create buckets:  false
+
+==== BUCKETS FOR THIS KEY ====
+Permissions  ID  Global aliases  Local aliases

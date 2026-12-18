@@ -1,0 +1,16 @@
+== pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+docker.io/pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+exit=0
+== temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
+docker.io/temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
+exit=0
+== dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+docker.io/dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+exit=0
+
+Error response from daemon: No such image: pgvector/pgvector:0.8.7-pg16-bookworm
+Error response from daemon: No such image: temporalio/temporal:1.10.1
+Error response from daemon: No such image: dxflrs/garage:v2.5.0
+pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f os=linux arch=amd64 size=646711452 user= entry=[docker-entrypoint.sh] cmd=[postgres] hc=<nil>
+temporalio/temporal@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225 os=linux arch=amd64 size=180467852 user=temporal entry=[temporal] cmd=[] hc=<nil>
+dxflrs/garage@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5 os=linux arch=amd64 size=97099512 user= entry=[] cmd=[/garage server] hc=<nil>
