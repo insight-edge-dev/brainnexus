@@ -126,9 +126,20 @@ class CentralBrainWorkflow:
     async def run(self, inp: BrainRunInput) -> BrainRunResult:
         short = RetryPolicy(initial_interval=timedelta(milliseconds=200), maximum_attempts=3,
                             non_retryable_error_types=NON_RETRYABLE)
-        prep: PrepareResult = await workflow.execute_activity(
-            "cb_prepare", inp, result_type=PrepareResult, start_to_close_timeout=timedelta(seconds=30),
-            retry_policy=short)
+        cancelled = {"failure_class": "CANCELLED", "message": "cancelled by request"}
+        try:
+            prep: PrepareResult = await workflow.execute_activity(
+                "cb_prepare", inp, result_type=PrepareResult, start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=short)
+        except (asyncio.CancelledError, ActivityError) as e:
+            # A cancel can land while planning is still running; it must finalize like any other cancel
+            # (otherwise the execution row stays non-terminal). Non-cancel planning failures re-raise.
+            if isinstance(e, ActivityError) and _classify(e)["failure_class"] != "CANCELLED":
+                raise
+            fin0: FinalizeResult = await workflow.execute_activity(
+                "cb_finalize", args=[inp, "CANCELLED", cancelled, {}], result_type=FinalizeResult,
+                start_to_close_timeout=timedelta(seconds=30), retry_policy=short)
+            return BrainRunResult(status=fin0.status, reason=cancelled["message"])
         if prep.status != "PLANNED":
             return BrainRunResult(status=prep.status, reason=prep.reason)
         outputs: dict[str, dict[str, Any]] = {}

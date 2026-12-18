@@ -327,6 +327,32 @@ def test_cancellation_finalizes_cancelled(brain):
     assert brain.store.get(T1, B1, eid)["status"] == "CANCELLED"
 
 
+def test_cancel_during_planning_still_finalizes_cancelled(brain):
+    """Regression: a cancel that lands while cb_prepare runs must not leave the execution non-terminal."""
+    from brain_nexus.workflows.central_brain import BrainRunInput, BrainRunResult, CentralBrainWorkflow
+    from brain_nexus.workflows.central_brain import build_brain_worker
+    from brain_nexus.workflows.worker import connect
+
+    row, _ = brain.store.create(tenant_id=T1, brand_id=B1, property_id=P_STD, actor_id="actor-a1",
+                                correlation_id="corr-cancel-early", idempotency_key=f"idem-{uuid.uuid4()}",
+                                request_sha256="2" * 64, objective=req().model_dump(mode="json"))
+    eid = str(row["execution_id"])
+
+    async def go():
+        client = await connect()
+        queue = f"proto-cb-test-{uuid.uuid4()}"
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            h = await client.start_workflow(CentralBrainWorkflow.run, BrainRunInput(
+                eid, T1, B1, "corr-cancel-early", {"s1": {"sleep_s": 4}}), id=f"central-brain-{eid}", task_queue=queue)
+            await h.cancel()  # requested before any worker polls: lands on the first activity (cb_prepare)
+            async with build_brain_worker(client, queue, brain, ex):
+                return await h.result(rpc_timeout=None)
+
+    res: BrainRunResult = asyncio.run(go())
+    assert res.status == "CANCELLED"
+    assert brain.store.get(T1, B1, eid)["status"] == "CANCELLED"
+
+
 def test_reads_are_scope_isolated(brain):
     _, view = brain.submit(principal(), req(), f"idem-{uuid.uuid4()}", "corr-iso")
     assert brain.store.get(T2, B3, view["execution_id"]) is None  # other tenant: RLS hides it
