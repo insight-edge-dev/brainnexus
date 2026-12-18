@@ -1,0 +1,116 @@
+"""Test fixtures (PROTOTYPE). Ephemeral secrets are generated in memory per run; the only
+database touched is bn_proto_test (dropped and recreated per session)."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine, text
+
+# Must be set before brain_nexus modules read the environment.
+os.environ["BN_ENV"] = "test"
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ.pop("LANGSMITH_API_KEY", None)
+os.environ["BN_PROTO_AUDIT_HMAC_KEY"] = secrets.token_hex(32)
+os.environ["BN_PROTO_APP_PASSWORD"] = secrets.token_urlsafe(24)
+
+from brain_nexus.config.settings import TEST_DB_NAME, load_settings  # noqa: E402
+from brain_nexus.core.authz import Principal  # noqa: E402
+from brain_nexus.core.contracts import Scope  # noqa: E402
+from brain_nexus.infra import bootstrap  # noqa: E402
+from brain_nexus.infra.db import Database  # noqa: E402
+
+T1, T2 = "tenant-a", "tenant-b"
+B1, B2, B3 = "brand-a1", "brand-a2", "brand-b1"
+P_STD, P_REG, P_B2 = "prop-a1-std", "prop-a1-reg", "prop-a2-std"
+
+TOKENS = {
+    "publisher": secrets.token_urlsafe(32),
+    "publisher_t2": secrets.token_urlsafe(32),
+    "agency": secrets.token_urlsafe(32),
+}
+TOKEN_TABLE = {
+    TOKENS["publisher"]: {"actor_id": "actor-a1", "roles": ["publisher"], "tenant_id": T1, "brand_id": B1,
+                          "property_id": P_STD},
+    TOKENS["publisher_t2"]: {"actor_id": "actor-b1", "roles": ["publisher"], "tenant_id": T2, "brand_id": B3,
+                             "property_id": None},
+    TOKENS["agency"]: {"actor_id": "actor-agency", "roles": [], "tenant_id": T1, "brand_id": None,
+                       "property_id": None},
+}
+os.environ["BN_PROTO_DEV_TOKENS"] = json.dumps(TOKEN_TABLE)
+
+
+def principal(actor="actor-a1", roles=("publisher",), tenant=T1, brand=B1, prop=P_STD, human=False) -> Principal:
+    return Principal(actor_id=actor, roles=frozenset(roles), scope=Scope(tenant_id=tenant, brand_id=brand,
+                                                                         property_id=prop), human=human)
+
+
+@pytest.fixture(scope="session")
+def settings():
+    return load_settings()
+
+
+@pytest.fixture(scope="session")
+def admin_engine(settings):
+    bootstrap.recreate_database(settings, os.environ["BN_PROTO_APP_PASSWORD"])
+    bootstrap.migrate(settings)
+    eng = create_engine(settings.admin_dsn(TEST_DB_NAME))
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO tenants VALUES (:a,'Tenant A'),(:b,'Tenant B')"), {"a": T1, "b": T2})
+        c.execute(text("INSERT INTO brands VALUES (:b1,:t1,'Brand A1'),(:b2,:t1,'Brand A2'),(:b3,:t2,'Brand B1')"),
+                  {"b1": B1, "b2": B2, "b3": B3, "t1": T1, "t2": T2})
+        c.execute(text(
+            "INSERT INTO properties VALUES (:p1,:t1,:b1,'standard-demo','STANDARD'),"
+            " (:p2,:t1,:b1,'generic-trading','REGULATED'), (:p3,:t1,:b2,'standard-demo-2','STANDARD')"),
+            {"p1": P_STD, "p2": P_REG, "p3": P_B2, "t1": T1, "b1": B1, "b2": B2})
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture(scope="session")
+def db(admin_engine, settings):
+    d = Database(settings.app_dsn())
+    yield d
+    d.dispose()
+
+
+@pytest.fixture
+def kill_switch(admin_engine):
+    created = []
+
+    @contextmanager
+    def _ks(level: str, key: str):
+        with admin_engine.begin() as c:
+            c.execute(text("INSERT INTO kill_switches VALUES (:l,:k,false)"), {"l": level, "k": key})
+        created.append((level, key))
+        try:
+            yield
+        finally:
+            with admin_engine.begin() as c:
+                c.execute(text("DELETE FROM kill_switches WHERE level=:l AND key=:k"), {"l": level, "k": key})
+
+    return _ks
+
+
+def insert_approval(admin_engine, **over) -> uuid.UUID:
+    aid = uuid.uuid4()
+    row = {
+        "approval_id": aid, "tenant_id": T1, "brand_id": B1, "property_id": P_REG, "subject_ref": "asset",
+        "asset_sha256": "a" * 64, "author_id": "author-1", "approver_id": "human-release-1",
+        "approver_role": "release_human", "approver_human": True, "risk_class": "regulated", "level": "L4_human",
+        "decision": "GO", "source": "PRIVATE_ACTUAL", "synthetic": False,
+        "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
+    }
+    row.update(over)
+    cols = ", ".join(row)
+    vals = ", ".join(f":{k}" for k in row)
+    with admin_engine.begin() as c:
+        c.execute(text(f"INSERT INTO approvals ({cols}) VALUES ({vals})"), row)
+    return aid

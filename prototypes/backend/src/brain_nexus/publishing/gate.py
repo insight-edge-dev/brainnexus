@@ -1,0 +1,193 @@
+"""Publish authorization gate (PROTOTYPE). The sole delivery path in this prototype.
+
+Order (first failure wins; every outcome audited):
+  1. scope from the authenticated principal; actor must hold role ``publisher``
+  2. idempotency: per (tenant, idempotency_key) under an advisory lock. A prior ALLOW is
+     sticky -> duplicate, never a second delivery. Same key + different asset/route -> DENY.
+  3. platform allowlist (planning scope) and platform kill switch
+  4. property required; REGULATED property (ADR-0020, PROPOSED) needs a named human
+     ``release_human`` GO bound to the exact asset hash, distinct from author and caller,
+     unexpired, non-synthetic -> otherwise HOLD
+  5. live mode: evidence must be non-synthetic; then live publishing is OFF -> DENY
+  6. sandbox mode: mock delivery, receipt ``synthetic: true`` (can never satisfy a gate)
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+
+from sqlalchemy import Connection, text
+
+from brain_nexus.config.settings import Settings
+from brain_nexus.core import audit
+from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
+from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
+from brain_nexus.core.evidence import validate_gate_evidence
+from brain_nexus.infra.db import Database
+
+
+@dataclass
+class MockDelivery:
+    """Sandbox delivery adapter: records deliveries in memory; no network."""
+
+    deliveries: list[dict] = field(default_factory=list)
+
+    def deliver(self, req: PublishRequest) -> dict:
+        receipt = {
+            "delivery_ref": f"sandbox-{uuid.uuid4()}",
+            "platform": req.route.platform,
+            "asset_sha256": req.asset_sha256,
+            "synthetic": True,
+            "source": "SYNTHETIC",
+        }
+        self.deliveries.append(receipt)
+        return receipt
+
+
+@dataclass
+class PublishOutcome:
+    decision: Decision
+    reason: str
+    duplicate: bool = False
+    receipt: dict | None = None
+
+
+@dataclass
+class PublishGate:
+    db: Database
+    settings: Settings
+    delivery: MockDelivery = field(default_factory=MockDelivery)
+
+    def _audit(self, conn: Connection, p: Principal, req: PublishRequest, outcome: PublishOutcome) -> None:
+        s = p.scope
+        env = audit.audit_envelope(
+            tenant_id=s.tenant_id,
+            brand_id=s.brand_id,
+            property_id=s.property_id,
+            actor_id=p.actor_id,
+            event_type="publication.decided",
+            task_id=req.idempotency_key,
+            correlation_id=req.idempotency_key,
+            idempotency_key=req.idempotency_key,
+            payload_ref=f"asset:{req.asset_sha256}",
+            status=EventStatus.duplicate if outcome.duplicate else (
+                EventStatus.accepted if outcome.decision is Decision.ALLOW else EventStatus.rejected),
+        )
+        audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env,
+                     {"decision": outcome.decision.value, "reason": outcome.reason,
+                      "platform": req.route.platform, "mode": req.mode.value})
+
+    def _regulated(self, conn: Connection, property_id: str) -> bool | None:
+        row = conn.execute(text("SELECT slug, risk_class FROM properties WHERE property_id=:p"),
+                           {"p": property_id}).first()
+        if row is None:
+            return None
+        return row[1] == "REGULATED" or row[0] in self.settings.regulated_properties
+
+    def _approval_reason(self, conn: Connection, p: Principal, req: PublishRequest) -> str | None:
+        if req.approval_id is None:
+            return "REGULATED_APPROVAL_REQUIRED"
+        a = conn.execute(
+            text(
+                "SELECT tenant_id, brand_id, property_id, asset_sha256, author_id, approver_id, approver_role,"
+                " approver_human, risk_class, level, decision, source, synthetic, expires_at > now() AS live"
+                " FROM approvals WHERE approval_id=:a"
+            ),
+            {"a": req.approval_id},
+        ).mappings().first()
+        s = req.route.scope
+        if a is None or (a["tenant_id"], a["brand_id"], a["property_id"]) != (s.tenant_id, s.brand_id, s.property_id):
+            return "APPROVAL_NOT_FOUND"
+        if a["synthetic"] or a["source"] != "PRIVATE_ACTUAL":
+            return "SYNTHETIC_APPROVAL"
+        if not a["approver_human"] or a["approver_role"] != "release_human" or not a["approver_id"]:
+            return "APPROVER_NOT_NAMED_HUMAN"
+        if a["approver_id"] in {a["author_id"], req.author_id, p.actor_id}:
+            return "SELF_APPROVAL"
+        if a["decision"] != "GO" or a["risk_class"] != "regulated" or a["level"] != "L4_human":
+            return "APPROVAL_NOT_GO"
+        if a["asset_sha256"] != req.asset_sha256:
+            return "ASSET_HASH_MISMATCH"
+        if not a["live"]:
+            return "APPROVAL_EXPIRED"
+        return None
+
+    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
+        platform = req.route.platform
+        if platform not in self.settings.platforms.in_planning_scope:
+            return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
+        killed = conn.execute(
+            text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
+                 " OR (level='tenant' AND key=:t) OR (level='platform' AND key=:pl))"),
+            {"t": p.scope.tenant_id, "pl": platform},
+        ).first()
+        if killed:
+            return PublishOutcome(Decision.DENY, "KILL_SWITCH")
+        if req.route.scope.property_id is None:
+            return PublishOutcome(Decision.DENY, "PROPERTY_REQUIRED")
+        regulated = self._regulated(conn, req.route.scope.property_id)
+        if regulated is None:
+            return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
+        if regulated and (why := self._approval_reason(conn, p, req)):
+            return PublishOutcome(Decision.HOLD, why)
+        if req.mode is PublishMode.live:
+            ok, reason = validate_gate_evidence(req.evidence)
+            if not ok:
+                return PublishOutcome(Decision.DENY, reason)
+            # Live/paid OFF globally and no live adapter exists: every real publish is denied.
+            return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
+        receipt = self.delivery.deliver(req)
+        return PublishOutcome(Decision.ALLOW, "SANDBOX_DELIVERED", receipt=receipt)
+
+    def publish(self, p: Principal, req: PublishRequest) -> PublishOutcome:
+        try:
+            authorize_scope(p, req.route.scope)
+            require_role(p, "publisher")
+        except AuthError as e:
+            outcome = PublishOutcome(Decision.DENY, e.code.value)
+            with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+                self._audit(conn, p, req, outcome)
+            return outcome
+        s = p.scope
+        with self.db.scoped(s.tenant_id, s.brand_id) as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('publish:' || :t || ':' || :k))"),
+                         {"t": s.tenant_id, "k": req.idempotency_key})
+            prior = conn.execute(
+                text("SELECT platform, asset_sha256, property_id, decision, reason, delivery_ref FROM publish_records"
+                     " WHERE tenant_id=:t AND idempotency_key=:k FOR UPDATE"),
+                {"t": s.tenant_id, "k": req.idempotency_key},
+            ).mappings().first()
+            if prior is not None:
+                if (prior["platform"], prior["asset_sha256"], prior["property_id"]) != (
+                        req.route.platform, req.asset_sha256, s.property_id):
+                    outcome = PublishOutcome(Decision.DENY, "IDEMPOTENCY_CONFLICT")
+                    self._audit(conn, p, req, outcome)
+                    return outcome
+                if prior["decision"] == Decision.ALLOW.value:
+                    conn.execute(text("UPDATE publish_records SET attempts = attempts + 1"
+                                      " WHERE tenant_id=:t AND idempotency_key=:k"),
+                                 {"t": s.tenant_id, "k": req.idempotency_key})
+                    outcome = PublishOutcome(Decision.ALLOW, prior["reason"], duplicate=True,
+                                             receipt={"delivery_ref": prior["delivery_ref"], "synthetic": True})
+                    self._audit(conn, p, req, outcome)
+                    return outcome
+            outcome = self._evaluate(conn, p, req)
+            params = {
+                "t": s.tenant_id, "k": req.idempotency_key, "b": s.brand_id, "p": s.property_id,
+                "pl": req.route.platform, "h": req.asset_sha256, "m": req.mode.value,
+                "d": outcome.decision.value, "r": outcome.reason,
+                "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None,
+                "syn": True if outcome.receipt else False,
+            }
+            if prior is None:
+                conn.execute(text(
+                    "INSERT INTO publish_records (tenant_id, idempotency_key, brand_id, property_id, platform,"
+                    " asset_sha256, mode, decision, reason, delivery_ref, synthetic)"
+                    " VALUES (:t, :k, :b, :p, :pl, :h, :m, :d, :r, :ref, :syn)"), params)
+            else:  # prior DENY/HOLD: re-evaluated; record updated
+                conn.execute(text(
+                    "UPDATE publish_records SET mode=:m, decision=:d, reason=:r, delivery_ref=:ref, synthetic=:syn,"
+                    " attempts = attempts + 1 WHERE tenant_id=:t AND idempotency_key=:k"), params)
+            self._audit(conn, p, req, outcome)
+            return outcome
