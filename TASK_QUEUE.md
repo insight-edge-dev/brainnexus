@@ -43,7 +43,12 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN: run a live outage drill of the dev watchdog (stop the backend > 30 s, then `./dev.sh watchdog ack|reset ID --actor "<your name>"`); the reset needs a named human, so the AI did not do it
 - [x] Second executable workflow: **W09 YouTube Shorts** (7 real handlers, 23 new tests; specs/manifests only, nothing rendered; 2026-12-19)
 - [x] **W05 opportunity scoring + content calendar + W14 scheduling preparation** (sandbox, 2026-12-19): 8 new executable pairs (A10 C011, A12 C016, A13 C017, A04 O04, A03 O03, A27 O27, A42 C037, A29 C040 prepare-only), migration 0004, `/sandbox/v1/calendar/*`, Content Calendar page; publish stays blocked; backend 382 passed, connected 15/15
-- [ ] Next (sandbox): **W10 static creative / carousel** for the authorized WhatsApp channels (spec/manifest only, no image generation); then compliance (W26 policy and rights change) and W20 memory retrieval / T03 `AgentHandoff` alignment
+- [ ] **NEXT (sandbox, start 2026-12-20): W10 static images and carousel specifications** for the authorized WhatsApp channels (and YouTube community/thumbnail where the registry maps it). Specs and manifests only: no image generation, no provider call. Reuse the W09 creative chain (C022 storyboard, C023 visual identity, C024 graphics, C025 thumbnail selection, C026 captions, C027 metadata per `docs/h0/TICKET_MAPPING.csv`); take the exact W10 step order and roles from the registry snapshot at task start. Done = handlers + unit/integration tests + calendar format `static_post`/`carousel` + Studio/calendar wiring + docs.
+- [ ] Then: **W26 compliance, policy and rights change management** (policy versioning, rights records, re-check of drafts/approvals on a policy change)
+- [ ] Then: **W20 unified memory retrieval + T03 `AgentHandoff` alignment** (context passport, handoff contract)
+- [ ] Then: remaining agents/workflows in the spec dependency order (`docs/h0/DEPENDENCY_GRAPH.json`, `TICKET_MAPPING.csv`); then advanced Central Brain capabilities (LLM steps only behind the mock gateway; no paid calls)
+- [ ] HUMAN: GitHub publication blocked (spec-derived registry snapshot + H0 docs in 12 local commits); decide private repo/remote **or** approve the snapshot-as-local-file refactor + doc split (see `CURRENT_STATUS.md`)
+- [ ] HUMAN: decide the 25 pending sandbox approvals on `bn_sandbox_dev` (incl. "Content portfolio 2026-12-18 (18 items)")
 - [ ] HUMAN (later): authorize removal of `D:/BN-worktrees/*` and of the legacy `bn_proto_test` DB/roles once the single root is accepted
 
 ## Analysis backlog

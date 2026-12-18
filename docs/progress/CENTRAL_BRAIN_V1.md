@@ -172,3 +172,10 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
 - The repetition check is lexical (Jaccard ≥ 0.8), not semantic.
 - Formal T03/T05/T06 items such as the context passport, worker lease and registry-driven prompts are
   only partly covered. See the task packs in `docs/tasks/`.
+
+## Remaining technical work (as of 2026-12-19)
+- W10 static/carousel specs (next), W26 compliance, W20/T03 handoff alignment, then the remaining 48 registered roles only with real handlers and tests.
+- Watchdog freeze check not yet consulted by approvals/W14 (T22 consumer wiring).
+- Approvals by the single dev token are not human-attested; real identities and a requester ≠ approver rule between humans are needed before any real use.
+- W05 needs more approved brand knowledge to produce more than a few distinct topics; there is no research connector (by design).
+- The registry snapshot is spec-derived and blocks public publication of this branch (see `CURRENT_STATUS.md`).

@@ -176,3 +176,21 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 - Verified (AI-run): backend 382 passed · contracts ok×3 · frontend 40/40 · connected 15/15 · audit chain valid (282 rows) · publish_records 0. `bn_sandbox_dev` backed up, then migrated to 0004. Only the backend and frontend were restarted.
 - Left for a human: the W05 portfolio proposed on `bn_sandbox_dev` by the e2e run is PENDING in Approvals (the AI does not decide approvals on the persistent sandbox).
 - Next: W10 static creative / carousel (spec only), then compliance (W26) and W20 / T03 handoff alignment.
+
+## Checkpoint #21 (2026-12-19, session 12 end of day; resume here)
+- **Done today (sandbox, pre-T00):** W09 YouTube Shorts (`f0bd4dd`); W05 portfolio + content calendar + W14 scheduling preparation (`a0b6734`); Content Calendar console page (`4925b29`); end-of-day docs (this commit). W12 stays operational.
+- **Counts:** 65 roles / 185 capabilities registered; **17 roles / 19 capabilities executable** (A29 prepare-only; publish step BLOCKED_BY_POLICY).
+- **Tests (AI-run, not gate evidence):** backend 382 passed · contracts ok×3 · frontend 40/40 · connected 15/15.
+- **Database:** `bn_sandbox_dev` at `0004_calendar_scheduling`; audit chain valid (282 rows); publish_records 0; schedule_intents 0. Backups: `.local/backups/20261218T193603Z` (pre-migration) and `.local/backups/20261218T195745Z` (end of day). Git-ignored.
+- **Safety:** production HOLD · live publishing OFF · paid usage OFF · spend cap ₹0 · credential isolation 9/9 PASS · watchdog 0 open incidents · no credentials in outgoing commits.
+- **Pending sandbox approvals (human):** 25, incl. "Content portfolio 2026-12-18 (18 items)". The AI does not decide them.
+- **GitHub:** NOT pushed, NOT merged (spec-derived registry snapshot + H0 docs in the 12 outgoing commits; public repo). Details and unblock options: `CURRENT_STATUS.md` (Git line). Local handover bundle: `.local/handover/` (private channel only).
+- **Formal:** H0 acceptance PENDING; T00 unsigned.
+- **Resume tomorrow:**
+  ```bash
+  cd "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/brainnexus"
+  git switch integration/monorepo-sandbox && git status --short   # expect clean
+  ./dev.sh up        # starts only what is down; never resets data
+  ./dev.sh health && ./dev.sh status   # expect 6/6 OK, revision 0004, audit valid, publish_records 0
+  ```
+- **Next task:** W10 static images and carousel specifications (see `TASK_QUEUE.md`), then W26 → W20/T03 → remaining agents/workflows → advanced Central Brain.

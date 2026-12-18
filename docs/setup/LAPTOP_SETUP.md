@@ -182,3 +182,30 @@ There is no `./dev.sh` restore command yet. Write down the exact steps the first
 - **Credential isolation on a fresh cluster** reports 9/10: the legacy `bn_proto_test` DB from the desktop does not exist, so "denied on bn_proto_test" fails with "database does not exist". Expected; not a leak.
 - **`uv`**: `py -3.12 -m pip install --user uv==0.13.17`, then add `%APPDATA%/Python/Python312/Scripts` to `PATH` for `./dev.sh setup`.
 - Node 24.11 passed every frontend suite (desktop used 26.15).
+
+## 14. Synchronize newer work and apply migration 0004 without resetting your database
+
+Migration `0004_calendar_scheduling` only **adds** four tables and widens one status check. It drops nothing and keeps your existing data.
+
+1. Get the code. As of 2026-12-19 the newest commits (`f0bd4dd`, `a0b6734`, `4925b29` and the end-of-day docs commit) are **not on GitHub**: the repository is public and those commits contain spec-derived material (see `CURRENT_STATUS.md`, Git line). Until the owner provides a private remote, they travel as a git bundle over a private channel (same rules as §12):
+   ```bash
+   # on the machine that has the work
+   git bundle create .local/handover/brainnexus-integration-<date>.bundle integration/monorepo-sandbox
+   git bundle verify .local/handover/brainnexus-integration-<date>.bundle
+   # on the receiving machine (inside the existing clone; nothing is overwritten)
+   git bundle verify /path/to/brainnexus-integration-<date>.bundle
+   git fetch /path/to/brainnexus-integration-<date>.bundle integration/monorepo-sandbox:refs/remotes/bundle/integration
+   git log --oneline -5 bundle/integration
+   git switch integration/monorepo-sandbox && git merge --ff-only bundle/integration   # stop if not fast-forward; ask
+   ```
+   Once a private remote exists, use `git fetch` + `git merge --ff-only` instead.
+2. Install the lockfile dependencies again (they did not change for 0004, but this is cheap): `./dev.sh setup`.
+3. Back up first, then migrate (both are non-destructive):
+   ```bash
+   ./dev.sh sandbox backup          # writes .local/backups/<UTC timestamp>/
+   ./dev.sh sandbox migrate         # -> revision 0004_calendar_scheduling
+   ./dev.sh status                  # expect: revision 0004 (head 0004), audit valid=True, publish_records 0
+   ```
+   Never run `./dev.sh sandbox reset` for this. `./dev.sh up` also runs `migrate` and never resets data.
+4. Restart only the apps: `./dev.sh stop` then `./dev.sh up`, or restart just the backend and frontend (`./dev.sh build` first for the frontend).
+5. Verify: `./dev.sh test backend` (throwaway DB, expect 382 passed), `./dev.sh test contracts` (ok×3), `./dev.sh test frontend` (40/40), `./dev.sh test integration` (15/15, needs the running apps). Open http://127.0.0.1:3100/calendar.
