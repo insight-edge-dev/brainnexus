@@ -1,0 +1,22 @@
+:root { color-scheme: light; font-family: system-ui, sans-serif; line-height: 1.5; }
+body { margin: 0; color: #111; background: #fff; }
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; background: #fff; padding: 0.5rem; z-index: 10; }
+.safety-banner { background: #7a1010; color: #fff; padding: 0.5rem 1rem; }
+.safety-banner ul { display: flex; flex-wrap: wrap; gap: 1.5rem; list-style: none; margin: 0; padding: 0; }
+.proto-note { background: #fff4cc; margin: 0; padding: 0.4rem 1rem; border-bottom: 1px solid #c9a400; }
+nav ul { display: flex; gap: 1rem; list-style: none; margin: 0; padding: 0.5rem 1rem; border-bottom: 1px solid #ccc; }
+nav a { color: #0645ad; }
+main, footer { padding: 1rem; }
+:focus-visible { outline: 3px solid #0645ad; outline-offset: 2px; }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid #999; padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
+caption { text-align: left; font-weight: 600; padding-bottom: 0.3rem; }
+.synthetic-label { background: #333; color: #fff; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.35rem; border-radius: 3px; letter-spacing: 0.05em; }
+.badge { font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.35rem; border-radius: 3px; }
+.badge-regulated { background: #5b2c83; color: #fff; }
+.badge-hold { background: #7a1010; color: #fff; }
+.reason { display: block; font-size: 0.85rem; color: #444; }
+.field { margin: 0.4rem 0; }
+.field label { display: inline-block; min-width: 6rem; }
+button:disabled { cursor: not-allowed; }
