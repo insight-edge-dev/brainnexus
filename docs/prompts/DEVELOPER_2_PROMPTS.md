@@ -44,3 +44,16 @@ Do not write application code until T04 is frozen and T15 is eligible.
 
 ## Next for Developer 2 (not yet eligible)
 T07 connector factory (mock WhatsApp manual-admin + mock YouTube uploader) · T08 content SOPs · T15 Human decision OS · T16/T17 portal · Guardian T20–T28 · synthetic WhatsApp vertical slice (H18–36).
+
+---
+
+## Prompt D2-T22 (pack version, supersedes the skeleton prompt above) · Independent watchdog — after T00 + T02
+Runs in parallel with Dev 1's T03/T04 (no shared modules). Reviewer: PENDING. Prototypes on `proto/backend-foundation` are never evidence (ADR-0021).
+```
+Worktree ../bn-wt/T22, branch feat/T22-watchdog.
+Read: AGENTS.md, DECISIONS.md (ADR-0001/0017/0021), docs/tasks/T22_INDEPENDENT_WATCHDOG.md (official text quoted there).
+Implement ONLY T22 in src/brain_nexus/analytics/watchdog/ as a STANDALONE process (own entrypoint and state store; no import of primary DB, Temporal client or API): expected-service registry written before startup (service, cadence, start time, grace); absent-initial and stale heartbeat detection; incident with owner/severity/ETA/scope, idempotent (duplicates suppressed); missed-ack escalation; scope freeze record that blocks publish intents and pending approvals until a named human resets it; notification interface with MOCK sinks only.
+Tests: total primary outage (api+workers+DB stopped) still detected, missed ack escalates, duplicate suppressed, frozen scope denies publish, reset needs named human, real sink config refused, synthetic receipts rejected as gate evidence (QA501-Q09-04).
+Real notification receipt and H8–18 install stay HELD. The separate watchdog process needs an ADR-0001 amendment — flag it, don't decide it.
+Report files, commands, results, evidence in docs/evidence/T22/, rollback. Status at most REVIEW_PENDING.
+```

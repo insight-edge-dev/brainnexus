@@ -1,0 +1,71 @@
+{
+ "batch": "E1",
+ "note": "Keys relative to reference/frozen_rc4/ (same form as docs/h0/SPEC_COVERAGE.json). Read-only analysis; see docs/spec_analysis/batch_E1_registries_contracts.md.",
+ "files": {
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/AI_CODING_AGENT_PROMPTS_V501.md": {
+   "status": "READ_FULL",
+   "method": "Header read; script verified each of the 11 sections contains the corresponding codingAgentsV501.json codingPrompt verbatim (and mission for 10); all prompts examined via codingAgentsV501.json.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/codingAgentsV501.json": {
+   "status": "READ_FULL",
+   "method": "All 11 entries walked; MASTER/L00/L02 prompts read (batch A); L01, L03-L06 lane supplements, assignments and V4.8 responsibilities read; L02-A/B/C bodies read; shared preamble and inherited block proven identical across lanes; lane task parity vs executionV501 verified.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/executionV501.json": {
+   "status": "READ_FULL",
+   "method": "Script walk of all 52 records and every key; deliverable/acceptance/fallback read for all 52; codingPrompt verified as template (common prefix + record fields + one of 2 tails); 33 productionInstruction variants enumerated (standard phrases + QA IDs); overlays, DAG, lane and QA-leaf linkage verified.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/buildTicketsV501.json": {
+   "status": "READ_PARTIAL",
+   "method": "Script walk of all 185 records: IDs, categories, owners, dependencies, workflows, 465 test IDs (all resolve), templates, QA candidates, codingPrompt-vs-field parity; all 30 V4C tickets read in full.",
+   "gap": "Per-record narrative (inputs, implementation, validation, metric, technology.primary/localComponent/fallback/benchmark) of the 155 C001-C129 and O-series tickets not read record by record."
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/capabilityAcceptanceV44.json": {
+   "status": "READ_PARTIAL",
+   "method": "Script walk of all 185 rows; setup/negative/status/evidence are single templates (read); name/owner/category/priority/workflows/action proven identical to buildTicketsV501; expected proven prefix of ticket validation.",
+   "gap": "Per-row action/expected text of the 155 C/O rows (identical to the unread buildTickets narrative) not read individually."
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/BRAIN_NEXUS_Master_Specification_V501.json": {
+   "status": "READ_PARTIAL",
+   "method": "All 46 top-level sections walked; 26 embedded sections proven deep-equal to standalone files; decisionClosure/launchV4 diffs read; read in full: meta, v501Alignment, sources, roadmap, servers, decisions, clientAccess, sandboxEvidence, implementationDefaults, mission72 M00-M18, chapters 4/8/9/11/13/19 and Part 20 critical path, workflows W20/W23/W24, agents A03/A48; all 65 agents' id/department/name/authority/memory and runtime fields checked; 127 requirements -> 280 tests linkage verified; contracts K01-K24 covered by batch A.",
+   "gap": "Narrative of chapters 1-3, 5-7, 10, 12, 14-18, 20-28 (structure/IDs only); agent narrative beyond A03/A48; capabilities narrative for C/O rows; tests narrative (280, sampled); downloads (123); toolCatalog (42); referenceURLs (26); sourcesV2 DS08-DS10; workflow steps other than W20/W23/W24; v50Alignment bodies (historical)."
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/OPENAPI_V501.json": {
+   "status": "READ_FULL",
+   "method": "SHA-256 bf844ddd067678a7953ad97226055e6f40acc68c3389c02e5a96344a644db012, byte-identical to contracts/openapi-v501.json, which was read in full.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/openapi-v501.json": {
+   "status": "READ_FULL",
+   "method": "info/security/components/responses/x-extensions read; all 52 operation request schemas recursively flattened and every leaf constraint examined; open objects, unbounded strings/arrays, required/nullable style enumerated.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/openapi-v48.json": {
+   "status": "READ_FULL",
+   "method": "info/security/responses read; complete recursive schema diff against v49 for all 16 operations (all differences enumerated; unchanged content examined via v49/v501 flatten).",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/openapi-v49.json": {
+   "status": "READ_FULL",
+   "method": "info/security/responses read; complete recursive schema diff against v48 and against the 16 inherited v501 operations; unchanged content examined via v501 flatten.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/openapi.json": {
+   "status": "READ_FULL",
+   "method": "All 24 operations walked (params, inline request bodies, GET 200 response schemas, summaries/descriptions); 17 component schemas read in batch A; K17-K24 components proven identical to contracts/K*.schema.json except $schema/title.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/TEAM_QUERY_TREE_V501.json": {
+   "status": "READ_FULL",
+   "method": "All top-level fields and all 10 queries (decision, acceptance, RACI) read; all 53 leaves walked with task/lane/owner cross-check vs executionV501; expected and acceptanceProcedure of all 53 leaves verified verbatim in TEAM_QUERY_TREE_V501.md (READ_FULL); 17 leaves for T00-T06/T42/T49 read directly.",
+   "gap": ""
+  },
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/CLIENT_STUDIO_PRICING_CONTRACT_V501.json": {
+   "status": "READ_FULL",
+   "method": "All top-level keys, constants, properties, platforms (all tier text), toolDefinitions and terms read; all 4 referenceEstimates recomputed (all arithmetic identities hold); all 890 tool-item rows proven verbatim copies of toolDefinitions and all choice rows of platform tier text.",
+   "gap": ""
+  }
+ }
+}

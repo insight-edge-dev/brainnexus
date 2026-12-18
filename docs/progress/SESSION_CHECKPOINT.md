@@ -43,6 +43,13 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - The owner re-enabled SVM, and a hypervisor is detected. Docker 29.10.2 is running. `compose up --wait` exit 0: postgres, temporal and objectstore are healthy, with the 2026-12-17 volumes intact.
 - `python tools/infra/verify_dev_stack.py` → **11/11 PASS** (evidence: `docs/h0/evidence/infra/04_verify_dev_stack.json`). Confirmed afterwards: no ephemeral key and no `bn_probe` schema left behind. B-08 RESOLVED.
 
+## Checkpoint #5 (2026-12-18, session 4: developer-supervised continuation)
+- The developer authorized local, non-destructive, no-spend preparation. This is **not** T00. Basis: the T00 fallback "Start sandbox without credentials; do not enable live side effects".
+- DECISIONS.md: ADR-0001…0009, 0012–0014 and 0016–0020 are now PROVISIONAL-DEV. ADR-0021 (prototype isolation), ADR-0022 (TLS per command) and ADR-0023 (Next.js/TS/Playwright) are new. `docs/decisions/DECISION_CLASSIFICATION.md` holds the A/B/C/D classes and the T00 field split.
+- Worktrees: `D:/BN-worktrees/proto-backend` (branch proto/backend-foundation) and `D:/BN-worktrees/proto-frontend` (branch proto/frontend-foundation), both from fadb622. Code only under `prototypes/`.
+- Background agents running: backend prototype, frontend prototype, spec batch E1 (registries/contracts) and E2 (tests/fixtures/logs) → `docs/spec_analysis/batch_E*.md` + `coverage/batch_E*_status.json` (the coordinator applies these to SPEC_COVERAGE).
+- Inventory reconciliation: the 208 current-authority files = 169 READ_FULL + 35 READ_PARTIAL + 4 MACHINE_INDEXED. The 171 READ_FULL total includes 2 OVERLAY_HISTORY files.
+
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
