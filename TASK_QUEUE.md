@@ -30,5 +30,12 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 ## Later
 Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical slice falls in H18–36. The IR10-A…G regression cases (spec_analysis batch D) are mandatory in the real system.
 
+## Sandbox track (pre-T00, ADR-0021; not task completion)
+- [x] Backend foundation prototype (proto/backend-foundation, 169/169) · [x] Frontend prototype (proto/frontend-foundation, 39/39)
+- [x] Execution packs T03, T05, T06, T22, T42 (`docs/tasks/`) with Dev 1/Dev 2 prompts
+- [ ] Dev 1: generate OpenAPI from the backend prototype → typed frontend client; T03 handoff prototype (Temporal-durable, ADR-0026)
+- [ ] Dev 2: T22 watchdog prototype as a separate process (ADR-0024); frontend against the live backend prototype
+- [ ] Fold the C-16…C-24 hardening items into ADR-0016 before the T04 freeze (L00)
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).

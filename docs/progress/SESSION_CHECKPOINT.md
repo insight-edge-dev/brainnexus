@@ -50,10 +50,16 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Background agents running: backend prototype, frontend prototype, spec batch E1 (registries/contracts) and E2 (tests/fixtures/logs) → `docs/spec_analysis/batch_E*.md` + `coverage/batch_E*_status.json` (the coordinator applies these to SPEC_COVERAGE).
 - Inventory reconciliation: the 208 current-authority files = 169 READ_FULL + 35 READ_PARTIAL + 4 MACHINE_INDEXED. The 171 READ_FULL total includes 2 OVERLAY_HISTORY files.
 
+## Checkpoint #6 (2026-12-18, session 4 close)
+- Commits: main `aa2fba9` (ADRs, classification, packs, spec E1/E2) + this status commit; `proto/frontend-foundation` 86abc7d; `proto/backend-foundation` 7142e13. Nothing pushed.
+- Verified by the coordinator: frontend tsc OK + Playwright 39/39; backend pytest 169/169; dev stack verifier 11/11 after the prototype work.
+- Prototype DB footprint: database `bn_proto_test` + cluster roles `bn_proto_owner`/`bn_proto_app` (CONNECT only on that DB). Remove them with `prototypes/backend/scripts/bootstrap_db.py --teardown`.
+- Known prototype limits: Playwright pinned to 2 workers (timeouts at the default); TS 6.0.3 (eslint-config-next); `langsmith` is a transitive dependency, never imported, tracing off; `POST /v501/tasks` is not a reference operation.
+
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
-3. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
+3. AI sandbox (allowed now): OpenAPI → frontend types; T03/T22 prototypes. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
