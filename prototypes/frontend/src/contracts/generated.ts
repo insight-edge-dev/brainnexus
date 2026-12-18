@@ -1,0 +1,336 @@
+/**
+ * AUTO-GENERATED — do not edit by hand.
+ * Source: contracts/openapi.json (exported from the backend prototype by
+ * prototypes/backend/scripts/export_openapi.py). Regenerate with: npm run gen:api
+ * PROTOTYPE /sandbox/v1 contract; not T04 and not the frozen baseline.
+ */
+
+/** RFC 3339 UTC timestamp, exactly YYYY-MM-DDTHH:MM:SS.mmmZ */
+export type UtcTimestamp = string;
+
+export interface Ack {
+  "record_id": string;
+  "schema_version"?: string;
+  "status": AckStatus;
+  "trace_id": string;
+}
+
+export type AckStatus = "accepted" | "duplicate" | "held";
+
+export interface AgentItem {
+  "capabilities": string[];
+  "last_run"?: UtcTimestamp | null;
+  "name": string;
+  "role_id": string;
+  "status": string;
+  "synthetic"?: true;
+  "tools": string[];
+}
+
+export interface AgentList {
+  "items": AgentItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ApprovalDecisionRequest {
+  "asset_hash": string;
+  "decision": "approve" | "reject";
+  "note"?: string | null;
+}
+
+export interface ApprovalDecisionResponse {
+  "approval_id": string;
+  "approver_id": string;
+  "approver_kind"?: "SANDBOX_SYNTHETIC";
+  "decision": "GO" | "REJECTED";
+  "receipt": Record<string, unknown> | null;
+  "synthetic"?: true;
+}
+
+export interface ApprovalItem {
+  "approval_id": string;
+  "approver_id": string | null;
+  "approver_kind": string | null;
+  "asset_hash": string | null;
+  "brand_id": string | null;
+  "decision": "PENDING" | "GO" | "REJECTED";
+  "hold_reason": string | null;
+  "kind": "content" | "regulated" | "signal";
+  "note": string | null;
+  "property_id": string | null;
+  "regulated": boolean;
+  "requested_at": UtcTimestamp;
+  "subject_ref": string;
+  "synthetic"?: true;
+  "title": string;
+}
+
+export interface ApprovalList {
+  "items": ApprovalItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ApprovalSummary {
+  "approval_id": string;
+  "asset_hash"?: string | null;
+  "status": string;
+}
+
+export interface AuditItem {
+  "actor_id": string;
+  "brand_id": string | null;
+  "chain_index": number;
+  "correlation_id": string;
+  "created_at": UtcTimestamp;
+  "event_type": string;
+  "key_id": string;
+  "record_hash": string;
+}
+
+export interface AuditResponse {
+  "chain_reason": string;
+  "chain_valid": boolean;
+  "items": AuditItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface BrandItem {
+  "brand_id": string;
+  "memory_item_count": number;
+  "name": string;
+  "synthetic"?: true;
+  "tenant_id": string;
+  "voice_summary": string;
+}
+
+export interface BrandList {
+  "items": BrandItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CalendarList {
+  "items": CalendarSlot[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CalendarSlot {
+  "brand_id": string;
+  "channel_id": string;
+  "platform": string;
+  "scheduled_at": UtcTimestamp;
+  "slot_id": string;
+  "status"?: "PLANNED_SYNTHETIC";
+  "synthetic"?: true;
+}
+
+export interface ChannelItem {
+  "brand_id": string;
+  "channel_id": string;
+  "label": string;
+  "live_enabled"?: false;
+  "planning_scope": boolean;
+  "platform": string;
+  "state": "PLANNING_SCOPE_LIVE_OFF" | "OFF" | "PENDING_OWNER_DECISION";
+  "synthetic"?: true;
+}
+
+export interface ChannelList {
+  "items": ChannelItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ContentRequestCreate {
+  "brand_id": string;
+  "brief": string;
+  "channel_id": string;
+  "format": string;
+  "platform": string;
+  "property_id"?: string | null;
+}
+
+export interface ContentRequestCreated {
+  "request_id": string;
+  "status": string;
+  "synthetic"?: true;
+  "workflow_id": string;
+}
+
+export interface ContentRequestList {
+  "items": ContentRequestOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ContentRequestOut {
+  "approval": ApprovalSummary | null;
+  "assets": string[];
+  "brand_id": string;
+  "brief": string;
+  "channel_id": string;
+  "claim_check": Record<string, unknown> | null;
+  "correlation_id": string;
+  "created_at": UtcTimestamp;
+  "draft": string | null;
+  "format": string;
+  "metrics": Record<string, unknown> | null;
+  "optimization_proposal": Record<string, unknown> | null;
+  "platform": string;
+  "property_id": string | null;
+  "receipt": Record<string, unknown> | null;
+  "request_id": string;
+  "status": string;
+  "steps": StepItem[];
+  "synthetic"?: true;
+  "workflow_id": string;
+}
+
+export interface ContextResponse {
+  "actor_id": string;
+  "roles": string[];
+  "scopes": Scope[];
+  "synthetic"?: true;
+}
+
+export type EventStatus = "accepted" | "rejected" | "duplicate";
+
+export interface HTTPValidationError {
+  "detail"?: ValidationError[];
+}
+
+export interface HealthResponse {
+  "checked_at": UtcTimestamp;
+  "database": string;
+  "live_publishing"?: false;
+  "objectstore": string;
+  "paid_usage"?: false;
+  "production"?: "HOLD";
+  "service": string;
+  "spend_cap_minor"?: 0;
+  "status": "ok" | "degraded";
+  "synthetic"?: true;
+  "temporal": string;
+  "watchdog_last_seen": string | null;
+  "worker_heartbeat": string;
+}
+
+export interface K01Envelope {
+  "actor_id": string;
+  "brand_id": string | null;
+  "causation_id": string | null;
+  "correlation_id": string;
+  "event_id": string;
+  "event_type": string;
+  "idempotency_key": string;
+  "niche_id": string | null;
+  "occurred_at": UtcTimestamp;
+  "payload_ref": string;
+  "property_id": string | null;
+  "provenance": Provenance;
+  "received_at": UtcTimestamp;
+  "schema_version": string;
+  "status": EventStatus;
+  "task_id": string;
+  "tenant_id": string;
+  "trace_id": string;
+}
+
+export interface MediaMetadata {
+  "asset_id": string;
+  "brand_id": string;
+  "bytes": number;
+  "mime": string;
+  "property_id": string | null;
+  "sha256": string;
+  "storage_key": string;
+  "synthetic"?: true;
+  "tenant_id": string;
+}
+
+export interface Provenance {
+  "permission_ref": string;
+  "source_id": string;
+}
+
+export interface ReceiptItem {
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "brand_id": string;
+  "created_at": UtcTimestamp;
+  "delivery"?: "SANDBOX_NO_EXTERNAL_CALL";
+  "delivery_ref": string;
+  "platform": string;
+  "receipt_id": string;
+  "synthetic"?: true;
+}
+
+export interface ReceiptList {
+  "items": ReceiptItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface Scope {
+  "brand_id": string | null;
+  "property_id": string | null;
+  "tenant_id": string;
+}
+
+export interface SpendProviderItem {
+  "calls_denied": number;
+  "cap_microcredits": number;
+  "consumed_microcredits": number;
+  "kind": "mock" | "real";
+  "provider_id": string;
+  "reserved_microcredits": number;
+  "synthetic"?: true;
+}
+
+export interface SpendResponse {
+  "currency"?: string;
+  "denied_attempts": number;
+  "providers": SpendProviderItem[];
+  "real_cap_microcredits"?: 0;
+  "reserved_microcredits": number;
+  "settled_microcredits": number;
+  "spend_cap_minor"?: 0;
+  "synthetic"?: true;
+}
+
+export interface StepItem {
+  "agent_role": string;
+  "error_code"?: string | null;
+  "finished_at"?: UtcTimestamp | null;
+  "started_at"?: UtcTimestamp | null;
+  "status": string;
+  "step": string;
+}
+
+export interface ValidationError {
+  "ctx"?: Record<string, unknown>;
+  "input"?: unknown;
+  "loc": (string | number)[];
+  "msg": string;
+  "type": string;
+}
+
+export interface WorkflowExecutionItem {
+  "attempt": number;
+  "closed_at"?: UtcTimestamp | null;
+  "id": string;
+  "started_at"?: UtcTimestamp | null;
+  "status": string;
+  "synthetic"?: true;
+  "type": string;
+}
+
+export interface WorkflowExecutionList {
+  "items": WorkflowExecutionItem[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}

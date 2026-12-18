@@ -1,0 +1,104 @@
+prototype test run — not gate evidence
+PROTOTYPE — not the official baseline; not evidence for any task/gate. All data SYNTHETIC.
+run_at_utc: 2026-12-18T07:17:34Z
+host: MINGW64_NT-10.0-26300 node v26.15.0 npm 11.21.3
+
+=== next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 23ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1141ms
+  Running TypeScript ...
+  Finished TypeScript in 1602ms ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/4) ...
+  Generating static pages using 7 workers (1/4) 
+  Generating static pages using 7 workers (2/4) 
+  Generating static pages using 7 workers (3/4) 
+✓ Generating static pages using 7 workers (4/4) in 116ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /approvals
+├ ○ /platforms
+└ ○ /spend
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+exit: 0
+
+=== tsc --noEmit
+exit: 0
+
+=== eslint .
+exit: 0
+
+=== playwright test (chromium, workers=2)
+
+Running 39 tests using 2 workers
+
+  ok  1 [chromium] › e2e\console.spec.ts:31:5 › page / › SYNTHETIC label present (205ms)
+  ok  2 [chromium] › e2e\console.spec.ts:19:5 › page / › safety banner visible with all four safety values (222ms)
+  ok  3 [chromium] › e2e\console.spec.ts:37:5 › page / › a11y basics: one h1, landmarks, named controls (250ms)
+  ok  4 [chromium] › e2e\console.spec.ts:63:5 › page / › keyboard: skip link reaches main (173ms)
+  ok  5 [chromium] › e2e\console.spec.ts:71:5 › page / › no enabled live-publish control (135ms)
+  ok  6 [chromium] › e2e\console.spec.ts:19:5 › page /platforms › safety banner visible with all four safety values (155ms)
+  ok  7 [chromium] › e2e\console.spec.ts:31:5 › page /platforms › SYNTHETIC label present (143ms)
+  ok  8 [chromium] › e2e\console.spec.ts:37:5 › page /platforms › a11y basics: one h1, landmarks, named controls (253ms)
+  ok  9 [chromium] › e2e\console.spec.ts:63:5 › page /platforms › keyboard: skip link reaches main (147ms)
+  ok 11 [chromium] › e2e\console.spec.ts:19:5 › page /approvals › safety banner visible with all four safety values (162ms)
+  ok 10 [chromium] › e2e\console.spec.ts:71:5 › page /platforms › no enabled live-publish control (177ms)
+  ok 12 [chromium] › e2e\console.spec.ts:31:5 › page /approvals › SYNTHETIC label present (139ms)
+  ok 13 [chromium] › e2e\console.spec.ts:37:5 › page /approvals › a11y basics: one h1, landmarks, named controls (188ms)
+  ok 14 [chromium] › e2e\console.spec.ts:63:5 › page /approvals › keyboard: skip link reaches main (157ms)
+  ok 15 [chromium] › e2e\console.spec.ts:71:5 › page /approvals › no enabled live-publish control (143ms)
+  ok 16 [chromium] › e2e\console.spec.ts:19:5 › page /spend › safety banner visible with all four safety values (161ms)
+  ok 17 [chromium] › e2e\console.spec.ts:31:5 › page /spend › SYNTHETIC label present (148ms)
+  ok 19 [chromium] › e2e\console.spec.ts:63:5 › page /spend › keyboard: skip link reaches main (154ms)
+  ok 18 [chromium] › e2e\console.spec.ts:37:5 › page /spend › a11y basics: one h1, landmarks, named controls (189ms)
+  ok 20 [chromium] › e2e\console.spec.ts:71:5 › page /spend › no enabled live-publish control (126ms)
+  ok 21 [chromium] › e2e\console.spec.ts:80:1 › platforms: only WhatsApp/YouTube in planning scope; nothing live; website pending (211ms)
+  ok 22 [chromium] › e2e\console.spec.ts:104:1 › approvals: no named approver → every approve disabled; signal items HOLD (166ms)
+  ok 23 [chromium] › e2e\console.spec.ts:118:1 › spend: cap 0 → all real provider calls denied; usage synthetic (149ms)
+  ok 25 [chromium] › e2e\contracts.spec.ts:31:3 › contracts › task statuses match AGENTS.md list (0ms)
+  ok 26 [chromium] › e2e\contracts.spec.ts:36:3 › contracts › valid K01 envelope accepted (0ms)
+  ok 27 [chromium] › e2e\contracts.spec.ts:39:3 › contracts › camelCase keys rejected at any depth (0ms)
+  ok 28 [chromium] › e2e\contracts.spec.ts:44:3 › contracts › non-UTC / non-ms-Z timestamps rejected (1ms)
+  ok 29 [chromium] › e2e\contracts.spec.ts:51:3 › contracts › occurred_at after received_at rejected (0ms)
+  ok 30 [chromium] › e2e\contracts.spec.ts:54:3 › contracts › missing required field rejected (0ms)
+  ok 31 [chromium] › e2e\contracts.spec.ts:59:3 › contracts › scope invariants (0ms)
+  ok 32 [chromium] › e2e\contracts.spec.ts:69:3 › api client › mock mode is default and makes no network call (1ms)
+  ok 33 [chromium] › e2e\contracts.spec.ts:83:3 › api client › invalid request scope rejected before any call (0ms)
+  ok 34 [chromium] › e2e\contracts.spec.ts:87:3 › api client › live-local refuses non-loopback base URL (1ms)
+  ok 35 [chromium] › e2e\contracts.spec.ts:90:3 › api client › live-local rejects camelCase response (stubbed fetch, no network) (2ms)
+  ok 36 [chromium] › e2e\contracts.spec.ts:98:3 › guards › signal items never approvable, even with an approver (0ms)
+  ok 37 [chromium] › e2e\contracts.spec.ts:103:3 › guards › no approver → nothing approvable; synthetic items never approvable (1ms)
+  ok 38 [chromium] › e2e\contracts.spec.ts:109:3 › guards › zero spend cap denies real provider calls (0ms)
+  ok 39 [chromium] › e2e\contracts.spec.ts:113:3 › guards › mock platform data: only WhatsApp x7 + YouTube x3 in scope, nothing live (0ms)
+  ok 24 [chromium] › e2e\console.spec.ts:126:1 › dashboard: scope switcher keeps a valid snake_case scope (153ms)
+
+  39 passed (4.9s)
+exit: 0
+
+=== sandbox wave 1 run — 2026-12-18T09:48Z (AI recovery re-run) ===
+prototype test run — not gate evidence
+command: npm run gen:api:check -> ok
+command: npm run typecheck -> exit 0
+command: npm run lint -> exit 0
+command: npm run build -> exit 0
+command: npm run test:e2e -> 40 passed (3.7s) [offline-demo mode]
+command: BN_RUN_INTEGRATION=1 npm run test:integration -> 6 passed (1.7s) [connected sandbox against local 127.0.0.1:8000]
+
+=== premium UI redesign run (AI-executed; prototype, not gate evidence)
+run_at_utc: 2026-12-18T11:14:09Z
+tsc --noEmit: exit 0
+eslint .: exit 0
+next build (.next and .next-redesign): exit 0 — routes / /studio /platforms /workflows /approvals /spend /health
+playwright (offline-demo, e2e/): 40 passed
+playwright integration (connected sandbox, e2e-integration/): 10 passed, 1 skipped (token test needs BN_SANDBOX_API_TOKEN in the test process; a separate check confirmed the token is absent from 7 page HTML responses and all static bundles)
+browser console: no errors on any page (only the expected 404 on an unknown route)
