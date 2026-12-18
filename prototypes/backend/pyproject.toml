@@ -1,0 +1,29 @@
+[project]
+name = "brain-nexus-proto-backend"
+version = "0.0.0"
+description = "PROTOTYPE backend foundation for BRAIN NEXUS 5.0.2-RC4 sandbox preparation (not the official baseline)"
+requires-python = "==3.12.*"
+dependencies = [
+  "fastapi==0.165.1",
+  "pydantic==2.14.4",
+  "sqlalchemy==2.1.9",
+  "alembic==1.20.1",
+  "psycopg[binary]==3.3.9",
+  "temporalio==1.37.0",
+  "langgraph==1.2.25",
+  "langchain-core==1.9.0",
+  "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[tool.uv]
+package = false
+# ADR-0014 (PROPOSED): prefer releases >= 14 days old
+exclude-newer = "2026-12-04T00:00:00Z"
+
+[tool.pytest.ini_options]
+testpaths = ["src/brain_nexus/tests"]
+pythonpath = ["src"]
+addopts = "-ra"

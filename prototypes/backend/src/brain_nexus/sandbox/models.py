@@ -1,0 +1,298 @@
+"""Request/response models for the provisional /sandbox/v1 contract.
+
+Snake_case, extra fields forbidden on requests (unknown -> 422), RFC 3339 UTC
+timestamps with milliseconds and Z. Not T04 and not the frozen baseline.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.core.contracts import Scope, UtcTimestamp
+
+Sha256 = str
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ErrorBody(BaseModel):
+    error_code: str
+    message: str
+    correlation_id: str
+    retryable: bool = False
+    details: dict[str, Any] | None = None
+
+
+class Page(ResponseModel):
+    next_cursor: str | None = None
+
+
+class HealthResponse(ResponseModel):
+    status: Literal["ok", "degraded"]
+    service: str
+    synthetic: Literal[True] = True
+    checked_at: UtcTimestamp
+    database: str
+    temporal: str
+    objectstore: str
+    worker_heartbeat: str
+    watchdog_last_seen: str | None
+    production: Literal["HOLD"] = "HOLD"
+    live_publishing: Literal[False] = False
+    paid_usage: Literal[False] = False
+    spend_cap_minor: Literal[0] = 0
+
+
+class ContextResponse(ResponseModel):
+    actor_id: str
+    roles: list[str]
+    scopes: list[Scope]
+    synthetic: Literal[True] = True
+
+
+class BrandItem(ResponseModel):
+    brand_id: str
+    tenant_id: str
+    name: str
+    voice_summary: str
+    memory_item_count: int
+    synthetic: Literal[True] = True
+
+
+class BrandList(Page):
+    items: list[BrandItem]
+    synthetic: Literal[True] = True
+
+
+class ChannelItem(ResponseModel):
+    channel_id: str
+    brand_id: str
+    platform: str
+    label: str
+    planning_scope: bool
+    live_enabled: Literal[False] = False
+    state: Literal["PLANNING_SCOPE_LIVE_OFF", "OFF", "PENDING_OWNER_DECISION"]
+    synthetic: Literal[True] = True
+
+
+class ChannelList(Page):
+    items: list[ChannelItem]
+    synthetic: Literal[True] = True
+
+
+class ContentRequestCreate(RequestModel):
+    brand_id: str = Field(min_length=1)
+    property_id: str | None = None
+    platform: str = Field(min_length=1)
+    channel_id: str = Field(min_length=1)
+    brief: str = Field(min_length=1, max_length=4000)
+    format: str = Field(min_length=1, max_length=64)
+
+
+class ContentRequestCreated(ResponseModel):
+    request_id: str
+    workflow_id: str
+    status: str
+    synthetic: Literal[True] = True
+
+
+class StepItem(ResponseModel):
+    step: str
+    status: str
+    started_at: UtcTimestamp | None = None
+    finished_at: UtcTimestamp | None = None
+    agent_role: str
+    error_code: str | None = None
+
+
+class ApprovalSummary(ResponseModel):
+    approval_id: str
+    status: str
+    asset_hash: str | None = None
+
+
+class ContentRequestOut(ResponseModel):
+    request_id: str
+    workflow_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    platform: str
+    channel_id: str
+    brief: str
+    format: str
+    steps: list[StepItem]
+    draft: str | None
+    claim_check: dict[str, Any] | None
+    approval: ApprovalSummary | None
+    assets: list[str]
+    receipt: dict[str, Any] | None
+    metrics: dict[str, Any] | None
+    optimization_proposal: dict[str, Any] | None
+    correlation_id: str
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class ContentRequestList(Page):
+    items: list[ContentRequestOut]
+    synthetic: Literal[True] = True
+
+
+class WorkflowExecutionItem(ResponseModel):
+    id: str
+    type: str
+    status: str
+    attempt: int
+    started_at: UtcTimestamp | None = None
+    closed_at: UtcTimestamp | None = None
+    synthetic: Literal[True] = True
+
+
+class WorkflowExecutionList(Page):
+    items: list[WorkflowExecutionItem]
+    synthetic: Literal[True] = True
+
+
+class AgentItem(ResponseModel):
+    role_id: str
+    name: str
+    capabilities: list[str]
+    tools: list[str]
+    status: str
+    last_run: UtcTimestamp | None = None
+    synthetic: Literal[True] = True
+
+
+class AgentList(Page):
+    items: list[AgentItem]
+    synthetic: Literal[True] = True
+
+
+class ApprovalItem(ResponseModel):
+    approval_id: str
+    brand_id: str | None
+    property_id: str | None
+    subject_ref: str
+    title: str
+    asset_hash: str | None
+    kind: Literal["content", "regulated", "signal"]
+    regulated: bool
+    hold_reason: str | None
+    decision: Literal["PENDING", "GO", "REJECTED"]
+    approver_id: str | None
+    approver_kind: str | None
+    note: str | None
+    requested_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class ApprovalList(Page):
+    items: list[ApprovalItem]
+    synthetic: Literal[True] = True
+
+
+class ApprovalDecisionRequest(RequestModel):
+    decision: Literal["approve", "reject"]
+    asset_hash: str = Field(min_length=1, max_length=128)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ApprovalDecisionResponse(ResponseModel):
+    approval_id: str
+    decision: Literal["GO", "REJECTED"]
+    approver_id: str
+    approver_kind: Literal["SANDBOX_SYNTHETIC"] = "SANDBOX_SYNTHETIC"
+    receipt: dict[str, Any] | None
+    synthetic: Literal[True] = True
+
+
+class MediaMetadata(ResponseModel):
+    asset_id: str
+    sha256: str
+    bytes: int
+    mime: str
+    tenant_id: str
+    brand_id: str
+    property_id: str | None
+    storage_key: str
+    synthetic: Literal[True] = True
+
+
+class ReceiptItem(ResponseModel):
+    receipt_id: str
+    delivery_ref: str
+    platform: str
+    asset_sha256: str
+    delivery: Literal["SANDBOX_NO_EXTERNAL_CALL"] = "SANDBOX_NO_EXTERNAL_CALL"
+    approval_id: str | None
+    brand_id: str
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class ReceiptList(Page):
+    items: list[ReceiptItem]
+    synthetic: Literal[True] = True
+
+
+class SpendProviderItem(ResponseModel):
+    provider_id: str
+    kind: Literal["mock", "real"]
+    cap_microcredits: int
+    reserved_microcredits: int
+    consumed_microcredits: int
+    calls_denied: int
+    synthetic: Literal[True] = True
+
+
+class SpendResponse(ResponseModel):
+    currency: str = "INR"
+    spend_cap_minor: Literal[0] = 0
+    real_cap_microcredits: Literal[0] = 0
+    reserved_microcredits: int
+    settled_microcredits: int
+    denied_attempts: int
+    providers: list[SpendProviderItem]
+    synthetic: Literal[True] = True
+
+
+class AuditItem(ResponseModel):
+    chain_index: int
+    created_at: UtcTimestamp
+    event_type: str
+    actor_id: str
+    correlation_id: str
+    brand_id: str | None
+    record_hash: str
+    key_id: str
+
+
+class AuditResponse(Page):
+    items: list[AuditItem]
+    chain_valid: bool
+    chain_reason: str
+    synthetic: Literal[True] = True
+
+
+class CalendarSlot(ResponseModel):
+    slot_id: str
+    brand_id: str
+    channel_id: str
+    platform: str
+    scheduled_at: UtcTimestamp
+    status: Literal["PLANNED_SYNTHETIC"] = "PLANNED_SYNTHETIC"
+    synthetic: Literal[True] = True
+
+
+class CalendarList(Page):
+    items: list[CalendarSlot]
+    synthetic: Literal[True] = True

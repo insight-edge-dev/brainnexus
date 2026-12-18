@@ -1,0 +1,191 @@
+{
+  "$comment": "PROTOTYPE schema 0.1.0-proto; generated from brain_nexus.core.contracts; not frozen",
+  "$defs": {
+    "EventStatus": {
+      "enum": [
+        "accepted",
+        "rejected",
+        "duplicate"
+      ],
+      "title": "EventStatus",
+      "type": "string"
+    },
+    "Provenance": {
+      "additionalProperties": true,
+      "description": "K01 provenance. Reference machine schema requires source_id + permission_ref and\nallows additional properties; the prototype keeps that (documented deviation from\nextra=forbid).",
+      "properties": {
+        "permission_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Permission Ref",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "permission_ref"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "K01 canonical event envelope (all fields required; nullable ones are required-nullable).",
+  "properties": {
+    "actor_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "brand_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand Id"
+    },
+    "causation_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Causation Id"
+    },
+    "correlation_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Correlation Id",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "title": "Event Type",
+      "type": "string"
+    },
+    "idempotency_key": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "niche_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Niche Id"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "payload_ref": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Payload Ref",
+      "type": "string"
+    },
+    "property_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Property Id"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "received_at": {
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "title": "Received At",
+      "type": "string"
+    },
+    "schema_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/EventStatus"
+    },
+    "task_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Task Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "trace_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "tenant_id",
+    "brand_id",
+    "niche_id",
+    "property_id",
+    "task_id",
+    "correlation_id",
+    "causation_id",
+    "actor_id",
+    "occurred_at",
+    "received_at",
+    "idempotency_key",
+    "payload_ref",
+    "provenance",
+    "status",
+    "trace_id"
+  ],
+  "title": "K01Envelope",
+  "type": "object"
+}

@@ -1,0 +1,57 @@
+{
+  "$comment": "PROTOTYPE schema 0.1.0-proto; generated from brain_nexus.core.contracts; not frozen",
+  "$defs": {
+    "EvidenceSource": {
+      "enum": [
+        "PRIVATE_ACTUAL",
+        "SYNTHETIC"
+      ],
+      "title": "EvidenceSource",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "kind": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Kind",
+      "type": "string"
+    },
+    "observed_at": {
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "receipt_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Receipt Id",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/EvidenceSource"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "receipt_id",
+    "kind",
+    "source",
+    "synthetic",
+    "observed_at",
+    "digest"
+  ],
+  "title": "EvidenceReceipt",
+  "type": "object"
+}

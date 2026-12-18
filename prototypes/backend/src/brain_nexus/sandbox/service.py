@@ -1,0 +1,622 @@
+"""Sandbox service (PROTOTYPE): deterministic synthetic data + mock providers only.
+
+All scope authority comes from the authenticated principal. All provider use goes
+through ProviderGateway (mock only, synthetic cap). No live side effects.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import socket
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from brain_nexus.config.settings import Settings
+from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core import audit
+from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.contracts import Scope, format_utc, utc_now_ms
+from brain_nexus.infra.db import Database
+from brain_nexus.sandbox.models import (
+    AgentItem,
+    ApprovalDecisionRequest,
+    ApprovalDecisionResponse,
+    ApprovalItem,
+    AuditItem,
+    BrandItem,
+    CalendarSlot,
+    ChannelItem,
+    ContentRequestCreate,
+    ContentRequestCreated,
+    ContentRequestOut,
+    MediaMetadata,
+    ReceiptItem,
+    SpendProviderItem,
+    SpendResponse,
+    StepItem,
+    WorkflowExecutionItem,
+)
+
+OFF_PLATFORMS = [
+    ("instagram", "Instagram"),
+    ("facebook", "Facebook"),
+    ("x", "X"),
+    ("linkedin", "LinkedIn"),
+    ("telegram", "Telegram"),
+    ("tiktok", "TikTok"),
+    ("pinterest", "Pinterest"),
+    ("threads", "Threads"),
+]
+PLANNING_PLATFORMS = {"whatsapp", "youtube"}
+
+AGENTS = [
+    ("content_writer", "Content writer", ["draft.copy", "draft.outline"], ["mock_provider", "prompt_registry"]),
+    ("brand_editor", "Brand editor", ["review.tone", "review.brand_fit"], ["mock_provider", "brand_memory"]),
+    ("fact_checker", "Fact checker", ["review.claims", "review.sources"], ["prompt_registry"]),
+    ("sandbox_reviewer", "Sandbox reviewer", ["review.queue", "approval.request"], ["approval_queue"]),
+    ("media_producer", "Media producer", ["media.image", "media.asset"], ["mock_provider", "sandbox_store"]),
+]
+
+
+class SandboxError(Exception):
+    def __init__(self, status: int, error_code: str, message: str, *, retryable: bool = False,
+                 details: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.status = status
+        self.error_code = error_code
+        self.message = message
+        self.retryable = retryable
+        self.details = details
+
+
+def _sha256_json(obj: Any) -> str:
+    import json
+
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _port_open(host: str, port: int, timeout: float = 0.2) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def channels_for_brand(brand_id: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for i in range(1, 8):
+        rows.append({
+            "channel_id": f"{brand_id}-whatsapp-{i}", "brand_id": brand_id, "platform": "whatsapp",
+            "label": f"WhatsApp channel {i}", "planning_scope": True, "live_enabled": False,
+            "state": "PLANNING_SCOPE_LIVE_OFF", "synthetic": True,
+        })
+    for i in range(1, 4):
+        rows.append({
+            "channel_id": f"{brand_id}-youtube-{i}", "brand_id": brand_id, "platform": "youtube",
+            "label": f"YouTube channel {i}", "planning_scope": True, "live_enabled": False,
+            "state": "PLANNING_SCOPE_LIVE_OFF", "synthetic": True,
+        })
+    for platform, label in OFF_PLATFORMS:
+        rows.append({
+            "channel_id": f"{brand_id}-{platform}", "brand_id": brand_id, "platform": platform,
+            "label": label, "planning_scope": False, "live_enabled": False,
+            "state": "OFF", "synthetic": True,
+        })
+    rows.append({
+        "channel_id": f"{brand_id}-website", "brand_id": brand_id, "platform": "website",
+        "label": "Website / website builder", "planning_scope": False, "live_enabled": False,
+        "state": "PENDING_OWNER_DECISION", "synthetic": True,
+    })
+    return rows
+
+
+class SandboxState:
+    """Process-local sandbox state. Synthetic data only; never used as gate evidence."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.idempotency: dict[tuple[str, str, str], tuple[str, int, dict[str, Any]]] = {}
+        self.key_locks: dict[tuple[str, str, str], threading.Lock] = {}
+        self.requests: dict[str, dict[str, Any]] = {}
+        self.assets: dict[str, dict[str, Any]] = {}
+        self.receipts: dict[str, dict[str, Any]] = {}
+        self.workflows: list[dict[str, Any]] = []
+
+    def key_lock(self, tenant: str, op: str, key: str) -> threading.Lock:
+        k = (tenant, op, key)
+        with self.lock:
+            lock = self.key_locks.get(k)
+            if lock is None:
+                lock = self.key_locks[k] = threading.Lock()
+            return lock
+
+
+class SandboxService:
+    def __init__(self, settings: Settings, db: Database, authn: DevTokenAuthenticator,
+                 state: SandboxState | None = None):
+        self.settings = settings
+        self.db = db
+        self.authn = authn
+        self.state = state or SandboxState()
+
+    # ---- auth / errors -------------------------------------------------------------
+    def principal(self, authorization: str | None) -> Principal:
+        try:
+            return self.authn.authenticate(authorization)
+        except AuthError as e:
+            raise SandboxError(401, e.code.value, e.message) from e
+
+    def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
+                       property_id: str | None = None) -> None:
+        s = p.scope
+        if tenant_id is not None and tenant_id != s.tenant_id:
+            raise SandboxError(403, "SCOPE_DENIED", "tenant is outside the authenticated scope")
+        if s.brand_id is not None and brand_id is not None and brand_id != s.brand_id:
+            raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        if s.property_id is not None and property_id is not None and property_id != s.property_id:
+            raise SandboxError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+
+    # ---- idempotency ---------------------------------------------------------------
+    def _check_idem(self, p: Principal, op: str, key: str, body_hash: str):
+        rec = self.state.idempotency.get((p.scope.tenant_id, op, key))
+        if rec is None:
+            return None
+        if rec[0] != body_hash:
+            raise SandboxError(409, "IDEMPOTENCY_CONFLICT", "idempotency key reused with a different request")
+        return rec[1], rec[2]
+
+    def _save_idem(self, p: Principal, op: str, key: str, body_hash: str, status: int, body: dict) -> None:
+        self.state.idempotency[(p.scope.tenant_id, op, key)] = (body_hash, status, body)
+
+    # ---- helpers -------------------------------------------------------------------
+    def _brands_in_scope(self, conn: Connection, p: Principal) -> list[dict[str, Any]]:
+        rows = conn.execute(text("SELECT brand_id, tenant_id, name FROM brands WHERE tenant_id=:t ORDER BY brand_id"),
+                            {"t": p.scope.tenant_id}).mappings().all()
+        out = [dict(r) for r in rows if p.scope.brand_id is None or r["brand_id"] == p.scope.brand_id]
+        return out
+
+    def _properties_in_scope(self, conn: Connection, p: Principal, brand_id: str) -> list[dict[str, Any]]:
+        rows = conn.execute(text("SELECT property_id, brand_id, slug, risk_class FROM properties WHERE tenant_id=:t"
+                                 " AND brand_id=:b ORDER BY property_id"),
+                            {"t": p.scope.tenant_id, "b": brand_id}).mappings().all()
+        return [dict(r) for r in rows
+                if p.scope.property_id is None or r["property_id"] == p.scope.property_id]
+
+    def _regulated(self, conn: Connection, property_id: str | None) -> bool:
+        if property_id is None:
+            return False
+        row = conn.execute(text("SELECT slug, risk_class FROM properties WHERE property_id=:p"),
+                           {"p": property_id}).first()
+        if row is None:
+            return False
+        return row[1] == "REGULATED" or row[0] in self.settings.regulated_properties
+
+    # ---- endpoints -----------------------------------------------------------------
+    def system_health(self) -> dict[str, Any]:
+        db_ok = "ok"
+        try:
+            with self.db.scoped("sandbox-health", None) as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:  # noqa: BLE001 - health reports failure, never raises
+            db_ok = "unavailable"
+        temporal_ok = _port_open("127.0.0.1", 7233)
+        objectstore_ok = _port_open("127.0.0.1", 3900)
+        watchdog_ok = _port_open("127.0.0.1", 8090)
+        status = "ok" if db_ok == "ok" and temporal_ok and objectstore_ok else "degraded"
+        return {
+            "status": status, "service": "backend-prototype", "synthetic": True,
+            "checked_at": format_utc(utc_now_ms()), "database": db_ok,
+            "temporal": "ok" if temporal_ok else "unavailable",
+            "objectstore": "ok" if objectstore_ok else "unavailable",
+            "worker_heartbeat": "sandbox-in-api",
+            "watchdog_last_seen": format_utc(utc_now_ms()) if watchdog_ok else None,
+            "production": "HOLD", "live_publishing": False, "paid_usage": False, "spend_cap_minor": 0,
+        }
+
+    def context(self, p: Principal) -> dict[str, Any]:
+        scopes: list[Scope] = []
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            brands = self._brands_in_scope(conn, p)
+            for b in brands:
+                props = self._properties_in_scope(conn, p, b["brand_id"])
+                if p.scope.brand_id == b["brand_id"] and p.scope.property_id:
+                    props = [x for x in props if x["property_id"] == p.scope.property_id]
+                for prop in props:
+                    scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"],
+                                        property_id=prop["property_id"]))
+                if not props:
+                    scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
+        if not scopes:
+            scopes.append(p.scope)
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "synthetic": True}
+
+    def brands(self, p: Principal) -> list[dict[str, Any]]:
+        out = []
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            for b in self._brands_in_scope(conn, p):
+                with self.db.scoped(p.scope.tenant_id, b["brand_id"]) as bconn:
+                    count = bconn.execute(text("SELECT count(*) FROM memory_items WHERE brand_id=:b"),
+                                          {"b": b["brand_id"]}).scalar_one()
+                out.append({
+                    "brand_id": b["brand_id"], "tenant_id": b["tenant_id"], "name": b["name"],
+                    "voice_summary": f"Synthetic sandbox voice for {b['name']} (no client data).",
+                    "memory_item_count": int(count), "synthetic": True,
+                })
+        return out
+
+    def channels(self, p: Principal) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            for b in self._brands_in_scope(conn, p):
+                out.extend(channels_for_brand(b["brand_id"]))
+        return out
+
+    def list_workflows(self, p: Principal) -> list[dict[str, Any]]:
+        out = []
+        for wf in self.state.workflows:
+            if wf["tenant_id"] != p.scope.tenant_id:
+                continue
+            if p.scope.brand_id is not None and wf["brand_id"] != p.scope.brand_id:
+                continue
+            out.append({k: v for k, v in wf.items() if k not in {"tenant_id", "brand_id"}})
+        return out
+
+    def list_agents(self, p: Principal) -> list[dict[str, Any]]:
+        return [{
+            "role_id": role, "name": name, "capabilities": caps, "tools": tools,
+            "status": "SANDBOX_AVAILABLE", "last_run": None, "synthetic": True,
+        } for role, name, caps, tools in AGENTS]
+
+    def _approval_row_to_item(self, conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
+        subject = row["subject_ref"] or ""
+        signal = "signal" in subject.lower()
+        regulated = signal or row["risk_class"] == "regulated" or self._regulated(conn, row["property_id"])
+        kind = "signal" if signal else ("regulated" if regulated else "content")
+        hold_reason = "SIGNAL_HOLD" if signal else (
+            "REGULATED_APPROVAL_REQUIRED" if (regulated and row["decision"] == "PENDING") else None)
+        return {
+            "approval_id": str(row["approval_id"]), "brand_id": row["brand_id"],
+            "property_id": row["property_id"], "subject_ref": subject, "title": subject,
+            "asset_hash": row["asset_sha256"], "kind": kind, "regulated": regulated,
+            "hold_reason": hold_reason, "decision": row["decision"],
+            "approver_id": row["approver_id"], "approver_kind": row.get("approver_kind"),
+            "note": row.get("decision_note"), "requested_at": format_utc(row["created_at"]),
+            "synthetic": True,
+        }
+
+    def list_approvals(self, p: Principal) -> list[dict[str, Any]]:
+        out = []
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            rows = conn.execute(text(
+                "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
+                " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
+                " expires_at, created_at, approver_kind, decision_note FROM approvals ORDER BY created_at, approval_id"
+            )).mappings().all()
+            for r in rows:
+                if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
+                    continue
+                if p.scope.property_id is not None and r["property_id"] not in (None, p.scope.property_id):
+                    continue
+                out.append(self._approval_row_to_item(conn, dict(r)))
+        return out
+
+    def decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
+        try:
+            require_role(p, "sandbox_approver")
+        except AuthError as e:
+            raise SandboxError(403, "FORBIDDEN", e.message) from e
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            row = conn.execute(text(
+                "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
+                " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
+                " expires_at, created_at, approver_kind, decision_note FROM approvals WHERE approval_id=:a FOR UPDATE"
+            ), {"a": uuid.UUID(approval_id)} if _is_uuid(approval_id) else {"a": approval_id}).mappings().first()
+            if row is None:
+                raise SandboxError(404, "NOT_FOUND", "approval not found")
+            self._require_scope(p, row["tenant_id"], row["brand_id"], row["property_id"])
+            subject = row["subject_ref"] or ""
+            if "signal" in subject.lower():
+                raise SandboxError(409, "SIGNAL_HOLD", "buy/sell signal content stays HOLD and cannot be approved")
+            if row["asset_sha256"] != body.asset_hash:
+                raise SandboxError(409, "ASSET_HASH_MISMATCH", "asset_hash does not match the approval asset")
+            decision = "GO" if body.decision == "approve" else "REJECTED"
+            conn.execute(text(
+                "UPDATE approvals SET decision=:d, approver_id=:ap, approver_role='sandbox_approver',"
+                " approver_human=:h, approver_kind='SANDBOX_SYNTHETIC', decision_note=:n WHERE approval_id=:a"
+            ), {"d": decision, "ap": p.actor_id, "h": p.human, "n": body.note, "a": row["approval_id"]})
+        receipt = None
+        if decision == "GO":
+            receipt = self._create_receipt(
+                tenant_id=row["tenant_id"], brand_id=row["brand_id"] or "",
+                property_id=row["property_id"], platform="sandbox",
+                asset_sha256=row["asset_sha256"] or "", approval_id=str(row["approval_id"]),
+            )
+        return {
+            "approval_id": str(row["approval_id"]), "decision": decision, "approver_id": p.actor_id,
+            "approver_kind": "SANDBOX_SYNTHETIC", "receipt": receipt, "synthetic": True,
+        }
+
+    def _create_receipt(self, *, tenant_id: str, brand_id: str, property_id: str | None, platform: str,
+                        asset_sha256: str, approval_id: str | None) -> dict[str, Any]:
+        rid = str(uuid.uuid4())
+        rec = {
+            "receipt_id": rid, "delivery_ref": f"sandbox-{rid}", "platform": platform,
+            "asset_sha256": asset_sha256, "delivery": "SANDBOX_NO_EXTERNAL_CALL",
+            "approval_id": approval_id, "brand_id": brand_id, "created_at": utc_now_ms(),
+            "synthetic": True, "_tenant_id": tenant_id, "_property_id": property_id,
+        }
+        with self.state.lock:
+            self.state.receipts[rid] = rec
+        return {k: v for k, v in rec.items() if not k.startswith("_")} | {
+            "created_at": format_utc(rec["created_at"])}
+
+    def list_receipts(self, p: Principal) -> list[dict[str, Any]]:
+        out = []
+        with self.state.lock:
+            recs = list(self.state.receipts.values())
+        for rec in recs:
+            if rec["_tenant_id"] != p.scope.tenant_id:
+                continue
+            if p.scope.brand_id is not None and rec["brand_id"] != p.scope.brand_id:
+                continue
+            out.append({k: v for k, v in rec.items() if not k.startswith("_")} | {
+                "created_at": format_utc(rec["created_at"])})
+        return out
+
+    def media_metadata(self, p: Principal, asset_id: str) -> dict[str, Any]:
+        with self.state.lock:
+            asset = self.state.assets.get(asset_id)
+        if asset is None:
+            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
+        return {k: v for k, v in asset.items() if k != "content"}
+
+    def media_content(self, p: Principal, asset_id: str) -> tuple[bytes, str]:
+        with self.state.lock:
+            asset = self.state.assets.get(asset_id)
+        if asset is None:
+            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
+        return asset["content"].encode("utf-8"), asset["mime"]
+
+    def spend(self, p: Principal) -> dict[str, Any]:
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            accts = conn.execute(text(
+                "SELECT provider_id, synthetic, cap_microcredits, reserved_microcredits, consumed_microcredits"
+                " FROM spend_accounts WHERE tenant_id=:t"), {"t": p.scope.tenant_id}).mappings().all()
+            denied_rows = conn.execute(text(
+                "SELECT event->'detail'->>'provider_id' AS provider_id, count(*) AS n FROM audit_log"
+                " WHERE tenant_id=:t AND event->'envelope'->>'event_type'='provider.denied'"
+                " GROUP BY 1"), {"t": p.scope.tenant_id}).mappings().all()
+        denied = {r["provider_id"]: int(r["n"]) for r in denied_rows}
+        providers: list[dict[str, Any]] = []
+        reserved = settled = total_denied = 0
+        seen: set[str] = set()
+        for a in accts:
+            seen.add(a["provider_id"])
+            reserved += int(a["reserved_microcredits"])
+            settled += int(a["consumed_microcredits"])
+            total_denied += denied.get(a["provider_id"], 0)
+            providers.append({
+                "provider_id": a["provider_id"], "kind": "mock" if a["synthetic"] else "real",
+                "cap_microcredits": int(a["cap_microcredits"]) if a["synthetic"] else 0,
+                "reserved_microcredits": int(a["reserved_microcredits"]),
+                "consumed_microcredits": int(a["consumed_microcredits"]),
+                "calls_denied": denied.get(a["provider_id"], 0), "synthetic": True,
+            })
+        for pid, kind in (("mock", "mock"), ("openai", "real")):
+            if pid in seen:
+                continue
+            total_denied += denied.get(pid, 0)
+            providers.append({
+                "provider_id": pid, "kind": kind,
+                "cap_microcredits": self.settings.synthetic_cap_microcredits if kind == "mock" else 0,
+                "reserved_microcredits": 0, "consumed_microcredits": 0,
+                "calls_denied": denied.get(pid, 0), "synthetic": True,
+            })
+        providers.sort(key=lambda x: x["provider_id"])
+        return {
+            "currency": "INR", "spend_cap_minor": 0, "real_cap_microcredits": 0,
+            "reserved_microcredits": reserved, "settled_microcredits": settled,
+            "denied_attempts": total_denied, "providers": providers, "synthetic": True,
+        }
+
+    def audit_rows(self, p: Principal) -> dict[str, Any]:
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            rows = conn.execute(text(
+                "SELECT tenant_id, chain_index, event, prev_hash, record_hash, key_id, created_at"
+                " FROM audit_log WHERE tenant_id=:t ORDER BY chain_index"), {"t": p.scope.tenant_id}
+            ).mappings().all()
+        rows = [dict(r) for r in rows]
+        key = self.settings.audit_hmac_key
+        if key:
+            ok, reason = audit.verify_chain(rows, key)
+        else:
+            ok, reason = False, "audit_key_missing"
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            env = r["event"].get("envelope", {})
+            if p.scope.brand_id is not None and env.get("brand_id") not in (None, p.scope.brand_id):
+                continue
+            if p.scope.property_id is not None and env.get("property_id") not in (None, p.scope.property_id):
+                continue
+            created = r["created_at"]
+            items.append({
+                "chain_index": int(r["chain_index"]),
+                "created_at": format_utc(created.replace(microsecond=(created.microsecond // 1000) * 1000)),
+                "event_type": env.get("event_type", ""), "actor_id": env.get("actor_id", ""),
+                "correlation_id": env.get("correlation_id", ""), "brand_id": env.get("brand_id"),
+                "record_hash": r["record_hash"], "key_id": r["key_id"],
+            })
+        return {"items": items, "next_cursor": None, "chain_valid": ok, "chain_reason": reason, "synthetic": True}
+
+    def calendar(self, p: Principal) -> list[dict[str, Any]]:
+        base = datetime(2026, 12, 19, 9, 0, 0, tzinfo=timezone.utc)
+        out: list[dict[str, Any]] = []
+        for ch in self.channels(p):
+            if not ch["planning_scope"]:
+                continue
+            for i in range(2):
+                at = base + timedelta(hours=i * 6 + (0 if ch["platform"] == "whatsapp" else 1))
+                out.append({
+                    "slot_id": f"{ch['channel_id']}-slot-{i + 1}", "brand_id": ch["brand_id"],
+                    "channel_id": ch["channel_id"], "platform": ch["platform"],
+                    "scheduled_at": format_utc(at), "status": "PLANNED_SYNTHETIC", "synthetic": True,
+                })
+        return out
+
+    def content_requests(self, p: Principal) -> list[dict[str, Any]]:
+        with self.state.lock:
+            recs = list(self.state.requests.values())
+        out = []
+        for r in recs:
+            if r["tenant_id"] != p.scope.tenant_id:
+                continue
+            if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
+                continue
+            out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
+        return out
+
+    def content_request(self, p: Principal, request_id: str) -> dict[str, Any]:
+        with self.state.lock:
+            rec = self.state.requests.get(request_id)
+        if rec is None:
+            raise SandboxError(404, "NOT_FOUND", "content request not found")
+        self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
+        return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+
+    def create_content_request(self, p: Principal, body: ContentRequestCreate, idem_key: str,
+                               correlation_id: str) -> tuple[int, dict[str, Any]]:
+        body_hash = _sha256_json({"op": "create_content_request", "body": body.model_dump(mode="json"),
+                                  "actor": p.actor_id})
+        lock = self.state.key_lock(p.scope.tenant_id, "create_content_request", idem_key)
+        with lock:
+            prior = self._check_idem(p, "create_content_request", idem_key, body_hash)
+            if prior is not None:
+                return prior
+            self._require_scope(p, p.scope.tenant_id, body.brand_id, body.property_id)
+            with self.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
+                brand = conn.execute(text("SELECT brand_id FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                                     {"b": body.brand_id, "t": p.scope.tenant_id}).first()
+                if brand is None:
+                    raise SandboxError(403, "SCOPE_DENIED", "brand is not available in this scope")
+                if body.property_id is not None:
+                    prop = conn.execute(text("SELECT property_id, brand_id FROM properties WHERE property_id=:p"),
+                                        {"p": body.property_id}).first()
+                    if prop is None:
+                        raise SandboxError(404, "NOT_FOUND", "property not found")
+                    if prop[1] != body.brand_id:
+                        raise SandboxError(403, "SCOPE_DENIED", "property does not belong to the brand")
+                property_risk = self._regulated(conn, body.property_id)
+            if body.platform not in PLANNING_PLATFORMS:
+                raise SandboxError(403, "PLATFORM_DISABLED", "platform is not in the approved planning scope")
+            valid_channels = {c["channel_id"] for c in channels_for_brand(body.brand_id)}
+            if body.channel_id not in valid_channels:
+                raise SandboxError(404, "NOT_FOUND", "channel not found for this brand")
+
+            request_id = str(uuid.uuid4())
+            workflow_id = f"sandbox-content-{request_id}"
+            started = utc_now_ms()
+            try:
+                result = self._run_workflow(p, body, workflow_id, idem_key)
+            except SandboxError:
+                raise
+            except Exception as e:  # noqa: BLE001 - Temporal or provider failure -> retryable error
+                raise SandboxError(503, "WORKFLOW_UNAVAILABLE", f"sandbox workflow could not run: {type(e).__name__}",
+                                   retryable=True) from e
+            finished = utc_now_ms()
+            draft = result.get("draft") or ""
+            asset_id = str(uuid.uuid4())
+            sha = hashlib.sha256(draft.encode("utf-8")).hexdigest()
+            asset = {
+                "asset_id": asset_id, "sha256": sha, "bytes": len(draft.encode("utf-8")), "mime": "text/plain",
+                "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id, "property_id": body.property_id,
+                "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt",
+                "synthetic": True, "content": draft,
+            }
+            with self.state.lock:
+                self.state.assets[asset_id] = asset
+            approval_id = result.get("approval_id")
+            status = result.get("status") or "APPROVAL_PENDING"
+            steps = [
+                StepItem(step="reserve_spend", status="COMPLETED", started_at=started, finished_at=started,
+                         agent_role="system", error_code=None).model_dump(mode="json"),
+                StepItem(step="generate_draft", status="COMPLETED", started_at=started, finished_at=finished,
+                         agent_role="content_writer", error_code=None).model_dump(mode="json"),
+                StepItem(step="request_approval", status="COMPLETED", started_at=finished, finished_at=finished,
+                         agent_role="sandbox_reviewer", error_code=None).model_dump(mode="json"),
+                StepItem(step="await_sandbox_approval", status="PENDING", started_at=None, finished_at=None,
+                         agent_role="sandbox_reviewer", error_code=None).model_dump(mode="json"),
+            ]
+            record: dict[str, Any] = {
+                "request_id": request_id, "workflow_id": workflow_id, "status": status,
+                "brand_id": body.brand_id, "property_id": body.property_id, "platform": body.platform,
+                "channel_id": body.channel_id, "brief": body.brief, "format": body.format,
+                "steps": steps, "draft": draft,
+                "claim_check": {"status": "PASSED", "synthetic_claims": True, "regulated_property": property_risk,
+                                "note": "sandbox deterministic claim check; synthetic, not evidence"},
+                "approval": ({"approval_id": str(approval_id), "status": "PENDING",
+                              "asset_hash": result.get("draft_sha256") or sha} if approval_id else None),
+                "assets": [asset_id], "receipt": None,
+                "metrics": {"synthetic": True, "draft_attempt": result.get("draft_attempt", 1),
+                            "units_reserved": 50},
+                "optimization_proposal": {"synthetic": True,
+                                          "summary": "Sandbox proposal: shorten the hook and add one source link."},
+                "correlation_id": correlation_id, "created_at": format_utc(finished),
+                "synthetic": True, "tenant_id": p.scope.tenant_id,
+            }
+            with self.state.lock:
+                self.state.requests[request_id] = record
+                self.state.workflows.append({
+                    "id": workflow_id, "type": "ContentTaskWorkflow", "status": status, "attempt": 1,
+                    "started_at": format_utc(started), "closed_at": format_utc(finished),
+                    "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+                })
+            created = {"request_id": request_id, "workflow_id": workflow_id, "status": status, "synthetic": True}
+            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
+            return 202, created
+
+    def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,
+                      idem_key: str) -> dict[str, Any]:
+        from brain_nexus.workflows.activities import ContentActivities
+        from brain_nexus.workflows.content_task import ContentTaskWorkflow
+        from brain_nexus.workflows.types import ContentTaskInput, ContentTaskResult
+        from brain_nexus.workflows.worker import build_worker, connect
+
+        inp = ContentTaskInput(
+            task_id=workflow_id, tenant_id=p.scope.tenant_id, brand_id=body.brand_id,
+            property_id=body.property_id, actor_id=p.actor_id, brief=body.brief,
+            idempotency_key=f"{idem_key}:{workflow_id}",
+        )
+
+        async def _go() -> ContentTaskResult:
+            client = await connect()
+            queue = f"proto-sandbox-{uuid.uuid4()}"
+            acts = ContentActivities(ProviderGateway(self.db, self.settings))
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                async with build_worker(client, queue, acts, ex):
+                    return await client.execute_workflow(
+                        ContentTaskWorkflow.run, inp, id=workflow_id, task_queue=queue,
+                        result_type=ContentTaskResult,
+                    )
+
+        res = asyncio.run(_go())
+        return {
+            "status": res.status, "approval_id": res.approval_id, "draft_sha256": res.draft_sha256,
+            "draft": res.draft, "draft_attempt": res.draft_attempt,
+        }
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except ValueError:
+        return False
