@@ -93,11 +93,12 @@ class CentralBrain:
             raise StepFailure(FailureClass.SCOPE_DENIED, None, "execution not found in this scope")
         return row
 
-    def workflow_capabilities(self, workflow_id: str = "W12") -> list[dict[str, Any]]:
+    def workflow_capabilities(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
         out = []
         for (r, c), impl in sorted(self.registry.impls.items()):
-            if workflow_id in impl.workflows and self.registry.executable_pair(r, c):
-                out.append({"role_id": r, "capability_id": c, "name": self.registry.capabilities[c].name})
+            if (workflow_id is None or workflow_id in impl.workflows) and self.registry.executable_pair(r, c):
+                out.append({"role_id": r, "capability_id": c, "name": self.registry.capabilities[c].name,
+                            "workflows": sorted(impl.workflows)})
         return out
 
     # ---- activity: prepare ------------------------------------------------------------------------
@@ -188,7 +189,55 @@ class CentralBrain:
                     "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
                     "author_role": author, "reviewer_role": step.role_id,
                     "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        if plan.workflow_id == "W09":
+            return self._w09_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}")
+
+    @staticmethod
+    def _w09_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], obj: NormalizedObjective,
+                    by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W09 short-video inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, SHORTS_PROFILE
+
+        script, board = by_role.get("A15") or {}, by_role.get("A18") or {}
+        cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
+        meta = by_role.get("A28") or {}
+        style = [g["content"] for g in guidelines]
+        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + ": the basics")
+        if key == ("A15", "C021"):
+            return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
+                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
+                    "max_duration_s": int(SHORTS_PROFILE["max_duration_s"]) - 5}
+        if key == ("A18", "C022"):
+            return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": SHORTS_PROFILE}
+        if key == ("A19", "C051"):
+            return {"title": title, "shots": board.get("shots", []),
+                    "storyboard_sha256": board.get("storyboard_sha256", ""), "profile": SHORTS_PROFILE}
+        if key == ("A21", "C031"):
+            return {"beats": script.get("beats", []), "shots": board.get("shots", []), "rules": CAPTION_RULES}
+        if key == ("A20", "C056"):
+            return {"title": title, "topic": obj.intent.topic, "keywords": list(obj.keywords), "brand_style": style,
+                    "profile": SHORTS_PROFILE}
+        if key == ("A28", "C027"):
+            return {"title": title, "topic": obj.intent.topic, "keywords": list(obj.keywords),
+                    "beats": script.get("beats", []), "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds,
+                    "assets": {"storyboard": board.get("storyboard_sha256", ""),
+                               "render_manifest": cut.get("manifest_sha256", ""),
+                               "captions": caps.get("captions_sha256", ""), "cover": cover.get("cover_sha256", "")}}
+        if key == ("A22", "C039"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C021")
+            return {"payload": meta.get("payload", ""), "payload_sha256": meta.get("payload_sha256", ""),
+                    "sentences": meta.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "upstream_checks": {name: out["checks"] for name, out in (
+                        ("storyboard", board), ("render", cut), ("captions", caps), ("cover", cover),
+                        ("metadata", meta)) if out.get("checks") is not None},
+                    "caption_cue_count": len(caps.get("cues", [])),
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
@@ -252,7 +301,11 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs.get(s.step_id) for s in plan.steps}
-        brief, adapted, review = role_out.get("A14") or {}, role_out.get("A28") or {}, role_out.get("A43") or {}
+        executed = [s for s in plan.steps if s.disposition is StepDisposition.EXECUTE]
+        # The candidate is the Platform Adaptation output (W12 C036 / W09 C027); the verdict is the
+        # last executed step's (W12 A43 provenance review / W09 A22 creative QA).
+        brief, adapted = role_out.get("A14") or {}, role_out.get("A28") or {}
+        review = (outputs.get(executed[-1].step_id) if executed else None) or {}
         payload, sha = adapted.get("payload", ""), adapted.get("payload_sha256", "")
         if not payload or review.get("asset_sha256") != sha or review.get("decision") != "HOLD_FOR_HUMAN_APPROVAL":
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.HELD,
@@ -260,8 +313,9 @@ class CentralBrain:
                                         fields={"failure": {"failure_class": "OUTPUT_INVALID",
                                                             "message": "final validation failed"}})
             return {"status": new["status"], "approval_id": None}
-        title = next((i["title"] for i in brief.get("ideas", []) if i["idea_id"] == brief.get("selected_idea_id")),
-                     "Central Brain draft")
+        title = adapted.get("title") or next(
+            (i["title"] for i in brief.get("ideas", []) if i["idea_id"] == brief.get("selected_idea_id")),
+            "Central Brain draft")
         approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{execution_id}:{sha}")
         regulated = plan.approval.level == "L4_qualified_human"
         with self.db.scoped(tenant_id, brand_id) as conn:
@@ -295,12 +349,27 @@ class CentralBrain:
         result = {"title": title, "payload": payload, "payload_sha256": sha, "review_summary": review.get("summary"),
                   "claims": review.get("claims", []), "findings": findings, "similar_prior_content": similar[:5],
                   "approval_level": plan.approval.level, "approver_role": plan.approval.approver_role,
-                  "memory_item_id": str(mem_id), "synthetic": True}
+                  "memory_item_id": str(mem_id), "media": self._media_summary(plan, role_out), "synthetic": True}
         new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.AWAITING_APPROVAL,
                                     reason=f"pending human approval ({plan.approval.level})",
                                     fields={"approval_id": approval_id, "result": result},
                                     detail={"approval_id": str(approval_id), "asset_sha256": sha})
         return {"status": new["status"], "approval_id": str(approval_id)}
+
+    @staticmethod
+    def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+        """W09 only: what the human reviewer approves besides the text (specs, not rendered media)."""
+        if plan.workflow_id != "W09":
+            return None
+        board, cut = role_out.get("A18") or {}, role_out.get("A19") or {}
+        caps, cover, meta = role_out.get("A21") or {}, role_out.get("A20") or {}, role_out.get("A28") or {}
+        selected = next((v for v in cover.get("variants", []) if v["variant_id"] == cover.get("selected_variant_id")),
+                        None)
+        return {"format": "vertical short (manifest only, not rendered)", "profile": board.get("destination_profile"),
+                "duration_s": cut.get("duration_s"), "shots": len(board.get("shots", [])),
+                "render_id": cut.get("render_id"), "rendered": False, "caption_cues": len(caps.get("cues", [])),
+                "srt": caps.get("srt"), "cover_headline": (selected or {}).get("headline"),
+                "hashtags": meta.get("hashtags", []), "assets": meta.get("assets", {}), "synthetic": True}
 
     # ---- approval feedback (brand memory) ---------------------------------------------------------
     def on_approval_decision(self, p: Principal, approval_id: str, decision: str, note: str | None) -> None:

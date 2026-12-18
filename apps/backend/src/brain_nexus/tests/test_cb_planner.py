@@ -53,6 +53,7 @@ def test_w12_plan_routes_and_explains(reg):
     assert s2.authorized and any("exact platform match" in b for b in s2.selected_because)
     rejected = {r.capability_id: r.reason for r in s2.rejected}
     assert "no sandbox implementation" in rejected["C020"]
+    assert "not W12" in rejected["C021"]  # implemented for W09 only: never borrowed by another workflow
     s3 = {r.capability_id: r.reason for r in plan.steps[2].routing.rejected}
     assert "platform 'Instagram'" in s3["C085"]
     assert plan.steps[1].depends_on == ("s1",) and plan.steps[0].depends_on == ()
@@ -71,7 +72,7 @@ def test_standard_topic_gets_sandbox_review(reg):
     ("Post today's gold buy signal with entry price", "whatsapp", True, Decision.DENY, "POLICY_BLOCKED"),
     ("Write something nice", "whatsapp", True, Decision.DENY, "INTENT_UNSUPPORTED"),
     ("Share the latest market news update", "whatsapp", True, Decision.HOLD, "MISSING_CONTEXT"),
-    (OBJ, "youtube", True, Decision.HOLD, "NO_EXECUTABLE_WORKFLOW"),
+    (OBJ, "telegram", True, Decision.HOLD, "NO_EXECUTABLE_WORKFLOW"),
     (OBJ, "whatsapp", False, Decision.DENY, "PLATFORM_DISABLED"),
 ])
 def test_planning_refusals(reg, text, platform, ok, decision, code):
@@ -110,8 +111,12 @@ def test_unbounded_retries_timeouts_and_tools_rejected(reg):
     assert any("tools outside" in e for e in validate_plan(_mut(plan, 0, allowed_tools=("publish",)), reg).errors)
     assert any("publishing step cannot execute" in e for e in
                validate_plan(_mut(plan, 4, disposition=StepDisposition.EXECUTE), reg).errors)
-    slow = Planner(reg, ExecutionLimits(step_timeout_s=120, total_timeout_s=60)).plan(_obj(), _ctx())
+    slow = plan.model_copy(update={"limits": plan.limits.model_copy(update={"total_timeout_s": 60}),
+                                   "plan_sha256": None})  # steps keep 20 s x 3 attempts: 240 s > 60 s
     assert "worst-case execution time exceeds total_timeout_s" in validate_plan(slow, reg).errors
+    fitted = Planner(reg, ExecutionLimits(step_timeout_s=120, total_timeout_s=60)).plan(_obj(), _ctx())
+    assert validate_plan(fitted, reg).valid  # the planner shrinks step timeouts to fit; it never raises the total
+    assert sum(s.timeout_s * s.max_attempts for s in fitted.steps if s.disposition is StepDisposition.EXECUTE) <= 60
 
 
 def test_tampered_or_stale_plan_rejected(reg):

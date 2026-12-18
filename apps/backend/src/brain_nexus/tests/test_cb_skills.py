@@ -178,9 +178,10 @@ def test_review_rejects_hash_mismatch():
 
 
 def test_declared_acceptance_tests_exist():
-    import brain_nexus.tests.test_cb_skills as me
+    import importlib
 
     for impl in sk.IMPLEMENTATIONS:
         for t in impl.tests:
             mod, fn = t.split("::")
-            assert mod == "test_cb_skills" and callable(getattr(me, fn)), t
+            assert mod in {"test_cb_skills", "test_cb_video_skills"}, t
+            assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t

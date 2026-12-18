@@ -39,8 +39,10 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 4
-    assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {"A14", "A15", "A28", "A43"}
+    assert c["implemented"] == c["tested"] == c["executable"] == 9  # roles with >= 1 executable capability
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 11  # W12: 4 pairs, W09: 7 pairs
+    assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
+        "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22"}
     assert reg.agent_status("A01") is AgentStatus.REGISTERED  # defined in the spec, never executable here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
@@ -93,6 +95,7 @@ def test_implemented_but_unauthorized_is_not_executable():
     ("A14", None, "W12", "registry.unknown_capability"),
     ("A14", "C018", "W08", "registry.unmapped"),
     ("A15", "C020", "W12", "registry.not_implemented"),
+    ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
 ])
 def test_authorize_step_denies(reg, role, cap, wf, policy):
     d = reg.authorize_step(role, cap, wf)

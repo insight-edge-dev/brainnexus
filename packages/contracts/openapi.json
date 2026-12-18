@@ -1406,6 +1406,18 @@
             "title": "Format",
             "type": "string"
           },
+          "media": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media"
+          },
           "metrics": {
             "anyOf": [
               {
@@ -1460,6 +1472,17 @@
           "request_id": {
             "title": "Request Id",
             "type": "string"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
           },
           "status": {
             "title": "Status",

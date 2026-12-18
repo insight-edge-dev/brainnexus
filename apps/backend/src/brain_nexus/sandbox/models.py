@@ -143,6 +143,8 @@ class ContentRequestOut(ResponseModel):
     created_at: UtcTimestamp
     engine: Literal["sandbox_workflow", "central_brain"] = "sandbox_workflow"
     brain_execution_id: str | None = None
+    spec_workflow_id: str | None = None  # Central Brain only: W12 (WhatsApp) or W09 (YouTube Shorts)
+    media: dict[str, Any] | None = None  # W09 only: planned short-video package (specs, nothing rendered)
     synthetic: Literal[True] = True
 
 

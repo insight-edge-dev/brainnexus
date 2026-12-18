@@ -241,12 +241,14 @@ export interface ContentRequestOut {
   "draft": string | null;
   "engine"?: "sandbox_workflow" | "central_brain";
   "format": string;
+  "media"?: Record<string, unknown> | null;
   "metrics": Record<string, unknown> | null;
   "optimization_proposal": Record<string, unknown> | null;
   "platform": string;
   "property_id": string | null;
   "receipt": Record<string, unknown> | null;
   "request_id": string;
+  "spec_workflow_id"?: string | null;
   "status": string;
   "steps": StepItem[];
   "synthetic"?: true;

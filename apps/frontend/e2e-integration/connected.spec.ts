@@ -148,6 +148,29 @@ test("content studio runs Central Brain V1 (opt-in) and stops at human approval"
   await expect(result).toContainText("Submitted to the approval queue");
 });
 
+test("content studio plans a YouTube Short with Central Brain W09 (manifest only) and stops at approval", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Authorized channel").selectOption({ label: "YouTube channel 1" });
+  await page.getByTestId("engine-select").selectOption("central_brain");
+  await page.getByLabel("Content topic").fill("Forex risk management");
+  await page.getByLabel("Content brief").fill("Create an educational YouTube short explaining basic risk management in forex trading");
+  await page.getByTestId("generate-button").click();
+  const result = page.getByTestId("studio-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("studio-brain-info")).toContainText("W09");
+  const steps = page.getByTestId("studio-steps");
+  for (const s of ["Short script", "Storyboard", "Shorts cut", "Captions qa", "Cover variants", "Metadata candidate", "Creative qa"]) {
+    await expect(steps).toContainText(s);
+  }
+  const pkg = page.getByTestId("studio-short-package");
+  await expect(pkg).toContainText("not rendered");
+  await expect(pkg).toContainText("Render manifest");
+  await expect(page.getByTestId("studio-draft")).toContainText("Not financial advice");
+  await expect(result).toContainText("Submitted to the approval queue");
+});
+
 test("connected spend page shows cap 0 and synthetic provider rows", async ({ page }) => {
   await page.goto("/spend");
   await expect(page.getByTestId("spend-cap")).toContainText("0 INR", { timeout: 15_000 });

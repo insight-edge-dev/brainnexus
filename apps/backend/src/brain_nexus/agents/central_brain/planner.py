@@ -6,8 +6,13 @@ why, which candidates it rejected and why, and whether execution is authorized.
 
 Rules (deterministic):
 * Workflow selection: EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
-  community briefings"; its trigger lists "educational question"). Other combinations have no
+  community briefings"; its trigger lists "educational question"); EDUCATIONAL_EXPLAINER on YouTube ->
+  W09 ("Shorts / Reels / native short-video production"): V1 produces vertical short explainers for the
+  authorized YouTube channels (long-form video is not executable). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
+* Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
+  ``total_timeout_s``, every step's timeout is reduced to fit (never the total raised); below
+  ``MIN_STEP_TIMEOUT_S`` the plan is HELD instead.
 * Capability choice per step: mapped for (role, workflow) -> platform compatible -> implemented ->
   authorized by the sandbox policy; preference: exact platform over cross-platform, then lowest ID.
 * Publishing roles never execute (live publishing OFF): their steps are BLOCKED_BY_POLICY and the
@@ -41,7 +46,9 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}}
-WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12"}
+WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
+                (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09"}
+MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
     ("W12", 1): "Select useful update and native purpose; avoid repetition",
@@ -105,6 +112,11 @@ class Planner:
             if impl is None:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason=f"{cap.name!r} has no sandbox implementation"))
+                continue
+            if workflow_id not in impl.workflows:
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason=f"implementation is declared for {sorted(impl.workflows)} "
+                                                         f"only, not {workflow_id}"))
                 continue
             if not reg.executable_pair(role_id, cid):
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
@@ -171,6 +183,15 @@ class Planner:
             ))
             if disp is StepDisposition.EXECUTE:
                 prev_exec = sid
+        n_exec = sum(1 for s in steps if s.disposition is StepDisposition.EXECUTE)
+        lim = self.limits
+        if n_exec and n_exec * lim.max_attempts_per_step * lim.step_timeout_s > lim.total_timeout_s:
+            fit = lim.total_timeout_s // (n_exec * lim.max_attempts_per_step)
+            if fit < MIN_STEP_TIMEOUT_S:
+                raise PlanningRefused(Decision.HOLD, "PLAN_BUDGET",
+                                      f"{wf_id}: {n_exec} steps cannot fit total_timeout_s {lim.total_timeout_s}")
+            steps = [s.model_copy(update={"timeout_s": fit}) if s.disposition is StepDisposition.EXECUTE else s
+                     for s in steps]
         risk = obj.intent.risk
         prop = ctx.get("property")
         if prop and prop.value and prop.value.get("risk_class") == "REGULATED":

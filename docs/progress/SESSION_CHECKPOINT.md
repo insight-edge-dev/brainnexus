@@ -162,3 +162,10 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 
 ## Human decisions required
 See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
+
+## Checkpoint #19 (2026-12-19, session 12: product development resumed, W09 YouTube Shorts)
+- State recorded: H0 technical readiness COMPLETE · formal acceptance PENDING · two developers + AI · authorized sandbox engineering.
+- W09 "Shorts / native short-video production" executable for the 3 authorized YouTube channels: `skills_video.py` (A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039). Specs and manifests only; nothing rendered, voiced or uploaded.
+- Engine changes: shared `skill_base.py`; planner fits per-step timeouts to the unchanged 300 s total (`PLAN_BUDGET` hold below 5 s); routing and `authorize_step` require the implementation to be declared for the workflow (bug found by tests); `finalize` generalized (candidate = A28, verdict = last executed step; W09 adds a `media` summary). Studio record gains `spec_workflow_id` and `media` (contracts regenerated).
+- Verified (AI-run): backend 344 passed · contracts ok×3 · frontend 40/40 · connected 13/13 · health 6/6 · watchdog 0 incidents · audit chain valid. Only the backend and frontend were restarted.
+- Next: W05 opportunity scoring / ideation and calendar; W14 scheduling preparation (publish blocked).

@@ -259,8 +259,11 @@ class CentralRegistry:
             return deny("registry.unmapped", "no exact role-capability-workflow mapping in the spec registry")
         if role_id in self.disabled_roles:
             return deny("policy.role_disabled", "role disabled by kill switch")
-        if self.implementation(role_id, capability_id) is None:
+        impl = self.implementation(role_id, capability_id)
+        if impl is None:
             return deny("registry.not_implemented", "capability has no sandbox implementation")
+        if workflow_id not in impl.workflows:
+            return deny("registry.workflow_not_declared", "implementation is not declared for this workflow")
         if not self.executable_pair(role_id, capability_id):
             return deny("policy.not_authorized", "role/capability not authorized by the sandbox execution policy")
         return PolicyDecision(decision=Decision.ALLOW, policy_id="policy.sandbox_execution", reason="authorized",

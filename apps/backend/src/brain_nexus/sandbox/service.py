@@ -661,7 +661,13 @@ class SandboxService:
 
     # ---- Central Brain V1 -------------------------------------------------------------------------
     STUDIO_STEP_NAMES = {"C018": "editorial_brief", "C096": "generate_draft", "C036": "adapt_for_channel",
-                         "C034": "claims_and_compliance"}
+                         "C034": "claims_and_compliance",
+                         # W09 short video (YouTube): specs and manifests only, nothing is rendered
+                         "C021": "short_script", "C022": "storyboard", "C051": "shorts_cut",
+                         "C031": "captions_qa", "C056": "cover_variants", "C027": "metadata_candidate",
+                         "C039": "creative_qa"}
+    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12 provenance review / W09 creative QA)
+    ADAPT_CAPS = ("C036", "C027")
 
     def _brain_call(self, fn, *args):
         from brain_nexus.agents.central_brain.context import ContextScopeError
@@ -708,8 +714,8 @@ class SandboxService:
                          StepItem(step="request_approval", status="COMPLETED", started_at=None,
                                   finished_at=view["updated_at"], agent_role="central_brain",
                                   error_code=None).model_dump(mode="json"))
-        review = next((s["output"] for s in view["steps"] if s["capability_id"] == "C034"), None)
-        adapt = next((s["output"] for s in view["steps"] if s["capability_id"] == "C036"), None)
+        review = next((s["output"] for s in view["steps"] if s["capability_id"] in self.REVIEW_CAPS), None)
+        adapt = next((s["output"] for s in view["steps"] if s["capability_id"] in self.ADAPT_CAPS), None)
         failure = view.get("failure") or {}
         draft = result.get("payload") or ""
         request_id = str(uuid.uuid4())
@@ -742,11 +748,12 @@ class SandboxService:
             "metrics": {"synthetic": True, "engine": "central_brain",
                         "units_reserved": ((view.get("plan") or {}).get("spend") or {}).get("max_units_total", 0)},
             "optimization_proposal": ({"synthetic": True, "summary": (
-                f"{len(adapt['rounds'])} bounded adaptation round(s) for WhatsApp; checks: "
+                f"{len(adapt['rounds'])} bounded adaptation round(s) for {body.platform}; checks: "
                 + ", ".join(f"{k}={'ok' if v else 'fail'}" for k, v in adapt["checks"].items())),
                 "rounds": adapt["rounds"]} if adapt else None),
             "correlation_id": correlation_id, "created_at": view["created_at"], "engine": "central_brain",
-            "brain_execution_id": view["execution_id"], "synthetic": True, "tenant_id": p.scope.tenant_id,
+            "brain_execution_id": view["execution_id"], "spec_workflow_id": view.get("spec_workflow_id"),
+            "media": result.get("media"), "synthetic": True, "tenant_id": p.scope.tenant_id,
         }
         with self.state.lock:
             self.state.requests[request_id] = record

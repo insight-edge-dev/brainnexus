@@ -1,5 +1,7 @@
 """Sandbox implementations for the first Central Brain workflow (W12 on WhatsApp).
 
+(W09 short-video skills live in ``skills_video``; ``IMPLEMENTATIONS`` below combines both.)
+
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
 the mock returns synthetic text, so substantive content comes **only** from approved brand knowledge
 retrieved by the context engine (each sentence keeps the ID of the item it came from). When that
@@ -18,36 +20,22 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, split_sentences
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
+from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exported
+    DraftSentence,
+    HandlerResult,
+    KnowledgePoint,
+    SkillModel,
+    StepRuntime,
+)
 from brain_nexus.memory.brand_memory import similarity
-
-
-class StepRuntime(Protocol):
-    def generate(self, prompt: str) -> Any: ...  # ProviderResult via the budgeted gateway handle
-
-    def use_tool(self, name: str) -> None: ...  # deterministic allowlist check; raises on denial
-
-
-class SkillModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class HandlerResult:
-    def __init__(self, status: ResultStatus, output: BaseModel, warnings: tuple[str, ...] = (),
-                 confidence: float | None = None):
-        self.status, self.output, self.warnings, self.confidence = status, output, warnings, confidence
-
-
-class KnowledgePoint(SkillModel):
-    item_id: str
-    text: str
 
 
 # ---- A14 / C018 -------------------------------------------------------------------------------
@@ -150,11 +138,6 @@ class DraftInput(SkillModel):
     tone: tuple[str, ...]
     platform: str
     max_graph_steps: int = Field(default=4, ge=2, le=6)
-
-
-class DraftSentence(SkillModel):
-    text: str
-    support: tuple[str, ...]
 
 
 class DraftOutput(SkillModel):
@@ -342,7 +325,7 @@ def _t(name: str) -> str:
     return f"test_cb_skills::{name}"
 
 
-IMPLEMENTATIONS: tuple[Implementation, ...] = (
+W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
     Implementation("A14", "C018", frozenset({"W12"}), BriefInput, BriefOutput,
                    frozenset({"editorial brief editor", "claim registry"}), editorial_brief,
                    (_t("test_brief_ranks_and_selects"), _t("test_brief_holds_without_knowledge")), "1.0.0-sandbox"),
@@ -360,6 +343,9 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (
                    (_t("test_review_holds_for_human"), _t("test_review_blocks_signals"),
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
+from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS: tuple[Implementation, ...] = W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

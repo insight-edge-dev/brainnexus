@@ -3,7 +3,8 @@
 Uses brand-a2 so it never collides with the brand-a1 knowledge/version assertions in test_cb_execution.
 Covers: registry status ladder is honest (65 registered, only tested pairs executable), auth required,
 idempotent submit (202 → 200 replay → 409 conflict), cross-brand / cross-tenant denial, list/get isolation,
-Studio opt-in path ending in a pending human approval, and the approval decision recorded in brand memory.
+Studio opt-in path ending in a pending human approval, and the approval decision recorded in brand memory;
+W09 YouTube Shorts (7 executable steps, manifest-only media) ending in a pending human approval.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ H2_APP = {"Authorization": f"Bearer {APP2}"}        # T1 / B2 approver (human re
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}       # T1 / B1
 H_T2 = {"Authorization": f"Bearer {TOKENS['publisher_t2']}"}  # T2 / B3
 CH2 = f"{B2}-whatsapp-1"
+YT2 = f"{B2}-youtube-1"
+YT_OBJ = "Create an educational YouTube short explaining basic risk management in forex trading"
 OBJ = "Create educational WhatsApp content explaining basic risk management in forex trading"
 
 
@@ -65,7 +68,7 @@ def test_registry_endpoint_reports_honest_status(client):
     assert b["llm_reasoning"] is False and b["routing"] == "deterministic_rules_v1" and b["synthetic"] is True
     assert len(b["agents"]) == 65 and len(b["registry_sha256"]) == 64
     executable = sorted(a["role_id"] for a in b["agents"] if a["status"] == "EXECUTABLE")
-    assert executable == ["A14", "A15", "A28", "A43"]
+    assert executable == ["A14", "A15", "A18", "A19", "A20", "A21", "A22", "A28", "A43"]  # W12 + W09 roles
     assert all(a["status"] == "REGISTERED" for a in b["agents"] if a["role_id"] not in executable)
     assert b["agents"][0]["status"] == "EXECUTABLE"  # executable first
 
@@ -153,3 +156,52 @@ def test_studio_default_engine_unchanged(client):
     assert r.status_code == 202, r.text
     rec = client.get(f"/sandbox/v1/content-requests/{r.json()['request_id']}", headers=H2).json()
     assert rec["engine"] == "sandbox_workflow" and rec["brain_execution_id"] is None
+
+
+def test_youtube_short_runs_w09_and_awaits_human_approval(client):
+    r = client.post("/sandbox/v1/brain/executions", headers={**H2, **_idem()},
+                    json=_body(objective=YT_OBJ, platform="youtube", channel_id=YT2))
+    assert r.status_code == 202, r.text
+    v = r.json()
+    assert v["status"] == "AWAITING_APPROVAL" and v["spec_workflow_id"] == "W09" and v["approval_id"]
+    assert [s["capability_id"] for s in v["steps"]] == ["C021", "C022", "C051", "C031", "C056", "C027", "C039"]
+    assert all(s["status"] in ("DRAFT", "COMPLETED", "NEEDS_REVIEW") for s in v["steps"])
+    assert sum(s["timeout_s"] * s["max_attempts"] for s in v["plan"]["steps"]) <= v["plan"]["limits"]["total_timeout_s"]
+    res = v["result"]
+    assert "Not financial advice" in res["payload"] and res["synthetic"] is True
+    assert res["approval_level"] == "L4_qualified_human"
+    media = res["media"]
+    assert media["rendered"] is False and media["shots"] >= 3 and media["caption_cues"] >= media["shots"]
+    assert set(media["assets"]) == {"storyboard", "render_manifest", "captions", "cover"}
+    assert all(len(h) == 64 and h in res["payload"] for h in media["assets"].values())
+    qa = next(s for s in v["steps"] if s["capability_id"] == "C039")["output"]
+    assert qa["decision"] == "HOLD_FOR_HUMAN_APPROVAL" and qa["asset_sha256"] == res["payload_sha256"]
+    assert qa["defects"] == []
+    # no step used a tool outside its plan allowlist, and no publish role exists in this plan
+    for s in v["steps"]:
+        ps = next(p for p in v["plan"]["steps"] if p["step_id"] == s["step_id"])
+        assert set(s["tools_used"]) <= set(ps["allowed_tools"])
+    assert not any(p["role_id"] == "A29" for p in v["plan"]["steps"])
+
+
+def test_studio_youtube_central_brain_short(client):
+    body = {"brand_id": B2, "property_id": P_B2, "platform": "youtube", "channel_id": YT2,
+            "brief": "Topic: Forex risk management\n\n" + YT_OBJ, "format": "short_video", "engine": "central_brain"}
+    r = client.post("/sandbox/v1/content-requests", headers={**H2, **_idem()}, json=body)
+    assert r.status_code == 202, r.text
+    rec = client.get(f"/sandbox/v1/content-requests/{r.json()['request_id']}", headers=H2).json()
+    assert rec["status"] == "APPROVAL_PENDING" and rec["engine"] == "central_brain"
+    assert [s["step"] for s in rec["steps"]] == ["short_script", "storyboard", "shorts_cut", "captions_qa",
+                                                  "cover_variants", "metadata_candidate", "creative_qa",
+                                                  "request_approval"]
+    assert rec["claim_check"]["status"] == "HOLD_FOR_HUMAN_APPROVAL"
+    assert rec["approval"]["status"] == "PENDING" and len(rec["approval"]["asset_hash"]) == 64
+    assert "for youtube" in rec["optimization_proposal"]["summary"]
+    assert rec["spec_workflow_id"] == "W09" and rec["media"]["rendered"] is False and rec["media"]["srt"]
+
+
+def test_youtube_off_scope_channel_refused(client):
+    r = client.post("/sandbox/v1/brain/executions", headers={**H2, **_idem()},
+                    json=_body(objective=YT_OBJ, platform="youtube", channel_id=f"{B2}-youtube-9"))
+    v = r.json()
+    assert r.status_code == 202 and v["status"] == "DENIED" and v["steps"] == []

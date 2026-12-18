@@ -40,7 +40,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.planner import validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
-from brain_nexus.agents.central_brain.skills import HandlerResult
+from brain_nexus.agents.central_brain.skill_base import HandlerResult
 from brain_nexus.connectors.provider_gateway import BudgetedHandle, ProviderGateway
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, EvidenceReceipt, EvidenceSource, Scope, utc_now_ms
