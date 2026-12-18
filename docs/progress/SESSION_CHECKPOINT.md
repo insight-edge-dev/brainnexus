@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 9, AI agent) · checkpoint #12 (single-root monorepo finalised)
+- **Updated:** 2026-12-18 (session 9, AI agent) · checkpoint #13 (independent re-verification of the single root)
 - **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** none in progress. Single-root migration complete and verified (checkpoint #12). Next developer-directed task: Central Brain V1 (sandbox).
+- **Current task:** none in progress. Single-root migration complete (checkpoint #12) and independently re-verified (checkpoint #13). Next developer-directed task: Central Brain V1 (sandbox).
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -111,6 +111,14 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Runtime: backend :8000 and frontend :3100 from `D:/BRAIN NEXUS/apps/*`; infra containers never recreated. Secrets in `.local/sandbox.env` (git-ignored, ACL-restricted).
 - Validation (AI-run, not gate evidence): pytest 209; contracts ok×3; tsc/eslint/build 0; offline Playwright 40/40; connected 11/11 with 0 skips; credential isolation 12/12; guard-check 3/3 refused; verify_dev_stack 11/11; preservation compare 0 differences after cutover and after a full restart cycle. Evidence: `docs/sandbox/evidence/2026-12-18_single_root_migration.json`.
 - Defect fixed during validation: state file could not serialise receipt datetimes (one synthetic test approval re-issued).
+
+## Checkpoint #13 (2026-12-18 17:35 IST, session 9: independent re-verification)
+- A second AI session re-ran everything on `D:/BRAIN NEXUS` (`integration/monorepo-sandbox`) without changing code: `./dev.sh status` all OK; `sandbox guard-check` refuses all 3 destructive paths; contracts ok ×3; backend pytest 209 passed (throwaway Postgres, container removed); offline Playwright 40/40; connected integration 11/11, **0 skipped** (the token test runs now); `tools/sandbox/check_credential_isolation.py` 12/12; working tree clean after the tests.
+- Runtime confirmed: backend :8000 = `D:/BRAIN NEXUS/apps/backend/.venv`; frontend :3100 serves `D:/BRAIN NEXUS/apps/frontend/.next` (served buildId matches; old worktree builds differ). No tracked code/script references the old worktrees (only history records).
+- Data: every record in the pre-migration API snapshot (10 approvals, 7 content requests, 7 workflows, 19 channels, 1 brand) is present in `bn_sandbox_dev` with identical content and decisions; audit chain valid.
+- New restore point: `./dev.sh sandbox backup` → `.local/backups/20261218T120212Z` (git-ignored).
+- VS Code opened with `brain-nexus.code-workspace` (single root `D:/BRAIN NEXUS`).
+- Kept for rollback (do not delete without authorization): `D:/BN-worktrees/proto-*`, `D:/BN-worktrees/monorepo-sandbox` (detached at `d86d3fd`), legacy DB `bn_proto_test`.
 
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
