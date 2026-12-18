@@ -136,6 +136,13 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Reference: both archives found in the user's Downloads (names without ` (4)`); sha256 and sizes match `LAPTOP_SETUP.md`; extracted to git-ignored `reference/`; `verify_release.py verify-directory` → PASS 490.
 - Baseline (AI-run, not gate evidence): contracts ok×3 · guard-check 3/3 refused · backend **209 passed** · offline Playwright **40/40** · connected integration **11/11** · `verify_dev_stack.py` **11/11** · credential isolation **9/10**: the one FAIL is "bn_sandbox_app denied on bn_proto_test", because that legacy desktop DB does not exist on a fresh cluster (connection fails with "database does not exist" instead of "permission denied"); not a leak, check left unchanged.
 
+## Checkpoint #16 (2026-12-18, session 11: Central Brain V1 + T22 watchdog foundation, sandbox pre-T00)
+- Commits (local, not pushed — B-02): `1eaa397` Central Brain core · `f8238a1` sandbox API + opt-in Content Studio engine · `08ccb10` T22 watchdog foundation + cancel-during-planning fix · `c2d11f6` brand-memory repeat check. Notes: `docs/progress/CENTRAL_BRAIN_V1.md`.
+- Agents: 65 registered · 4 implemented/tested/executable (A14 C018, A15 C096, A28 C036, A43 C034; W12). Routing is deterministic rules, not LLM reasoning.
+- `bn_sandbox_dev`: backup `.local/backups/20261218T174617Z`, then `./dev.sh sandbox init` (non-destructive) → revision `0003_central_brain` + synthetic knowledge pack. Audit chain valid.
+- Watchdog: `./dev.sh up` now registers and starts it before backend/frontend (:8090). Freeze consumers are not wired yet; live outage drill needs a named human for reset.
+- Tests (AI-run): backend 209 → **321 passed** · contracts ok×3 · offline Playwright 40/40 · connected 11 → **12/12** · health 6/6. An intermittent cancellation failure (1 in 4) was a real race, fixed with a deterministic regression test.
+
 ## Next actions (in order)
 0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
