@@ -20,3 +20,7 @@ caption { text-align: left; font-weight: 600; padding-bottom: 0.3rem; }
 .field { margin: 0.4rem 0; }
 .field label { display: inline-block; min-width: 6rem; }
 button:disabled { cursor: not-allowed; }
+.mode-indicator { margin: 0; padding: 0.4rem 1rem; font-size: 0.95rem; }
+.mode-connected { background: #e6f4ea; border-bottom: 1px solid #2e7d32; }
+.mode-offline { background: #fff0f0; border-bottom: 1px solid #b00020; }
+.connection-error { border: 2px solid #b00020; background: #fff5f5; padding: 0.75rem 1rem; margin: 1rem 0; }

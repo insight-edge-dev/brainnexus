@@ -19,6 +19,6 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_BN_API_MODE: "mock", BN_PROTO_NAMED_APPROVER: "" },
+    env: { NEXT_TELEMETRY_DISABLED: "1", BN_API_MODE: "offline-demo", BN_PROTO_NAMED_APPROVER: "" },
   },
 });

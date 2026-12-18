@@ -84,3 +84,12 @@ Running 39 tests using 2 workers
 
   39 passed (4.9s)
 exit: 0
+
+=== sandbox wave 1 run — 2026-12-18T09:48Z (AI recovery re-run) ===
+prototype test run — not gate evidence
+command: npm run gen:api:check -> ok
+command: npm run typecheck -> exit 0
+command: npm run lint -> exit 0
+command: npm run build -> exit 0
+command: npm run test:e2e -> 40 passed (3.7s) [offline-demo mode]
+command: BN_RUN_INTEGRATION=1 npm run test:integration -> 6 passed (1.7s) [connected sandbox against local 127.0.0.1:8000]

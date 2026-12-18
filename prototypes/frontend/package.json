@@ -9,7 +9,10 @@
     "start": "next start -H 127.0.0.1 -p 3100",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "gen:api": "node scripts/gen_api.mjs",
+    "gen:api:check": "node scripts/gen_api.mjs --check",
+    "test:integration": "playwright test -c playwright.integration.config.ts"
   },
   "dependencies": {
     "next": "16.5.3",
