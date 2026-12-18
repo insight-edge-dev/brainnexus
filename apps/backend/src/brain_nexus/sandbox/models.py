@@ -95,6 +95,8 @@ class ContentRequestCreate(RequestModel):
     channel_id: str = Field(min_length=1)
     brief: str = Field(min_length=1, max_length=4000)
     format: str = Field(min_length=1, max_length=64)
+    # Opt-in: run the request through Central Brain V1 instead of the original sandbox workflow.
+    engine: Literal["sandbox_workflow", "central_brain"] = "sandbox_workflow"
 
 
 class ContentRequestCreated(ResponseModel):
@@ -139,6 +141,8 @@ class ContentRequestOut(ResponseModel):
     optimization_proposal: dict[str, Any] | None
     correlation_id: str
     created_at: UtcTimestamp
+    engine: Literal["sandbox_workflow", "central_brain"] = "sandbox_workflow"
+    brain_execution_id: str | None = None
     synthetic: Literal[True] = True
 
 
@@ -295,4 +299,64 @@ class CalendarSlot(ResponseModel):
 
 class CalendarList(Page):
     items: list[CalendarSlot]
+    synthetic: Literal[True] = True
+
+
+# ---- Central Brain V1 (sandbox) -------------------------------------------------------------------
+class BrainObjectiveCreate(RequestModel):
+    objective: str = Field(min_length=3, max_length=2000)
+    brand_id: str = Field(min_length=1)
+    property_id: str | None = None
+    platform: str = Field(min_length=1)
+    channel_id: str = Field(min_length=1)
+    format: str = Field(default="text", min_length=1, max_length=64)
+
+
+class BrainAgentItem(ResponseModel):
+    role_id: str
+    name: str
+    department: str
+    status: Literal["DEFINED", "REGISTERED", "IMPLEMENTED", "TESTED", "EXECUTABLE"]
+    spec_execution_status: str | None
+    allowed_tools: list[str]
+    owned_capabilities: list[str]
+    implemented_capabilities: list[str]
+    executable_capabilities: list[str]
+
+
+class BrainRegistryResponse(ResponseModel):
+    registry_sha256: str
+    source: dict[str, Any]
+    counts: dict[str, int]
+    agents: list[BrainAgentItem]
+    routing: Literal["deterministic_rules_v1"] = "deterministic_rules_v1"
+    llm_reasoning: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class BrainExecutionOut(ResponseModel):
+    execution_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    correlation_id: str
+    temporal_workflow_id: str
+    spec_workflow_id: str | None
+    objective: dict[str, Any]
+    intent: dict[str, Any] | None
+    sanitization_notes: list[str]
+    context: dict[str, Any] | None
+    plan: dict[str, Any] | None
+    steps: list[dict[str, Any]]
+    result: dict[str, Any] | None
+    failure: dict[str, Any] | None
+    approval_id: str | None
+    events: list[dict[str, Any]]
+    created_at: UtcTimestamp
+    updated_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class BrainExecutionList(Page):
+    items: list[BrainExecutionOut]
     synthetic: Literal[True] = True

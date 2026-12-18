@@ -200,6 +200,16 @@ class SandboxService:
         self.db = db
         self.authn = authn
         self.state = state or SandboxState(settings.sandbox_state_file)
+        self._brain = None
+
+    @property
+    def brain(self):
+        """Central Brain V1 (sandbox). Created on first use; loads the pinned registry snapshot."""
+        if self._brain is None:
+            from brain_nexus.agents.central_brain.service import CentralBrain
+
+            self._brain = CentralBrain(self.db, self.settings)
+        return self._brain
 
     # ---- auth / errors -------------------------------------------------------------
     def principal(self, authorization: str | None) -> Principal:
@@ -388,6 +398,8 @@ class SandboxService:
                 "UPDATE approvals SET decision=:d, approver_id=:ap, approver_role='sandbox_approver',"
                 " approver_human=:h, approver_kind='SANDBOX_SYNTHETIC', decision_note=:n WHERE approval_id=:a"
             ), {"d": decision, "ap": p.actor_id, "h": p.human, "n": body.note, "a": row["approval_id"]})
+        if subject.startswith("brain:"):  # Central Brain output: record the human decision in brand memory
+            self.brain.on_approval_decision(p, str(row["approval_id"]), decision, body.note)
         receipt = None
         if decision == "GO":
             receipt = self._create_receipt(
@@ -552,8 +564,10 @@ class SandboxService:
 
     def create_content_request(self, p: Principal, body: ContentRequestCreate, idem_key: str,
                                correlation_id: str) -> tuple[int, dict[str, Any]]:
-        body_hash = _sha256_json({"op": "create_content_request", "body": body.model_dump(mode="json"),
-                                  "actor": p.actor_id})
+        dumped = body.model_dump(mode="json")
+        if dumped.get("engine") == "sandbox_workflow":  # keep pre-existing idempotency hashes stable
+            dumped.pop("engine")
+        body_hash = _sha256_json({"op": "create_content_request", "body": dumped, "actor": p.actor_id})
         lock = self.state.key_lock(p.scope.tenant_id, "create_content_request", idem_key)
         with lock:
             prior = self._check_idem(p, "create_content_request", idem_key, body_hash)
@@ -579,6 +593,10 @@ class SandboxService:
             if body.channel_id not in valid_channels:
                 raise SandboxError(404, "NOT_FOUND", "channel not found for this brand")
 
+            if body.engine == "central_brain":
+                created = self._create_via_central_brain(p, body, idem_key, correlation_id, property_risk)
+                self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
+                return 202, created
             request_id = str(uuid.uuid4())
             workflow_id = f"sandbox-content-{request_id}"
             started = utc_now_ms()
@@ -640,6 +658,133 @@ class SandboxService:
             created = {"request_id": request_id, "workflow_id": workflow_id, "status": status, "synthetic": True}
             self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)  # persists state
             return 202, created
+
+    # ---- Central Brain V1 -------------------------------------------------------------------------
+    STUDIO_STEP_NAMES = {"C018": "editorial_brief", "C096": "generate_draft", "C036": "adapt_for_channel",
+                         "C034": "claims_and_compliance"}
+
+    def _brain_call(self, fn, *args):
+        from brain_nexus.agents.central_brain.context import ContextScopeError
+        from brain_nexus.agents.central_brain.store import IdempotencyConflict
+
+        try:
+            return fn(*args)
+        except ContextScopeError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+        except IdempotencyConflict as e:
+            raise SandboxError(409, "IDEMPOTENCY_CONFLICT", str(e)) from e
+        except SandboxError:
+            raise
+        except Exception as e:  # noqa: BLE001 - Temporal unavailable etc. -> retryable
+            raise SandboxError(503, "WORKFLOW_UNAVAILABLE", f"central brain could not run: {type(e).__name__}",
+                               retryable=True) from e
+
+    def _create_via_central_brain(self, p: Principal, body: ContentRequestCreate, idem_key: str,
+                                  correlation_id: str, property_risk: bool) -> dict[str, Any]:
+        from brain_nexus.agents.central_brain.contracts import ObjectiveRequest
+
+        req = ObjectiveRequest(objective=body.brief[:2000], brand_id=body.brand_id, property_id=body.property_id,
+                               platform=body.platform, channel_id=body.channel_id, format=body.format)
+        _, view = self._brain_call(self.brain.submit, p, req, f"studio:{idem_key}", correlation_id)
+        reg = self.brain.registry
+        results = {s["step_id"]: s for s in view["steps"]}
+        steps: list[dict[str, Any]] = []
+        for ps in (view.get("plan") or {}).get("steps", []):
+            r = results.get(ps["step_id"])
+            agent = reg.agents[ps["role_id"]].name
+            name = self.STUDIO_STEP_NAMES.get(ps["capability_id"] or "", "publish" if ps["role_id"] == "A29"
+                                              else "community_feedback")
+            status = r["status"] if r else ("BLOCKED_BY_POLICY" if ps["disposition"] == "BLOCKED_BY_POLICY"
+                                            else "NOT_REACHED" if ps["disposition"] == "NOT_REACHED" else "SKIPPED")
+            fin = r.get("created_at") if r else None
+            steps.append(StepItem(step=name, status=status, started_at=None, finished_at=fin,
+                                  agent_role=f"{ps['role_id']} {agent}",
+                                  error_code=(r.get("failure") or {}).get("failure_class") if r else None
+                                  ).model_dump(mode="json"))
+        result = view.get("result") or {}
+        approval_id = view.get("approval_id")
+        if approval_id:
+            steps.insert(len([s for s in steps if s["step"] in self.STUDIO_STEP_NAMES.values()]),
+                         StepItem(step="request_approval", status="COMPLETED", started_at=None,
+                                  finished_at=view["updated_at"], agent_role="central_brain",
+                                  error_code=None).model_dump(mode="json"))
+        review = next((s["output"] for s in view["steps"] if s["capability_id"] == "C034"), None)
+        adapt = next((s["output"] for s in view["steps"] if s["capability_id"] == "C036"), None)
+        failure = view.get("failure") or {}
+        draft = result.get("payload") or ""
+        request_id = str(uuid.uuid4())
+        asset_ids: list[str] = []
+        if draft:
+            asset_id = str(uuid.uuid4())
+            with self.state.lock:
+                self.state.assets[asset_id] = {
+                    "asset_id": asset_id, "sha256": result["payload_sha256"], "bytes": len(draft.encode("utf-8")),
+                    "mime": "text/plain", "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+                    "property_id": body.property_id,
+                    "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt", "synthetic": True,
+                    "content": draft}
+            asset_ids.append(asset_id)
+        status = "APPROVAL_PENDING" if view["status"] == "AWAITING_APPROVAL" else view["status"]
+        record: dict[str, Any] = {
+            "request_id": request_id, "workflow_id": view["temporal_workflow_id"], "status": status,
+            "brand_id": body.brand_id, "property_id": body.property_id, "platform": body.platform,
+            "channel_id": body.channel_id, "brief": body.brief, "format": body.format, "steps": steps,
+            "draft": draft or None,
+            "claim_check": ({"status": review["decision"], "note": review["summary"],
+                             "regulated_property": property_risk, "requires_qualified_human":
+                                 review["requires_qualified_human"], "claims": review["claims"],
+                             "findings": review["findings"], "synthetic_claims": True} if review else
+                            {"status": view["status"], "note": failure.get("message") or "not reached",
+                             "regulated_property": property_risk}),
+            "approval": ({"approval_id": approval_id, "status": "PENDING", "asset_hash": result.get("payload_sha256")}
+                         if approval_id else None),
+            "assets": asset_ids, "receipt": None,
+            "metrics": {"synthetic": True, "engine": "central_brain",
+                        "units_reserved": ((view.get("plan") or {}).get("spend") or {}).get("max_units_total", 0)},
+            "optimization_proposal": ({"synthetic": True, "summary": (
+                f"{len(adapt['rounds'])} bounded adaptation round(s) for WhatsApp; checks: "
+                + ", ".join(f"{k}={'ok' if v else 'fail'}" for k, v in adapt["checks"].items())),
+                "rounds": adapt["rounds"]} if adapt else None),
+            "correlation_id": correlation_id, "created_at": view["created_at"], "engine": "central_brain",
+            "brain_execution_id": view["execution_id"], "synthetic": True, "tenant_id": p.scope.tenant_id,
+        }
+        with self.state.lock:
+            self.state.requests[request_id] = record
+            self.state.workflows.append({
+                "id": view["temporal_workflow_id"], "type": "CentralBrainWorkflow", "status": status, "attempt": 1,
+                "started_at": view["created_at"], "closed_at": view["updated_at"], "synthetic": True,
+                "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id})
+        return {"request_id": request_id, "workflow_id": view["temporal_workflow_id"], "status": status,
+                "synthetic": True}
+
+    def brain_registry(self, p: Principal) -> dict[str, Any]:
+        reg = self.brain.registry
+        order = {"EXECUTABLE": 0, "TESTED": 1, "IMPLEMENTED": 2, "REGISTERED": 3, "DEFINED": 4}
+        views = sorted((reg.view(r) for r in reg.agents), key=lambda v: (order[v.status.value], v.role_id))
+        return {"registry_sha256": reg.sha256, "source": reg.snapshot.get("source", {}), "counts": reg.counts(),
+                "agents": [{"role_id": v.role_id, "name": v.name, "department": v.department,
+                            "status": v.status.value, "spec_execution_status": v.spec_execution_status,
+                            "allowed_tools": list(v.allowed_tools), "owned_capabilities": list(v.owned_capabilities),
+                            "implemented_capabilities": list(v.implemented_capabilities),
+                            "executable_capabilities": list(v.executable_capabilities)} for v in views],
+                "routing": "deterministic_rules_v1", "llm_reasoning": False, "synthetic": True}
+
+    def brain_submit(self, p: Principal, body: Any, idem_key: str, correlation_id: str) -> tuple[int, dict[str, Any]]:
+        from brain_nexus.agents.central_brain.contracts import ObjectiveRequest
+
+        req = ObjectiveRequest.model_validate(body.model_dump(mode="json"))
+        created, view = self._brain_call(self.brain.submit, p, req, idem_key, correlation_id)
+        return (202 if created else 200), view
+
+    def brain_list(self, p: Principal) -> list[dict[str, Any]]:
+        rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
+        return [self.brain.view(r, include_events=False) for r in rows]
+
+    def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
+        row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)
+        if row is None:
+            raise SandboxError(404, "NOT_FOUND", "execution not found")
+        return self.brain.view(row)
 
     def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,
                       idem_key: str) -> dict[str, Any]:

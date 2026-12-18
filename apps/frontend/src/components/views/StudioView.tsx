@@ -32,6 +32,13 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
   ],
 };
 
+/** Execution engines. The legacy sandbox workflow stays the default; Central Brain V1 is opt-in. */
+const ENGINES = [
+  { value: "sandbox_workflow", label: "Sandbox workflow (default)" },
+  { value: "central_brain", label: "Central Brain V1 (deterministic routing)" },
+] as const;
+type Engine = (typeof ENGINES)[number]["value"];
+
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -61,6 +68,7 @@ function StepIcon({ status }: { status: string }) {
 function ResultPanel({ req }: { req: ContentRequestOut }) {
   const proposal = req.optimization_proposal as { summary?: string } | null;
   const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
+  const brain = req.engine === "central_brain";
   return (
     <section className="card" data-testid="studio-result">
       <div className="card-head">
@@ -95,6 +103,12 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
             <p className="small muted mt-1">
               Workflow <span className="mono">{shortId(req.workflow_id, 28)}</span>
             </p>
+            {brain && (
+              <p className="small muted mt-1" data-testid="studio-brain-info">
+                Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
+                workflow W12 · deterministic routing (no LLM reasoning) · publish and community steps are not reached
+              </p>
+            )}
           </div>
           <div className="stack">
             <div>
@@ -148,12 +162,13 @@ function ConnectedStudio() {
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
   const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
   const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry, history.retry);
-  const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), topic: useId(), brief: useId() };
+  const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), engine: useId(), topic: useId(), brief: useId() };
 
   const [brandId, setBrandId] = useState("");
   const [propertyId, setPropertyId] = useState("");
   const [channelId, setChannelId] = useState("");
   const [format, setFormat] = useState("");
+  const [engine, setEngine] = useState<Engine>("sandbox_workflow");
   const [topic, setTopic] = useState("");
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,6 +228,7 @@ function ConnectedStudio() {
           channel_id: effectiveChannel.channel_id,
           format: effectiveFormat,
           brief: composedBrief,
+          engine,
         },
         newKey(),
       );
@@ -313,6 +329,19 @@ function ConnectedStudio() {
                     </select>
                   </div>
                   <div className="field span-2">
+                    <label htmlFor={ids.engine}>Execution engine</label>
+                    <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
+                      {ENGINES.map((en) => (
+                        <option key={en.value} value={en.value}>{en.label}</option>
+                      ))}
+                    </select>
+                    <span className="field-hint">
+                      {engine === "central_brain"
+                        ? "Plans with the pinned agent registry (workflow W12, 4 tested agents), drafts from approved brand knowledge only, and stops at human approval. WhatsApp educational content only; other requests are refused or held."
+                        : "Runs ContentTaskWorkflow: spend reservation, mock draft, approval request."}
+                    </span>
+                  </div>
+                  <div className="field span-2">
                     <label htmlFor={ids.topic}>Content topic</label>
                     <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
                   </div>
@@ -326,7 +355,7 @@ function ConnectedStudio() {
                       {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
                       {busy ? "Running workflow…" : "Generate sample content"}
                     </button>
-                    <span className="small muted">Runs ContentTaskWorkflow on local Temporal · zero spend · no delivery</span>
+                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
                   </div>
                 </div>
               )}

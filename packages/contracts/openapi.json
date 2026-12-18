@@ -539,6 +539,413 @@
         "title": "AuditResponse",
         "type": "object"
       },
+      "BrainAgentItem": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Tools",
+            "type": "array"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "executable_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Executable Capabilities",
+            "type": "array"
+          },
+          "implemented_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Implemented Capabilities",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owned_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Owned Capabilities",
+            "type": "array"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "spec_execution_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Execution Status"
+          },
+          "status": {
+            "enum": [
+              "DEFINED",
+              "REGISTERED",
+              "IMPLEMENTED",
+              "TESTED",
+              "EXECUTABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "name",
+          "department",
+          "status",
+          "spec_execution_status",
+          "allowed_tools",
+          "owned_capabilities",
+          "implemented_capabilities",
+          "executable_capabilities"
+        ],
+        "title": "BrainAgentItem",
+        "type": "object"
+      },
+      "BrainExecutionList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BrainExecutionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BrainExecutionList",
+        "type": "object"
+      },
+      "BrainExecutionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "objective": {
+            "additionalProperties": true,
+            "title": "Objective",
+            "type": "object"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "sanitization_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sanitization Notes",
+            "type": "array"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "temporal_workflow_id": {
+            "title": "Temporal Workflow Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "brand_id",
+          "property_id",
+          "correlation_id",
+          "temporal_workflow_id",
+          "spec_workflow_id",
+          "objective",
+          "intent",
+          "sanitization_notes",
+          "context",
+          "plan",
+          "steps",
+          "result",
+          "failure",
+          "approval_id",
+          "events",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BrainExecutionOut",
+        "type": "object"
+      },
+      "BrainObjectiveCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "minLength": 1,
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "text",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Format",
+            "type": "string"
+          },
+          "objective": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Objective",
+            "type": "string"
+          },
+          "platform": {
+            "minLength": 1,
+            "title": "Platform",
+            "type": "string"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          }
+        },
+        "required": [
+          "objective",
+          "brand_id",
+          "platform",
+          "channel_id"
+        ],
+        "title": "BrainObjectiveCreate",
+        "type": "object"
+      },
+      "BrainRegistryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/BrainAgentItem"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "llm_reasoning": {
+            "const": false,
+            "default": false,
+            "title": "Llm Reasoning",
+            "type": "boolean"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          },
+          "routing": {
+            "const": "deterministic_rules_v1",
+            "default": "deterministic_rules_v1",
+            "title": "Routing",
+            "type": "string"
+          },
+          "source": {
+            "additionalProperties": true,
+            "title": "Source",
+            "type": "object"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registry_sha256",
+          "source",
+          "counts",
+          "agents"
+        ],
+        "title": "BrainRegistryResponse",
+        "type": "object"
+      },
       "BrandItem": {
         "additionalProperties": false,
         "properties": {
@@ -804,6 +1211,15 @@
             "title": "Channel Id",
             "type": "string"
           },
+          "engine": {
+            "default": "sandbox_workflow",
+            "enum": [
+              "sandbox_workflow",
+              "central_brain"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
           "format": {
             "maxLength": 64,
             "minLength": 1,
@@ -921,6 +1337,17 @@
             "title": "Assets",
             "type": "array"
           },
+          "brain_execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brain Execution Id"
+          },
           "brand_id": {
             "title": "Brand Id",
             "type": "string"
@@ -965,6 +1392,15 @@
               }
             ],
             "title": "Draft"
+          },
+          "engine": {
+            "default": "sandbox_workflow",
+            "enum": [
+              "sandbox_workflow",
+              "central_brain"
+            ],
+            "title": "Engine",
+            "type": "string"
           },
           "format": {
             "title": "Format",
@@ -2247,6 +2683,239 @@
           }
         },
         "summary": "Audit Log"
+      }
+    },
+    "/sandbox/v1/brain/executions": {
+      "get": {
+        "operationId": "brain_executions_sandbox_v1_brain_executions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainExecutionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Brain Executions"
+      },
+      "post": {
+        "operationId": "brain_execute_sandbox_v1_brain_executions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrainObjectiveCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainExecutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Brain Execute"
+      }
+    },
+    "/sandbox/v1/brain/executions/{execution_id}": {
+      "get": {
+        "operationId": "brain_execution_sandbox_v1_brain_executions__execution_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "title": "Execution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainExecutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Brain Execution"
+      }
+    },
+    "/sandbox/v1/brain/registry": {
+      "get": {
+        "operationId": "brain_registry_sandbox_v1_brain_registry_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainRegistryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Brain Registry"
       }
     },
     "/sandbox/v1/brands": {

@@ -95,7 +95,7 @@ def _topic(low: str, keywords: tuple[str, ...]) -> str:
     return " ".join(words)[:120] or "general"
 
 
-def classify(text: str, property_regulated: bool = False) -> IntentClassification:
+def classify(text: str, property_regulated: bool = False, topic_hint: str | None = None) -> IntentClassification:
     low = text.lower()
     rules: list[str] = []
     domain = "general"
@@ -105,7 +105,7 @@ def classify(text: str, property_regulated: bool = False) -> IntentClassificatio
             rules.append(f"finance_term:{term}")
             break
     keywords = _keywords(low)
-    topic = _topic(low, keywords)
+    topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
     if any(re.search(p, low) for p in SIGNAL_PATTERNS):
         rules.append("actionable_signal_request")
         return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
@@ -133,11 +133,17 @@ def classify(text: str, property_regulated: bool = False) -> IntentClassificatio
     return IntentClassification(intent=intent, topic=topic, domain=domain, risk=risk, matched_rules=tuple(rules))
 
 
+TOPIC_LINE = re.compile(r"^\s*topic:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
 def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> NormalizedObjective:
+    """A leading ``Topic: ...`` line (Content Studio's composed brief) sets the topic explicitly."""
+    m = TOPIC_LINE.search(req.objective.split("\n", 1)[0])
+    hint = sanitize(m.group(1))[0] if m else None
     text, notes = sanitize(req.objective)
     if not text:
         raise ValueError("objective is empty after sanitization")
-    intent = classify(text, property_regulated)
+    intent = classify(text, property_regulated, hint)
     return NormalizedObjective(
         text=text, objective_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         platform=req.platform.strip().lower(), channel_id=req.channel_id, format=req.format.strip().lower(),

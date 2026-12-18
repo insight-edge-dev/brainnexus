@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import JSONResponse
 
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.models import ApprovalDecisionRequest, ContentRequestCreate
+from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 
@@ -172,6 +172,32 @@ def build_router(svc: SandboxService) -> APIRouter:
         key = _idem_key(request)
         status, result = svc.create_content_request(p, body, key, corr(request))
         return JSONResponse(status_code=status, content=result)
+
+    # ---- Central Brain V1 (sandbox; deterministic routing, mock provider, ends at human approval) ----
+    @r.get("/brain/registry", response_model=m.BrainRegistryResponse)
+    def brain_registry(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.brain_registry(p)
+
+    @r.post("/brain/executions", status_code=202, response_model=m.BrainExecutionOut)
+    def brain_execute(body: BrainObjectiveCreate, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        key = _idem_key(request)
+        status, view = svc.brain_submit(p, body, key, corr(request))
+        return JSONResponse(status_code=status, content=m.BrainExecutionOut.model_validate(view).model_dump(mode="json"))
+
+    @r.get("/brain/executions", response_model=m.BrainExecutionList)
+    def brain_executions(request: Request, limit: str | None = None, cursor: str | None = None,
+                         authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = svc.brain_list(p)
+        lim = _int_param(limit, "limit", 50, 1, 100)
+        return _page(items, request, lim, cursor, {"synthetic": True})
+
+    @r.get("/brain/executions/{execution_id}", response_model=m.BrainExecutionOut)
+    def brain_execution(execution_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return svc.brain_get(p, execution_id)
 
     return r
 

@@ -97,6 +97,66 @@ export interface AuditResponse {
   "synthetic"?: true;
 }
 
+export interface BrainAgentItem {
+  "allowed_tools": string[];
+  "department": string;
+  "executable_capabilities": string[];
+  "implemented_capabilities": string[];
+  "name": string;
+  "owned_capabilities": string[];
+  "role_id": string;
+  "spec_execution_status": string | null;
+  "status": "DEFINED" | "REGISTERED" | "IMPLEMENTED" | "TESTED" | "EXECUTABLE";
+}
+
+export interface BrainExecutionList {
+  "items": BrainExecutionOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface BrainExecutionOut {
+  "approval_id": string | null;
+  "brand_id": string;
+  "context": Record<string, unknown> | null;
+  "correlation_id": string;
+  "created_at": UtcTimestamp;
+  "events": (Record<string, unknown>)[];
+  "execution_id": string;
+  "failure": Record<string, unknown> | null;
+  "intent": Record<string, unknown> | null;
+  "objective": Record<string, unknown>;
+  "plan": Record<string, unknown> | null;
+  "property_id": string | null;
+  "result": Record<string, unknown> | null;
+  "sanitization_notes": string[];
+  "spec_workflow_id": string | null;
+  "status": string;
+  "steps": (Record<string, unknown>)[];
+  "synthetic"?: true;
+  "temporal_workflow_id": string;
+  "updated_at": UtcTimestamp;
+}
+
+export interface BrainObjectiveCreate {
+  "brand_id": string;
+  "channel_id": string;
+  "format"?: string;
+  "objective": string;
+  "platform": string;
+  "property_id"?: string | null;
+}
+
+export interface BrainRegistryResponse {
+  "agents": BrainAgentItem[];
+  "counts": Record<string, number>;
+  "llm_reasoning"?: false;
+  "registry_sha256": string;
+  "routing"?: "deterministic_rules_v1";
+  "source": Record<string, unknown>;
+  "synthetic"?: true;
+}
+
 export interface BrandItem {
   "brand_id": string;
   "memory_item_count": number;
@@ -149,6 +209,7 @@ export interface ContentRequestCreate {
   "brand_id": string;
   "brief": string;
   "channel_id": string;
+  "engine"?: "sandbox_workflow" | "central_brain";
   "format": string;
   "platform": string;
   "property_id"?: string | null;
@@ -170,6 +231,7 @@ export interface ContentRequestList {
 export interface ContentRequestOut {
   "approval": ApprovalSummary | null;
   "assets": string[];
+  "brain_execution_id"?: string | null;
   "brand_id": string;
   "brief": string;
   "channel_id": string;
@@ -177,6 +239,7 @@ export interface ContentRequestOut {
   "correlation_id": string;
   "created_at": UtcTimestamp;
   "draft": string | null;
+  "engine"?: "sandbox_workflow" | "central_brain";
   "format": string;
   "metrics": Record<string, unknown> | null;
   "optimization_proposal": Record<string, unknown> | null;
