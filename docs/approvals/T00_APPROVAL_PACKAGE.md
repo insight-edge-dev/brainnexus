@@ -8,7 +8,7 @@
 | # | Decision | Blocker | Fill in |
 |---|---|---|---|
 | A1 | L00 + L06 acknowledge the H0 start (UTC timestamp) | B-01 | ____ |
-| A2 | Confirm github.com/insight-edge-dev/brainnexus is **private**; protect `main` (no direct push, review required) | B-02 | ____ |
+| A2 | ~~Make the repository private~~ **Owner decided 2026-12-19: stays public.** The formal private-repo requirement is unmet (recorded deviation). Still decide: protect `main` | B-02 | public (decided) |
 | A3 | Name the lane leads (L00–L06, L02-A/B/C) | B-03 | ____ |
 | A4 | Name a third independent reviewer for the L06 artifacts | B-04 | ____ |
 | A5 | Name the release approver and a backup | B-05 | ____ |
@@ -41,6 +41,11 @@ Choose **Accept**, **Reject** or **Amend** for each. ADR-0016 must be decided be
 - **After the T04 freeze:** the lanes split along `TEAM_ALLOCATION.csv` (Dev 1: L00/L02 core, memory, prompts; Dev 2: L01 Guardian, L03–L05). Each AI agent works in its own module directory. Changes to shared contracts go through a dedicated PR reviewed by L00.
 - **AI helps** with drafting, tests and spec lookups. It does not count as the independent review and never signs.
 - **Realistic objective** (from `docs/h0/CAPACITY_ASSESSMENT.md`): contracts frozen, plus one synthetic end-to-end WhatsApp vertical slice, plus Guardian/metering foundations with mocks. T19/T47/T50/T51 are reported honestly as HELD.
+
+## Part E0: Minimum people (machine-checked 2026-12-19)
+Two developers alone cannot pass the H0 check: the independent QA and the release approver must be people who
+do not build. Minimum: **2 developers + 1 independent QA (not a developer) + owner/founder as release approver.**
+Put handles in `.local/h0/assignments.json` (template `docs/h0/intake/assignments.example.json`), never in Git.
 
 ## Part E: Intake fields to supply (machine-checked, added 2026-12-18)
 The Bible's own checker (`runtime/preflight.py --phase h0`) was run on the AI-built intake draft

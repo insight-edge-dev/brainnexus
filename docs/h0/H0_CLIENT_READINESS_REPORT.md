@@ -42,8 +42,9 @@ human reviewers before they count as formal evidence.
    or switched on without your separate approval.
 
 ## What our team still has to do (internal)
-- Keep the code repository private.
-- Name the lane leads, independent reviewers and the release approver.
+- Record who covers each work area (two developers).
+- Name one independent reviewer who does not write the code. The rules require someone separate to check the work.
+- Confirm you (or another founder) as the person who gives the final go-ahead. This must be someone other than the developers and the reviewer.
 - Record working hours.
 - Sign the scope list and the start-up form (T00).
 

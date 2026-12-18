@@ -1,0 +1,34 @@
+{
+ "_instructions": "Copy to .local/h0/assignments.json (git-ignored; the repository is public). Use real people's handles, never credentials. Minimum that passes the Bible's H0 check: two developers + one independent QA who is not a developer + a release approver who is neither (e.g. the owner/founder). independent_qa and release_approver must differ from every maker and from each other.",
+ "integration_owner_ref": null,
+ "laneOwners": {
+  "infra_guardian": null,
+  "core_security_ledger": null,
+  "data_api": null,
+  "content_media": null,
+  "dashboard_client": null,
+  "independent_qa": null,
+  "release_approver": null
+ },
+ "sublaneOwners": {
+  "L02-A": null,
+  "L02-B": null,
+  "L02-C": null
+ },
+ "privateOwnerRefs": {
+  "infra": null,
+  "billing": null,
+  "primaryOnCall": null,
+  "backupOnCall": null,
+  "founder": null
+ },
+ "capacity_evidence_ref": null,
+ "reviewed_at": null,
+ "confirmed_private_intake_by": null,
+ "tasks": {
+  "T02": {
+   "estimate_minutes": null,
+   "eta": null
+  }
+ }
+}

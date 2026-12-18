@@ -6,6 +6,33 @@
 of it can satisfy a QA501 leaf, which needs `source: PRIVATE_ACTUAL`, a signed H0 assignment and a named
 distinct verifier.
 
+## 0. Update 2026-12-19: owner decisions applied
+
+- **Repository stays public** (owner decision). The formal requirement for an *actual private repository*
+  (T00 deliverable; `H0_PRIVATE_REPO_DISCOVERY_V501.md` step 2; H0_KICKOFF) is **not met**. It is recorded
+  as an owner-accepted deviation (B-02), not as resolved. The Bible's preflight does not test visibility, so
+  this gap shows only in this matrix. Mitigation:
+  - identities, the private intake and private evidence live only in git-ignored `.local/h0/`, and
+    `build_h0_intake.py` refuses to write a filled intake anywhere else;
+  - the tracked-file secret scan passes.
+- **Team = two developers + AI assistance.** The Bible's preflight run on role handles (in memory) shows the
+  minimum staffing that passes the H0 phase:
+
+  | Staffing | `check_h0` missing paths |
+  |---|---|
+  | 2 developers only | `independent_qa.independence`, `release_approver.independence` |
+  | 2 developers + owner as release approver | `independent_qa.independence` |
+  | 2 developers + independent QA | `release_approver.independence` |
+  | **2 developers + 1 non-developer independent QA + owner/founder as release approver** | **none**, then only `mode` until a named human confirms the private intake |
+
+  AI review cannot fill the QA or approver role (AGENTS.md; B-04).
+- **Closing procedure:**
+  1. Copy `docs/h0/intake/assignments.example.json` to `.local/h0/assignments.json` and fill it with handles.
+  2. Run `py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE> <TREE> .local/h0/H0_INTAKE.json .local/h0/assignments.json`.
+  3. Run `py -3.12 -I <V501_LOCKED_BASELINE>/runtime/preflight.py .local/h0/H0_INTAKE.json --phase h0`.
+
+  The pipeline was tested end to end with role handles: the result was HOLD `['mode']` only, and the test files were deleted.
+
 ## 1. What "H0" means here (authoritative sources)
 
 H0 is the Mission 72 window **M00 "H0–2: Start and assign"** (`mission72V501.json`). It depends on **T00
@@ -58,7 +85,7 @@ Legend:
 | 1 | Named leads L00–L06 and L02-A/B/C (T00 D; M00) | BLOCKED-HUMAN | preflight `laneOwners.*`, `sublaneOwners.*` missing; proposal in `TEAM_ALLOCATION.csv` | B-03 |
 | 2 | Distinct independent reviewer per task; second reviewer for L06 artifacts (T00 D; H0_KICKOFF) | BLOCKED-HUMAN | `independent_qa`, `taskDiscovery.independent_reviewer_ref` missing | B-04 |
 | 3 | Separate release owner/approver + backup (T00 D) | BLOCKED-HUMAN | `release_approver` + independence missing | B-05 |
-| 4 | Existing private repository + pinned real base SHA (T00 D; H0_KICKOFF) | PARTIAL | Repo exists; `base_sha` pinned and accepted by preflight. Visibility was **public** in the 2026-12-18 API check, and branch protection is unrecorded | B-02 |
+| 4 | Existing private repository + pinned real base SHA (T00 D; H0_KICKOFF) | **UNMET by owner decision** | Repo exists; `base_sha` pinned and accepted by preflight. Owner keeps it **public** (2026-12-19): formal deviation; private material kept in `.local/h0` | B-02 (decided deviation) |
 | 5 | Three actual server specs (T00 D) | BLOCKED-HUMAN | none exist; provisioning is paid | B-06, B-16 |
 | 6 | Account entitlements / ACCOUNT_INVENTORY (QA501-Q04-01) | BLOCKED-HUMAN | absent accounts stay HELD; nothing inferred from URLs | B-07 |
 | 7 | Exact client-approved property/channel configuration; others OFF (T00 D; H0_KICKOFF) | PARTIAL | **Technical enforcement AI-VERIFIED**: only 7 WhatsApp + 3 YouTube in planning scope, live OFF, other platforms deny (`sandbox_tasks/T07.log` 59 passed, `T15.log` 26 passed). Written client confirmation outstanding (scope is "owner-reported verbal") | client |
@@ -86,7 +113,8 @@ Legend:
 | State | Count | Items |
 |---|---|---|
 | AI-VERIFIED | 6 | #9, #12, #13, #15, #18, #23 |
-| PARTIAL | 8 | #4, #7, #10, #11, #14, #16, #21, #25 |
+| PARTIAL | 7 | #7, #10, #11, #14, #16, #21, #25 |
+| UNMET by owner decision (formal deviation) | 1 | #4 |
 | BLOCKED-HUMAN | 11 | #1, #2, #3, #5, #6, #8, #17, #19, #20, #22, #24 |
 | BLOCKED-TECH | 0 | — |
 | NOT IMPL. | 0 | — |
@@ -142,11 +170,10 @@ tracked files · nothing pushed (repo visibility public, B-02) · `main` not tou
 
 ## 7. Exact remaining steps to formal H0 clearance
 
-1. **Owner:** make the GitHub repository private and protect `main` (B-02). Tell the AI, which then pushes
-   `integration/monorepo-sandbox` (no force, no merge).
-2. **Owner + L00:** supply names (no credentials) for the 7 lanes, 3 L02 sublanes, integration owner,
-   independent QA, a second L06 reviewer, release approver + backup, infra/billing/on-call/founder refs
-   (B-03/B-04/B-05). These map 1:1 to the preflight missing paths in §2.
+1. **Owner:** repository stays public (decided 2026-12-19; formal deviation recorded, B-02). Pushing still needs an explicit go-ahead each time; nothing confidential is ever committed.
+2. **Owner + developers:** fill `.local/h0/assignments.json`. The two developers cover the maker lanes.
+   Add **one non-developer independent QA** and the **owner/founder as release approver** (minimum per §0).
+   A second L06 reviewer and an approver backup are needed later (T19/T50), not for the H0-phase check.
 3. **Each developer:** available minutes for the next 72 h and estimates for the 44 mandatory tasks (B-14).
 4. **L00 + reviewer + owner:** sign `REQUIREMENTS_APPLICABILITY.json` (574+53) and confirm website OFF (B-12).
 5. **Owner (release channel):** confirm inner digest `19ae96c8…7497` out of band (B-11).

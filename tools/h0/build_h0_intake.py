@@ -1,6 +1,10 @@
 """Build the UNSIGNED H0 intake draft from real repository facts, for the Bible's own structural checker.
 
-    py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE dir> <TEAM_REQUIREMENTS_TREE_RC3.json> <out.json>
+    py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE dir> <TEAM_REQUIREMENTS_TREE_RC3.json> <out.json> [assignments.json]
+
+With an assignments file (template: docs/h0/intake/assignments.example.json), the result is the PRIVATE
+intake. Because the repository is public (owner decision 2026-12-19), keep both the assignments file and
+its output in the git-ignored ``.local/h0/``. The builder refuses to write a filled intake anywhere else.
 
 Rules (H0_PRIVATE_REPO_DISCOVERY_V501.md: "Unknown command/dependency stays HELD; never invent"):
 * Every human input (owners, reviewers, approver, capacity, ETA, review time) is ``null``. Never "PENDING":
@@ -40,7 +44,24 @@ TASK_REASON = {
 }
 
 
-def main(baseline: str, tree_path: str, out: str) -> int:
+MAKER_KEY = {"L01": "infra_guardian", "L02": "core_security_ledger", "L03": "data_api", "L04": "content_media",
+             "L05": "dashboard_client", "L06": "independent_qa"}
+
+
+def lane_owner(t: dict, a: dict) -> str | None:
+    if t.get("sublaneId"):
+        return (a.get("sublaneOwners") or {}).get(t["sublaneId"])
+    if t["laneId"] == "L00":
+        return a.get("integration_owner_ref")
+    return (a.get("laneOwners") or {}).get(MAKER_KEY.get(t["laneId"], ""))
+
+
+def main(baseline: str, tree_path: str, out: str, assignments: str | None = None) -> int:
+    a = json.loads(Path(assignments).read_text(encoding="utf-8")) if assignments else {}
+    if a:
+        local = (ROOT / ".local").resolve()
+        if local not in Path(out).resolve().parents:
+            raise SystemExit("refused: a filled intake holds identities; write it under .local/ (git-ignored)")
     base = Path(baseline)
     tasks = json.loads((base / "execution.json").read_text(encoding="utf-8"))
     tree = json.loads(Path(tree_path).read_text(encoding="utf-8"))
@@ -65,6 +86,15 @@ def main(baseline: str, tree_path: str, out: str) -> int:
                "launch_required": bool(t.get("launchRequired")), "dependency": t["dependency"]}
         if tid in runs:
             row["sandbox_check"] = runs[tid]
+        if a:
+            row["owner_ref"] = lane_owner(t, a)
+            per = (a.get("tasks") or {}).get(tid) or {}
+            row["eta"] = per.get("eta")
+            minutes = per.get("estimate_minutes")
+            if tid in runs and minutes and row["owner_ref"]:  # real command + named owner + estimate -> ready
+                sc = runs[tid]
+                row.update(state="READY_IMPLEMENTATION", cwd=sc["cwd"], argv=sc["argv"],
+                           artifact_ref=sc["artifact_path"], estimate_minutes=minutes)
         rows.append(row)
 
     leaf_rows = {}
@@ -75,6 +105,8 @@ def main(baseline: str, tree_path: str, out: str) -> int:
                                             "distinct verifier; none exist yet",
                                "sandbox_check_task": lf.get("taskId") if lf.get("taskId") in runs else None}
 
+    if a:
+        intake_overrides = {k: a.get(k) for k in ("laneOwners", "sublaneOwners", "privateOwnerRefs")}
     intake = {
         "edition": "4.7.0",
         "mode": "draft",
@@ -107,6 +139,18 @@ def main(baseline: str, tree_path: str, out: str) -> int:
                           "tasks": rows},
         "queryLeafCommands": leaf_rows,
     }
+    if a:
+        for k, v in intake_overrides.items():
+            if isinstance(v, dict):
+                intake[k].update(v)
+        intake["repository"]["integration_owner_ref"] = a.get("integration_owner_ref")
+        td = intake["taskDiscovery"]
+        td["independent_reviewer_ref"] = intake["laneOwners"].get("independent_qa")
+        td["capacity_evidence_ref"] = a.get("capacity_evidence_ref")
+        td["reviewed_at"] = a.get("reviewed_at")
+        if a.get("confirmed_private_intake_by"):  # a named human confirms this is the real intake
+            intake["mode"] = "private_intake"
+            intake["status"] = f"PRIVATE INTAKE confirmed by {a['confirmed_private_intake_by']}; still not an authorization"
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(intake, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({"tasks": len(rows), "mandatory": sum(r["launch_required"] for r in rows),
@@ -116,6 +160,6 @@ def main(baseline: str, tree_path: str, out: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         raise SystemExit(__doc__)
     raise SystemExit(main(*sys.argv[1:]))

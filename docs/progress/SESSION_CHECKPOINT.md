@@ -149,8 +149,13 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - Fix: the credential-isolation check reports an absent legacy `bn_proto_test` as N/A (verified via pg_database), never as PASS.
 - Docs: `docs/h0/H0_READINESS_MATRIX.md`, `docs/h0/H0_CLIENT_READINESS_REPORT.md`, T00 package Part E.
 
+## Checkpoint #18 (2026-12-19, session 11: owner decisions applied)
+- A stalled background wrapper (`./dev.sh backend | tail -1`) was resolved by ending only its `tail.exe`. The backend (listener PID in `.run/backend.pid`), frontend and watchdog stayed healthy with no restart; the watchdog recorded 0 incidents.
+- Repo stays public (owner): B-02 recorded as a decided deviation. `build_h0_intake.py` now takes a private assignments overlay and refuses to write a filled intake outside `.local/`.
+- Two-developer team: the Bible preflight shows the minimum staffing that passes is 2 developers + 1 non-developer QA + owner/founder as approver. Tested end to end with role handles: HOLD `['mode']` only (test files deleted).
+
 ## Next actions (in order)
-0. HUMAN (blocking for the laptop): make the GitHub repository private and review collaborator access (B-02). Then the AI pushes `integration/monorepo-sandbox` and `main` (no force, no merge) and checks the remote SHAs. On the laptop, follow `docs/setup/LAPTOP_SETUP.md`.
+0. HUMAN: fill `.local/h0/assignments.json` (2 developers + 1 independent QA + owner as approver). The repo stays public, so push only on explicit request (no force, no merge).
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
 2. HUMAN: complete `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 3. AI sandbox (allowed now): H0 technical work is complete (see `docs/h0/H0_READINESS_MATRIX.md` §7); remaining H0 items are human inputs. Optional sandbox next: wire the watchdog freeze check into approvals/publish (needs publishing owner); T03 alignment. Start with `./dev.sh up`; never `./dev.sh sandbox reset` without an explicit request. AI (only after T00): T01 → T02 → T04 using `docs/tasks/` and `docs/prompts/`. Without T00, the only optional work left is deeper reads of the 35 READ_PARTIAL files.
