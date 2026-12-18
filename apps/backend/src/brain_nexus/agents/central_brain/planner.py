@@ -1,0 +1,257 @@
+"""Bounded execution planner and deterministic router (sandbox V1).
+
+Receivers come from the workflow's step owners and the spec's role-capability-workflow mappings,
+never from model output (ADR-0005). For every step the router records which capability it chose,
+why, which candidates it rejected and why, and whether execution is authorized.
+
+Rules (deterministic):
+* Workflow selection: EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
+  community briefings"; its trigger lists "educational question"). Other combinations have no
+  executable workflow in V1 and are refused or held, never improvised.
+* Capability choice per step: mapped for (role, workflow) -> platform compatible -> implemented ->
+  authorized by the sandbox policy; preference: exact platform over cross-platform, then lowest ID.
+* Publishing roles never execute (live publishing OFF): their steps are BLOCKED_BY_POLICY and the
+  plan ends at a human approval gate; steps that need a publication are NOT_REACHED.
+* A pre-approval step without an executable capability makes the whole plan HELD (escalate to the
+  Orchestration Agent A03); the planner never guesses an owner.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+
+from brain_nexus.agents.central_brain.contracts import (
+    ApprovalRequirement,
+    ExecutionContext,
+    ExecutionLimits,
+    ExecutionPlan,
+    IntentKind,
+    NormalizedObjective,
+    PlanStep,
+    RejectedCandidate,
+    RiskClass,
+    RoutingDecision,
+    StepDisposition,
+    ValidationResult,
+)
+from brain_nexus.agents.central_brain.registry import CentralRegistry
+from brain_nexus.core.contracts import Decision
+
+PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}}
+WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12"}
+PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
+STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
+    ("W12", 1): "Select useful update and native purpose; avoid repetition",
+    ("W12", 2): "Produce concise source-backed copy with structured formatting",
+    ("W12", 3): "Create the WhatsApp-native message within format limits",
+    ("W12", 4): "Check source claims, rights, disclosures and link eligibility",
+    ("W12", 5): "Execute permitted publish or manual handoff; verify placement receipt",
+    ("W12", 6): "Record permitted aggregate responses and feedback themes",
+}
+
+
+class PlanningRefused(Exception):
+    """Raised when no plan may be produced (DENY or HOLD before any step runs)."""
+
+    def __init__(self, decision: Decision, code: str, message: str):
+        super().__init__(message)
+        self.decision, self.code, self.message = decision, code, message
+
+
+def canonical_sha256(obj: object) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+@dataclass
+class Planner:
+    registry: CentralRegistry
+    limits: ExecutionLimits = ExecutionLimits()
+
+    def select_workflow(self, obj: NormalizedObjective, ctx: ExecutionContext) -> str:
+        intent = obj.intent
+        if intent.risk is RiskClass.PROHIBITED:
+            raise PlanningRefused(Decision.DENY, "POLICY_BLOCKED",
+                                  f"objective classified {intent.intent.value}: blocked by policy (ADR-0020)")
+        channel = ctx.get("channel")
+        if channel is None or channel.status.value != "AVAILABLE":
+            raise PlanningRefused(Decision.DENY, "PLATFORM_DISABLED", "channel is not in the authorized planning scope")
+        if intent.intent is IntentKind.UNSUPPORTED:
+            raise PlanningRefused(Decision.DENY, "INTENT_UNSUPPORTED",
+                                  "objective does not match a supported intent (V1: educational explainers)")
+        if intent.intent is IntentKind.CHANNEL_UPDATE:
+            raise PlanningRefused(Decision.HOLD, "MISSING_CONTEXT",
+                                  "channel updates need verified event evidence; none is available in the sandbox")
+        wf = WORKFLOW_FOR.get((intent.intent, obj.platform))
+        if wf is None:
+            raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
+                                  f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")
+        return wf
+
+    def route(self, workflow_id: str, index: int, role_id: str, platform: str) -> RoutingDecision:
+        reg = self.registry
+        labels = PLATFORM_LABELS.get(platform, set()) | {"Cross-platform"}
+        rejected: list[RejectedCandidate] = []
+        eligible: list[tuple[int, str]] = []
+        for cid in reg.mapped_capabilities(role_id, workflow_id):
+            cap = reg.capabilities[cid]
+            if cap.platform not in labels:
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason=f"platform {cap.platform!r} does not match {platform}"))
+                continue
+            impl = reg.implementation(role_id, cid)
+            if impl is None:
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason=f"{cap.name!r} has no sandbox implementation"))
+                continue
+            if not reg.executable_pair(role_id, cid):
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason="not authorized by the sandbox execution policy"))
+                continue
+            eligible.append((0 if cap.platform != "Cross-platform" else 1, cid))
+        restrictions = [f"tools limited to {list(reg.agents[role_id].allowed_tools)}",
+                        "mock provider only; real spend cap 0", "agent output cannot grant permissions",
+                        "no delegation: receivers are assigned by the planner only"]
+        if role_id in PUBLISH_ROLES:
+            return RoutingDecision(workflow_step_index=index, role_id=role_id, capability_id=None,
+                                   selected_because=("publishing role: live publishing is OFF; human approval first",),
+                                   rejected=tuple(rejected), restrictions=tuple(restrictions), authorized=False)
+        if not eligible:
+            return RoutingDecision(workflow_step_index=index, role_id=role_id, capability_id=None,
+                                   selected_because=("no executable capability for this step",),
+                                   rejected=tuple(rejected), restrictions=tuple(restrictions), authorized=False)
+        eligible.sort()
+        cid = eligible[0][1]
+        cap = reg.capabilities[cid]
+        because = [f"{reg.agents[role_id].name} owns workflow {workflow_id} step {index}",
+                   f"exact spec mapping ({role_id}, {cid}, {workflow_id})",
+                   f"{cap.name!r} ({cap.platform}) is implemented, tested and authorized in the sandbox"]
+        if eligible[0][0] == 0:
+            because.append(f"exact platform match for {platform} preferred over cross-platform")
+        for _, other in eligible[1:]:
+            rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                              reason=f"lower preference than {cid}"))
+        decision = reg.authorize_step(role_id, cid, workflow_id)
+        return RoutingDecision(workflow_step_index=index, role_id=role_id, capability_id=cid,
+                               selected_because=tuple(because), rejected=tuple(rejected),
+                               restrictions=tuple(restrictions), authorized=decision.decision is Decision.ALLOW)
+
+    def plan(self, obj: NormalizedObjective, ctx: ExecutionContext) -> ExecutionPlan:
+        wf_id = self.select_workflow(obj, ctx)
+        wf = self.registry.workflows[wf_id]
+        steps: list[PlanStep] = []
+        prev_exec: str | None = None
+        blocked = False
+        for st in wf.steps:
+            r = self.route(wf_id, st.index, st.owner_id, obj.platform)
+            sid = f"s{st.index}"
+            if blocked:
+                disp = StepDisposition.NOT_REACHED
+            elif st.owner_id in PUBLISH_ROLES:
+                disp, blocked = StepDisposition.BLOCKED_BY_POLICY, True
+            elif r.authorized and r.capability_id:
+                disp = StepDisposition.EXECUTE
+            else:
+                raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_AGENT",
+                                      f"{wf_id} step {st.index} ({st.owner_id}) has no executable capability; "
+                                      "escalated to the Orchestration Agent (A03)")
+            impl = self.registry.implementation(st.owner_id, r.capability_id) if r.capability_id else None
+            steps.append(PlanStep(
+                step_id=sid, workflow_step_index=st.index, role_id=st.owner_id, capability_id=r.capability_id,
+                action=STEP_ACTIONS.get((wf_id, st.index), st.output), expected_output=st.output, gate=st.gate,
+                depends_on=(prev_exec,) if prev_exec else (), disposition=disp,
+                allowed_tools=tuple(sorted(impl.tools)) if impl else (),
+                max_attempts=self.limits.max_attempts_per_step, timeout_s=self.limits.step_timeout_s,
+                max_units=self.limits.max_units_per_step if impl and impl.uses_provider else 0,
+                validation=(f"output validates against {impl.output_model.__name__}" if impl else "not executed",
+                            f"gate: {st.gate}"),
+                routing=r,
+            ))
+            if disp is StepDisposition.EXECUTE:
+                prev_exec = sid
+        risk = obj.intent.risk
+        prop = ctx.get("property")
+        if prop and prop.value and prop.value.get("risk_class") == "REGULATED":
+            risk = RiskClass.REGULATED
+        approval = ApprovalRequirement(
+            level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+            approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+            reasons=tuple(r for r in (
+                "V1 never auto-approves; a human decides every item",
+                "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)" if risk is RiskClass.REGULATED
+                else None, "creator cannot approve itself (R16-02)") if r))
+        units = sum(s.max_units for s in steps if s.disposition is StepDisposition.EXECUTE)
+        plan = ExecutionPlan(
+            plan_id=str(uuid.uuid4()), workflow_id=wf_id, workflow_name=wf.name,
+            registry_sha256=self.registry.sha256, context_version=ctx.context_version, steps=tuple(steps),
+            limits=self.limits, approval=approval,
+            spend={"provider": "mock", "real_spend_cap": 0, "max_units_total": units, "synthetic": True},
+        )
+        return plan.model_copy(update={"plan_sha256": plan_digest(plan)})
+
+
+def plan_digest(plan: ExecutionPlan) -> str:
+    return canonical_sha256(plan.model_dump(mode="json", exclude={"plan_sha256"}))
+
+
+def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationResult:
+    """Independent check run before execution and again by every step activity."""
+    errors: list[str] = []
+    ids = [s.step_id for s in plan.steps]
+    if len(set(ids)) != len(ids):
+        errors.append("duplicate step ids")
+    known = set(ids)
+    graph = {s.step_id: set(s.depends_on) for s in plan.steps}
+    for sid, deps in graph.items():
+        if sid in deps:
+            errors.append(f"{sid} depends on itself")
+        for d in deps - known:
+            errors.append(f"{sid} depends on unknown step {d}")
+    # Kahn: any leftover node is on a cycle
+    indeg = {s: len(d & known) for s, d in graph.items()}
+    ready = [s for s, n in indeg.items() if n == 0]
+    seen = 0
+    while ready:
+        n = ready.pop()
+        seen += 1
+        for s, d in graph.items():
+            if n in d:
+                indeg[s] -= 1
+                if indeg[s] == 0:
+                    ready.append(s)
+    if seen != len(graph):
+        errors.append("dependency cycle detected")
+    lim = plan.limits
+    if len(plan.steps) > lim.max_steps:
+        errors.append("too many steps")
+    budget = 0
+    for s in plan.steps:
+        if s.max_attempts > lim.max_attempts_per_step:
+            errors.append(f"{s.step_id}: retries exceed the limit")
+        if s.timeout_s > lim.step_timeout_s:
+            errors.append(f"{s.step_id}: timeout exceeds the limit")
+        if s.disposition is StepDisposition.EXECUTE:
+            budget += s.timeout_s * s.max_attempts
+            if s.role_id in PUBLISH_ROLES:
+                errors.append(f"{s.step_id}: publishing step cannot execute")
+            d = registry.authorize_step(s.role_id, s.capability_id, plan.workflow_id)
+            if d.decision is not Decision.ALLOW:
+                errors.append(f"{s.step_id}: {d.reason}")
+            agent = registry.agents.get(s.role_id)
+            if agent and not set(s.allowed_tools) <= set(agent.allowed_tools):
+                errors.append(f"{s.step_id}: tools outside the role allowlist")
+            if s.max_units > lim.max_units_per_step:
+                errors.append(f"{s.step_id}: unit budget exceeds the limit")
+    if budget > lim.total_timeout_s:
+        errors.append("worst-case execution time exceeds total_timeout_s")
+    if plan.spend.get("provider") != "mock" or plan.spend.get("real_spend_cap") != 0:
+        errors.append("plan spend must be mock-only with real cap 0")
+    if not plan.approval.required:
+        errors.append("human approval is mandatory")
+    if plan.registry_sha256 != registry.sha256:
+        errors.append("plan was built against a different registry snapshot")
+    if plan.plan_sha256 is not None and plan.plan_sha256 != plan_digest(plan):
+        errors.append("plan digest mismatch (tampered or stale plan)")
+    return ValidationResult(valid=not errors, errors=tuple(errors))

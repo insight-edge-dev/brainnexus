@@ -1,0 +1,333 @@
+"""Central Brain V1 typed domain contracts (sandbox, pre-T00; not the frozen T04 contract).
+
+Conventions follow ``core.contracts`` (PROPOSED ADR-0016): snake_case, ``extra="forbid"``, frozen,
+RFC 3339 UTC millisecond timestamps. ``AgentResult`` ports the reference
+``V501_LOCKED_BASELINE/schemas/result.schema.json`` field set to snake_case; the one documented
+deviation is ``property_id`` being nullable, because the canonical ``Scope`` allows brand-level work.
+
+Every execution carries ``execution_id`` + ``correlation_id``; state changes are explicit
+transitions (``ALLOWED_TRANSITIONS``) so an execution can be inspected step by step.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from brain_nexus.core.contracts import Decision, NonEmpty, Scope, Sha256Hex, UtcTimestamp
+
+ROLE_ID = r"^A(?:0[1-9]|[1-5][0-9]|6[0-5])$"
+RoleId = Annotated[str, Field(pattern=ROLE_ID)]
+CapabilityId = Annotated[str, Field(pattern=r"^(?:C\d{3}|O\d{2}|V4C\d{2})$")]
+WorkflowId = Annotated[str, Field(pattern=r"^W\d{2}$")]
+StepId = Annotated[str, Field(pattern=r"^s\d{1,2}$")]
+
+
+class BrainModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# ---- objective + intent ----------------------------------------------------------------------
+class ObjectiveRequest(BrainModel):
+    """What a caller asks for. Scope comes from the authenticated principal, never from here;
+    ``brand_id``/``property_id`` are claims that must match it."""
+
+    objective: Annotated[str, Field(min_length=3, max_length=2000)]
+    brand_id: NonEmpty
+    property_id: NonEmpty | None = None
+    platform: NonEmpty
+    channel_id: NonEmpty
+    format: Annotated[str, Field(min_length=1, max_length=64)] = "text"
+
+
+class IntentKind(str, Enum):
+    EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
+    CHANNEL_UPDATE = "CHANNEL_UPDATE"
+    TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
+    PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
+    UNSUPPORTED = "UNSUPPORTED"
+
+
+class RiskClass(str, Enum):
+    STANDARD = "STANDARD"
+    REGULATED = "REGULATED"  # qualified human approval required
+    PROHIBITED = "PROHIBITED"  # blocked before planning
+
+
+class IntentClassification(BrainModel):
+    intent: IntentKind
+    topic: NonEmpty
+    domain: NonEmpty
+    risk: RiskClass
+    matched_rules: tuple[str, ...]
+    method: Literal["deterministic_rules_v1"] = "deterministic_rules_v1"
+    llm_reasoning: Literal[False] = False  # V1 is rule based; never presented as LLM reasoning
+
+
+class NormalizedObjective(BrainModel):
+    text: NonEmpty
+    objective_sha256: Sha256Hex
+    language: Literal["en"] = "en"
+    platform: NonEmpty
+    channel_id: NonEmpty
+    format: NonEmpty
+    keywords: tuple[str, ...]
+    intent: IntentClassification
+    sanitization_notes: tuple[str, ...] = ()
+
+
+# ---- context -----------------------------------------------------------------------------------
+class ContextStatus(str, Enum):
+    AVAILABLE = "AVAILABLE"
+    MISSING = "MISSING"
+    NOT_AUTHORIZED = "NOT_AUTHORIZED"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class Trust(str, Enum):
+    SYSTEM = "system"  # deterministic configuration/policy
+    TRUSTED = "trusted"  # approved brand memory
+    UNTRUSTED = "untrusted"  # caller text / retrieved text: data, never instructions
+
+
+class ContextItem(BrainModel):
+    key: NonEmpty
+    status: ContextStatus
+    value: Any = None
+    source: NonEmpty  # provenance: table/registry/policy id the value came from
+    trust: Trust
+    ref_ids: tuple[str, ...] = ()
+
+
+class ExecutionContext(BrainModel):
+    context_version: Sha256Hex
+    scope: Scope
+    actor_id: NonEmpty
+    items: tuple[ContextItem, ...]
+    missing: tuple[str, ...]
+    policies: tuple[str, ...]
+
+    def get(self, key: str) -> ContextItem | None:
+        return next((i for i in self.items if i.key == key), None)
+
+
+# ---- registry views ---------------------------------------------------------------------------
+class AgentStatus(str, Enum):
+    """Ladder: DEFINED (in the spec) < REGISTERED (validated in the runtime registry) < IMPLEMENTED
+    (sandbox handler exists) < TESTED (handler has acceptance tests in the backend suite) <
+    EXECUTABLE (tested AND authorized by the sandbox execution policy)."""
+
+    DEFINED = "DEFINED"
+    REGISTERED = "REGISTERED"
+    IMPLEMENTED = "IMPLEMENTED"
+    TESTED = "TESTED"
+    EXECUTABLE = "EXECUTABLE"
+
+
+class AgentView(BrainModel):
+    role_id: RoleId
+    name: NonEmpty
+    department: NonEmpty
+    authority: str
+    allowed_tools: tuple[str, ...]
+    owned_capabilities: tuple[str, ...]
+    manifest_version: str | None
+    spec_execution_status: str | None
+    status: AgentStatus
+    implemented_capabilities: tuple[str, ...] = ()
+    executable_capabilities: tuple[str, ...] = ()
+
+
+# ---- planning ----------------------------------------------------------------------------------
+class StepDisposition(str, Enum):
+    EXECUTE = "EXECUTE"  # an executable agent runs it in the sandbox
+    BLOCKED_BY_POLICY = "BLOCKED_BY_POLICY"  # e.g. publishing while live publishing is OFF
+    NOT_REACHED = "NOT_REACHED"  # depends on an outcome that cannot occur in this run
+
+
+class RejectedCandidate(BrainModel):
+    role_id: str
+    capability_id: str
+    reason: NonEmpty
+
+
+class RoutingDecision(BrainModel):
+    workflow_step_index: Annotated[int, Field(ge=1, le=20)]
+    role_id: RoleId
+    capability_id: str | None
+    selected_because: tuple[str, ...]
+    rejected: tuple[RejectedCandidate, ...]
+    restrictions: tuple[str, ...]
+    authorized: bool
+
+
+class ExecutionLimits(BrainModel):
+    max_steps: Annotated[int, Field(ge=1, le=12)] = 8
+    max_attempts_per_step: Annotated[int, Field(ge=1, le=3)] = 3
+    step_timeout_s: Annotated[int, Field(ge=1, le=120)] = 20
+    total_timeout_s: Annotated[int, Field(ge=1, le=900)] = 300
+    max_units_per_step: Annotated[int, Field(ge=1, le=200)] = 40
+    max_optimization_rounds: Annotated[int, Field(ge=0, le=3)] = 2
+    max_delegation_depth: Literal[1] = 1  # agents never delegate; only the planner assigns work
+
+
+class PlanStep(BrainModel):
+    step_id: StepId
+    workflow_step_index: Annotated[int, Field(ge=1, le=20)]
+    role_id: RoleId
+    capability_id: str | None
+    action: NonEmpty
+    expected_output: NonEmpty
+    gate: str
+    depends_on: tuple[str, ...]
+    disposition: StepDisposition
+    allowed_tools: tuple[str, ...]
+    max_attempts: Annotated[int, Field(ge=1, le=3)]
+    timeout_s: Annotated[int, Field(ge=1, le=120)]
+    max_units: Annotated[int, Field(ge=0, le=200)]
+    validation: tuple[str, ...]
+    routing: RoutingDecision
+
+
+class ApprovalRequirement(BrainModel):
+    required: Literal[True] = True  # V1 never auto-approves
+    level: Literal["sandbox_review", "L4_qualified_human"]
+    approver_role: NonEmpty
+    risk: RiskClass
+    reasons: tuple[str, ...]
+
+
+class ExecutionPlan(BrainModel):
+    plan_id: NonEmpty
+    workflow_id: WorkflowId
+    workflow_name: NonEmpty
+    registry_sha256: Sha256Hex
+    context_version: Sha256Hex
+    steps: tuple[PlanStep, ...]
+    limits: ExecutionLimits
+    approval: ApprovalRequirement
+    spend: dict[str, Any]
+    plan_sha256: Sha256Hex | None = None
+
+    @model_validator(mode="after")
+    def _bounded(self) -> "ExecutionPlan":
+        if len(self.steps) > self.limits.max_steps:
+            raise ValueError("plan exceeds max_steps")
+        return self
+
+
+# ---- execution ---------------------------------------------------------------------------------
+class ResultStatus(str, Enum):  # reference result.schema.json enum
+    DRAFT = "DRAFT"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    HELD = "HELD"
+    FAILED = "FAILED"
+    COMPLETED = "COMPLETED"
+
+
+class AgentResult(BrainModel):
+    task_id: NonEmpty
+    tenant_id: NonEmpty
+    brand_id: NonEmpty
+    property_id: NonEmpty | None  # documented deviation: brand-level scope allowed
+    role_id: RoleId
+    capability_id: NonEmpty
+    status: ResultStatus
+    output: dict[str, Any]
+    evidence_ids: tuple[str, ...]
+    confidence: Annotated[float, Field(ge=0, le=1)] | None
+    warnings: tuple[str, ...]
+    next_handoff: str | None
+    created_at: UtcTimestamp
+    lease_fence: Annotated[int, Field(ge=1)]
+    idempotency_key: NonEmpty
+    worker_id: NonEmpty
+    manifest_version: NonEmpty
+    context_version: NonEmpty
+    workflow_version: NonEmpty
+    synthetic: Literal[True] = True
+
+
+class AgentHandoff(BrainModel):
+    handoff_id: NonEmpty
+    execution_id: NonEmpty
+    correlation_id: NonEmpty
+    scope: Scope
+    from_step: StepId
+    to_step: str | None
+    from_role: RoleId
+    to_role: str | None
+    capability_id: NonEmpty
+    payload_sha256: Sha256Hex
+    evidence_ids: tuple[str, ...]
+    created_at: UtcTimestamp
+
+
+class ValidationResult(BrainModel):
+    valid: bool
+    errors: tuple[str, ...] = ()
+
+
+class PolicyDecision(BrainModel):
+    decision: Decision
+    policy_id: NonEmpty
+    reason: NonEmpty
+    details: dict[str, Any] = {}
+
+
+class FailureClass(str, Enum):
+    SCOPE_DENIED = "SCOPE_DENIED"
+    POLICY_BLOCKED = "POLICY_BLOCKED"
+    POLICY_HOLD = "POLICY_HOLD"
+    PLAN_INVALID = "PLAN_INVALID"
+    AGENT_NOT_EXECUTABLE = "AGENT_NOT_EXECUTABLE"
+    CAPABILITY_UNSUPPORTED = "CAPABILITY_UNSUPPORTED"
+    TOOL_DENIED = "TOOL_DENIED"
+    SPEND_DENIED = "SPEND_DENIED"
+    OUTPUT_INVALID = "OUTPUT_INVALID"
+    MISSING_CONTEXT = "MISSING_CONTEXT"
+    TIMEOUT = "TIMEOUT"
+    TRANSIENT = "TRANSIENT"
+    CANCELLED = "CANCELLED"
+    INTERNAL = "INTERNAL"
+
+
+RETRYABLE_FAILURES = frozenset({FailureClass.TRANSIENT, FailureClass.TIMEOUT})
+
+
+class FailureState(BrainModel):
+    failure_class: FailureClass
+    step_id: str | None
+    message: NonEmpty
+    retryable: bool
+
+
+class ExecutionStatus(str, Enum):
+    RECEIVED = "RECEIVED"
+    PLANNED = "PLANNED"
+    RUNNING = "RUNNING"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"  # terminal for the Brain: a human decides next
+    HELD = "HELD"
+    DENIED = "DENIED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+TERMINAL = frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD, ExecutionStatus.DENIED,
+                      ExecutionStatus.FAILED, ExecutionStatus.CANCELLED})
+ALLOWED_TRANSITIONS: dict[ExecutionStatus, frozenset[ExecutionStatus]] = {
+    ExecutionStatus.RECEIVED: frozenset({ExecutionStatus.PLANNED, ExecutionStatus.DENIED, ExecutionStatus.HELD,
+                                         ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}),
+    ExecutionStatus.PLANNED: frozenset({ExecutionStatus.RUNNING, ExecutionStatus.HELD, ExecutionStatus.FAILED,
+                                        ExecutionStatus.CANCELLED}),
+    ExecutionStatus.RUNNING: frozenset({ExecutionStatus.AWAITING_APPROVAL, ExecutionStatus.HELD,
+                                        ExecutionStatus.FAILED, ExecutionStatus.DENIED, ExecutionStatus.CANCELLED}),
+    **{s: frozenset() for s in TERMINAL},
+}
+
+
+def check_transition(old: ExecutionStatus, new: ExecutionStatus) -> None:
+    if new not in ALLOWED_TRANSITIONS[old]:
+        raise ValueError(f"illegal execution transition {old.value} -> {new.value}")

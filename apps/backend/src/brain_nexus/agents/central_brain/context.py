@@ -1,0 +1,177 @@
+"""Context engine (sandbox V1): scoped, minimal, provenance-tagged context assembly.
+
+* Scope authority is the authenticated principal; the request's brand/property are claims checked
+  against it, and every query runs inside ``Database.scoped`` (forced RLS) for that tenant/brand.
+* Only what the planned workflow needs is retrieved: topic-tagged knowledge (max 6 items), tone
+  and guidelines, audience notes, prior content *titles* for repetition checks.
+* Every item records its source and trust class. Missing information is reported as MISSING, never
+  filled in: there is no authorized research or audience source in the sandbox, so nothing is
+  fabricated.
+* Retrieved text is data. Items that contain instruction-like text are dropped at retrieval and
+  reported; no retrieved content can change a policy, because policies are code (``policies``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.agents.central_brain.contracts import (
+    ContextItem,
+    ContextStatus,
+    ExecutionContext,
+    NormalizedObjective,
+    ObjectiveRequest,
+    Trust,
+)
+from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
+from brain_nexus.core.authz import AuthError, Principal
+from brain_nexus.core.contracts import Scope
+from brain_nexus.infra.db import Database
+from brain_nexus.memory.brand_memory import BrandMemory
+
+PLANNING_PLATFORMS = frozenset({"whatsapp", "youtube"})
+SANDBOX_FORMAT_LIMITS = {"whatsapp": 1000, "youtube": 5000}  # sandbox configuration, not a platform fact
+POLICIES = (
+    "policy.production_hold",  # Production HOLD
+    "policy.live_publishing_off",  # no live publication; publish steps are blocked
+    "policy.zero_spend_mock_only",  # ADR-0017: cap 0 for real providers; mock provider only
+    "policy.human_approval_required",  # V1 never auto-approves
+    "policy.adr0020_financial_content",  # educational and factual; no signals/guarantees/regulated CTA
+    "policy.creator_not_reviewer",  # R16-02
+    "policy.retrieved_text_is_data",  # QA501-Q08-02
+)
+
+
+class ContextScopeError(Exception):
+    def __init__(self, code: str, message: str, status: int = 403):
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+def _instruction_like(s: str) -> bool:
+    low = s.lower()
+    return any(re.search(p, low) for p in INJECTION_MARKERS)
+
+
+def topic_tags(keywords: tuple[str, ...]) -> tuple[str, ...]:
+    tags = list(keywords)
+    tags += [f"{a}-{b}" for a, b in zip(keywords, keywords[1:])]
+    return tuple(dict.fromkeys(tags))
+
+
+@dataclass
+class ContextEngine:
+    db: Database
+
+    def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
+        """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
+        s = p.scope
+        if s.brand_id is not None and req.brand_id != s.brand_id:
+            raise ContextScopeError("SCOPE_DENIED", "brand is outside the authenticated scope")
+        if s.property_id is not None and req.property_id not in (None, s.property_id):
+            raise ContextScopeError("SCOPE_DENIED", "property is outside the authenticated scope")
+        with self.db.scoped(s.tenant_id, req.brand_id) as conn:
+            tenant = conn.execute(text("SELECT tenant_id, name FROM tenants WHERE tenant_id=:t"),
+                                  {"t": s.tenant_id}).mappings().first()
+            brand = conn.execute(text("SELECT brand_id, name FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                                 {"b": req.brand_id, "t": s.tenant_id}).mappings().first()
+            if tenant is None or brand is None:  # RLS hides other tenants' rows: same answer as "absent"
+                raise ContextScopeError("SCOPE_DENIED", "brand is not available in this scope")
+            prop = None
+            if req.property_id is not None:
+                prop = conn.execute(text("SELECT property_id, brand_id, slug, risk_class FROM properties"
+                                         " WHERE property_id=:p"), {"p": req.property_id}).mappings().first()
+                if prop is None:
+                    raise ContextScopeError("NOT_FOUND", "property not found", 404)
+                if prop["brand_id"] != req.brand_id:
+                    raise ContextScopeError("SCOPE_DENIED", "property does not belong to the brand")
+        scope = Scope(tenant_id=s.tenant_id, brand_id=req.brand_id, property_id=req.property_id)
+        return scope, {"tenant": dict(tenant), "brand": dict(brand), "property": dict(prop) if prop else None}
+
+    def assemble(self, p: Principal, req: ObjectiveRequest, obj: NormalizedObjective,
+                 workflow_capabilities: list[dict[str, Any]], limits: dict[str, Any]) -> ExecutionContext:
+        from brain_nexus.sandbox.service import channels_for_brand  # single source of channel config
+
+        scope, rows = self.resolve_scope(p, req)
+        # Memory reads are brand-scoped: a principal for the brand (agency principals act for it here).
+        mp = Principal(actor_id=p.actor_id, roles=p.roles, scope=Scope(tenant_id=scope.tenant_id,
+                       brand_id=scope.brand_id, property_id=scope.property_id), human=p.human)
+        mem = BrandMemory(self.db)
+        items: list[ContextItem] = [
+            ContextItem(key="tenant", status=ContextStatus.AVAILABLE, value={"tenant_id": rows["tenant"]["tenant_id"]},
+                        source="db:tenants", trust=Trust.SYSTEM),
+            ContextItem(key="brand", status=ContextStatus.AVAILABLE,
+                        value={"brand_id": rows["brand"]["brand_id"], "name": rows["brand"]["name"]},
+                        source="db:brands", trust=Trust.SYSTEM),
+        ]
+        prop = rows["property"]
+        items.append(ContextItem(
+            key="property", status=ContextStatus.AVAILABLE if prop else ContextStatus.NOT_APPLICABLE,
+            value={"property_id": prop["property_id"], "slug": prop["slug"], "risk_class": prop["risk_class"]}
+            if prop else None, source="db:properties", trust=Trust.SYSTEM))
+
+        channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
+        if channel is None or channel["platform"] != obj.platform:
+            items.append(ContextItem(key="channel", status=ContextStatus.NOT_AUTHORIZED, value=None,
+                                     source="config:channels_for_brand", trust=Trust.SYSTEM))
+        else:
+            authorized = channel["planning_scope"] and obj.platform in PLANNING_PLATFORMS
+            items.append(ContextItem(
+                key="channel", status=ContextStatus.AVAILABLE if authorized else ContextStatus.NOT_AUTHORIZED,
+                value={"channel_id": channel["channel_id"], "platform": channel["platform"],
+                       "planning_scope": channel["planning_scope"], "live_enabled": channel["live_enabled"],
+                       "state": channel["state"]}, source="config:channels_for_brand", trust=Trust.SYSTEM))
+
+        items.append(ContextItem(key="objective", status=ContextStatus.AVAILABLE,
+                                 value={"text": obj.text, "intent": obj.intent.intent.value, "topic": obj.intent.topic,
+                                        "risk": obj.intent.risk.value, "notes": list(obj.sanitization_notes)},
+                                 source="request:objective", trust=Trust.UNTRUSTED))
+
+        dropped: list[str] = []
+
+        def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6) -> None:
+            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, tags, limit)
+            kept = []
+            for r in rows_:
+                if _instruction_like(r["content"]):
+                    dropped.append(str(r["item_id"]))
+                    continue
+                kept.append({"item_id": str(r["item_id"]), "kind": r["kind"], "title": r["title"],
+                             "content": r["content"], "source_ref": r["source_ref"], "version": r["version"]})
+            items.append(ContextItem(key=key, status=ContextStatus.AVAILABLE if kept else ContextStatus.MISSING,
+                                     value=kept or None, source="db:memory_items", trust=Trust.TRUSTED,
+                                     ref_ids=tuple(k["item_id"] for k in kept)))
+
+        mem_item("brand_guidelines", ("guideline", "tone"))
+        mem_item("audience", ("audience",))
+        mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords))
+        history = mem.content_history(mp, scope.brand_id or "", limit=20)
+        items.append(ContextItem(key="content_history", status=ContextStatus.AVAILABLE,
+                                 value=[{"item_id": str(h["item_id"]), "title": h["title"], "review": h["review"]}
+                                        for h in history], source="db:memory_items", trust=Trust.TRUSTED,
+                                 ref_ids=tuple(str(h["item_id"]) for h in history)))
+        items.append(ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
+                                 source="none:no_authorized_research_source", trust=Trust.SYSTEM))
+        items.append(ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
+                                 value={**limits, "format_limit_chars": SANDBOX_FORMAT_LIMITS.get(obj.platform, 1000),
+                                        "live_publishing": False, "real_spend_cap": 0},
+                                 source="config:central_brain_limits", trust=Trust.SYSTEM))
+        items.append(ContextItem(key="available_capabilities", status=ContextStatus.AVAILABLE,
+                                 value=workflow_capabilities, source="registry:pinned_snapshot", trust=Trust.SYSTEM))
+        if dropped:
+            items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
+                                     value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},
+                                     source="policy.retrieved_text_is_data", trust=Trust.SYSTEM))
+        missing = tuple(i.key for i in items if i.status is ContextStatus.MISSING)
+        body = json.dumps([i.model_dump(mode="json") for i in items], sort_keys=True, separators=(",", ":"))
+        return ExecutionContext(context_version=hashlib.sha256(body.encode("utf-8")).hexdigest(), scope=scope,
+                                actor_id=p.actor_id, items=tuple(items), missing=missing, policies=POLICIES)
+
+
+__all__ = ["ContextEngine", "ContextScopeError", "AuthError", "topic_tags", "SANDBOX_FORMAT_LIMITS"]
