@@ -1,0 +1,12 @@
+{
+ "batch": "F2",
+ "note": "Read-only analysis of the 155-ticket narrative, capability acceptance and 4 current-authority MACHINE_INDEXED files; see docs/spec_analysis/batch_F2_tickets_capabilities.md.",
+ "files": {
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/buildTicketsV501.json": "READ_FULL",
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/capabilityAcceptanceV44.json": "READ_FULL",
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/TEAM_QA_RESOLUTION_V501.json": "READ_FULL",
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/acceptanceApplicabilityV47.json": "READ_FULL",
+  "RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/roleTriggersV48.json": "READ_FULL",
+  "RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json": "READ_FULL"
+ }
+}

@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 6, AI agent) · checkpoint #8 (recovery after Freebuff interruption)
+- **Updated:** 2026-12-18 (session 7, AI agent) · checkpoint #9 (spec F2 complete)
 - **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** session 6 recovery → verify and commit the interrupted sandbox wave 1 work
+- **Current task:** session 7 → specification F2 analysis complete (next: T22 watchdog prototype)
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -78,6 +78,14 @@ On 2026-12-18 at session start, Docker Desktop was stopped (WSL distros Ubuntu a
 - **Test results (AI re-run 2026-12-18T09:48Z; prototype only, not gate evidence):** backend pytest 194/194 (25 in `test_sandbox_api.py`); backend OpenAPI `--check` ok; frontend `gen:api:check` ok, typecheck/lint/build exit 0, Playwright offline-demo 40/40, Playwright connected integration 6/6 against the local stack. Leftover dev servers were stopped. Full details in each prototype `TEST_RESULTS.txt`.
 - **Exact next task:** finish the remaining wave 1 outputs — spec F2, then T22 watchdog prototype (separate process on :8090, SQLite state); afterwards wave 2 frontend/backend wiring. T00 remains the gate for real tasks.
 - **Relevant paths:** `prototypes/backend/src/brain_nexus/sandbox/`, `prototypes/backend/scripts/`, `prototypes/backend/contracts/openapi.json`, `prototypes/frontend/app/api/sandbox/[...path]/route.ts`, `prototypes/frontend/src/contracts/generated.ts`, `prototypes/frontend/e2e-integration/connected.spec.ts`, `docs/sandbox/SANDBOX_API_SURFACE.md`.
+
+## Checkpoint #9 (2026-12-18, session 7: specification F2 complete)
+- **F2 completed (read-only spec analysis):** `buildTicketsV501.json` and `capabilityAcceptanceV44.json` are READ_FULL (155 C/O narrative and all 185 acceptance rows); all 4 current-authority MACHINE_INDEXED files are READ_FULL (`TEAM_QA_RESOLUTION_V501.json`, `acceptanceApplicabilityV47.json`, `roleTriggersV48.json`, `TEAM_REQUIREMENTS_TREE_RC3.json`); C-01..C-24 matrix consolidated; 155-ticket lane proposal produced.
+- **Artifacts:** `docs/spec_analysis/batch_F2_tickets_capabilities.md`; `docs/spec_analysis/C01_C24_CONTRACT_CONFLICTS.csv` (24 rows, all PENDING_L00); `docs/spec_analysis/F2_ticket_lane_proposal.csv` (L02-A 25 / L03 53 / L04 77 / L05 0, all PROPOSAL_PENDING_L00); `docs/spec_analysis/coverage/batch_F2.json`.
+- **Coverage reconciled (208-file inventory):** current authority = 207 READ_FULL + 1 READ_PARTIAL (BRAIN_NEXUS_Master_Specification_V501.json; gaps remain) + 0 MACHINE_INDEXED. Whole inventory 489 = 209 READ_FULL + 1 READ_PARTIAL + 3 MACHINE_INDEXED (overlay history) + 276 NOT_REVIEWED. `SPEC_COVERAGE.json` and `SPEC_INVENTORY.csv` rebuilt.
+- **Unresolved (carried):** U-01 O-series narrative arrays vs C-series strings; U-02 77 C-series CA44 `expected` rows omit the V4.7 sentence (use buildTickets `validation`); U-03 lane proposal pending L00; U-04 C-01..C-24 pending L00; U-05 no actual evidence/authority (574 rows, 53 leaves, 37 open UI criteria, 14 HOLD blockers); U-06 stale OPEN_BLOCKERS release label RC2; U-07 E1 ticket anomalies (V4C28 refs, V4C17 zero leaves, priority skew, test fan-out).
+- **Exact next task:** T22 watchdog prototype in `D:/BN-worktrees/proto-watchdog` (separate process on :8090, SQLite state); do not start until a new session/instruction. T00 remains the gate for real tasks.
+- **No remote push, paid API or production action in this session.**
 
 ## Next actions (in order)
 1. HUMAN (optional, recommended): move the Docker disk to D:\DockerData with Docker Desktop > Settings > Resources > Advanced > Disk image location > Apply & restart (B-19). Then the AI reruns the verifier.
