@@ -24,7 +24,8 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
-from brain_nexus.core.contracts import Scope, format_utc, utc_now_ms
+from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
+from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.models import (
     AgentItem,
@@ -79,6 +80,15 @@ class SandboxError(Exception):
         self.message = message
         self.retryable = retryable
         self.details = details
+
+
+class _SelfDecisionRefused(Exception):
+    """Internal: raised inside the decision transaction (rolled back, so the row is unchanged); the refusal is then
+    audited in its own transaction, as the W24 claim conflict is."""
+
+    def __init__(self, row: dict[str, Any]):
+        super().__init__(SELF_APPROVAL)
+        self.row = row
 
 
 def _sha256_json(obj: Any) -> str:
@@ -364,7 +374,10 @@ class SandboxService:
             "hold_reason": hold_reason, "decision": row["decision"],
             "approver_id": row["approver_id"], "approver_kind": row.get("approver_kind"),
             "note": row.get("decision_note"), "requested_at": format_utc(row["created_at"]),
-            "revoked_reason": row.get("revoked_reason"), "synthetic": True,
+            "revoked_reason": row.get("revoked_reason"),
+            # Batch 4 lane A: read-time separation-of-duties view (R16-02); stored rows are never changed.
+            "separation_of_duties": separation_state(row.get("author_id"), row["approver_id"]),
+            "synthetic": True,
         }
 
     def list_approvals(self, p: Principal) -> list[dict[str, Any]]:
@@ -381,14 +394,27 @@ class SandboxService:
                     continue
                 if p.scope.property_id is not None and r["property_id"] not in (None, p.scope.property_id):
                     continue
-                out.append(self._approval_row_to_item(conn, dict(r)))
+                item = self._approval_row_to_item(conn, dict(r))
+                item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
+                out.append(item)
         return out
 
-    def decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
+    def decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest,
+                        correlation_id: str | None = None) -> dict[str, Any]:
+        """The one place a human approval decision is recorded (every subject kind: legacy sandbox content,
+        workflow ``task:`` approvals and Central Brain ``brain:`` outputs). The author can never decide its own
+        submission (R16-02, ``core.separation``); the refusal changes nothing and is audited."""
         try:
             require_role(p, "sandbox_approver")
         except AuthError as e:
             raise SandboxError(403, "FORBIDDEN", e.message) from e
+        try:
+            return self._decide_approval(p, approval_id, body)
+        except _SelfDecisionRefused as e:
+            self._audit_decision_refused(p, e.row, SELF_APPROVAL, body, correlation_id)
+            raise SandboxError(409, SELF_APPROVAL, SELF_APPROVAL_MESSAGE) from None
+
+    def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             row = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
@@ -402,8 +428,10 @@ class SandboxService:
             if row["decision"] == "REVOKED":
                 raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
                                                           "the content needs a new draft and review")
-            if subject.startswith("brain:") and row["author_id"] == p.actor_id:
-                raise SandboxError(409, "SELF_APPROVAL", "the requester cannot approve its own submission (R16-02)")
+            if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
+                raise _SelfDecisionRefused(dict(row))
+            if row["decision"] != "PENDING":  # GO/REJECTED are final; only W26 policy revokes (system action)
+                raise SandboxError(409, "ALREADY_DECIDED", f"this approval is already {row['decision']}")
             if "signal" in subject.lower():
                 raise SandboxError(409, "SIGNAL_HOLD", "buy/sell signal content stays HOLD and cannot be approved")
             if row["asset_sha256"] != body.asset_hash:
@@ -426,6 +454,23 @@ class SandboxService:
             "approval_id": str(row["approval_id"]), "decision": decision, "approver_id": p.actor_id,
             "approver_kind": "SANDBOX_SYNTHETIC", "receipt": receipt, "synthetic": True,
         }
+
+    def _audit_decision_refused(self, p: Principal, row: dict[str, Any], error_code: str,
+                                body: ApprovalDecisionRequest, correlation_id: str | None) -> None:
+        """A refused decision is a no-op recorded in the audit chain (status ``rejected``). Fail closed: an audit
+        failure propagates instead of the 409."""
+        aid = str(row["approval_id"])
+        corr = correlation_id or f"approval-decision:{aid}"
+        env = audit.audit_envelope(
+            tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"],
+            actor_id=p.actor_id, event_type="approval.decision_refused", task_id=aid, correlation_id=corr,
+            idempotency_key=f"approval-refused:{aid}:{uuid.uuid4()}", payload_ref=f"approval:{aid}",
+            status=EventStatus.rejected)
+        detail = {"approval_id": aid, "error_code": error_code, "requested_decision": body.decision,
+                  "subject_ref": row["subject_ref"], "author_id": row["author_id"],
+                  "decision_unchanged": row["decision"], "requirement": "R16-02", "synthetic": True}
+        with self.db.scoped(row["tenant_id"], row["brand_id"]) as conn:
+            audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
     def _create_receipt(self, *, tenant_id: str, brand_id: str, property_id: str | None, platform: str,
                         asset_sha256: str, approval_id: str | None) -> dict[str, Any]:
