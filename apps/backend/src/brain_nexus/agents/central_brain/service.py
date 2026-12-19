@@ -44,6 +44,7 @@ from brain_nexus.agents.central_brain import usage_pipeline  # W29
 from brain_nexus.agents.central_brain import standard_pipeline
 from brain_nexus.agents.central_brain import article_pipeline
 from brain_nexus.agents.central_brain import credit_pipeline
+from brain_nexus.agents.central_brain import analytics_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -215,6 +216,11 @@ class CentralBrain:
                 return credit_pipeline.w30_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W30 input builder") from e
+        if plan.workflow_id in ("W16", "W17", "W18"):  # by step: A38/A37/A36/A45 own steps in several of them
+            try:
+                return analytics_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no analytics input builder") from e
         if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
             try:
                 return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
@@ -561,6 +567,14 @@ class CentralBrain:
                                         fields=fields, detail=detail)
             return {"status": new["status"],
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id in ("W16", "W17", "W18"):  # analytics: outputs by step; insufficient evidence -> HELD
+            st, fields, detail = analytics_pipeline.finalize_analytics(self, row, plan, outputs)
+            reason = analytics_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
+                (fields.get("failure") or {}).get("message", st)
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24", "W11"):
             if plan.workflow_id == "W01":  # W01 universe and brand onboarding
                 st, fields, detail = onboarding_pipeline.finalize_w01(self, row, plan, role_out)
@@ -806,6 +820,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "recovery": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") in ("W16", "W17", "W18"):
+            out = analytics_pipeline.on_analytics_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "analytics": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -1007,6 +1027,17 @@ class CentralBrain:
                                brand_id=brand_id, platform="article", channel_id="article", format="article",
                                article=params)
         return self.submit(p, req, f"article:{idem}", correlation_id)
+
+    def submit_analytics(self, p: Principal, brand_id: str, params: Any, idem: str,
+                         correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W16 metric report / W17 attribution report / W18 optimization proposal, each pending a named human.
+        Recorded or synthetic evidence only; nothing is fetched, applied or published."""
+        what = {"W16": "Collect and verify recorded metrics", "W17": "Report first-party attribution",
+                "W18": "Diagnose performance and propose a controlled optimization"}[params.workflow]
+        req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
+                               platform="analytics", channel_id="analytics", format=params.workflow.lower(),
+                               analytics=params)
+        return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

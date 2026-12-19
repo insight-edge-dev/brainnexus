@@ -73,7 +73,7 @@ def test_registry_endpoint_reports_honest_status(client):
     # W07 adds A55 (A44 also has W07); batch 2: A16 (W06/W11 fact-check), W01 A01 A02, W19 A37, W11 A17 A24 A25
     # (W06 and W24 add capabilities or variants only)
     assert executable == ["A01", "A02", "A03", "A04", "A09", "A10", "A12", "A13", "A14", "A15", "A16", "A17", "A18",
-                          "A19", "A20", "A21", "A22", "A24", "A25", "A27", "A28", "A29", "A37", "A38", "A40", "A41",
+                          "A19", "A20", "A21", "A22", "A24", "A25", "A27", "A28", "A29", "A35", "A36", "A37", "A38", "A39", "A40", "A41",
                           "A42", "A43", "A44", "A45", "A46", "A47", "A48", "A50", "A51", "A52", "A53", "A54", "A55",
                           "A61", "A62", "A63", "A64", "A65"]
     assert all(a["status"] == "REGISTERED" for a in b["agents"] if a["role_id"] not in executable)

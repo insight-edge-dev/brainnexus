@@ -544,6 +544,8 @@ class UsageMeteringParams(BrainModel):
         if self.period_end <= self.period_start:
             raise ValueError("period_end must be after period_start")
         return self
+
+
 class CreditPriceChangeIn(BrainModel):
     """One proposed price-book entry (W30 step 1). SYNTHETIC: a labelled synthetic test rate (positive integer
     microcredits per unit), never commercial; PENDING_OWNER: the rate is left to the owner (null)."""
@@ -580,6 +582,111 @@ class CreditLedgerParams(BrainModel):
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
 
 
+ANALYTICS_TS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"  # RFC 3339 UTC with milliseconds
+ANALYTICS_ID = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$"
+METRIC_SOURCES = ("recorded_export", "manual_evidence", "synthetic")  # nothing is fetched, scraped or inferred
+ANALYTICS_TRIGGERS = {"W16": ("scheduled_cadence", "first_party_event", "manual_import"),
+                      "W17": ("authorized_click", "journey_event", "qualified_visit", "verified_outcome"),
+                      "W18": ("metric_anomaly", "cohort_review", "missed_objective", "trend_opportunity",
+                              "completed_content_cycle")}
+
+
+class MetricObservationIn(BrainModel):
+    """One RECORDED (export / manual evidence) or explicitly SYNTHETIC metric observation (W16, W17 context).
+    ``value`` None is MISSING and needs ``missing_reason``: missing data is never zero and never interpolated."""
+
+    observation_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    platform: Literal["whatsapp", "youtube", "website", "instagram", "facebook", "x", "linkedin", "telegram",
+                      "tiktok"]
+    channel_id: Annotated[str, Field(min_length=1, max_length=120)]
+    metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")]
+    value: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    unit: Literal["count", "percent", "ratio", "seconds", "minutes"]
+    measure_class: Literal["native", "first_party", "calculated", "estimated"] = "native"
+    window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    source: Literal["recorded_export", "manual_evidence", "synthetic"]
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    synthetic: bool = False
+    missing_reason: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    revision_of: Annotated[str, Field(pattern=ANALYTICS_ID)] | None = None
+    definition_version: Annotated[int, Field(ge=1, le=99)] = 1
+
+    @model_validator(mode="after")
+    def _honest(self) -> "MetricObservationIn":
+        if self.synthetic != (self.source == "synthetic"):
+            raise ValueError("synthetic is true exactly for source 'synthetic' (never presented as recorded)")
+        if (self.value is None) != (self.missing_reason is not None):
+            raise ValueError("a missing value needs missing_reason (and only a missing value has one)")
+        if self.window_end_at <= self.window_start_at:
+            raise ValueError("window_end_at must be after window_start_at")
+        return self
+
+
+class FirstPartyEventIn(BrainModel):
+    """One first-party event for W17. The website scope is PENDING, so an event is only ever manually recorded
+    evidence or explicitly synthetic (never tracked, inferred or fetched). It carries no identity at all."""
+
+    event_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    kind: Literal["click", "qualified_visit", "verified_outcome"]
+    occurred_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    source: Literal["manual_evidence", "synthetic"]
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    synthetic: bool = False
+    consent: Literal["granted", "withdrawn", "not_recorded"]
+    link_tag: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,59}$")] | None = None
+    origin_platform: Literal["whatsapp", "youtube", "website"] | None = None
+    content_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    outcome_label: Annotated[str, Field(min_length=2, max_length=80)] | None = None
+
+    @model_validator(mode="after")
+    def _honest(self) -> "FirstPartyEventIn":
+        if self.synthetic != (self.source == "synthetic"):
+            raise ValueError("synthetic is true exactly for source 'synthetic'")
+        return self
+
+
+class AnalyticsParams(BrainModel):
+    """W16 metrics collection / W17 first-party attribution / W18 diagnostics and controlled optimization
+    (platform/channel "analytics"). W16/W17 carry recorded or synthetic observations/events only; W18 names
+    earlier W16/W17 executions a human has approved. Every output is a proposal pending a named human; W18 never
+    changes a strategy, schedule, prompt or publication. ``note`` is untrusted data."""
+
+    workflow: Literal["W16", "W17", "W18"]
+    trigger: Annotated[str, Field(min_length=3, max_length=40)]
+    window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    comparison_window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    comparison_window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    observations: Annotated[tuple[MetricObservationIn, ...], Field(max_length=200)] = ()
+    events: Annotated[tuple[FirstPartyEventIn, ...], Field(max_length=200)] = ()
+    source_execution_ids: Annotated[tuple[Annotated[str, Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")], ...], Field(max_length=4)] = ()
+    objective_metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")] | None = None
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> "AnalyticsParams":
+        if self.trigger not in ANALYTICS_TRIGGERS[self.workflow]:
+            raise ValueError(f"trigger must be one of {list(ANALYTICS_TRIGGERS[self.workflow])} for {self.workflow}")
+        if self.workflow == "W18":
+            if not self.source_execution_ids or self.observations or self.events:
+                raise ValueError("W18 names approved W16/W17 executions and carries no observations or events")
+            if len(set(self.source_execution_ids)) != len(self.source_execution_ids):
+                raise ValueError("duplicate source execution id")
+            return self
+        if self.source_execution_ids:
+            raise ValueError("source_execution_ids are for W18 only")
+        if self.window_start_at is None or self.window_end_at is None or self.window_end_at <= self.window_start_at:
+            raise ValueError("W16/W17 need a reporting window (window_end_at after window_start_at)")
+        if (self.comparison_window_start_at is None) != (self.comparison_window_end_at is None):
+            raise ValueError("a comparison window needs both bounds")
+        if self.workflow == "W16" and self.events:
+            raise ValueError("W16 carries observations only (first-party events go to W17)")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -607,6 +714,7 @@ class ObjectiveRequest(BrainModel):
     article: ArticleParams | None = None  # W11 (platform/channel "article")
     usage_metering: UsageMeteringParams | None = None  # W29 (platform/channel "usage")
     credit_ledger: CreditLedgerParams | None = None  # W30 (platform/channel "credits")
+    analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -642,6 +750,18 @@ class ObjectiveRequest(BrainModel):
         return self
 
     @model_validator(mode="after")
+    def _analytics_mode(self) -> "ObjectiveRequest":
+        if (self.analytics is not None) != (self.platform == "analytics"):
+            raise ValueError("platform 'analytics' is used exactly for analytics (W16/W17/W18) requests")
+        if self.analytics is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
+                self.article, self.usage_metering, self.credit_ledger)):
+            raise ValueError("an analytics request carries no other structured mode")
+        return self
+
+    @model_validator(mode="after")
     def _onboarding_mode(self) -> "ObjectiveRequest":
         if self.onboarding is not None and any(x is not None for x in (
                 self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
@@ -671,7 +791,7 @@ class ObjectiveRequest(BrainModel):
                 self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
                 self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
                 self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
-                self.article, self.credit_ledger)):
+                self.article, self.credit_ledger, self.analytics)):
             raise ValueError("usage_metering (W29) cannot be combined with another structured mode")
         return self
 
@@ -683,7 +803,7 @@ class ObjectiveRequest(BrainModel):
                 self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
                 self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
                 self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
-                self.article, self.usage_metering)):
+                self.article, self.usage_metering, self.analytics)):
             raise ValueError("a credit ledger request (W30) carries no other structured mode")
         return self
 
@@ -706,6 +826,9 @@ class IntentKind(str, Enum):
     ARTICLE = "ARTICLE"  # W11: structured request (native article specification; website publishing disabled)
     USAGE_METERING = "USAGE_METERING"  # W29: structured request (usage metering and cost DNA)
     CREDIT_LEDGER = "CREDIT_LEDGER"  # W30: structured request (synthetic credit ledger and price book)
+    METRICS_COLLECTION = "METRICS_COLLECTION"  # W16: structured request (recorded/synthetic observations only)
+    ATTRIBUTION_REPORTING = "ATTRIBUTION_REPORTING"  # W17: structured request (first-party events, scope PENDING)
+    PERFORMANCE_OPTIMIZATION = "PERFORMANCE_OPTIMIZATION"  # W18: structured request (proposal from approved runs)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

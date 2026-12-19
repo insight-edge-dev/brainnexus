@@ -394,6 +394,11 @@ from brain_nexus.agents.central_brain.skills_credit import CREDIT_IMPLEMENTATION
 
 IMPLEMENTATIONS = IMPLEMENTATIONS + CREDIT_IMPLEMENTATIONS  # W30 (skills_credit; synthetic test credits only)
 IMPLEMENTATIONS += STANDARD_IMPLEMENTATIONS + w06_variants(W12_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS)  # W06
+from brain_nexus.agents.central_brain.skills_analytics import W16_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W16_IMPLEMENTATIONS  # W16 metrics collection (skills_analytics)
+from brain_nexus.agents.central_brain.skills_attribution import W17_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_optimization import W18_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W17_IMPLEMENTATIONS + W18_IMPLEMENTATIONS  # W17 attribution, W18 optimization
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

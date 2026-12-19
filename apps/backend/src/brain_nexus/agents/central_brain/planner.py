@@ -211,6 +211,36 @@ STEP_ACTIONS.update({
     ("W30", 3): "Settlement, cancellation, adjustment: no second debit; over-reservation held; declined not counted",
     ("W30", 4): "Commercial privacy and pricing review: no supplier cost to clients; price audit and rollback",
 })
+# W16/W17/W18 analytics (platform/channel "analytics"): shared operations plus first-party labels (the website
+# scope is PENDING: first-party events are manual evidence or synthetic only). Steps whose owner maps several
+# capabilities are pinned to the one that produces the spec output (A38 would otherwise route to C127 or a
+# platform review such as C103; A42 to C037; A39/A35 to their first-party variants).
+PLATFORM_LABELS["analytics"] = {"Own Website / First-party"}
+WORKFLOW_FOR.update({(IntentKind.METRICS_COLLECTION, "analytics"): "W16",
+                     (IntentKind.ATTRIBUTION_REPORTING, "analytics"): "W17",
+                     (IntentKind.PERFORMANCE_OPTIMIZATION, "analytics"): "W18"})
+STEP_CAPABILITY.update({("W16", 1): "C046", ("W16", 3): "C048", ("W17", 1): "C125", ("W17", 3): "C127",
+                        ("W17", 4): "C126", ("W18", 1): "C048", ("W18", 4): "C049", ("W18", 5): "C044"})
+STEP_ACTIONS.update({
+    ("W16", 1): "Metric entitlement matrix: authorized channels only; Telegram reporting-only; no platform AI score",
+    ("W16", 2): "Raw observations with source IDs: recorded or synthetic only; parser errors quarantined; no zero-fill",
+    ("W16", 3): "Versioned metric fact: units/windows normalized; native, first-party, calculated, estimated separate",
+    ("W16", 4): "Data quality verdict: missing stays MISSING with a reason; conflicts annotated, never coerced",
+    ("W16", 5): "Metric snapshot and lineage: restricted records isolated from AI memory; nothing written",
+    ("W16", 6): "Platform-native reporting view: per platform; no universal rank or summed reach",
+    ("W17", 1): "Accepted or rejected events: manual evidence or synthetic only; consent; no identity inference",
+    ("W17", 2): "Event fact + rejection log: a repeated event id is ignored with audit (no double count)",
+    ("W17", 3): "Funnel records from first-party events; native observations kept separate",
+    ("W17", 4): "Attribution record: tagged-link evidence with confidence; correlation is not causality",
+    ("W17", 5): "Outcome report: no cost or financial metrics; like periods only, with freshness",
+    ("W18", 1): "Diagnosed signal with data status from approved W16/W17 runs; measurement change -> audit",
+    ("W18", 2): "Prioritized diagnostic hypotheses: never a single-metric cause claim",
+    ("W18", 3): "Recommendation and alternatives within L1-L4 thresholds and the compliance hold",
+    ("W18", 4): "Bounded experiment plan (proposed): one change at a time; permitted platform features only",
+    ("W18", 5): "Versioned experimental variants (specifications, never applied); no traffic purchase",
+    ("W18", 6): "Experiment record: not run -> inconclusive; no untested rule promotion",
+    ("W18", 7): "Procedural memory update proposal: this brand only; nothing written",
+})
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -444,6 +474,14 @@ class Planner:
                 reasons=("a named human reviews the usage and cost evidence; invoice discrepancies go to the billing "
                          "owner and are never resolved automatically", "no spend is reserved, paid or committed",
                          "creator cannot approve itself (R16-02)"))
+        elif wf_id in ("W16", "W17", "W18"):
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=("a named human other than the requester approves every metric report, attribution record "
+                         "and optimization proposal", "only recorded or explicitly synthetic evidence; nothing is "
+                         "fetched, inferred or fabricated", "an approved optimization is recorded, never applied: no "
+                         "strategy, schedule, prompt or publication changes", "creator cannot approve itself (R16-02)"))
         elif wf_id == "W24":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,

@@ -165,6 +165,9 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
         structured = IntentKind.STANDARD_CONTENT
     if structured is None and req.credit_ledger is not None:  # W30
         structured = IntentKind.CREDIT_LEDGER
+    if structured is None and req.analytics is not None:  # W16/W17/W18: typed by the requested workflow
+        structured = {"W16": IntentKind.METRICS_COLLECTION, "W17": IntentKind.ATTRIBUTION_REPORTING,
+                      "W18": IntentKind.PERFORMANCE_OPTIMIZATION}[req.analytics.workflow]
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
         # structured W05/W14/W26/W20/W04/W21/W23/W22/W07 requests are typed by their parameters, not inferred
         # from free text;
