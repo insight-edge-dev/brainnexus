@@ -468,6 +468,23 @@ class FailureRecoveryParams(BrainModel):
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
 
 
+class StandardPipelineParams(BrainModel):
+    """W06 standard cross-department content pipeline for one approved calendar entry (the entry's own platform
+    and channel). ``redraft_round`` 1 is the single bounded redraft after the A16 fact-check returned the draft
+    of ``redraft_of``; ``exclude_item_ids`` are the knowledge items whose claims it returned (deterministic)."""
+
+    entry_id: NonEmpty
+    redraft_round: Annotated[int, Field(ge=0, le=1)] = 0
+    redraft_of: NonEmpty | None = None
+    exclude_item_ids: Annotated[tuple[NonEmpty, ...], Field(max_length=20)] = ()
+
+    @model_validator(mode="after")
+    def _redraft_consistent(self) -> "StandardPipelineParams":
+        if (self.redraft_round == 1) != (self.redraft_of is not None and bool(self.exclude_item_ids)):
+            raise ValueError("a redraft names the returned execution and the excluded items (and only a redraft)")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -491,6 +508,7 @@ class ObjectiveRequest(BrainModel):
     onboarding: OnboardingParams | None = None  # W01 (platform/channel "onboarding")
     cockpit: CockpitParams | None = None  # W19 (platform/channel "cockpit")
     failure_recovery: FailureRecoveryParams | None = None  # W24 (platform/channel "recovery")
+    standard_pipeline: StandardPipelineParams | None = None  # W06 (the calendar entry's own platform/channel)
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -534,6 +552,17 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'onboarding' is used exactly for onboarding requests")
         return self
 
+    @model_validator(mode="after")
+    def _w06_alone(self) -> "ObjectiveRequest":
+        others = (self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                  self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                  self.think_tank)
+        if self.standard_pipeline is not None and any(x is not None for x in others):
+            raise ValueError("standard_pipeline (W06) cannot be combined with another structured mode")
+        if self.standard_pipeline is not None and self.platform not in ("whatsapp", "youtube"):
+            raise ValueError("standard_pipeline (W06) runs on the calendar entry's own channel platform")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -549,6 +578,7 @@ class IntentKind(str, Enum):
     BRAND_ONBOARDING = "BRAND_ONBOARDING"  # W01: structured request (universe and brand onboarding)
     COCKPIT = "COCKPIT"  # W19: structured request (decision cockpit and scoped reporting)
     FAILURE_RECOVERY = "FAILURE_RECOVERY"  # W24: structured request (durable event processing, recovery)
+    STANDARD_CONTENT = "STANDARD_CONTENT"  # W06: structured request (standard content pipeline for one entry)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

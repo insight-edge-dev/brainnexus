@@ -79,6 +79,9 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.THINK_TANK, "think_tank"): "W07",
                 (IntentKind.COCKPIT, "cockpit"): "W19"}
 WORKFLOW_FOR[(IntentKind.FAILURE_RECOVERY, "recovery")] = "W24"
+# W06 standard pipeline for one approved calendar entry on its own channel. Step 8 (A29) is NOT prepare-only
+# here: it stays blocked until the human approves the exact hash; scheduling is then prepared through W14.
+WORKFLOW_FOR.update({(IntentKind.STANDARD_CONTENT, "whatsapp"): "W06", (IntentKind.STANDARD_CONTENT, "youtube"): "W06"})
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -161,6 +164,16 @@ STEP_ACTIONS.update({
     ("W01", 4): "Operational environment manifest: vault references only; real adapters disabled, tests NOT_RUN",
     ("W01", 5): "Versioned memory namespaces: proposed items only, rights recorded, no secret or cross-brand data",
     ("W01", 6): "Launch preparation plan: PASS/MISSING/HELD/BLOCKED checklist; real publish stays impossible",
+    ("W06", 1): "Work plan + context passport: approved opportunity, input contract, permission and policy versions",
+    ("W06", 2): "Editorial strategy: ranked angles from approved knowledge; facts kept apart from opinion",
+    ("W06", 3): "Versioned draft for the entry's platform; every material claim linked to an approved source",
+    ("W06", 4): "Fact-check report: a critical unsupported claim blocks and returns the draft to its owner",
+    ("W06", 5): "Creative package: brand-consistent visual identity spec for the platform variant (not rendered)",
+    ("W06", 6): "Versioned publish candidate: platform format and current rules verified; exact hash",
+    ("W06", 7): "Approval/hold/block record: mandatory reviews; held for independent approval of the exact hash",
+    ("W06", 8): "Verified placement: blocked until a human approves; then prepared (never published) through W14",
+    ("W06", 9): "Performance record: needs a real publication; not reached (nothing is fabricated)",
+    ("W06", 10): "Learning and feedback ticket: needs a performance record; not reached",
 })
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
@@ -394,6 +407,16 @@ class Planner:
                 reasons=("a human confirms or reverts every new policy version",
                          "restrictions apply at once (the safe direction); nothing is published",
                          "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W06":
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "an independent human approves the exact asset hash; mandatory reviews cannot be overridden",
+                    "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)"
+                    if risk is RiskClass.REGULATED else None,
+                    "scheduling is prepared through W14 only after approval; nothing is published",
+                    "creator cannot approve itself (R16-02)") if r))
         elif wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
             approval = ApprovalRequirement(
                 level="verified_prior_approval", approver_role="sandbox_approver", risk=risk,
@@ -408,10 +431,13 @@ class Planner:
                     "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)"
                     if risk is RiskClass.REGULATED else None, "creator cannot approve itself (R16-02)") if r))
         units = sum(s.max_units for s in steps if s.disposition is StepDisposition.EXECUTE)
+        plan_limits = self.limits  # W06 plans all 10 spec steps (7 execute; 8 blocked, 9-10 never reached)
+        if wf_id == "W06" and len(steps) > plan_limits.max_steps:
+            plan_limits = plan_limits.model_copy(update={"max_steps": len(steps)})
         plan = ExecutionPlan(
             plan_id=str(uuid.uuid4()), workflow_id=wf_id, workflow_name=wf.name,
             registry_sha256=self.registry.sha256, context_version=ctx.context_version, steps=tuple(steps),
-            limits=self.limits, approval=approval,
+            limits=plan_limits, approval=approval,
             spend={"provider": "mock", "real_spend_cap": 0, "max_units_total": units, "synthetic": True},
         )
         return plan.model_copy(update={"plan_sha256": plan_digest(plan)})

@@ -1787,3 +1787,93 @@ class RecoveryControlsOut(ResponseModel):
     escalate_on_timeout: list[str]
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W06 standard cross-department content pipeline ------------------------------------------------
+class PipelineRunCreate(RequestModel):
+    """Run W06 for one approved calendar entry (PLANNED after a human GO of the W05 portfolio, or entered by a
+    human; REJECTED for a new draft). Ends pending an independent human approval of the exact hash."""
+    brand_id: str | None = Field(default=None, min_length=1)
+    entry_id: str = Field(min_length=1)
+
+
+class PipelineStepOut(ResponseModel):
+    step_id: str
+    index: int
+    role_id: str
+    capability_id: str | None = None
+    status: str
+    gate: str
+    note: str | None = None
+
+
+class PipelineRunOut(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    entry_id: str | None = None
+    revision: int
+    redraft_of: str | None = None
+    excluded_item_ids: list[str]
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    asset_sha256: str | None = None
+    title: str | None = None
+    payload: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    held_at_step: str | None = None
+    steps: list[PipelineStepOut]
+    opportunity: dict[str, Any] | None = None
+    passport: dict[str, Any] | None = None
+    work_plan_checks: dict[str, bool] | None = None
+    fact_check_decision: str | None = None
+    returned_claims: list[dict[str, Any]]
+    compliance_decision: str | None = None
+    mandatory_reviews: list[dict[str, str]]
+    findings: list[dict[str, str]]
+    hash_chain: dict[str, str] | None = None
+    approval_level: str | None = None
+    approver_role: str | None = None
+    performance_record: None = None  # needs a real publication; never fabricated
+    learning_ticket: None = None
+    created_at: str | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class PipelineRunList(ResponseModel):
+    items: list[PipelineRunOut]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class PipelineRedraftOut(ResponseModel):
+    rounds_used: int
+    max_rounds: int
+    reason: str | None = None
+    excluded_item_ids: list[str]
+
+
+class PipelineRunResult(ResponseModel):
+    entry_id: str
+    entry_status: str | None = None
+    executions: list[PipelineRunOut]
+    final: PipelineRunOut
+    redraft: PipelineRedraftOut
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class PipelineScheduleResult(ResponseModel):
+    execution_id: str
+    entry_id: str
+    entry_status: str | None = None
+    schedule_execution_id: str
+    schedule_status: str
+    intent_id: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    publish_state: Literal["NOT_PUBLISHED"] = "NOT_PUBLISHED"
+    published: Literal[False] = False
+    synthetic: Literal[True] = True

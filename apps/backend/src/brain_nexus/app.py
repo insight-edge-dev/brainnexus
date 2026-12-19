@@ -33,6 +33,7 @@ from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
 from brain_nexus.sandbox.onboarding_router import build_onboarding_router
 from brain_nexus.sandbox.cockpit_router import build_cockpit_router
+from brain_nexus.sandbox.pipeline_router import build_pipeline_router
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_onboarding_router(sandbox))
     app.include_router(build_cockpit_router(sandbox))
     app.include_router(build_recovery_router(sandbox))
+    app.include_router(build_pipeline_router(sandbox))
 
     @app.get("/healthz")
     def healthz() -> dict:

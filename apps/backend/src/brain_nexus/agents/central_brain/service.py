@@ -40,6 +40,7 @@ from brain_nexus.agents.central_brain import thinktank_pipeline
 from brain_nexus.agents.central_brain import onboarding_pipeline
 from brain_nexus.agents.central_brain import cockpit_pipeline
 from brain_nexus.agents.central_brain import recovery_pipeline
+from brain_nexus.agents.central_brain import standard_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -141,6 +142,8 @@ class CentralBrain:
             regulated = bool(rows["property"] and rows["property"]["risk_class"] == "REGULATED")
             obj = normalize(req, regulated)
             extra, knowledge = pipeline.extra_context(self, p, req, obj)
+            if req.standard_pipeline is not None:  # W06: the entry, its opportunity and passport, the directive
+                extra, knowledge = standard_pipeline.w06_context(self, p, req)
             extra = tuple(extra) + (policy_pipeline.policy_context(self, tenant_id, brand_id),)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
                                                extra_items=extra, knowledge=knowledge)
@@ -251,6 +254,11 @@ class CentralBrain:
         if plan.workflow_id == "W19":  # A46 O46 / A38 C048 / A04 O04 / A45 C045 have other variants
             try:
                 return cockpit_pipeline.w19_inputs(plan, step, ctx, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W06":  # before the W12 branches: A14 C018 / A15 C096 / A28 C036 have W06 variants
+            try:
+                return standard_pipeline.w06_inputs(plan, step, ctx, obj, prior, self.registry.sha256)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
@@ -809,6 +817,10 @@ class CentralBrain:
                                      reason=f"drafting ended {view['status']}", fields={**fields, "last_error": msg},
                                      correlation_id=correlation_id)
         return view
+
+    def run_standard_pipeline(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
+        """W06 for one approved calendar entry (at most one bounded redraft); ends pending a human, never published."""
+        return standard_pipeline.run_for_entry(self, p, entry_id, idem, correlation_id)
 
     def schedule_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
         """W14 scheduling preparation for an APPROVED entry. Never publishes."""
