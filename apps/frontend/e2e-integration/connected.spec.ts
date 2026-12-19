@@ -595,3 +595,65 @@ for (const [path, form, submit] of [
     await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
   });
 }
+
+// Batch 5 lane D ---------------------------------------------------------------------------------------------
+test("research: a synthetic W03 signal submission ends PENDING a human or HELD with an honest reason (W03)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/research");
+  await expect(page.getByTestId("research-connectors")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("research-connectors")).toHaveAttribute("data-real-enabled", "false");
+  for (const r of await page.locator('[data-testid="research-connector"][data-kind="real"]').all()) await expect(r).toHaveAttribute("data-admitted", "false");
+  const tag = Date.now().toString(36);
+  await page.getByTestId("w03-signals").locator('input[data-field="signal_id"]').first().fill(`sig-e2e-${tag}`);
+  await expect(page.getByTestId("w03-submit")).toBeEnabled();
+  await page.getByTestId("w03-submit").click();
+  const result = page.getByTestId("w03-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  expect(["AWAITING_APPROVAL", "HELD"]).toContain(await result.getAttribute("data-status"));
+  if ((await result.getAttribute("data-status")) === "HELD") {
+    expect(["CONFLICTING_EVIDENCE", "PENDING_EVIDENCE", "NO_CANDIDATE_SIGNAL"]).toContain(await page.getByTestId("w03-result-detail").getAttribute("data-failure-code"));
+  }
+  await expect(page.getByRole("button", { name: /approve|publish|enable|dispatch/i })).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+test("research: a W02 backfill with no authorization basis is HELD SOURCE_NOT_AUTHORIZED and routed to W04 (W02)", async ({ page }) => {
+  await page.goto("/research");
+  await expect(page.getByTestId("w02-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w02-sources").locator('select[data-field="authorization"]').first().selectOption("none");
+  await page.getByTestId("w02-submit").click();
+  const result = page.getByTestId("w02-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(result).toHaveAttribute("data-status", "HELD");
+  await expect(page.getByTestId("w02-result-detail")).toHaveAttribute("data-failure-code", "SOURCE_NOT_AUTHORIZED");
+  await expect(page.getByTestId("w02-result-detail")).toContainText("W04");
+});
+
+test("usage: a synthetic W29 usage line is recorded; a non-synthetic non-zero line is blocked client-side (W29)", async ({ page }) => {
+  await page.goto("/usage");
+  await expect(page.getByTestId("w29-record-form")).toBeVisible({ timeout: 15_000 });
+  const form = page.getByTestId("w29-record-form");
+  await form.getByLabel("Request id").fill(`req-e2e-${Date.now().toString(36)}`);
+  await page.getByTestId("w29-record-submit").click();
+  const result = page.getByTestId("w29-record-result");
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result).toHaveAttribute("data-synthetic", "true");
+  await page.getByTestId("w29-form-source").selectOption("RECORDED_EXPORT");
+  await page.getByTestId("w29-form-synthetic").uncheck();
+  await expect(page.getByTestId("w29-record-submit")).toBeDisabled();
+  await expect(page.getByTestId("w29-record-form-errors")).toContainText("REAL_SPEND_DENIED");
+  await expect(page.locator("main").getByRole("button", { name: /charge|bill|top.?up|activate|approve|pay|purchase/i })).toHaveCount(0);
+});
+
+test("providers: read-only readiness shows real execution DISABLED, or an honest not-available state", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/providers");
+  const ready = page.getByTestId("real-execution").or(page.getByTestId("providers-unavailable"));
+  await expect(ready.first()).toBeVisible({ timeout: 15_000 });
+  if (await page.getByTestId("real-execution").count()) {
+    await expect(page.getByTestId("real-execution")).toHaveAttribute("data-state", "DISABLED");
+    for (const c of await page.getByTestId("provider-cap").all()) await expect(c).toHaveAttribute("data-state", "ZERO");
+  }
+  await expect(page.locator("main").locator("button:not(:has-text('Refresh')), input, select, textarea")).toHaveCount(0);
+  expect(external).toEqual([]);
+});

@@ -16,7 +16,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
-import { BrandSelect } from "../forms/shared";
+import { BrandSelect, useActor } from "../forms/shared";
+import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 
 /**
  * A decimal string from the backend, shown verbatim. The backend sentinel UNKNOWN is shown as "Unknown"
@@ -39,12 +40,18 @@ export function Amount({ value, unit }: { value: string | number | null | undefi
   );
 }
 
-/** Synthetic vs recorded origin of one record, from the backend's own `synthetic` flag. */
-export function Origin({ synthetic }: { synthetic: boolean }) {
-  if (synthetic) return <SyntheticLabel />;
+/** Origin of one record: the evidence class from `source` (recorded export) and the SYNTHETIC label from the
+ * backend's own `synthetic` flag. A synthetic sample of a recorded export shows both. */
+export function Origin({ synthetic, source }: { synthetic: boolean; source?: string | null }) {
+  const recorded = source === "RECORDED_EXPORT" || source === "RECORDED" || (!synthetic && !source);
   return (
-    <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
-      Recorded
+    <span className="chip-row">
+      {recorded ? (
+        <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
+          Recorded
+        </span>
+      ) : null}
+      {synthetic ? <SyntheticLabel /> : null}
     </span>
   );
 }
@@ -157,7 +164,7 @@ function RecordsTable({ items }: { items: UsageRecordOut[] }) {
                   <td>{humanize(u.outcome)}</td>
                   <td>{humanize(u.source)}</td>
                   <td>
-                    <Origin synthetic={u.synthetic} />
+                    <Origin synthetic={u.synthetic} source={u.source} />
                   </td>
                   <td>
                     {u.execution_id ? (
@@ -224,7 +231,7 @@ function RateCards({ data }: { data: UsageRateCardList }) {
                     {humanize(r.source)} <span className="muted small">{r.source_ref}</span>
                   </td>
                   <td>
-                    <Origin synthetic={r.synthetic} />
+                    <Origin synthetic={r.synthetic} source={r.source} />
                   </td>
                 </tr>
               ))}
@@ -336,6 +343,7 @@ const EMPTY_RUNS: UsageRunList = { items: [], next_cursor: null, synthetic: true
 
 export function UsageView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<UsageControls>(mode, usageApi.usageControls, MOCK_USAGE_CONTROLS);
   const rates = useConsoleResource<UsageRateCardList>(mode, usageApi.usageRateCards, MOCK_USAGE_RATE_CARDS);
@@ -381,6 +389,8 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <Controls c={controls.state.data} />
         <RecordsTable items={records.state.data.items} />
         <RateCards data={rates.state.data} />
+        <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">
             A W29 run is submitted through the sandbox API and ends pending a named human; this page only displays it.

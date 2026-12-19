@@ -88,6 +88,10 @@ test.describe("analytics (W16/W17/W18) offline console", () => {
     await expect(run.getByTestId("w17-rejections")).toContainText("consent withdrawn");
     await expect(run.getByTestId("approval-status")).toHaveAttribute("data-state", "GO");
     await expect(run.getByTestId("approver")).toContainText("named human in Approvals");
+    // Batch 5 lane D: the deciding approver's identity and kind as returned by the summary.
+    await expect(run.getByTestId("approver")).toHaveAttribute("data-approver-id", "actor-sample-approver");
+    await expect(run.getByTestId("approver")).toContainText("actor-sample-approver");
+    await expect(run.getByTestId("approver")).toContainText("Sandbox synthetic");
   });
 
   test("proposals show approval status and UNTESTED hypotheses; nothing applied", async ({ page }) => {

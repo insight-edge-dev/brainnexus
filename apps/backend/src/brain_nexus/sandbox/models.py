@@ -2309,10 +2309,39 @@ class CreditLedgerEntryOut(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# Batch 5 lane D: typed reservation rows (mirror credit_pipeline.reservation_fact) and W29 controls
+class CreditReservationOut(ResponseModel):
+    reservation_id: str
+    idempotency_key: str
+    amount_microcredits: int
+    state: str
+    settled_microcredits: int | None = None
+    release_reason: str | None = None
+    spend_reservation_id: str | None = None
+    usage_record_id: str | None = None
+    created_at: str | None = None
+    closed_at: str | None = None
+    synthetic: bool
+
+
+class UsageControlsOut(ResponseModel):
+    outcomes: list[str]
+    sources: list[str]
+    rate_sources: list[str]
+    target_currency: str
+    unknown: str
+    real_spend_cap_microcredits: Literal[0] = 0
+    billing_owner_role: str
+    gates: list[str]
+    exceptions: str
+    note: str
+    synthetic: Literal[True] = True
+
+
 class CreditLedgerOut(ResponseModel):
     brand_id: str
     items: list[CreditLedgerEntryOut]
-    reservations: list[dict[str, Any]] = []
+    reservations: list[CreditReservationOut] = []  # Batch 5 lane D: typed (was list[dict])
     synthetic: Literal[True] = True
 
 
@@ -2416,6 +2445,9 @@ class AnalyticsRunResult(ResponseModel):
     payload: str | None = None
     report: dict[str, Any] | None = None
     created_at: str | None = None
+    # Batch 5 lane D: who decided the run's approval (from the approvals table; only once GO/REJECTED)
+    approver_id: str | None = None
+    approver_kind: str | None = None
     applied: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True
