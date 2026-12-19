@@ -38,6 +38,7 @@ from brain_nexus.agents.central_brain.skills_factory import (
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -52,6 +53,7 @@ def factory_summary(view: dict[str, Any], decision: str | None = None) -> dict[s
             "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
             "approval_decision": decision,
             "failure_code": fail.get("code") or fail.get("failure_class"), "failure_message": fail.get("message"),
+            "steps": execution_steps(view),
             "trigger": diag.get("trigger") or obj.get("trigger"),
             "target_role_id": res.get("target_role_id") or diag.get("target_role_id") or obj.get("target_role_id", ""),
             "proposal_kind": res.get("proposal_kind") or (prop.get("kind") if prop.get("kind") != "none" else None),
@@ -105,8 +107,8 @@ def build_factory_router(svc: SandboxService) -> APIRouter:
                           "workflows": list(a.workflow_references)})
         return {"roles": roles, "counts": reg.counts(),
                 "label": f"{len(reg.agents)} logical roles (registry data), not running processes",
-                "envelope": {"sandbox_max_workers": SANDBOX_MAX_WORKERS, "scale_up_at": SCALE_UP_AT,
-                             "scale_down_at": SCALE_DOWN_AT, "min_windows": MIN_WINDOWS,
+                "envelope": {"sandbox_max_workers": SANDBOX_MAX_WORKERS, "scale_up_utilization": SCALE_UP_AT,
+                             "scale_down_utilization": SCALE_DOWN_AT, "min_windows": MIN_WINDOWS,
                              "min_evidence_minutes": MIN_EVIDENCE_MINUTES, "real_spend_cap": 0},
                 "gates": list(W22_GATES), "synthetic": True}
 

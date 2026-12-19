@@ -520,6 +520,13 @@ class ChallengeRow(SkillModel):
     tests: tuple[str, ...]
 
 
+class VoteCount(SkillModel):
+    """Final-position preferences for one option: recorded for transparency, never the decision rule. A list of
+    objects (not a map keyed by option ID) so option IDs never become wire keys."""
+    option_id: str
+    votes: int
+
+
 class MatrixOutput(SkillModel):
     session_id: str
     rounds_used: int
@@ -531,7 +538,7 @@ class MatrixOutput(SkillModel):
     ranking: tuple[str, ...]
     outcome: Literal["EVIDENCE_LEADER", "NO_COMPLIANT_PROPOSAL", "IRRESOLVABLE"]
     leading_option_id: str | None
-    votes: dict[str, int]
+    votes: tuple[VoteCount, ...]
     majority_option_id: str | None
     votes_decide: Literal[False] = False
     final_positions: tuple[dict[str, Any], ...]
@@ -673,7 +680,8 @@ def challenge_matrix(rt: StepRuntime, inp: MatrixInput) -> HandlerResult:
         matrix=tuple(rows), blocked_options=tuple({"option_id": k, "by": v, "findings": list(opts[k].findings)}
                                                   for k, v in sorted(blocked.items())),
         held_options=tuple({"option_id": k, "by": v} for k, v in sorted(held.items())),
-        ranking=tuple(o.option_id for o in ranked), outcome=outcome, leading_option_id=leader, votes=votes,
+        ranking=tuple(o.option_id for o in ranked), outcome=outcome, leading_option_id=leader,
+        votes=tuple(VoteCount(option_id=k, votes=n) for k, n in top),
         majority_option_id=majority,
         final_positions=tuple({"lens": k, "preferred_option_id": v} for k, v in final.items()),
         dissent=tuple(dissent), abstentions=tuple(abstain), rejected_positions=tuple(rejected),

@@ -31,6 +31,7 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.core.redaction import redact, scan, secret_kinds
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.tests.wire_rules import wire_errors
 
 AS_OF = "2026-12-19T12:00:00Z"
 T, B, CONN = "tenant-a", "brand-a8", "brand-a8-youtube-1"
@@ -242,7 +243,7 @@ def test_credential_status_flags_overdue_rotation_and_pauses_expired(reg):
     assert on.status is ResultStatus.COMPLETED and o.status == "PENDING_ACTIVATION" and o.connector_action == "NONE"
     assert all(o.isolation_checks.values()) and o.rotation_executed is False and o.provider_called is False
     assert o.scoped_operation_check.startswith("NOT_RUN") and o.health_event["synthetic"] is True
-    assert o.rotation_due_at == "2027-03-18T09:00:00Z" and o.days_since_rotation == 1
+    assert o.rotation_due_at == "2027-03-18T09:00:00.000Z" and o.days_since_rotation == 1  # ms-Z wire form
     old = _current(issued_at="2026-08-01T09:00Z", expires_at="2027-01-01T09:00Z")
     ch = _grant(reg, current=old, event="access_change", credential_ref=None, operations=("read_metadata",))
     r = _cred(ch.output.grant, old)
@@ -543,16 +544,25 @@ def test_security_summary_matches_the_api_model(reg):
 
     plan, prior, _ = _chain(reg, _req())
     _, fields, _ = sp.finalize_w23(FakeBrain(), ROW, plan, prior)
-    steps = [{"step_id": s.step_id, "capability_id": s.capability_id, "output": prior[s.step_id]} for s in plan.steps]
+    steps = [{"step_id": s.step_id, "role_id": s.role_id, "capability_id": s.capability_id, "status": "COMPLETED",
+              "attempt": 1, "output": prior[s.step_id]} for s in plan.steps]
     view = {"execution_id": "e1", "status": "AWAITING_APPROVAL", "spec_workflow_id": "W23", "approval_id": "a1",
-            "result": fields["result"], "failure": None, "steps": steps, "created_at": "2026-12-19T12:00:00.000Z"}
-    out = m.CredentialEventResult.model_validate(security_summary(view, "PENDING"))
+            "result": fields["result"], "failure": None, "steps": steps, "plan": plan.model_dump(mode="json"),
+            "created_at": "2026-12-19T12:00:00.000Z"}
+    summary = security_summary(view, "PENDING")
+    # console validateWire: issued_at/expires_at/rotation_due_at/observed_at are ms-Z (were minute precision)
+    assert wire_errors(summary) == [] and wire_errors({"result": fields["result"], "steps": steps}) == []
+    assert fields["result"]["grant"]["issued_at"] == "2026-12-18T09:00:00.000Z"
+    out = m.CredentialEventResult.model_validate(summary)
+    assert len(out.steps) == len(plan.steps) and out.steps[0].status == "COMPLETED"
     assert out.grant_decision == "PROPOSED" and out.isolation_verdict == "PASS" and out.published is False
     assert out.ref_fingerprint == ss.fingerprint(REF) and out.applied_to_real_system is False
     _, prior2, held = _chain(reg, _req(tools=("publish to any platform",)))
     view2 = {"execution_id": "e2", "status": "HELD", "spec_workflow_id": "W23", "approval_id": None, "result": None,
              "failure": {"failure_class": "POLICY_HOLD", "message": held.warnings[0]},
              "steps": [{"step_id": "s1", "capability_id": "O46", "output": prior2["s1"]}], "created_at": None}
-    out2 = m.CredentialEventResult.model_validate(security_summary(view2))
+    summary2 = security_summary(view2)
+    assert wire_errors(summary2) == [] and wire_errors(prior2) == []
+    out2 = m.CredentialEventResult.model_validate(summary2)
     assert out2.grant_decision == "DENY" and out2.denied_attempt is True and out2.connector_id == CONN
     assert "least privilege" in (out2.failure_message or "")

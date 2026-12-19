@@ -22,6 +22,7 @@ from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS, principal
+from brain_nexus.tests.wire_rules import wire_errors
 
 BA, BB = "brand-t7a", "brand-t7b"
 PUB, APPR, BOTH, PUB_B = (secrets.token_urlsafe(32) for _ in range(4))
@@ -100,6 +101,9 @@ def test_session_ends_pending_an_independent_named_human(client, admin_engine):
     out = r.json()
     assert out["status"] == "AWAITING_APPROVAL" and out["spec_workflow_id"] == "W07", out
     assert out["outcome"] == "EVIDENCE_LEADER" and out["leading_option_id"] == "opt-1" and out["votes_decide"] is False
+    # option IDs are values, never wire keys: votes is a list of {option_id, votes} (console validateWire)
+    assert wire_errors(out) == [] and all(set(v) == {"option_id", "votes"} for v in out["votes"])
+    assert len(out["steps"]) == 6 and out["steps"][0]["role_id"] == "A03"
     assert out["review_disposition"] == "HOLD_FOR_HUMAN_APPROVAL" and out["published"] is False
     assert {o["option_id"]: o["status"] for o in out["options"]}["opt-2"] == "BLOCKED"
     assert len(out["alternatives"]) == 3 and out["rounds_used"] <= 2 and out["record_id"]

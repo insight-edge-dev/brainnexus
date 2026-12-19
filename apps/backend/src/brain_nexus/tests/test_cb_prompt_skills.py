@@ -30,6 +30,7 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
 from brain_nexus.core.contracts import Scope
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.tests.wire_rules import wire_errors
 
 AS_OF = "2026-12-19T12:00:00Z"
 ACTOR = "user:editor"
@@ -497,11 +498,15 @@ def test_prompt_summary_matches_the_api_model(reg):
     plan, prior, _ = _chain(reg, req)
     role_out = {s.role_id: prior[s.step_id] for s in plan.steps}
     res = pp.finalize_w21(FakeBrain(), ROW, plan, role_out)[1]["result"]
-    steps = [{"capability_id": s.capability_id, "output": prior[s.step_id]} for s in plan.steps]
+    steps = [{"step_id": s.step_id, "role_id": s.role_id, "capability_id": s.capability_id, "status": "COMPLETED",
+              "attempt": 1, "output": prior[s.step_id]} for s in plan.steps]
     view = {"execution_id": "e1", "status": "AWAITING_APPROVAL", "spec_workflow_id": "W21", "approval_id": "a1",
             "result": res, "failure": None, "steps": steps, "objective": req.model_dump(mode="json"),
-            "created_at": "2026-12-19T12:00:00.000Z"}
-    out = m.PromptOptimizationResult.model_validate(prompt_summary(view, "PENDING"))
+            "plan": plan.model_dump(mode="json"), "created_at": "2026-12-19T12:00:00.000Z"}
+    summary = prompt_summary(view, "PENDING")
+    assert wire_errors(summary) == [] and wire_errors({"result": res, "steps": steps}) == []  # console validateWire
+    out = m.PromptOptimizationResult.model_validate(summary)
+    assert [x.role_id for x in out.steps] == [s.role_id for s in plan.steps] and out.steps[0].status == "COMPLETED"
     assert out.recommendation == "PROMOTE" and out.governance_decision == "HOLD_FOR_HUMAN_APPROVAL"
     assert out.release_id and out.active_pointer_moved is False and out.target_role_id == "A14"
     req2 = _req(data_source="unknown")
@@ -510,5 +515,7 @@ def test_prompt_summary_matches_the_api_model(reg):
              "failure": {"failure_class": "POLICY_HOLD", "message": held.warnings[0]},
              "steps": [{"capability_id": "O50", "output": prior2["s1"]}], "objective": req2.model_dump(mode="json"),
              "created_at": None}
-    out2 = m.PromptOptimizationResult.model_validate(prompt_summary(view2))
+    summary2 = prompt_summary(view2)
+    assert wire_errors(summary2) == []
+    out2 = m.PromptOptimizationResult.model_validate(summary2)
     assert out2.research_decision == "BLOCK" and out2.release_id is None and out2.target_capability_id == "C018"

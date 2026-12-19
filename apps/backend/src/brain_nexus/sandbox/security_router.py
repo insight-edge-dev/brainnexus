@@ -39,10 +39,12 @@ from brain_nexus.agents.central_brain.skills_security import (
     W23_GATES,
     credential_state,
     fingerprint,
+    wire_ts,
 )
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import SandboxError, SandboxService, channels_for_brand
+from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 NOTE = ("Sandbox operation registry and rotation rules are planning configuration, not any provider's scopes or "
@@ -65,7 +67,8 @@ def security_summary(view: dict[str, Any], decision: str | None = None) -> dict[
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
             "approval_decision": decision, "failure_code": fail.get("code") or fail.get("failure_class"),
-            "failure_message": fail.get("message"), "event": res.get("event") or g.get("event"),
+            "failure_message": fail.get("message"),
+            "steps": execution_steps(view), "event": res.get("event") or g.get("event"),
             "connector_id": res.get("connector_id") or g.get("connector_id") or "",
             "platform": res.get("platform") or g.get("platform"), "grantee_role_id": g.get("grantee_role_id"),
             "grant_id": g.get("grant_id"), "grant_decision": g.get("decision"), "grant_action": g.get("action"),
@@ -93,7 +96,7 @@ def _flags(issued: str | None, expires: str | None, now: datetime) -> tuple[list
     due = None
     if issued:
         d = ts(issued) + timedelta(days=ROTATION_MAX_DAYS)
-        due = d.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        due = wire_ts(d.isoformat())
         if now > d:
             flags.append("ROTATION_OVERDUE")
     else:
@@ -155,7 +158,8 @@ def build_security_router(svc: SandboxService) -> APIRouter:
                 flags, due = _flags(cur.get("issued_at"), cur.get("expires_at"), now)
                 row.update(state="ACTIVE", ref_fingerprint=fingerprint(cur.get("credential_ref")),
                            grantee_role_id=cur.get("grantee_role_id"), operations=cur["operations"],
-                           tools=cur["tools"], issued_at=cur.get("issued_at"), expires_at=cur.get("expires_at"),
+                           tools=cur["tools"], issued_at=wire_ts(cur.get("issued_at")),
+                           expires_at=wire_ts(cur.get("expires_at")),
                            rotation_due_at=due, flags=flags)
             else:
                 row.update(state="REVOKED" if last is not None else "NO_CREDENTIAL",

@@ -21,6 +21,7 @@ from sqlalchemy import text
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
+from brain_nexus.tests.wire_rules import wire_errors
 
 BW = "brand-w22"
 PUB, APPR, BOTH = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -95,6 +96,7 @@ def test_roles_list_the_status_ladder(client):
     assert client.get(f"{AF}/roles").status_code == 401
     b = client.get(f"{AF}/roles", headers=H).json()
     assert len(b["roles"]) == 65 and "not running processes" in b["label"] and b["envelope"]["real_spend_cap"] == 0
+    assert b["envelope"]["scale_up_utilization"] == 0.85 and wire_errors(b) == []  # thresholds: no *_at keys
     fac = client.get(f"{AF}/roles", headers=H, params={"department": "Agent Factory"}).json()["roles"]
     assert {r["role_id"] for r in fac} == {"A61", "A62", "A63", "A64", "A65"}
     assert all(r["status"] == "EXECUTABLE" and r["workflows"] == ["W22"] for r in fac)

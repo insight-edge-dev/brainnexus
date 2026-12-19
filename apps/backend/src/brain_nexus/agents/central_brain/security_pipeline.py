@@ -50,7 +50,8 @@ MAX_HISTORY = 100
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    d = datetime.now(timezone.utc)  # ms-Z wire form: it reaches observed_at/opened_at in the step outputs
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"
 
 
 def _item(key: str, value: Any, source: str, trust: Trust = Trust.SYSTEM, ok: bool = True) -> ContextItem:

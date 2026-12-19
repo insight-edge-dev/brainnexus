@@ -221,7 +221,7 @@ def finalize_w07(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "alternatives": list(pl["alternatives"]), "dissent": list(sr["record"]["dissent"]),
               "tradeoffs": list(pl["tradeoffs"]), "uncertainty": list(pl["uncertainty"]),
               "required_validation": list(pl["required_validation"]), "rounds_used": mx["rounds_used"],
-              "max_rounds": mx["max_rounds"], "votes": dict(mx["votes"]), "votes_decide": False,
+              "max_rounds": mx["max_rounds"], "votes": [dict(v) for v in mx["votes"]], "votes_decide": False,
               "majority_option_id": mx.get("majority_option_id"), "review": {
                   "review_id": rv["review_id"], "reviewer_role": rv["reviewer_role"], "disposition": rv["disposition"],
                   "findings": list(rv["findings"]), "checks": dict(rv["checks"])},
