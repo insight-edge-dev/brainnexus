@@ -94,7 +94,9 @@ test("shell: primary navigation, planned modules are not links, live health indi
   for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
-  for (const name of ["Brand Memory", "Analytics", "Settings"]) {
+  // Batch 4: Analytics is implemented (/analytics), so it is a link now; Brand Memory and Settings stay planned.
+  await expect(nav.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
+  for (const name of ["Brand Memory", "Settings"]) {
     await expect(nav.getByRole("link", { name })).toHaveCount(0);
     await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
   }
@@ -569,6 +571,8 @@ test("security: a W23 event asking for publish is denied and logged; the vault r
   await page.goto("/security");
   await expect(page.getByTestId("w23-form")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("w23-event").selectOption("access_change");
+  // The connector field is a free-text input until /channels has loaded; wait for the channel select (race fix).
+  await expect(page.locator('select[data-testid="w23-connector"]')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("w23-connector").selectOption({ index: 1 }); // a real channel of the brand (from /channels)
   await page.getByTestId("w23-grantee").fill("A29");
   await page.getByRole("checkbox", { name: /^Publish/ }).check();
