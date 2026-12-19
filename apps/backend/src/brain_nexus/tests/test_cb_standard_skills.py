@@ -342,3 +342,6 @@ def test_summary_marks_descendants_and_never_fabricates_performance(reg):
     assert st["s9"]["status"] == "NOT_REACHED" and "nothing is fabricated" in st["s9"]["note"]
     assert s["performance_record"] is None and s["learning_ticket"] is None and s["published"] is False
     assert s["returned_claims"][0]["claim_id"] == "cl-1" and s["revision"] == 2 and s["redraft_of"] == "x0"
+    from brain_nexus.sandbox import models as m
+
+    assert m.PipelineRunOut.model_validate(s).published is False  # the API response contract accepts it
