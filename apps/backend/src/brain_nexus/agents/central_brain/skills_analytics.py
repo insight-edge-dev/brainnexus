@@ -156,6 +156,7 @@ class MetricFact(SkillModel):
     definition_version: int
     record_id: str
     evidence_ref: str
+    segment: str | None = None  # W17 funnel: origin/link tag/evidence class
 
 
 # ---- 1. A42 / C046 (W16): metric entitlement matrix -------------------------------------------------

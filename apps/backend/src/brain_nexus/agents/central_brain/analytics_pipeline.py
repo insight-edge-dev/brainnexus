@@ -186,19 +186,63 @@ def w16_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     raise KeyError((step.role_id, step.capability_id))
 
 
+def w17_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
+               execution_id: str = "") -> dict[str, Any]:
+    req = _val(ctx, "analytics_request", {})
+    scope, as_of = _scope(ctx), _val(ctx, "as_of", {}).get("utc", "")
+    window = {"start_at": req.get("window_start_at"), "end_at": req.get("window_end_at")}
+    comp = ({"start_at": req["comparison_window_start_at"], "end_at": req["comparison_window_end_at"]}
+            if req.get("comparison_window_start_at") else None)
+    by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
+    idx = step.workflow_step_index
+    if idx == 1:
+        return {"scope": scope, "as_of": as_of, "window": window, "comparison": comp,
+                "events": list(req.get("events") or [])}
+    if idx == 2:
+        return {"scope": scope, "as_of": as_of, "acceptance": by[1], "seen_event_ids": _seen(ctx, execution_id)}
+    if idx == 3:
+        return {"scope": scope, "window": window, "comparison": comp, "events": by[2],
+                "native_observations": list(req.get("observations") or [])}
+    if idx == 4:
+        return {"scope": scope, "events": by[2], "funnel": by[3]}
+    if idx == 5:
+        return {"scope": scope, "as_of": as_of, "window": window, "comparison": comp, "funnel": by[3],
+                "attribution": by[4]}
+    raise KeyError((step.role_id, step.capability_id))
+
+
+def w18_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
+               execution_id: str = "") -> dict[str, Any]:
+    req = _val(ctx, "analytics_request", {})
+    scope, as_of = _scope(ctx), _val(ctx, "as_of", {}).get("utc", "")
+    by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
+    prop = _val(ctx, "property", {}) or {}
+    idx = step.workflow_step_index
+    if idx == 1:
+        return {"scope": scope, "as_of": as_of, "requester_id": ctx.actor_id, "trigger": req.get("trigger"),
+                "objective_metric": req.get("objective_metric"), "sources": list(_val(ctx, "analytics_sources", []))}
+    if idx == 2:
+        return {"scope": scope, "signal": by[1]}
+    if idx == 3:
+        return {"scope": scope, "regulated": prop.get("risk_class") == "REGULATED", "signal": by[1],
+                "hypotheses": by[2]}
+    if idx == 4:
+        return {"scope": scope, "signal": by[1], "recommendation": by[3]}
+    if idx == 5:
+        return {"scope": scope, "plan": by[4]}
+    if idx == 6:
+        return {"scope": scope, "plan": by[4], "variants": by[5]}
+    if idx == 7:
+        return {"scope": scope, "signal": by[1], "recommendation": by[3], "record": by[6]}
+    raise KeyError((step.role_id, step.capability_id))
+
+
 def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
                 execution_id: str = "") -> dict[str, Any]:
-    if plan.workflow_id == "W16":
-        return w16_inputs(plan, step, ctx, prior, execution_id)
-    if plan.workflow_id == "W17":
-        from brain_nexus.agents.central_brain.attribution_inputs import w17_inputs
-
-        return w17_inputs(plan, step, ctx, prior, execution_id)
-    if plan.workflow_id == "W18":
-        from brain_nexus.agents.central_brain.attribution_inputs import w18_inputs
-
-        return w18_inputs(plan, step, ctx, prior, execution_id)
-    raise KeyError(plan.workflow_id)
+    fn = {"W16": w16_inputs, "W17": w17_inputs, "W18": w18_inputs}.get(plan.workflow_id)
+    if fn is None:
+        raise KeyError(plan.workflow_id)
+    return fn(plan, step, ctx, prior, execution_id)
 
 
 # ---- finalize ---------------------------------------------------------------------------------------
@@ -224,7 +268,7 @@ def _insert_approval(brain: CentralBrain, row: dict[str, Any], psha: str, subjec
 def compact_facts(facts: list[dict[str, Any]], usable: set[str]) -> list[dict[str, Any]]:
     keys = ("fact_id", "version", "platform", "channel_id", "metric", "value", "unit", "status", "missing_reason",
             "measure_class", "evidence_class", "synthetic", "window_start_at", "window_end_at", "window_days",
-            "definition_version", "evidence_ref")
+            "definition_version", "evidence_ref", "segment")
     return [{**{k: f.get(k) for k in keys}, "usable": f["fact_id"] in usable} for f in facts]
 
 
@@ -265,15 +309,86 @@ def finalize_w16(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
         "approval_id": str(approval_id), "asset_sha256": psha, "verdict": q["verdict"]}
 
 
+def _outs(plan: ExecutionPlan, outputs: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [outputs.get(s.step_id) or {} for s in sorted(plan.steps, key=lambda s: s.workflow_step_index)]
+
+
+def finalize_w17(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
+                 outputs: dict[str, dict[str, Any]]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    outs = _outs(plan, outputs)
+    if len(outs) != 5 or not chain_ok(outs):
+        return _fail("final validation failed: W17 acceptance/event/funnel/attribution/report hash chain mismatch")
+    acc, ev, fun, att, rep = outs
+    req = (row.get("objective") or {}).get("analytics") or {}
+    verdict = "INSUFFICIENT_EVIDENCE" if rep["insufficient_evidence"] else \
+        "SYNTHETIC_ONLY" if rep["evidence_synthetic_only"] else "SUFFICIENT"
+    lines = [f"First-party attribution {req.get('window_start_at')} to {req.get('window_end_at')}: {acc['accepted']} "
+             f"event(s) accepted, {acc['rejected']} rejected, {ev['replays_ignored']} replay(s) ignored.",
+             *rep["statements"], "First-party scope is PENDING: every event is manual evidence or synthetic; nothing "
+             "was tracked, inferred, fetched or published.",
+             "Approve to mark the report verified for W18 diagnostics; reject to discard it."]
+    payload = "\n".join(lines)
+    psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    result = {"kind": "attribution_report", "workflow": "W17", "title": f"Attribution report ({verdict})",
+              "payload": payload, "payload_sha256": psha, "verdict": verdict,
+              "insufficient_evidence": rep["insufficient_evidence"],
+              "evidence_synthetic_only": rep["evidence_synthetic_only"], "measurement_changed": False,
+              "window_start_at": req.get("window_start_at"), "window_end_at": req.get("window_end_at"),
+              "facts": compact_facts(fun["facts"], {f["fact_id"] for f in fun["facts"]}),
+              "rejection_log": ev["rejection_log"], "funnels": fun["funnels"], "attribution": att["claims"],
+              "causality": att["causality"], "comparison": rep["comparison"], "report": rep,
+              "approval_level": plan.approval.level, "independent_approval_required": True, "findings": [],
+              "claims": [], "applied": False, "published": False, "synthetic": True}
+    if rep["insufficient_evidence"]:
+        return "HELD", {"result": result, "failure": {
+            "failure_class": "MISSING_CONTEXT", "code": "INSUFFICIENT_EVIDENCE",
+            "message": "insufficient evidence: no accepted first-party event in the reporting window"}}, {
+            "verdict": verdict}
+    approval_id = _insert_approval(brain, row, psha, f"Attribution report {verdict}", plan.approval.level)
+    return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
+        "approval_id": str(approval_id), "asset_sha256": psha, "verdict": verdict}
+
+
+def finalize_w18(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
+                 outputs: dict[str, dict[str, Any]]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    outs = _outs(plan, outputs)
+    if len(outs) != 7 or not chain_ok(outs):
+        return _fail("final validation failed: W18 signal/hypotheses/recommendation/experiment/variants/record/"
+                     "memory hash chain mismatch")
+    sig, hyp, rec, exp, var, record, mem = outs
+    if sig["decision"] != "DIAGNOSED":
+        return _fail("W18 sources refused: " + "; ".join(sig["refusals"]), "POLICY_HOLD")
+    level = rec["approval_level"]
+    lines = [f"Optimization proposal {mem['proposal_id']} from approved run(s) "
+             f"{', '.join(sig['source_execution_ids'])}: data status {sig['data_status']}.",
+             f"{len(sig['signals'])} signal(s); {len(hyp['items'])} untested hypothesis(es); no single-metric cause.",
+             f"Recommendation ({rec['threshold_level']}, {rec['status']}): {rec['recommendation']['summary']}.",
+             "Alternatives: " + "; ".join(a["summary"] for a in rec["alternatives"]) + ".",
+             f"Experiment {exp['experiment_id'] or '-'}: {exp['status']}; {len(var['variants'])} variant "
+             f"specification(s); record {record['outcome']}.",
+             "Approve to record the proposal (it is never applied automatically: no strategy, schedule, prompt, "
+             "memory or publication change); reject to discard it."]
+    payload = "\n".join(lines)
+    psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    result = {"kind": "optimization_proposal", "workflow": "W18", "title": f"Optimization proposal {mem['proposal_id']}",
+              "payload": payload, "payload_sha256": psha, "proposal_id": mem["proposal_id"],
+              "source_execution_ids": sig["source_execution_ids"], "data_status": sig["data_status"],
+              "signals": sig["signals"], "hypotheses": hyp["items"], "recommendation": rec["recommendation"],
+              "alternatives": rec["alternatives"], "threshold_level": rec["threshold_level"],
+              "compliance_hold": rec["compliance_hold"], "experiment": exp, "variants": var["variants"],
+              "experiment_record": record, "memory_proposal": mem, "approval_level": level,
+              "approver_role": "release_human" if level == "L4_qualified_human" else plan.approval.approver_role,
+              "independent_approval_required": True, "findings": [], "claims": [], "proposal_status": "PENDING",
+              "applied": False, "published": False, "synthetic": True}
+    approval_id = _insert_approval(brain, row, psha, f"Optimization proposal {mem['proposal_id']}", level)
+    return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
+        "approval_id": str(approval_id), "asset_sha256": psha, "proposal_id": mem["proposal_id"]}
+
+
 def finalize_analytics(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                        outputs: dict[str, dict[str, Any]]) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    if plan.workflow_id == "W16":
-        return finalize_w16(brain, row, plan, outputs)
-    from brain_nexus.agents.central_brain import attribution_inputs as ai
-
-    if plan.workflow_id == "W17":
-        return ai.finalize_w17(brain, row, plan, outputs)
-    return ai.finalize_w18(brain, row, plan, outputs)
+    fn = {"W16": finalize_w16, "W17": finalize_w17, "W18": finalize_w18}[plan.workflow_id]
+    return fn(brain, row, plan, outputs)
 
 
 # ---- approval hook ----------------------------------------------------------------------------------
