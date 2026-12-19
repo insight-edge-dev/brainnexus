@@ -6,7 +6,7 @@ timestamps with milliseconds and Z. Not T04 and not the frozen baseline.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -843,4 +843,146 @@ class ManualEvidenceResult(ResponseModel):
 class ManualEvidenceList(ResponseModel):
     items: list[ManualEvidenceResult]
     next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+# ---- W21 prompt optimization and controlled promotion ---------------------------------------------------
+PromptRef = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")]
+
+
+class PromptDefectCreate(RequestModel):
+    """A measured defect the change addresses. Only ``prompt`` defects can be fixed by a prompt change."""
+    defect_id: PromptRef
+    category: Literal["prompt", "data", "model", "tool", "workflow"]
+    description: str = Field(min_length=3, max_length=300)
+    evidence_ref: str = Field(min_length=1, max_length=200)
+
+
+class PromptChangeCreate(RequestModel):
+    """One section edit. Protected sections (identity, authority, scope, tool_allowlist, policy) are accepted
+    only so a weakening edit is refused with a recorded reason; the only allowed protected edits narrow."""
+    section: Literal["identity", "authority", "scope", "tool_allowlist", "policy", "task_guidance", "output_format",
+                     "examples", "tone"]
+    operation: Literal["add", "replace", "remove"]
+    text: str = Field(min_length=1, max_length=600)
+    defect_id: PromptRef
+    rationale: str = Field(min_length=3, max_length=300)
+
+
+class PromptEvalCaseCreate(RequestModel):
+    """One fixture outcome for both versions, recorded by the caller's sandbox harness (synthetic)."""
+    case_id: PromptRef
+    split: Literal["train", "held_out"]
+    category: Literal["task", "schema", "permission", "injection", "edge", "compliance", "failure"]
+    critical: bool = False
+    input_ref: str = Field(min_length=1, max_length=120)
+    baseline_pass: bool
+    challenger_pass: bool
+    baseline_score: float = Field(ge=0, le=1)
+    challenger_score: float = Field(ge=0, le=1)
+
+
+class PromptOptimizationCreate(RequestModel):
+    """Run W21 for one (role, capability) instruction. Nothing is promoted automatically: the best outcome is
+    a release pending a human approval by someone other than the requester."""
+    brand_id: str = Field(min_length=1)
+    target_role_id: str = Field(pattern=r"^A(?:0[1-9]|[1-5][0-9]|6[0-5])$")
+    target_capability_id: str = Field(pattern=r"^(?:C\d{3}|O\d{2}|V4C\d{2})$")
+    trigger: Literal["quality_regression", "new_task_capability", "drift", "scheduled_review"]
+    hypothesis: str = Field(min_length=10, max_length=500)
+    data_source: Literal["evaluation_fixture", "approved_examples", "production_user_data", "unknown"]
+    defects: list[PromptDefectCreate] = Field(min_length=1, max_length=10)
+    changes: list[PromptChangeCreate] = Field(min_length=1, max_length=10)
+    evaluation: list[PromptEvalCaseCreate] = Field(min_length=1, max_length=60)
+    evaluated_by: str = Field(pattern=r"^[a-z0-9][a-z0-9:._-]{2,63}$")
+    evaluation_round: int = Field(default=1, ge=1, le=3)
+    min_held_out: int = Field(default=5, ge=5, le=50)
+
+
+class PromptVersionOut(ResponseModel):
+    version_id: str
+    prompt_sha256: str
+    source: Literal["registry", "release"]
+    parent_version_id: str | None = None
+    sections: dict[str, str]
+
+
+class PromptReleaseOut(ResponseModel):
+    execution_id: str
+    status: str
+    state: Literal["PENDING_APPROVAL", "APPROVED", "REJECTED", "ROLLED_BACK", "NOT_RELEASED"]
+    release_id: str | None = None
+    version_id: str | None = None
+    parent_version_id: str | None = None
+    prompt_sha256: str | None = None
+    rollback_target_version_id: str | None = None
+    risk_class: str | None = None
+    approval_id: str | None = None
+    reason: str | None = None
+    created_at: str | None = None
+
+
+class PromptRegistryOut(ResponseModel):
+    role_id: str
+    capability_id: str
+    registry_sha256: str
+    baseline: PromptVersionOut
+    active: PromptVersionOut
+    releases: list[PromptReleaseOut]
+    implemented: bool
+    gates: list[str]
+    note: str
+    synthetic: Literal[True] = True
+
+
+class PromptOptimizationResult(ResponseModel):
+    """Outcome of one W21 run: a release pending human approval, or where and why it stopped."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    target_role_id: str
+    target_capability_id: str
+    research_decision: str | None = None
+    candidate_version_id: str | None = None
+    incumbent_version_id: str | None = None
+    recommendation: Literal["PROMOTE", "RETEST", "REJECT"] | None = None
+    scorecard: dict[str, Any] | None = None
+    regressions: list[str] = []
+    retest: dict[str, int] | None = None
+    governance_decision: str | None = None
+    risk_class: str | None = None
+    approval_level: str | None = None
+    release_id: str | None = None
+    version_id: str | None = None
+    prompt_sha256: str | None = None
+    rollback_target_version_id: str | None = None
+    active_pointer_moved: Literal[False] = False
+    created_at: str | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class PromptOptimizationList(ResponseModel):
+    items: list[PromptOptimizationResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class PromptRollbackCreate(RequestModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class PromptRollbackResult(ResponseModel):
+    execution_id: str
+    release_id: str
+    quarantined_version_id: str
+    rolled_back_to: str
+    rolled_back_to_sha256: str
+    actor_id: str
+    reason: str
+    at: str
     synthetic: Literal[True] = True

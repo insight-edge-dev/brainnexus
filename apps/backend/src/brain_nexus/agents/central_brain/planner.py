@@ -13,7 +13,8 @@ Rules (deterministic):
   authorized YouTube channels (long-form ``long_video`` routes to W08, specifications only). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
 * Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy"),
-  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform).
+  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform),
+  prompt optimization -> W21 (platform "prompt").
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -53,7 +54,7 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
-                   "policy": set(), "context": set()}
+                   "policy": set(), "context": set(), "prompt": set()}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
@@ -63,7 +64,8 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.POLICY_CHANGE, "policy"): "W26",
                 (IntentKind.CONTEXT_HANDOFF, "context"): "W20",
                 (IntentKind.MANUAL_EVIDENCE, "whatsapp"): "W04",
-                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04"}
+                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04",
+                (IntentKind.PROMPT_OPTIMIZATION, "prompt"): "W21"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -99,6 +101,12 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W04", 2): "Validated manual evidence: labelled manual, fresh, in window; never claimed as live API data",
     ("W04", 3): "Coverage update: a manual gap stays missing, never zero; restricted data not transformed",
     ("W04", 4): "Approved source snapshot: restricted raw data excluded from the AI index; held for a human",
+    ("W21", 1): "Hypothesis and challenger draft: permitted evaluation data only; no change circumvents a restriction",
+    ("W21", 2): "Challenger candidate: a new version with a limited, defect-mapped diff; incumbent never edited",
+    ("W21", 3): "Independent comparison on predeclared fixtures: any regression or safety failure rejects",
+    ("W21", 4): "Approval/hold decision: risk classified; material or high-risk change needs compliance and a human",
+    ("W21", 5): "Versioned release: immutable, rollback target and triggers set; pointer moves only on approval",
+    ("W21", 6): "Post-release evaluation plan: scoped learning record and immediate-rollback criteria",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
@@ -270,6 +278,13 @@ class Planner:
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a human approves the manual evidence snapshot before any report relies on it",
                          "manual observations are labelled manual; nothing is fetched, scraped or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W21":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human other than the requester approves every prompt promotion; never automatic or "
+                         "on score alone",
+                         "a material or high-risk change additionally needs compliance review (L3)",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(

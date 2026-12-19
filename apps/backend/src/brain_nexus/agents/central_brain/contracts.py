@@ -132,6 +132,66 @@ class ManualEvidenceParams(BrainModel):
     observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
 
 
+PromptRefId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")]
+
+
+class PromptDefectIn(BrainModel):
+    """A measured defect the change addresses (W21). Only ``prompt`` defects can be fixed by a prompt change."""
+
+    defect_id: PromptRefId
+    category: Literal["prompt", "data", "model", "tool", "workflow"]
+    description: Annotated[str, Field(min_length=3, max_length=300)]
+    evidence_ref: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class PromptChangeIn(BrainModel):
+    """One section edit of the role's registered instruction. Protected sections (identity, authority, scope,
+    tools, policy) are accepted only so a weakening edit can be refused with a recorded reason."""
+
+    section: Literal["identity", "authority", "scope", "tool_allowlist", "policy", "task_guidance", "output_format",
+                     "examples", "tone"]
+    operation: Literal["add", "replace", "remove"]
+    text: Annotated[str, Field(min_length=1, max_length=600)]
+    defect_id: PromptRefId
+    rationale: Annotated[str, Field(min_length=3, max_length=300)]
+
+
+class PromptEvalCaseIn(BrainModel):
+    """One fixture outcome recorded by the caller's sandbox harness for both versions (synthetic)."""
+
+    case_id: PromptRefId
+    split: Literal["train", "held_out"]
+    category: Literal["task", "schema", "permission", "injection", "edge", "compliance", "failure"]
+    critical: bool = False
+    input_ref: Annotated[str, Field(min_length=1, max_length=120)]
+    baseline_pass: bool
+    challenger_pass: bool
+    baseline_score: Annotated[float, Field(ge=0, le=1)]
+    challenger_score: Annotated[float, Field(ge=0, le=1)]
+
+
+class PromptOptimizationParams(BrainModel):
+    """W21 prompt optimization of one (role, capability) instruction (platform/channel "prompt")."""
+
+    target_role_id: RoleId
+    target_capability_id: CapabilityId
+    trigger: Literal["quality_regression", "new_task_capability", "drift", "scheduled_review"]
+    hypothesis: Annotated[str, Field(min_length=10, max_length=500)]
+    data_source: Literal["evaluation_fixture", "approved_examples", "production_user_data", "unknown"]
+    defects: Annotated[tuple[PromptDefectIn, ...], Field(min_length=1, max_length=10)]
+    changes: Annotated[tuple[PromptChangeIn, ...], Field(min_length=1, max_length=10)]
+    evaluation: Annotated[tuple[PromptEvalCaseIn, ...], Field(min_length=1, max_length=60)]
+    evaluated_by: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9:._-]{2,63}$")]  # the independent harness run
+    evaluation_round: Annotated[int, Field(ge=1, le=3)] = 1
+    min_held_out: Annotated[int, Field(ge=5, le=50)] = 5
+
+    @model_validator(mode="after")
+    def _unique_cases(self) -> "PromptOptimizationParams":
+        if len({c.case_id for c in self.evaluation}) != len(self.evaluation):
+            raise ValueError("evaluation case ids must be unique")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -148,19 +208,23 @@ class ObjectiveRequest(BrainModel):
     policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
     context_handoff: ContextHandoffParams | None = None  # W20 (platform/channel "context")
     manual_evidence: ManualEvidenceParams | None = None  # W04 (the channel's own platform)
+    prompt_optimization: PromptOptimizationParams | None = None  # W21 (platform/channel "prompt")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
-                                       self.policy_change, self.context_handoff, self.manual_evidence)) > 1:
+                                       self.policy_change, self.context_handoff, self.manual_evidence,
+                                       self.prompt_optimization)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
-                             " manual_evidence")
+                             " manual_evidence, prompt_optimization")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
         if (self.policy_change is not None) != (self.platform == "policy"):
             raise ValueError("platform 'policy' is used exactly for policy change requests")
         if (self.context_handoff is not None) != (self.platform == "context"):
             raise ValueError("platform 'context' is used exactly for context handoff requests")
+        if (self.prompt_optimization is not None) != (self.platform == "prompt"):
+            raise ValueError("platform 'prompt' is used exactly for prompt optimization requests")
         return self
 
 
@@ -171,6 +235,7 @@ class IntentKind(str, Enum):
     POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
     CONTEXT_HANDOFF = "CONTEXT_HANDOFF"  # W20: structured request (context passport + handoff)
     MANUAL_EVIDENCE = "MANUAL_EVIDENCE"  # W04: structured request (permitted manual data fallback)
+    PROMPT_OPTIMIZATION = "PROMPT_OPTIMIZATION"  # W21: structured request (prompt optimization and promotion)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
