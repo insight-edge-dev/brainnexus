@@ -148,7 +148,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
                   else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None
                   else IntentKind.POLICY_CHANGE if req.policy_change is not None
                   else IntentKind.CONTEXT_HANDOFF if req.context_handoff is not None
-                  else IntentKind.MANUAL_EVIDENCE if req.manual_evidence is not None else None)
+                  else IntentKind.MANUAL_EVIDENCE if req.manual_evidence is not None
+                  else IntentKind.AGENT_FACTORY if req.agent_factory is not None else None)
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
         # structured W05/W14/W26/W20/W04 requests are typed by their parameters, not inferred from free text;
         # prohibited wording in the accompanying text still blocks (checked above). A W26 rule's own

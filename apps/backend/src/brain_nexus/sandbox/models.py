@@ -844,3 +844,151 @@ class ManualEvidenceList(ResponseModel):
     items: list[ManualEvidenceResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True
+
+
+# ---- W22 Agent Factory and capacity scaling ------------------------------------------------------------
+_UTC_MINUTE = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$"
+
+
+class WorkloadSampleCreate(RequestModel):
+    """One measured queue window of the target role. Caller-supplied telemetry: checked, never evidence."""
+    window_start: str = Field(pattern=_UTC_MINUTE)
+    minutes: int = Field(ge=5, le=1440)
+    workers: int = Field(ge=0, le=64)
+    arrivals: int = Field(ge=0, le=1_000_000)
+    completed: int = Field(ge=0, le=1_000_000)
+    failed: int = Field(default=0, ge=0, le=1_000_000)
+    backlog_end: int = Field(ge=0, le=1_000_000)
+    sla_misses: int = Field(default=0, ge=0, le=1_000_000)
+    p95_latency_s: float | None = Field(default=None, ge=0, le=86_400)
+    quota_denials: int = Field(default=0, ge=0, le=1_000_000)
+    memory_peak_pct: float | None = Field(default=None, ge=0, le=100)
+
+
+class CapacityLimitsCreate(RequestModel):
+    """The approved sandbox envelope of the target role's worker pool (never raised by a run)."""
+    current_workers: int = Field(ge=1, le=64)
+    max_workers: int = Field(ge=1, le=64)
+    account_quota_per_hour: int | None = Field(default=None, ge=1, le=10_000_000)
+    memory_per_worker_pct: float = Field(gt=0, le=100)
+    memory_ceiling_pct: float = Field(default=80.0, ge=10, le=95)
+    cooldown_minutes: int = Field(default=30, ge=5, le=1440)
+    last_scale_change_at: str | None = Field(default=None, pattern=_UTC_MINUTE)
+    benchmark_tasks_per_worker_hour: float | None = Field(default=None, gt=0, le=1e6)
+
+
+class RoleProposalCreate(RequestModel):
+    """A proposed role boundary from registry capabilities and tools. ``credentials`` and ``production_access``
+    are accepted only so they are refused with a recorded reason."""
+    name: str = Field(min_length=3, max_length=80)
+    mission: str = Field(min_length=10, max_length=400)
+    capability_ids: list[str] = Field(min_length=1, max_length=6)
+    tools: list[str] = Field(min_length=1, max_length=8)
+    dependencies: list[str] = Field(default_factory=list, max_length=8)
+    workflow_ids: list[str] = Field(min_length=1, max_length=6)
+    authority_level: Literal["L1", "L2", "L3", "L4"] = "L1"
+    memory_scope: Literal["brand", "tenant", "cross_brand"] = "brand"
+    inputs: list[str] = Field(min_length=1, max_length=8)
+    outputs: list[str] = Field(min_length=1, max_length=8)
+    acceptance: list[str] = Field(min_length=1, max_length=8)
+    failure_path: str = Field(min_length=10, max_length=300)
+    rollback: str = Field(min_length=10, max_length=300)
+    credentials: list[str] = Field(default_factory=list, max_length=4)
+    production_access: bool = False
+    max_attempts: int = Field(default=3, ge=1, le=5)
+    timeout_s: int = Field(default=60, ge=5, le=600)
+    max_concurrency: int = Field(default=1, ge=1, le=16)
+
+
+class FactoryTargetCreate(RequestModel):
+    metric: Literal["queue_age_minutes", "sla_miss_rate", "throughput_per_hour", "capability_coverage"]
+    value: float = Field(ge=0, le=1e9)
+
+
+class AgentFactoryCreate(RequestModel):
+    """Run W22 for one target role of the brand: a proposal pending a human; nothing becomes executable."""
+    brand_id: str = Field(min_length=1)
+    trigger: Literal["persistent_backlog", "deadline_breach", "capability_gap", "worker_failure",
+                     "expansion_request"]
+    summary: str = Field(min_length=3, max_length=300)
+    target_role_id: str = Field(pattern=r"^A(?:0[1-9]|[1-5][0-9]|6[0-5])$")
+    samples: list[WorkloadSampleCreate] = Field(default_factory=list, max_length=96)
+    limits: CapacityLimitsCreate
+    target: FactoryTargetCreate
+    proposal: RoleProposalCreate | None = None
+
+
+class FactoryAlternativeOut(ResponseModel):
+    option: str
+    feasible: bool
+    reason: str
+    requires: str
+
+
+class FactoryCheckOut(ResponseModel):
+    test: str
+    result: Literal["PASS", "FAIL"]
+    severity: str
+    detail: str
+
+
+class AgentFactoryResult(ResponseModel):
+    """Outcome of one W22 run: a proposal pending human approval, or the step and reason it stopped at."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    trigger: str | None = None
+    target_role_id: str
+    proposal_kind: str | None = None
+    load_pattern: str | None = None
+    bottleneck: str | None = None
+    action: str | None = None
+    current_workers: int | None = None
+    recommended_workers: int | None = None
+    measured: dict[str, Any] = {}
+    proposal_decision: str | None = None
+    alternatives: list[FactoryAlternativeOut] = []
+    problems: list[str] = []
+    rejected_duplicative_roles: list[str] = []
+    candidate_id: str | None = None
+    candidate_status: str | None = None
+    denials: list[str] = []
+    recommendation: str | None = None
+    evaluation_checks: list[FactoryCheckOut] = []
+    lifecycle_state: str | None = None
+    holds: list[str] = []
+    approval_requirement: str | None = None
+    capacity_label: str | None = None
+    created_at: str | None = None
+    activated: Literal[False] = False
+    registry_changed: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class AgentFactoryList(ResponseModel):
+    items: list[AgentFactoryResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class FactoryRoleOut(ResponseModel):
+    role_id: str
+    name: str
+    department: str
+    status: Literal["DEFINED", "REGISTERED", "IMPLEMENTED", "TESTED", "EXECUTABLE"]
+    executable_capabilities: list[str]
+    workflows: list[str]
+
+
+class FactoryRolesOut(ResponseModel):
+    roles: list[FactoryRoleOut]
+    counts: dict[str, int]
+    label: str
+    envelope: dict[str, float | int]
+    gates: list[str]
+    synthetic: Literal[True] = True

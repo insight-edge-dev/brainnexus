@@ -17,6 +17,60 @@ export interface Ack {
 
 export type AckStatus = "accepted" | "duplicate" | "held";
 
+export interface AgentFactoryCreate {
+  "brand_id": string;
+  "limits": CapacityLimitsCreate;
+  "proposal"?: RoleProposalCreate | null;
+  "samples"?: WorkloadSampleCreate[];
+  "summary": string;
+  "target": FactoryTargetCreate;
+  "target_role_id": string;
+  "trigger": "persistent_backlog" | "deadline_breach" | "capability_gap" | "worker_failure" | "expansion_request";
+}
+
+export interface AgentFactoryList {
+  "items": AgentFactoryResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface AgentFactoryResult {
+  "action"?: string | null;
+  "activated"?: false;
+  "alternatives"?: FactoryAlternativeOut[];
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "approval_requirement"?: string | null;
+  "bottleneck"?: string | null;
+  "candidate_id"?: string | null;
+  "candidate_status"?: string | null;
+  "capacity_label"?: string | null;
+  "created_at"?: string | null;
+  "current_workers"?: number | null;
+  "denials"?: string[];
+  "evaluation_checks"?: FactoryCheckOut[];
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "holds"?: string[];
+  "lifecycle_state"?: string | null;
+  "load_pattern"?: string | null;
+  "measured"?: Record<string, unknown>;
+  "problems"?: string[];
+  "proposal_decision"?: string | null;
+  "proposal_kind"?: string | null;
+  "published"?: false;
+  "recommendation"?: string | null;
+  "recommended_workers"?: number | null;
+  "registry_changed"?: false;
+  "rejected_duplicative_roles"?: string[];
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "target_role_id": string;
+  "trigger"?: string | null;
+}
+
 export interface AgentItem {
   "capabilities": string[];
   "last_run"?: UtcTimestamp | null;
@@ -307,6 +361,17 @@ export interface CalendarSlot {
   "synthetic"?: true;
 }
 
+export interface CapacityLimitsCreate {
+  "account_quota_per_hour"?: number | null;
+  "benchmark_tasks_per_worker_hour"?: number | null;
+  "cooldown_minutes"?: number;
+  "current_workers": number;
+  "last_scale_change_at"?: string | null;
+  "max_workers": number;
+  "memory_ceiling_pct"?: number;
+  "memory_per_worker_pct": number;
+}
+
 export interface ChannelConfigItem {
   "channel_id": string;
   "label": string | null;
@@ -509,6 +574,43 @@ export interface EvidenceTicketOut {
   "metric": string;
   "ticket": string;
   "window": string[];
+}
+
+export interface FactoryAlternativeOut {
+  "feasible": boolean;
+  "option": string;
+  "reason": string;
+  "requires": string;
+}
+
+export interface FactoryCheckOut {
+  "detail": string;
+  "result": "PASS" | "FAIL";
+  "severity": string;
+  "test": string;
+}
+
+export interface FactoryRoleOut {
+  "department": string;
+  "executable_capabilities": string[];
+  "name": string;
+  "role_id": string;
+  "status": "DEFINED" | "REGISTERED" | "IMPLEMENTED" | "TESTED" | "EXECUTABLE";
+  "workflows": string[];
+}
+
+export interface FactoryRolesOut {
+  "counts": Record<string, number>;
+  "envelope": Record<string, number | number>;
+  "gates": string[];
+  "label": string;
+  "roles": FactoryRoleOut[];
+  "synthetic"?: true;
+}
+
+export interface FactoryTargetCreate {
+  "metric": "queue_age_minutes" | "sla_miss_rate" | "throughput_per_hour" | "capability_coverage";
+  "value": number;
 }
 
 export interface HTTPValidationError {
@@ -777,6 +879,27 @@ export interface ResearchInputIn {
   "text": string;
 }
 
+export interface RoleProposalCreate {
+  "acceptance": string[];
+  "authority_level"?: "L1" | "L2" | "L3" | "L4";
+  "capability_ids": string[];
+  "credentials"?: string[];
+  "dependencies"?: string[];
+  "failure_path": string;
+  "inputs": string[];
+  "max_attempts"?: number;
+  "max_concurrency"?: number;
+  "memory_scope"?: "brand" | "tenant" | "cross_brand";
+  "mission": string;
+  "name": string;
+  "outputs": string[];
+  "production_access"?: boolean;
+  "rollback": string;
+  "timeout_s"?: number;
+  "tools": string[];
+  "workflow_ids": string[];
+}
+
 export interface ScheduleIntentList {
   "items": ScheduleIntentOut[];
   "next_cursor"?: string | null;
@@ -864,4 +987,18 @@ export interface WorkflowExecutionList {
   "items": WorkflowExecutionItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface WorkloadSampleCreate {
+  "arrivals": number;
+  "backlog_end": number;
+  "completed": number;
+  "failed"?: number;
+  "memory_peak_pct"?: number | null;
+  "minutes": number;
+  "p95_latency_s"?: number | null;
+  "quota_denials"?: number;
+  "sla_misses"?: number;
+  "window_start": string;
+  "workers": number;
 }

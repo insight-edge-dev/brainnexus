@@ -44,6 +44,432 @@
         "title": "AckStatus",
         "type": "string"
       },
+      "AgentFactoryCreate": {
+        "additionalProperties": false,
+        "description": "Run W22 for one target role of the brand: a proposal pending a human; nothing becomes executable.",
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/CapacityLimitsCreate"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleProposalCreate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/WorkloadSampleCreate"
+            },
+            "maxItems": 96,
+            "title": "Samples",
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Summary",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/FactoryTargetCreate"
+          },
+          "target_role_id": {
+            "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-5])$",
+            "title": "Target Role Id",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "persistent_backlog",
+              "deadline_breach",
+              "capability_gap",
+              "worker_failure",
+              "expansion_request"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "trigger",
+          "summary",
+          "target_role_id",
+          "limits",
+          "target"
+        ],
+        "title": "AgentFactoryCreate",
+        "type": "object"
+      },
+      "AgentFactoryList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentFactoryResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AgentFactoryList",
+        "type": "object"
+      },
+      "AgentFactoryResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W22 run: a proposal pending human approval, or the step and reason it stopped at.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "activated": {
+            "const": false,
+            "default": false,
+            "title": "Activated",
+            "type": "boolean"
+          },
+          "alternatives": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactoryAlternativeOut"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_requirement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Requirement"
+          },
+          "bottleneck": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bottleneck"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "candidate_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Status"
+          },
+          "capacity_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity Label"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "current_workers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Workers"
+          },
+          "denials": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Denials",
+            "type": "array"
+          },
+          "evaluation_checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactoryCheckOut"
+            },
+            "title": "Evaluation Checks",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "holds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "lifecycle_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifecycle State"
+          },
+          "load_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load Pattern"
+          },
+          "measured": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Measured",
+            "type": "object"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "proposal_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Decision"
+          },
+          "proposal_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Kind"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "recommended_workers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Workers"
+          },
+          "registry_changed": {
+            "const": false,
+            "default": false,
+            "title": "Registry Changed",
+            "type": "boolean"
+          },
+          "rejected_duplicative_roles": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejected Duplicative Roles",
+            "type": "array"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "target_role_id": {
+            "title": "Target Role Id",
+            "type": "string"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id",
+          "target_role_id"
+        ],
+        "title": "AgentFactoryResult",
+        "type": "object"
+      },
       "AgentItem": {
         "additionalProperties": false,
         "properties": {
@@ -1883,6 +2309,89 @@
         "title": "CalendarSlot",
         "type": "object"
       },
+      "CapacityLimitsCreate": {
+        "additionalProperties": false,
+        "description": "The approved sandbox envelope of the target role's worker pool (never raised by a run).",
+        "properties": {
+          "account_quota_per_hour": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Quota Per Hour"
+          },
+          "benchmark_tasks_per_worker_hour": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Tasks Per Worker Hour"
+          },
+          "cooldown_minutes": {
+            "default": 30,
+            "maximum": 1440.0,
+            "minimum": 5.0,
+            "title": "Cooldown Minutes",
+            "type": "integer"
+          },
+          "current_workers": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Current Workers",
+            "type": "integer"
+          },
+          "last_scale_change_at": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Scale Change At"
+          },
+          "max_workers": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Workers",
+            "type": "integer"
+          },
+          "memory_ceiling_pct": {
+            "default": 80.0,
+            "maximum": 95.0,
+            "minimum": 10.0,
+            "title": "Memory Ceiling Pct",
+            "type": "number"
+          },
+          "memory_per_worker_pct": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Memory Per Worker Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "current_workers",
+          "max_workers",
+          "memory_per_worker_pct"
+        ],
+        "title": "CapacityLimitsCreate",
+        "type": "object"
+      },
       "ChannelConfigItem": {
         "additionalProperties": false,
         "properties": {
@@ -3143,6 +3652,206 @@
           "action"
         ],
         "title": "EvidenceTicketOut",
+        "type": "object"
+      },
+      "FactoryAlternativeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "feasible": {
+            "title": "Feasible",
+            "type": "boolean"
+          },
+          "option": {
+            "title": "Option",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requires": {
+            "title": "Requires",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option",
+          "feasible",
+          "reason",
+          "requires"
+        ],
+        "title": "FactoryAlternativeOut",
+        "type": "object"
+      },
+      "FactoryCheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "PASS",
+              "FAIL"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "test": {
+            "title": "Test",
+            "type": "string"
+          }
+        },
+        "required": [
+          "test",
+          "result",
+          "severity",
+          "detail"
+        ],
+        "title": "FactoryCheckOut",
+        "type": "object"
+      },
+      "FactoryRoleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "executable_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Executable Capabilities",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DEFINED",
+              "REGISTERED",
+              "IMPLEMENTED",
+              "TESTED",
+              "EXECUTABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "workflows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "role_id",
+          "name",
+          "department",
+          "status",
+          "executable_capabilities",
+          "workflows"
+        ],
+        "title": "FactoryRoleOut",
+        "type": "object"
+      },
+      "FactoryRolesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "envelope": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Envelope",
+            "type": "object"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/FactoryRoleOut"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "roles",
+          "counts",
+          "label",
+          "envelope",
+          "gates"
+        ],
+        "title": "FactoryRolesOut",
+        "type": "object"
+      },
+      "FactoryTargetCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "metric": {
+            "enum": [
+              "queue_age_minutes",
+              "sla_miss_rate",
+              "throughput_per_hour",
+              "capability_coverage"
+            ],
+            "title": "Metric",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "metric",
+          "value"
+        ],
+        "title": "FactoryTargetCreate",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -4822,6 +5531,167 @@
         "title": "ResearchInputIn",
         "type": "object"
       },
+      "RoleProposalCreate": {
+        "additionalProperties": false,
+        "description": "A proposed role boundary from registry capabilities and tools. ``credentials`` and ``production_access``\nare accepted only so they are refused with a recorded reason.",
+        "properties": {
+          "acceptance": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Acceptance",
+            "type": "array"
+          },
+          "authority_level": {
+            "default": "L1",
+            "enum": [
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ],
+            "title": "Authority Level",
+            "type": "string"
+          },
+          "capability_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Capability Ids",
+            "type": "array"
+          },
+          "credentials": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Credentials",
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Dependencies",
+            "type": "array"
+          },
+          "failure_path": {
+            "maxLength": 300,
+            "minLength": 10,
+            "title": "Failure Path",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "max_attempts": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "max_concurrency": {
+            "default": 1,
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "memory_scope": {
+            "default": "brand",
+            "enum": [
+              "brand",
+              "tenant",
+              "cross_brand"
+            ],
+            "title": "Memory Scope",
+            "type": "string"
+          },
+          "mission": {
+            "maxLength": 400,
+            "minLength": 10,
+            "title": "Mission",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 3,
+            "title": "Name",
+            "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Outputs",
+            "type": "array"
+          },
+          "production_access": {
+            "default": false,
+            "title": "Production Access",
+            "type": "boolean"
+          },
+          "rollback": {
+            "maxLength": 300,
+            "minLength": 10,
+            "title": "Rollback",
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 60,
+            "maximum": 600.0,
+            "minimum": 5.0,
+            "title": "Timeout S",
+            "type": "integer"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Tools",
+            "type": "array"
+          },
+          "workflow_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Workflow Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "mission",
+          "capability_ids",
+          "tools",
+          "workflow_ids",
+          "inputs",
+          "outputs",
+          "acceptance",
+          "failure_path",
+          "rollback"
+        ],
+        "title": "RoleProposalCreate",
+        "type": "object"
+      },
       "ScheduleIntentList": {
         "additionalProperties": false,
         "properties": {
@@ -5335,6 +6205,104 @@
           "items"
         ],
         "title": "WorkflowExecutionList",
+        "type": "object"
+      },
+      "WorkloadSampleCreate": {
+        "additionalProperties": false,
+        "description": "One measured queue window of the target role. Caller-supplied telemetry: checked, never evidence.",
+        "properties": {
+          "arrivals": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Arrivals",
+            "type": "integer"
+          },
+          "backlog_end": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Backlog End",
+            "type": "integer"
+          },
+          "completed": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "memory_peak_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Peak Pct"
+          },
+          "minutes": {
+            "maximum": 1440.0,
+            "minimum": 5.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "p95_latency_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Latency S"
+          },
+          "quota_denials": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Quota Denials",
+            "type": "integer"
+          },
+          "sla_misses": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Sla Misses",
+            "type": "integer"
+          },
+          "window_start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$",
+            "title": "Window Start",
+            "type": "string"
+          },
+          "workers": {
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "window_start",
+          "minutes",
+          "workers",
+          "arrivals",
+          "completed",
+          "backlog_end"
+        ],
+        "title": "WorkloadSampleCreate",
         "type": "object"
       }
     }
@@ -7570,6 +8538,194 @@
           }
         },
         "summary": "List Snapshots"
+      }
+    },
+    "/sandbox/v1/factory/proposals": {
+      "get": {
+        "operationId": "list_proposals_sandbox_v1_factory_proposals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentFactoryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Proposals"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_factory_proposals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentFactoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentFactoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/factory/roles": {
+      "get": {
+        "operationId": "get_roles_sandbox_v1_factory_roles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "department",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoryRolesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Roles"
       }
     },
     "/sandbox/v1/media/{asset_id}": {

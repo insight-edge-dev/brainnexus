@@ -68,9 +68,11 @@ def test_registry_endpoint_reports_honest_status(client):
     assert b["llm_reasoning"] is False and b["routing"] == "deterministic_rules_v1" and b["synthetic"] is True
     assert len(b["agents"]) == 65 and len(b["registry_sha256"]) == 64
     executable = sorted(a["role_id"] for a in b["agents"] if a["status"] == "EXECUTABLE")
-    # W12 + W09 + W05 + W14 (A29 prepare-only); W26 adds A41 A46 A48; W04 adds A09 A38 (W10/W20/W08 add none)
+    # W12 + W09 + W05 + W14 (A29 prepare-only); W26 adds A41 A46 A48; W04 adds A09 A38 (W10/W20/W08 add none);
+    # W22 adds A45 A61 A62 A63 A64 A65
     assert executable == ["A03", "A04", "A09", "A10", "A12", "A13", "A14", "A15", "A18", "A19", "A20", "A21", "A22",
-                          "A27", "A28", "A29", "A38", "A41", "A42", "A43", "A46", "A48"]
+                          "A27", "A28", "A29", "A38", "A41", "A42", "A43", "A45", "A46", "A48", "A61", "A62", "A63",
+                          "A64", "A65"]
     assert all(a["status"] == "REGISTERED" for a in b["agents"] if a["role_id"] not in executable)
     assert b["agents"][0]["status"] == "EXECUTABLE"  # executable first
 

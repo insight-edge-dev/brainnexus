@@ -132,6 +132,101 @@ class ManualEvidenceParams(BrainModel):
     observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
 
 
+UtcMinute = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")]
+FACTORY_CAPACITY_TRIGGERS = ("persistent_backlog", "deadline_breach", "worker_failure")
+FACTORY_CAPABILITY_TRIGGERS = ("capability_gap", "expansion_request")
+
+
+class WorkloadSampleIn(BrainModel):
+    """One measured queue window of the target role (W22). Caller-supplied telemetry: the sandbox has no
+    metrics source, so these numbers are data to check, never evidence of production capacity."""
+
+    window_start: UtcMinute
+    minutes: Annotated[int, Field(ge=5, le=1440)]
+    workers: Annotated[int, Field(ge=0, le=64)]
+    arrivals: Annotated[int, Field(ge=0, le=1_000_000)]
+    completed: Annotated[int, Field(ge=0, le=1_000_000)]
+    failed: Annotated[int, Field(ge=0, le=1_000_000)] = 0
+    backlog_end: Annotated[int, Field(ge=0, le=1_000_000)]
+    sla_misses: Annotated[int, Field(ge=0, le=1_000_000)] = 0
+    p95_latency_s: Annotated[float, Field(ge=0, le=86_400)] | None = None
+    quota_denials: Annotated[int, Field(ge=0, le=1_000_000)] = 0
+    memory_peak_pct: Annotated[float, Field(ge=0, le=100)] | None = None
+
+
+class CapacityLimitsIn(BrainModel):
+    """The approved sandbox envelope for the target role's worker pool (W22)."""
+
+    current_workers: Annotated[int, Field(ge=1, le=64)]
+    max_workers: Annotated[int, Field(ge=1, le=64)]  # approved hard cap; never raised by the factory
+    account_quota_per_hour: Annotated[int, Field(ge=1, le=10_000_000)] | None = None  # None: unknown
+    memory_per_worker_pct: Annotated[float, Field(gt=0, le=100)]
+    memory_ceiling_pct: Annotated[float, Field(ge=10, le=95)] = 80.0
+    cooldown_minutes: Annotated[int, Field(ge=5, le=1440)] = 30
+    last_scale_change_at: UtcMinute | None = None
+    # an approved benchmark figure (tasks per worker-hour) for windows where the pool was never saturated;
+    # none is registered in the sandbox, so it is the requester's stated figure, used only for scale-down sizing
+    benchmark_tasks_per_worker_hour: Annotated[float, Field(gt=0, le=1e6)] | None = None
+
+    @model_validator(mode="after")
+    def _within_cap(self) -> "CapacityLimitsIn":
+        if self.current_workers > self.max_workers:
+            raise ValueError("current_workers exceeds the approved max_workers")
+        return self
+
+
+class RoleProposalIn(BrainModel):
+    """A proposed role boundary (W22 capability gap / expansion request). It composes registry capabilities
+    and tools; ``credentials`` and ``production_access`` are accepted only so they are refused with a reason."""
+
+    name: Annotated[str, Field(min_length=3, max_length=80)]
+    mission: Annotated[str, Field(min_length=10, max_length=400)]
+    capability_ids: Annotated[tuple[CapabilityId, ...], Field(min_length=1, max_length=6)]
+    tools: Annotated[tuple[Annotated[str, Field(min_length=1, max_length=80)], ...], Field(min_length=1, max_length=8)]
+    dependencies: Annotated[tuple[RoleId, ...], Field(max_length=8)] = ()
+    workflow_ids: Annotated[tuple[WorkflowId, ...], Field(min_length=1, max_length=6)]
+    authority_level: Literal["L1", "L2", "L3", "L4"] = "L1"
+    memory_scope: Literal["brand", "tenant", "cross_brand"] = "brand"
+    inputs: Annotated[tuple[Annotated[str, Field(min_length=3, max_length=120)], ...], Field(min_length=1, max_length=8)]
+    outputs: Annotated[tuple[Annotated[str, Field(min_length=3, max_length=120)], ...], Field(min_length=1, max_length=8)]
+    acceptance: Annotated[tuple[Annotated[str, Field(min_length=3, max_length=200)], ...],
+                          Field(min_length=1, max_length=8)]
+    failure_path: Annotated[str, Field(min_length=10, max_length=300)]
+    rollback: Annotated[str, Field(min_length=10, max_length=300)]
+    credentials: Annotated[tuple[Annotated[str, Field(min_length=1, max_length=80)], ...], Field(max_length=4)] = ()
+    production_access: bool = False
+    max_attempts: Annotated[int, Field(ge=1, le=5)] = 3
+    timeout_s: Annotated[int, Field(ge=5, le=600)] = 60
+    max_concurrency: Annotated[int, Field(ge=1, le=16)] = 1
+
+
+class FactoryTargetIn(BrainModel):
+    """The measurable target the expansion must reach (W22 step 2)."""
+
+    metric: Literal["queue_age_minutes", "sla_miss_rate", "throughput_per_hour", "capability_coverage"]
+    value: Annotated[float, Field(ge=0, le=1e9)]
+
+
+class AgentFactoryParams(BrainModel):
+    """W22 Agent Factory and capacity scaling for one target role (platform/channel "factory"). The result is a
+    proposal pending a human: nothing becomes executable, and the pinned registry and the sandbox execution
+    policy are never changed."""
+
+    trigger: Literal["persistent_backlog", "deadline_breach", "capability_gap", "worker_failure", "expansion_request"]
+    summary: Annotated[str, Field(min_length=3, max_length=300)]
+    target_role_id: RoleId
+    samples: Annotated[tuple[WorkloadSampleIn, ...], Field(max_length=96)] = ()
+    limits: CapacityLimitsIn
+    target: FactoryTargetIn
+    proposal: RoleProposalIn | None = None
+
+    @model_validator(mode="after")
+    def _proposal_for_capability(self) -> "AgentFactoryParams":
+        if self.trigger in FACTORY_CAPABILITY_TRIGGERS and self.proposal is None:
+            raise ValueError(f"{self.trigger} needs a proposed role boundary (proposal)")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -148,13 +243,17 @@ class ObjectiveRequest(BrainModel):
     policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
     context_handoff: ContextHandoffParams | None = None  # W20 (platform/channel "context")
     manual_evidence: ManualEvidenceParams | None = None  # W04 (the channel's own platform)
+    agent_factory: AgentFactoryParams | None = None  # W22 (platform/channel "factory")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
-                                       self.policy_change, self.context_handoff, self.manual_evidence)) > 1:
+                                       self.policy_change, self.context_handoff, self.manual_evidence,
+                                       self.agent_factory)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
-                             " manual_evidence")
+                             " manual_evidence, agent_factory")
+        if (self.agent_factory is not None) != (self.platform == "factory"):
+            raise ValueError("platform 'factory' is used exactly for agent factory requests")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
         if (self.policy_change is not None) != (self.platform == "policy"):
@@ -171,6 +270,7 @@ class IntentKind(str, Enum):
     POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
     CONTEXT_HANDOFF = "CONTEXT_HANDOFF"  # W20: structured request (context passport + handoff)
     MANUAL_EVIDENCE = "MANUAL_EVIDENCE"  # W04: structured request (permitted manual data fallback)
+    AGENT_FACTORY = "AGENT_FACTORY"  # W22: structured request (capacity diagnosis + expansion proposal)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
