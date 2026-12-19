@@ -19,6 +19,7 @@ Rules (deterministic):
   on any connector can always be contained).
   agent factory -> W22 (platform "factory"; a proposal pending a human, nothing becomes executable).
   think tank -> W07 (platform "think_tank").
+  article -> W11 (platform "article"; labels "Google / Search"; specification only, website publishing disabled).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -59,7 +60,7 @@ from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
                    "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
-                   "think_tank": set()}
+                   "think_tank": set(), "article": {"Google / Search"}}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
@@ -73,7 +74,8 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.PROMPT_OPTIMIZATION, "prompt"): "W21",
                 (IntentKind.CREDENTIAL_LIFECYCLE, "security"): "W23",
                 (IntentKind.AGENT_FACTORY, "factory"): "W22",
-                (IntentKind.THINK_TANK, "think_tank"): "W07"}
+                (IntentKind.THINK_TANK, "think_tank"): "W07",
+                (IntentKind.ARTICLE, "article"): "W11"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -132,6 +134,13 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W07", 4): "One proposed plan with alternatives and dissent: trade-offs, uncertainty, required validation",
     ("W07", 5): "Independent review and disposition: not the proposer; compliance re-checked; human approves",
     ("W07", 6): "Session record and Context Passport update: bounded summaries only, no chain-of-thought",
+    ("W11", 1): "Master knowledge brief: unique purpose vs existing content; approved knowledge; gaps stated",
+    ("W11", 2): "Original article version: structured sections, every sentence linked to a knowledge item",
+    ("W11", 3): "Verified copy: factual QA of every claim; compliance-sensitive statements held",
+    ("W11", 4): "Search-ready metadata: title/description from verified copy; no stuffing or misleading schema",
+    ("W11", 5): "Technical acceptance (specification only): URL/canonical checked; live-site checks NOT_RUN",
+    ("W11", 6): "Distribution proposal: website disabled (scope pending); no duplicate spam or gated bait",
+    ("W11", 7): "Approval record: compliance re-check; regulated needs a qualified human; nothing published",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)

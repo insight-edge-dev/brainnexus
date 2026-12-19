@@ -39,7 +39,7 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 38  # roles with >= 1 executable capability
+    assert c["implemented"] == c["tested"] == c["executable"] == 41  # roles with >= 1 executable capability
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -49,7 +49,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # W22 5 new (A63 O63, A61 O61, A62 O62, A64 O64, A65 O65) + W22 variant of A45 C045 (same pair)
     # W07 1 new (A55 O55) + W07 variants of A44 C042 / A03 O03 / A04 O04 / A18 C022 / A48 C035 (same pairs)
     # Batch 2 shared: A16 C038 content factual QA (W06 + W11; C019 not routed, so not implemented)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 47
+    # W11 4 new (A17 C014, A15 C065, A25 C066, A24 C067) + W11 variants of A28 C036 / A41 O41 (same pairs)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 51
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -60,7 +61,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A44", "A45", "A47",  # W23 (A46 adds a W23 variant)
         "A63", "A61", "A62", "A64", "A65",  # W22 Agent Factory (proposals only; A45 adds a W22 variant)
         "A55",  # W07 (A44/A03/A04/A18/A48 add W07 variants)
-        "A16"}  # W06/W11 shared fact-check (C038)
+        "A16",  # W06/W11 shared fact-check (C038)
+        "A17", "A24", "A25"}  # W11 (A15/A28/A41 add a W11 capability or variant)
     assert reg.agent_status("A01") is AgentStatus.REGISTERED  # defined in the spec, never executable here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
