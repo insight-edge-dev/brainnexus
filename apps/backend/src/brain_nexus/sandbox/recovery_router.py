@@ -182,6 +182,9 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
         wd = watchdog_fact(t, b)
         if wd["frozen"] or wd["systemic"]:
             raise SandboxError(409, "WATCHDOG_FROZEN", f"resume refused: {wd['reason']}")
+        if wd.get("status") != "OK":  # Batch 5 lane E (PROVISIONAL): MISSING / STALE / INVALID watchdog -> hold
+            raise SandboxError(409, "WATCHDOG_UNHEALTHY", f"resume refused: watchdog {wd.get('status')}: "
+                               f"{wd['reason']}")
         subject = svc.brain.store.get(t, b, res["subject_execution_id"])
         if subject is not None and subject["status"] == "CANCELLED":  # defence in depth (A47 blocks it too)
             raise SandboxError(409, "RESUME_NOT_ALLOWED", "a cancelled execution is never resumed")

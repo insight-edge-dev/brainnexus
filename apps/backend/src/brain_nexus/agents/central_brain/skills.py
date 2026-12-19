@@ -456,6 +456,9 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + W17_IMPLEMENTATIONS + W18_IMPLEMENTATIONS  #
 # Batch 4 lane E: W02 historical backfill and W03 live signal monitoring (skills_research)
 from brain_nexus.agents.central_brain.skills_research import W02_IMPLEMENTATIONS, W03_IMPLEMENTATIONS  # noqa: E402
 IMPLEMENTATIONS = IMPLEMENTATIONS + W02_IMPLEMENTATIONS + W03_IMPLEMENTATIONS
+# Batch 5 lane E: W27 Guardian & business continuity and W28 asset & provider lifecycle (skills_guardian)
+from brain_nexus.agents.central_brain.skills_guardian import W27_IMPLEMENTATIONS, W28_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W27_IMPLEMENTATIONS + W28_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

@@ -264,6 +264,27 @@ STEP_ACTIONS.update({
     ("W03", 5): "Queued opportunity with SLA and dependencies: risk overrides urgency; human approval",
 })
 
+# Batch 5 lane E: W27 NEXUS Guardian & business continuity and W28 digital asset & provider lifecycle (platform/
+# channel "guardian", shared operations only). Each step maps exactly one V4C capability, whose owner is named only
+# in the capability record; A47 owns W27 steps 1, 3 and 5 and A45 W28 steps 1 and 2, so every step is pinned.
+PLATFORM_LABELS["guardian"] = set()
+WORKFLOW_FOR.update({(IntentKind.BUSINESS_CONTINUITY, "guardian"): "W27",
+                     (IntentKind.ASSET_LIFECYCLE, "guardian"): "W28"})
+STEP_CAPABILITY.update({("W27", 1): "V4C01", ("W27", 2): "V4C02", ("W27", 3): "V4C03", ("W27", 4): "V4C04",
+                        ("W27", 5): "V4C05", ("W28", 1): "V4C06", ("W28", 2): "V4C07", ("W28", 3): "V4C08",
+                        ("W28", 4): "V4C09"})
+STEP_ACTIONS.update({
+    ("W27", 1): "Provider error classification: 429 quota no retry; Retry-After honoured; ambiguous never duplicated",
+    ("W27", 2): "Credit runway and billing health: stale/unknown not green; low runway alerts; no recharge",
+    ("W27", 3): "Independent watchdog and incident fan-out: outage detected; missed ack escalates; duplicates suppressed",
+    ("W27", 4): "Provider failover and safe recovery: affected lanes degraded; unauthorized fallback held; no bypass",
+    ("W27", 5): "Backup, DR and security incidents: checksums and restore receipt verified; P0 if unverified",
+    ("W28", 1): "Digital asset and renewal inventory: expired blocked; unknown flagged; notice until renewal evidence",
+    ("W28", 2): "TLS, DNS and endpoint availability: recorded observations only; unhealthy CTA blocks publishing",
+    ("W28", 3): "Credential, permission and subscription lifecycle: revoked halts lane; no expansion or downgrade",
+    ("W28", 4): "Capacity and silent failures: overload isolated; stale distinguished from true zero; no false green",
+})
+
 # Batch 4 lane D: W06 on YouTube. A step pin keyed by (workflow, step) cannot tell a WhatsApp entry from a YouTube
 # one, so a W06 variant of a YouTube capability (A15 C021/C058, A28 C027) would also be routed for WhatsApp. Two
 # additive tables fix that deterministically: a platform-scoped variant is invisible to any other platform (the
@@ -554,6 +575,12 @@ class Planner:
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a named independent human reviews every price change; no price activates automatically",
                          "synthetic test credits only: no billing, payment, invoice, top-up or commercial price",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id in ("W27", "W28"):  # Batch 5 lane E
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named independent human reviews every continuity and lifecycle evidence record",
+                         "nothing is retried, restored, recharged, switched, renewed, probed or published",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(

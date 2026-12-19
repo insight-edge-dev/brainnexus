@@ -40,6 +40,10 @@ SELF = "22222222-2222-4222-8222-222222222222"
 OTHER = "33333333-3333-4333-8333-333333333333"
 SCOPE = {"tenant_id": T, "brand_id": B, "property_id": None}
 NO_WD = {"available": False, "frozen": False, "systemic": False, "incident_ids": [], "reason": "not configured"}
+# Batch 5 lane E: a resume now needs a readable, current, healthy watchdog (PROVISIONAL default), so the
+# fixtures that exercise other rules use a healthy watchdog; NO_WD (MISSING) is tested to hold.
+OK_WD = {"available": True, "frozen": False, "systemic": False, "incident_ids": [], "status": "OK",
+         "reason": "no active freeze or open incident"}
 
 
 class FakeRT:
@@ -117,7 +121,7 @@ def _cp(claim_out, subject=None):
         scope=SCOPE, execution_id=SELF, as_of=AS_OF, claim=claim_out, subject=subject or _subject()))
 
 
-def _disp(subject=None, history=(), wd=NO_WD, **req):
+def _disp(subject=None, history=(), wd=OK_WD, **req):
     sub = subject or _subject()
     c = _claim(sub, history, **req).output
     cp = _cp(c, sub).output
@@ -133,7 +137,7 @@ def _rec(sub, d, records=(), intents=(), suspected=False):
         schedule_intents=list(intents))).output
 
 
-def _plan(sub, c, cp, d, rec, wd=NO_WD, **req):
+def _plan(sub, c, cp, d, rec, wd=OK_WD, **req):
     res = sr.reliability_recovery(_rt("A47", "O47"), sr.RecoveryInput(
         stage="resume", scope=SCOPE, request=_request(**req), claim=c, checkpoint=cp, subject=sub, watchdog=wd,
         disposition=d, reconciliation=rec))
@@ -419,7 +423,7 @@ def _req(**over):
                             failure_recovery=_params(**over))
 
 
-def _ctx(req, subject=None, history=None, ledger=None, wd=NO_WD, policy=None):
+def _ctx(req, subject=None, history=None, ledger=None, wd=OK_WD, policy=None):
     sub = _subject() if subject is None else subject
     items = (
         ContextItem(key="channel", status=ContextStatus.AVAILABLE, value={"channels": []}, source="config",
@@ -734,3 +738,52 @@ def test_every_escalating_failure_leaves_a_human_visible_record():
                         "spec_workflow_id": "W12", "approval_id": None, "plan": {}})
         out = brain.finalize(SELF, T, B, "FAILED", {"failure_class": cls, "step_id": "s1", "message": "x"}, {})
         assert out["status"] in ("FAILED", "DENIED", "CANCELLED") and brain.store.records == [], cls
+
+
+# ---- Batch 5 lane E: a resume holds when the watchdog state is MISSING, STALE or unhealthy ------------------
+@pytest.mark.parametrize("wd", [
+    NO_WD,
+    {**OK_WD, "status": "STALE", "reason": "the newest watchdog entry is old"},
+    {**OK_WD, "status": "INVALID", "reason": "malformed"},
+    {k: v for k, v in OK_WD.items() if k != "status"},  # not reported -> fail closed
+])
+def test_resume_holds_unless_the_watchdog_is_healthy(wd):
+    sub = _subject()
+    c, cp, d = _disp(sub, wd=wd)
+    assert d.disposition == "RETRY_PROPOSED"  # the retry proposal itself is unchanged; only the resume holds
+    for action in ("resume", "assess"):
+        p = _plan(sub, c, cp, d, _rec(sub, d), wd=wd, requested_action=action)
+        assert p.resume_allowed is False and p.new_idempotency_key is None, (wd, action)
+        assert any("watchdog state" in r and "resume holds" in r for r in p.refusals), p.refusals
+    ok = _plan(sub, c, cp, d, _rec(sub, d), wd=OK_WD, requested_action="resume")
+    assert ok.resume_allowed is True and ok.kind == "RESUME_PLAN"
+
+
+def test_watchdog_fact_reports_health_from_the_read_only_reader(tmp_path):
+    import time
+
+    from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+    assert rp.watchdog_fact(T, B, str(tmp_path / "missing.sqlite"))["status"] == "MISSING"
+    path = tmp_path / "wd.sqlite"
+    store = WatchdogStore(path)
+    assert rp.watchdog_fact(T, B, str(path))["status"] == "INVALID"  # no registered service: no monitoring
+    now = int(time.time() * 1000)
+    with store.tx() as conn:
+        conn.execute("INSERT INTO services VALUES ('api', 'global', 'http://127.0.0.1:1/h', 60, 30, ?, 'ops',"
+                     " 'high', '[]', 300, 'x', ?, 'test')", (now, now))
+        conn.execute("INSERT INTO heartbeats (service_id, at_ms, source) VALUES ('api', ?, 'test')", (now - 10_000,))
+    fact = rp.watchdog_fact(T, B, str(path))
+    assert fact["status"] == "OK" and fact["available"] and not fact["frozen"]
+    # a separate stale file: newest entry older than cadence + grace
+    stale = tmp_path / "stale.sqlite"
+    s2 = WatchdogStore(stale)
+    with s2.tx() as conn:
+        conn.execute("INSERT INTO services VALUES ('api', 'global', 'http://127.0.0.1:1/h', 60, 30, ?, 'ops',"
+                     " 'high', '[]', 300, 'x', ?, 'test')", (now - 10_000_000, now - 10_000_000))
+        conn.execute("INSERT INTO heartbeats (service_id, at_ms, source) VALUES ('api', ?, 'test')",
+                     (now - 9_000_000,))
+    st = rp.watchdog_fact(T, B, str(stale))
+    assert st["status"] == "STALE" and "STALE" in st["reason"]
+    plan_wd = sr.Watchdog(**st)
+    assert not sr.watchdog_healthy(plan_wd) and sr.watchdog_healthy(sr.Watchdog(**fact))

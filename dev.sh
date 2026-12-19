@@ -75,6 +75,7 @@ load_sandbox_env() {
     case "$line" in ''|'#'*) continue ;; esac
     k="${line%%=*}"
     case "$k" in BN_SANDBOX_APP_PASSWORD|BN_SANDBOX_AUDIT_KEY|BN_SANDBOX_AUDIT_KEY_ID|BN_SANDBOX_TOKEN) export "$k=${line#*=}" ;;
+      BN_SANDBOX_APPROVER_TOKEN) export "$k=${line#*=}" ;;  # Batch 5 lane E: synthetic approver (optional)
       *) die "unexpected key '$k' in $SANDBOX_ENV" ;; esac
   done <"$SANDBOX_ENV"
   : "${BN_SANDBOX_APP_PASSWORD:?missing in .local/sandbox.env}" "${BN_SANDBOX_AUDIT_KEY:?missing in .local/sandbox.env}"
@@ -95,6 +96,31 @@ lines = ["# BRAIN NEXUS local sandbox secrets. Generated once; git-ignored; neve
 with open(sys.argv[1], "x", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(lines) + "\n")' "$SANDBOX_ENV")
   say "created $SANDBOX_ENV (values not shown)"
+}
+
+# Batch 5 lane E: a second, SYNTHETIC sandbox approver principal (actor sandbox-synthetic-approver, role
+# sandbox_approver only, human false). Its token is appended to .local/sandbox.env only if missing; never printed.
+# Its decisions are recorded approver_kind SANDBOX_SYNTHETIC / approver_human false and can never satisfy a gate.
+ensure_approver_token() {
+  [ -f "$SANDBOX_ENV" ] || return 0
+  grep -q '^BN_SANDBOX_APPROVER_TOKEN=' "$SANDBOX_ENV" && return 0
+  local p; p="$(py)"
+  (umask 077; "$p" -I -c '
+import secrets, sys
+with open(sys.argv[1], "a", encoding="utf-8", newline="\n") as f:
+    f.write("BN_SANDBOX_APPROVER_TOKEN=" + secrets.token_urlsafe(32) + "\n")' "$SANDBOX_ENV")
+  say "added a synthetic approver token to $SANDBOX_ENV (value not shown)"
+}
+dev_tokens_json() { # operator token [synthetic approver token] -> BN_PROTO_DEV_TOKENS JSON (never printed)
+  local p; p="$(py)"
+  "$p" -I -c '
+import json, sys
+t = {sys.argv[1]: {"actor_id": "sandbox-operator", "roles": ["publisher", "sandbox_approver"],
+                   "tenant_id": "tenant-synthetic-1", "brand_id": "brand-synthetic-a", "property_id": None}}
+if len(sys.argv) > 2 and sys.argv[2]:
+    t[sys.argv[2]] = {"actor_id": "sandbox-synthetic-approver", "roles": ["sandbox_approver"], "human": False,
+                      "tenant_id": "tenant-synthetic-1", "brand_id": "brand-synthetic-a", "property_id": None}
+print(json.dumps(t))' "$@"
 }
 
 # Runs a backend python command with the persistent-sandbox configuration (in a subshell).
@@ -156,11 +182,13 @@ cmd_backend() {
   port_busy "$BACKEND_PORT" && die "port $BACKEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   sandbox_db require || die "sandbox database not ready (see above)"
   local p; p="$(py)"
+  ensure_approver_token  # Batch 5 lane E
   load_sandbox_env
-  local tokens; tokens="$("$p" -I -c 'import json,sys; print(json.dumps({sys.argv[1]: {"actor_id":"sandbox-operator","roles":["publisher","sandbox_approver"],"tenant_id":"tenant-synthetic-1","brand_id":"brand-synthetic-a","property_id":None}}))' "$BN_SANDBOX_TOKEN")"
+  local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}")"  # Batch 5 lane E
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
+    BN_WATCHDOG_STATE="$WATCHDOG_STATE" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT"
   wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
   record_listener backend "$BACKEND_PORT"
@@ -243,8 +271,10 @@ test_frontend() {
 test_integration() {
   # Token goes only into the test process environment (resolves the token-exposure test); never printed.
   say "connected integration tests against http://127.0.0.1:$FRONTEND_PORT (adds synthetic Studio requests)"
+  ensure_approver_token  # Batch 5 lane E
   load_sandbox_env
   (cd "$FRONTEND" && BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_E2E_BASE_URL="http://127.0.0.1:$FRONTEND_PORT" \
+    BN_SANDBOX_APPROVER_TOKEN="${BN_SANDBOX_APPROVER_TOKEN:-}" \
     npx playwright test -c playwright.integration.config.ts)
 }
 cmd_test() {

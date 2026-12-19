@@ -164,6 +164,14 @@ class Watchdog(SkillModel):
     systemic: bool = False
     incident_ids: tuple[str, ...] = ()
     reason: str
+    status: str | None = None  # Batch 5 lane E: OK / MISSING / STALE / INVALID (None = not reported -> hold)
+
+
+def watchdog_healthy(wd: Watchdog) -> bool:
+    """Batch 5 lane E (PROVISIONAL default): a resume needs a readable, current, healthy watchdog state."""
+    from brain_nexus.config.provisional_defaults import RECOVERY_RESUME_WATCHDOG_OK
+
+    return wd.available and wd.status in RECOVERY_RESUME_WATCHDOG_OK
 
 
 # ---- 1. A45 / C045 (W24): processing claim + trace --------------------------------------------------
@@ -453,6 +461,10 @@ def plan_recovery(inp: RecoveryInput) -> Plan:
     refusals: list[str] = []
     if wd.frozen or wd.systemic:
         refusals.append("watchdog freeze / systemic incident: no resume until a named human resets it")
+    elif not watchdog_healthy(wd):  # Batch 5 lane E: MISSING / STALE / INVALID / unreported -> resume holds
+        refusals.append(f"watchdog state {wd.status or 'NOT_REPORTED'}"
+                        f"{'' if wd.available else ' (unavailable)'}: resume holds until the independent watchdog "
+                        "is readable, current and healthy (verify it manually)")
     if d.disposition != "RETRY_PROPOSED":
         refusals.append(f"disposition {d.disposition}: no automatic retry")
     if rec.state != "NO_SIDE_EFFECT":

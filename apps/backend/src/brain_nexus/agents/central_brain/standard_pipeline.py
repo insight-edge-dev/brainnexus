@@ -184,7 +184,10 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
         body = draft.get("body", "")
         return {"payload": body, "payload_sha256": _sha(body), "sentences": draft.get("sentences", []),
                 "knowledge": brief.get("key_points", []), "author_role": author, "reviewer_role": step.role_id,
-                "financial": financial, "regulated": regulated, "workflow_id": "W06"}
+                "financial": financial, "regulated": regulated, "workflow_id": "W06",
+                # Batch 5 lane E: the generated script structure (YouTube W08/W09 script), for template sentences
+                "structure": ({"parts": sum(1 for b in draft.get("beats") or [] if b.get("kind") == "point"),
+                               "chapters": len(draft.get("chapters") or [])} if obj.platform == "youtube" else None)}
     if key == ("A18", "C023"):
         aud = ctx.get("audience")
         return {"title": draft.get("title") or topic, "topic": topic, "platform": obj.platform,

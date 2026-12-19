@@ -50,6 +50,30 @@ STOPWORDS = frozenset("""a an and are as at be been but by can could do does for
 its may might more most not of on or our so such than that the their them then there these this those to was we
 were what when which while who will with would you your""".split())
 CRITICAL_KINDS = frozenset({"NUMERIC", "REGULATED"})
+# Batch 5 lane E: sentences a deterministic template generated whose only claim is a count of the generated
+# structure. Such a sentence is verified against the structure manifest the fact-check receives (``structure``),
+# recorded with ``verification: "STRUCTURE"``, and fails if the structure disagrees. Only a full-sentence match of a
+# known template is eligible and only when every cited support is ``template:*``: financial or factual claims never
+# match and keep needing knowledge evidence.
+STRUCTURE_TEMPLATES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^We cover (\d+) parts?, with chapters to jump between them\.?$"), "parts"),
+)
+
+
+def structure_check(statement: str, support: tuple[str, ...], kind: str,
+                    structure: dict[str, int] | None) -> dict[str, Any] | None:
+    """None if the sentence is not a structural template sentence; else the verification record."""
+    if structure is None or kind != "NUMERIC" or not support or not all(i.startswith("template:") for i in support):
+        return None
+    for rx, key in STRUCTURE_TEMPLATES:
+        m = rx.fullmatch(statement.strip())
+        if m is None:
+            continue
+        expected = structure.get(key)
+        ok = expected is not None and int(m.group(1)) == int(expected)
+        return {"status": "STRUCTURE_VERIFIED" if ok else "STRUCTURE_MISMATCH", "verification": "STRUCTURE",
+                "structure_key": key, "structure_value": expected, "stated_value": int(m.group(1))}
+    return None
 
 
 def _words(s: str) -> set[str]:
@@ -81,6 +105,7 @@ class FactCheckInput(SkillModel):
     financial: bool = False
     regulated: bool = False
     workflow_id: Literal["W06", "W11"] = "W06"
+    structure: dict[str, int] | None = None  # Batch 5 lane E: generated structure manifest (e.g. parts, chapters)
 
 
 class FactCheckOutput(SkillModel):
@@ -124,13 +149,15 @@ def content_factual_qa(rt: StepRuntime, inp: FactCheckInput) -> HandlerResult:
         elif is_opinion(c.statement) and c.kind not in {"REGULATED", "PREDICTIVE"}:
             d.update(kind="OPINION", status="OPINION_LABELLED", support=[])
             opinions.append(c.claim_id)
+        elif (sc := structure_check(c.statement, c.support, c.kind, inp.structure)) is not None:
+            d.update(sc)  # Batch 5 lane E: verified against the generated structure, never against knowledge
         elif c.status == "BRAND_KNOWLEDGE_ONLY":
             cited = [known[i] for i in c.support if i in known]
             cov = coverage(c.statement, cited)
             d["coverage"] = round(cov, 3)
             if cov < MIN_COVERAGE:
                 d["status"] = "SUPPORT_MISMATCH"
-        if d["status"] in {"UNSUPPORTED", "SUPPORT_MISMATCH"}:
+        if d["status"] in {"UNSUPPORTED", "SUPPORT_MISMATCH", "STRUCTURE_MISMATCH"}:
             (critical if d["kind"] in CRITICAL_KINDS else unsupported).append(c.claim_id)
         claims.append(d)
     if blocked:

@@ -2554,3 +2554,61 @@ class ProviderHealthList(ResponseModel):
     real_execution: Literal["DISABLED", "ENABLED"]
     checked_at: str
     synthetic: Literal[True] = True
+
+
+# ---- Batch 5 lane E: W27 Guardian continuity / W28 asset & provider lifecycle (sandbox/guardian_router) ----------
+class ContinuityCheckCreate(RequestModel):
+    """W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and
+    security incidents (manual or synthetic). Watchdog and backup state are read by the API (read-only). Nothing is
+    retried, restored, recharged, switched, acknowledged or reset."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    provider_events: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    billing: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
+    lanes: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    restore_receipt: dict[str, Any] | None = None
+    security_incidents: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class LifecycleCheckCreate(RequestModel):
+    """W28: digital assets, recorded TLS/DNS/HTTP observations (never probed), credential references (vault/env names
+    only) and capacity metrics (manual or synthetic)."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    assets: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    endpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    credentials: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    capacity: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class GuardianRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    workflow: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    guardian_status: str | None = None
+    p0: list[str] = []
+    approval_level: str | None = None
+    payload: str | None = None
+    report: dict[str, Any] | None = None
+    created_at: str | None = None
+    probed: Literal[False] = False
+    restored: Literal[False] = False
+    recharged: Literal[False] = False
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class GuardianRunList(ResponseModel):
+    items: list[GuardianRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
