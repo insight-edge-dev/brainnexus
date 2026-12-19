@@ -1388,3 +1388,111 @@ class ThinkTankPoolOut(ResponseModel):
     unavailable_metrics: list[str]
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W01 universe and brand onboarding (/sandbox/v1/onboarding) --------------------------------------------
+from brain_nexus.agents.central_brain.contracts import (  # noqa: E402
+    OnboardingCredentialRefIn,
+    OnboardingKnowledgeIn,
+    OnboardingObjectiveIn,
+    OnboardingParams,
+    OnboardingPreferencesIn,
+    PolicyRule,
+)
+
+
+class OnboardingCreate(RequestModel):
+    """Onboard the brand in your scope (``existing_brand``) or propose a new brand (``new_brand_proposal``, L4
+    human; nothing is created). Knowledge, preferences and policy rules are proposals for an independent human:
+    nothing is written to brand memory or applied as a policy version. Credentials are vault references only."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    brand_id: str = Field(min_length=1)
+    mode: Literal["existing_brand", "new_brand_proposal"] = "existing_brand"
+    proposed_brand_name: str | None = Field(default=None, min_length=2, max_length=120)
+    niche: str = Field(min_length=3, max_length=160)
+    description: str = Field(min_length=3, max_length=1000)
+    objectives: list[OnboardingObjectiveIn] = Field(min_length=1, max_length=6)
+    channel_ids: list[str] = Field(default_factory=list, max_length=20)
+    knowledge: list[OnboardingKnowledgeIn] = Field(default_factory=list, max_length=30)
+    preferences: OnboardingPreferencesIn | None = None
+    policy_rules: list[PolicyRule] = Field(default_factory=list, max_length=20)
+    jurisdiction: str | None = Field(default=None, pattern=r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
+    commercial_destination: str | None = Field(default=None, min_length=3, max_length=200)
+    credential_refs: list[OnboardingCredentialRefIn] = Field(default_factory=list, max_length=20)
+
+    def to_params(self) -> OnboardingParams:
+        d = self.model_dump(exclude={"brand_id"})
+        return OnboardingParams(**{k: tuple(v) if isinstance(v, list) else v for k, v in d.items()})
+
+    @model_validator(mode="after")
+    def _valid_params(self) -> "OnboardingCreate":
+        self.to_params()  # same rules as the Central Brain contract (raw secrets refused, mode shape)
+        return self
+
+
+class OnboardingCheckOut(ResponseModel):
+    check_id: str
+    label: str
+    status: Literal["PASS", "MISSING", "HELD", "BLOCKED"]
+    detail: str
+
+
+class OnboardingResult(ResponseModel):
+    """Outcome of one W01 run: manifests and a readiness checklist pending an independent human, or why it was
+    held (for example a failed isolation test, which blocks all activation)."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    mode: str | None = None
+    brand_id: str | None = None
+    proposed_brand_name: str | None = None
+    niche: str | None = None
+    readiness: Literal["BLOCKED", "NOT_READY", "READY_FOR_HUMAN_REVIEW"] | None = None
+    checklist: list[OnboardingCheckOut] = Field(default_factory=list)
+    actions: list[dict[str, str]] = Field(default_factory=list)
+    objectives: list[dict[str, Any]] = Field(default_factory=list)
+    commercial_destination: dict[str, Any] | None = None
+    namespace_id: str | None = None
+    channels: list[dict[str, Any]] = Field(default_factory=list)
+    held_routes: list[dict[str, Any]] = Field(default_factory=list)
+    isolation_verdict: str | None = None
+    isolation_findings: list[str] = Field(default_factory=list)
+    policy_mandatory: list[dict[str, str]] = Field(default_factory=list)
+    policy_rules: list[dict[str, Any]] = Field(default_factory=list)
+    policy_blocked: list[dict[str, Any]] = Field(default_factory=list)
+    connectors: list[dict[str, Any]] = Field(default_factory=list)
+    rejected_refs: list[dict[str, Any]] = Field(default_factory=list)
+    namespaces: list[dict[str, Any]] = Field(default_factory=list)
+    proposed_knowledge: list[dict[str, Any]] = Field(default_factory=list)
+    quarantined_knowledge: list[dict[str, Any]] = Field(default_factory=list)
+    preferences: dict[str, Any] | None = None
+    approval_level: str | None = None
+    approver_role: str | None = None
+    created_at: str | None = None
+    real_publish_ready: Literal[False] = False
+    memory_written: Literal[False] = False
+    policy_version_created: Literal[False] = False
+    activated: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class OnboardingList(ResponseModel):
+    items: list[OnboardingResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class OnboardingGatesOut(ResponseModel):
+    steps: list[dict[str, str]]
+    exceptions: str
+    mandatory_rules: list[dict[str, str]]
+    planning_operations: list[str]
+    note: str
+    synthetic: Literal[True] = True

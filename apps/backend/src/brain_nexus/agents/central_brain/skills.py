@@ -371,6 +371,7 @@ from brain_nexus.agents.central_brain.skills_prompt import PROMPT_IMPLEMENTATION
 from brain_nexus.agents.central_brain.skills_security import SECURITY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_thinktank import THINKTANK_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_onboarding import ONBOARDING_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
 
 IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
@@ -380,6 +381,7 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS
                                                + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS
                                                + FACTCHECK_IMPLEMENTATIONS)
+IMPLEMENTATIONS = IMPLEMENTATIONS + ONBOARDING_IMPLEMENTATIONS  # W01 universe and brand onboarding
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

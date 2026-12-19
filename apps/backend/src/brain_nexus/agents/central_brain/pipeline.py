@@ -170,6 +170,11 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.thinktank_pipeline import thinktank_context
 
         return thinktank_context(brain, p, req), None
+
+    if req.onboarding is not None:
+        from brain_nexus.agents.central_brain.onboarding_pipeline import onboarding_context
+
+        return onboarding_context(brain, p, req), None
     return (), None
 
 

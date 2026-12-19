@@ -19,6 +19,7 @@ Rules (deterministic):
   on any connector can always be contained).
   agent factory -> W22 (platform "factory"; a proposal pending a human, nothing becomes executable).
   think tank -> W07 (platform "think_tank").
+  brand onboarding -> W01 (platform "onboarding"; proposals only, an independent human approves, L4 for a new brand).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -133,6 +134,16 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W07", 5): "Independent review and disposition: not the proposer; compliance re-checked; human approves",
     ("W07", 6): "Session record and Context Passport update: bounded summaries only, no chain-of-thought",
 }
+PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
+WORKFLOW_FOR[(IntentKind.BRAND_ONBOARDING, "onboarding")] = "W01"
+STEP_ACTIONS.update({
+    ("W01", 1): "Universe proposal and measurable objectives: no commercial destination assumed; L4 for a new brand",
+    ("W01", 2): "Namespace and access manifest: deny by default, brand-scoped, never shared across tenants",
+    ("W01", 3): "Versioned policy manifest (proposed): mandatory rules need independent approval; unclear blocked",
+    ("W01", 4): "Operational environment manifest: vault references only; real adapters disabled, tests NOT_RUN",
+    ("W01", 5): "Versioned memory namespaces: proposed items only, rights recorded, no secret or cross-brand data",
+    ("W01", 6): "Launch preparation plan: PASS/MISSING/HELD/BLOCKED checklist; real publish stays impossible",
+})
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -334,6 +345,19 @@ class Planner:
                     "a named human decides; the think tank only recommends (votes never decide, evidence leads)",
                     "high-impact or regulated decision: qualified human approval (L4)" if high else None,
                     "nothing is produced or published", "creator cannot approve itself (R16-02)") if r))
+        elif wf_id == "W01":
+            ob = ctx.get("onboarding_request")
+            new_brand = bool(ob and (ob.value or {}).get("mode") == "new_brand_proposal")
+            high = new_brand or risk is RiskClass.REGULATED
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if high else "sandbox_review",
+                approver_role="release_human" if high else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "an independent human approves the onboarding manifests; nothing is activated or published",
+                    "new brand: L4 human approval (W01 step 1 gate)" if new_brand else None,
+                    "regulated brand or topic: qualified human approval (L4)" if risk is RiskClass.REGULATED else None,
+                    "knowledge and policy stay proposals: no memory write or policy version without approval",
+                    "creator cannot approve itself (R16-02)") if r))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
