@@ -1,0 +1,63 @@
+"""Wire the OpenAI adapter and config-driven model routing into a ProviderGateway (batch 5 integration, main session).
+
+This only *registers* things. It never authorizes a call: ``ProviderGateway._real_gate`` still refuses every real
+request unless ALL hold (registry decision APPROVED via the ignored local override, ``BN_PROVIDER_REAL_ENABLED=1``,
+``BN_ENV != test``, an independently approved ``spend_limits`` row with staged limits and
+``purpose='staging_evaluation'``, an OWNER_VERIFIED rate and a routed model). With the default (absent) local files the
+gateway is exactly the zero-spend mock gateway.
+
+Read (git-ignored, owner-filled, never committed):
+* ``.local/provider_gateway.json`` (or ``BN_PROVIDER_GATEWAY_CONFIG``): timeouts, retries, decision overrides.
+* ``.local/providers.json`` (or ``BN_PROVIDER_CONFIG``): routes (model ids) + rate snapshots. Template:
+  ``apps/backend/config/providers.example.json`` (every model id and rate is null = PENDING_OWNER).
+The API key itself is read only by the adapter, at construction, from the env var *named* in the config.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
+from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import model_routing
+from brain_nexus.connectors.provider_types import ProviderRequest
+
+REPO_ROOT = Path(__file__).resolve().parents[5]
+PROVIDER_CONFIG_ENV = "BN_PROVIDER_CONFIG"
+DEFAULT_PROVIDER_CONFIG = ".local/providers.json"
+
+
+def _resolve_path(raw: str) -> Path:
+    p = Path(raw)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
+def configure_gateway(gw, environ: Mapping[str, str] | None = None):
+    """Apply local settings, routes, rates and the OpenAI factory to ``gw``. Returns ``gw``. Never under BN_ENV=test."""
+    env = os.environ if environ is None else environ
+    if env.get("BN_ENV", "dev") == "test":
+        return gw
+    gw.gateway_settings = gp.load_gateway_settings(environ=env)
+    cfg = _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
+    if not cfg.is_file():
+        return gw  # no owner config: mock only (every real route PENDING_OWNER)
+    data = model_routing.load_config(cfg)
+    routes = model_routing.routes_from(data)
+    rates = model_routing.rates_from(data)
+    gw.rates = {**gw.rates, **rates}
+    real_providers = {r.provider_id for r in routes}
+
+    def resolver(request: ProviderRequest) -> ProviderRequest:
+        if request.provider_id not in real_providers:
+            return request
+        return model_routing.resolve(request, routes, rates)
+
+    gw.route_resolver = resolver
+    if "openai" in real_providers:
+        from brain_nexus.connectors.adapters.openai_adapter import OpenAIAdapter, adapter_config_from
+
+        config = adapter_config_from(data)
+        gw.register_adapter_factory("openai", lambda: OpenAIAdapter(config),
+                                    supported_operations=OpenAIAdapter.supported_operations)
+    return gw

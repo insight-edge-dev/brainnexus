@@ -108,6 +108,10 @@ class CentralBrain:
 
     def __post_init__(self) -> None:
         self.gateway = ProviderGateway(self.db, self.settings, worker_id=self.worker_id)
+        # Batch 5 integration: local (git-ignored) routes, rates and the OpenAI factory; registration only, the
+        # gateway's real-mode gate still refuses every real call (no-op under BN_ENV=test).
+        from brain_nexus.connectors.provider_setup import configure_gateway
+        configure_gateway(self.gateway)
         self.store = BrainStore(self.db, self.settings)
         self.context_engine = ContextEngine(self.db)
         self.planner = Planner(self.registry, self.limits)
