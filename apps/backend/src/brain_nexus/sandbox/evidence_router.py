@@ -24,9 +24,11 @@ from brain_nexus.agents.central_brain.skills_evidence import (
     FRESHNESS_DAYS,
     PERMITTED_METHODS,
     W04_GATES,
+    _ts,
     definitions,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import SandboxError, SandboxService, channels_for_brand
 
@@ -40,13 +42,18 @@ def _tickets(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for t in items]
 
 
+def _wire_ts(v: str | None) -> str | None:
+    """A manual read time is accepted as ``YYYY-MM-DDTHH:MM[:SS]Z``; the wire carries RFC 3339 ms-Z (ADR-0016)."""
+    return None if not v else format_utc(_ts(v))
+
+
 def evidence_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, Any]:
     res, fail = view.get("result") or {}, view.get("failure") or {}
     outs = {s.get("capability_id"): s.get("output") or {} for s in view.get("steps") or []}
     perm = outs.get("C046") or {}
     ev = outs.get("C047") or {}
     entries = [{"metric": e["metric"], "status": e["status"], "value": e["value"], "reason": e["reason"],
-                "observed_at": (e.get("provenance") or {}).get("observed_at")} for e in res.get("entries", [])]
+                "observed_at": _wire_ts((e.get("provenance") or {}).get("observed_at"))} for e in res.get("entries", [])]
     ai = res.get("ai_index") or {}
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
