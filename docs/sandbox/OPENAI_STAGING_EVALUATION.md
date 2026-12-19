@@ -60,9 +60,12 @@ apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py --d
    `decision=APPROVED`, `source=PRIVATE_ACTUAL`, `synthetic=false`, unexpired, `approver_role=billing_approver`, and
    `approved_by <> requested_by` (independent human billing approver). Staged limits (migration 0010):
    `per_request_max_microcredits`, `per_run_max_microcredits`, `daily_max_microcredits`, `purpose`. No agent inserts it.
-3. **Registry decision** for `openai` moved from `CORE_AFTER_APPROVAL` to `APPROVED` (gateway step 3) by the owner.
+3. **Registry decision** for `openai` moved from `CORE_AFTER_APPROVAL` to `APPROVED` (gateway step 3) by the owner,
+   recorded only in the git-ignored `.local/provider_gateway.json` (`BN_PROVIDER_GATEWAY_CONFIG` overrides the path;
+   format in `docs/sandbox/PROVIDER_GATEWAY.md`).
 4. **Gateway integration**: lane A's `ProviderGateway.execute` / `register_adapter_factory` / `route_resolver` /
-   `rates` merged by the main session, plus a staged-usage mode that lifts W29 `REAL_SPEND_DENIED` only for this
+   `rates` are merged (batch 5 integration; `connectors/provider_setup.py`, and `provider_smoke.py` loads
+   `.local/provider_gateway.json` for the registry decision). Still missing: a staged-usage mode that lifts W29 `REAL_SPEND_DENIED` only for this
    approved, capped run (designed and approved separately; today real non-zero usage is still refused).
 5. **Kill switches** reviewed: global/tenant/provider switches enabled for the run, and the operator knows the
    emergency disable (set `BN_PROVIDER_REAL_ENABLED=0` and/or disable the `provider:openai` kill switch).

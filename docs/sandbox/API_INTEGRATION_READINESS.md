@@ -1,4 +1,4 @@
-# API integration readiness matrix (sandbox, pre-T00) — 2026-12-19, batch 4
+# API integration readiness matrix (sandbox, pre-T00) — 2026-12-19, batch 4, updated batch 5
 
 Status: **prepared by an AI agent; not an approval, not a procurement decision, not gate evidence.**
 Sources: `reference/…/V501_LOCKED_BASELINE/PROCUREMENT_MATRIX_V501.md` (P01–P13), `docs/h0/INTEGRATION_READINESS.md`,
@@ -40,6 +40,35 @@ yet. Each one holds a vault reference, never the secret.
    `APPROVED`, a cap above 0 exists and the environment is not `test`. Contract tests run the same suite against the mock and a
    recorded-fixture adapter.
 6. **Redaction:** responses and errors pass through `core/redaction.py` before logs and audit.
+
+## 1a. Batch 5 update: gateway hardening and OpenAI adapter (what changed)
+
+The gaps in section 1 are now closed **in code**, and DB-free and disposable-DB tests cover them. No real request has been sent. The real spend cap is still 0.
+
+| Gap | Batch 5 state | Where |
+|---|---|---|
+| 1 Port | Typed `ProviderRequest` / `ProviderResponse` contract with operations TEXT, STRUCTURED, REASONING, EMBEDDING, IMAGE and SPEECH, plus image input as content parts and media as `MediaAssetRef` (sha256 + `s3://`/`mock://` ref, no inline binary). **Video: not supported** (no operation, nothing approved). | `connectors/provider_types.py` |
+| 2 Retries | Per-call timeout, bounded backoff with jitter (transport errors and 5xx only), clamped `Retry-After` on 429, quota 429 never retried. Also a circuit breaker, a concurrency limit and cancellation. An uncertain charge (`READ_TIMEOUT`, 504) is marked UNCERTAIN and reconciled, **never re-sent**. | `provider_gateway.py`, `gateway_policy.py`, `circuit_breaker.py` |
+| 3 Cost | Worst-case estimate from a versioned rate snapshot. An unknown rate or a PENDING_OWNER model is refused (`COST_UNKNOWN`, `MODEL_NOT_ROUTED`), never priced at 0. | `model_routing.py`, `gateway_policy.rate_admissible` |
+| 4 Usage | Settles actual units from the response. A `provider_requests` ledger (migration 0010: forward-only states, `UNIQUE(tenant_id, idempotency_key)`, forced RLS) is reconciled for UNCERTAIN rows via `reconcile()`. W29 meter integration stays **zero real usage**: `REAL_SPEND_DENIED` is unchanged. | `provider_gateway.py`, migration `0010_provider_requests` |
+| 5 Mock separation | `mock_adapter.py` and `adapters/openai_adapter.py` are separate. The real adapter is constructed only after `_real_gate` passes. | `provider_setup.configure_gateway` registers the factory and is a no-op under `BN_ENV=test` |
+| 6 Redaction | Errors and messages pass through redaction; credentials never appear in health output or audit. | `provider_gateway.py`, `GET /sandbox/v1/providers` |
+
+**Real-call gate (`_real_gate`, fail closed, first failure wins):**
+1. Registry decision `APPROVED`, set only through the git-ignored `.local/provider_gateway.json`.
+2. A routed model (owner-verified id).
+3. An `OWNER_VERIFIED` rate.
+4. An approved `spend_limits` row with a cap above 0, staged limits (per request, per run, daily) and `purpose='staging_evaluation'`.
+5. `BN_PROVIDER_REAL_ENABLED=1` and `BN_ENV` not `test`.
+6. A registered adapter.
+
+The kill switches and the atomic DB reservation still run first.
+
+**OpenAI adapter:** `openai==3.63.0` (pinned), SDK retries off (`max_retries=0`; the gateway owns retries), and no model names or prices in Git.
+- **Key:** read only from the env var *named* in config (`OPENAI_API_KEY`). It is never logged or returned.
+- **Local files:** the backend server does not read `.local/provider.env`. Only `scripts/provider_smoke.py` loads it.
+- **Setup and the proposed first evaluation:** see `docs/sandbox/OPENAI_STAGING_EVALUATION.md`.
+- **Health:** console page `/providers` reads `GET /sandbox/v1/providers`. It has no enable, configure or test-call control.
 
 ## 2. Matrix
 
@@ -98,7 +127,13 @@ Use these declared names instead of the PROPOSED names in section 2 where both e
 
 - **No API key is needed now.** All sandbox development continues on mocks and manual/synthetic sources.
 - **First credential that will be needed: OpenAI (row 1)**, for the first real-quality evaluation in staging (T19).
-  It needs an approved procurement cap, a model/rate snapshot and gaps 1–6 closed first.
+  Gaps 1–6 are closed in code (batch 5, section 1a). Still missing, all owner actions:
+  - owner-verified model ids and rates;
+  - the registry decision `APPROVED`;
+  - an independently approved staged `spend_limits` row;
+  - the W29 staged-usage mode;
+  - a named human GO.
+  The client-funded account balance is **not** a spending authorization; the proposed $5 evaluation is not authorized.
 - **Next:** YouTube OAuth per channel (row 11), only for the T50 human GO and the T51 single canary.
   Search Console OAuth (row 5) needs the website scope and a verified domain first.
 - **Paid usage needs separate written approval** for rows 1–4 and 6–10 and for paid tiers in rows 14–16.

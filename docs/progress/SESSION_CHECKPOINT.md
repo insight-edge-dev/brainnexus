@@ -441,3 +441,91 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   - W27 (stretch).
   - Watchdog-freeze wiring (no specified contract).
 - **Next task:** none until the owner instructs (Batch 5 not started).
+
+## Checkpoint #28 (2026-12-19, laptop: parallel batch 5, provider infrastructure and real-AI readiness; resume here)
+
+Branch `development/batch4-laptop` (local only, **not pushed, not merged to main**). Base `f7c3877` → main base commit
+`459b6fa` → five lanes in isolated worktrees, merged centrally. AI-run, **not gate evidence**. Production HOLD, live
+publishing OFF, paid provider execution OFF, real spend cap 0, **zero real provider requests**.
+
+- **Main session (shared contracts):**
+  - `connectors/provider_types.py`: typed operations, errors, charge status, media refs, adapter protocol.
+  - Migration **`0010_provider_requests`**:
+    - a `provider_requests` ledger with forward-only states, `UNIQUE(tenant_id, idempotency_key)` and forced RLS;
+    - an `UNCERTAIN` reservation state and a `reconcile` ledger kind;
+    - staged `spend_limits` columns: per request, per run, daily, purpose.
+  - `openai==3.63.0` pinned.
+  - `connectors/provider_setup.py` wires the adapter and routing into the Central Brain gateway (registration only).
+- **Lane A, gateway hardening:**
+  - Typed `execute`: timeouts; bounded full-jitter backoff; Retry-After; error classification; circuit breaker; concurrency limit; cancellation.
+  - Idempotency through the ledger; redaction; correlation IDs; worst-case cost; per-request, run, daily and total budgets; atomic reservation.
+  - An UNCERTAIN charge is never re-sent; it goes to `reconcile()`.
+  - Health is served at `GET /sandbox/v1/providers`.
+  - `_real_gate` fails closed. Its reasons:
+    - `PROVIDER_NOT_APPROVED`, `MODEL_NOT_ROUTED`, `COST_UNKNOWN`, `NO_APPROVED_SPEND_CAP`;
+    - `STAGED_LIMITS_MISSING`, `REAL_EXECUTION_DISABLED`, `ADAPTER_NOT_REGISTERED`.
+- **Lane B, OpenAI adapter:**
+  - Built on the official SDK, disabled by default, SDK retries off.
+  - Operations: text, structured, reasoning, embeddings, image, speech, image input. Video is not supported.
+  - Config routing: templates with every model and rate `PENDING_OWNER`; no model names or prices in Git.
+  - `scripts/provider_smoke.py`: dry-run by default; the live mode needs every gate plus `--confirm-spend`.
+  - Docs: `docs/sandbox/OPENAI_STAGING_EVALUATION.md`.
+- **Lane C, Central Brain:**
+  - Typed model tasks: A14 `editorial_brief` and A15 `draft_copy`, deterministic by default; mock output unchanged.
+  - Prompt assembly with brand isolation, provenance, untrusted-input quarantine and context limits.
+  - Bounded validation and repair, deterministic fallback, evaluation hooks, token tracking.
+  - Media asset contracts: no inline binary in workflow histories.
+  - Proposed YouTube Shorts and long-form profiles: **PROPOSED, not approved**. W06 still holds at `CREATIVE_PROFILE_PENDING`.
+- **Lane D, console:**
+  - New pages: `/research` (W02/W03) and `/providers` (read-only; no enable, configure or test-call control).
+  - Forms: W16, W17, W29 and W30 (synthetic).
+  - Approver identity shown on analytics.
+  - Typed usage controls and credit reservations.
+  - Every offline fixture is labelled synthetic.
+- **Lane E, W27/W28 and reliability:**
+  - W27 Guardian continuity and W28 asset/provider lifecycle: 9 new pairs (A47 V4C01/V4C03/V4C05, A45 V4C02/V4C06/V4C07, A03 V4C04, A46 V4C08, A63 V4C09). API: `/sandbox/v1/continuity`, `/sandbox/v1/lifecycle`.
+  - `config/provisional_defaults.py` (all **PROVISIONAL**, owner to confirm): W03 cohort 50, baseline 3, windows 24/72/168 h, two independent sources.
+  - W24 resume refuses unless the watchdog is OK (`WATCHDOG_UNHEALTHY`).
+  - A rejected recovery keeps its claim and history.
+  - Structural template sentences are checked against the generated structure; financial claims are not exempt.
+  - Synthetic sandbox approver `sandbox-synthetic-approver` (`human: false`; never a named human; never acknowledges watchdog incidents).
+- **Integration fixes by the main session:**
+  - Lane E conflicts in `app.py` and `sandbox/models.py` were additive.
+  - Contracts regenerated; lane D's local types replaced with generated ones.
+  - The smoke live path now loads the ignored gateway settings. Before, an owner-recorded APPROVED decision could never take effect.
+  - The `/providers` page showed the mock's synthetic allowance (1,000,000 µcr) as if it were an approved cap. It is now labelled SYNTHETIC; tests assert cap ZERO for every real provider. Found by the connected run, which first gave 42/43.
+- **Counts (live registry, verified):** executable **51 / 65 roles**, **83 / 185 capabilities**, workflows with executable steps **27 / 34** (adds W27, W28). Not executable: W13, W15, W25, W31–W34.
+- **Verified (AI-run on the laptop):**
+  - `./dev.sh test backend` **1078 passed / 0 failed**.
+  - `./dev.sh test contracts` ok×3.
+  - `./dev.sh test frontend` **163/163**.
+  - `./dev.sh test integration` **43/43**, after the providers-cap fix.
+  - Services 6/6 OK; HOLD, live false, paid false, cap 0.
+  - DB backed up to `.local/backups/20261219T165234Z`, then migrated 0009 → **0010_provider_requests**.
+  - Audit 805 rows, valid.
+  - All zero: `publish_records`, `provider_requests`, `spend_limits`, non-synthetic reservations, non-synthetic approvals, non-zero real usage.
+  - `/sandbox/v1/providers`: real execution DISABLED; `openai` `CORE_AFTER_APPROVAL`, not enabled, no credential reference, 0 real calls, cap 0.
+  - Smoke dry-run: `network_calls: 0`, `ready_for_live: false`.
+- **Before the first real OpenAI request (all missing; owner or human actions):**
+  1. Owner-verified model ids and rates in `.local/providers.json`.
+  2. Registry decision `APPROVED` in `.local/provider_gateway.json`.
+  3. An independently approved `spend_limits` row: billing_approver ≠ requester, `PRIVATE_ACTUAL`, staged limits, `purpose='staging_evaluation'`.
+  4. A W29 staged-usage mode, designed and approved (real non-zero usage is still refused).
+  5. A named human GO naming the operator and the cap.
+  6. `BN_PROVIDER_REAL_ENABLED=1`, set only for the run.
+
+  The proposed $5 evaluation is **not authorized**. The client's $100 balance is not a spending authorization.
+- **Owner decisions open (new):**
+  - The W27/W28 provisional thresholds, and HOLD on any P0.
+  - `BN_BACKUP_DIR`: currently unset, so backups read MISSING and P0 HOLD.
+  - An unknown subscription → HOLD.
+  - The mechanism for a new attempt after a rejected recovery (not implemented).
+  - YouTube profiles: palette, typeface licence, rights.
+  - Media mime and duration defaults.
+  - Note: STALE watchdog incidents now block W24 resumes.
+  - Lane A follow-ups (not done):
+    - ErrorKinds DUPLICATE, UNCERTAIN_CHARGE and COST_UNKNOWN;
+    - `provider_requests.run_id` and `requested_by` columns;
+    - a FAILED_CHARGED state.
+- **Not done:** console pages for `/continuity` and `/lifecycle` (API only).
+- **Next task:** none. **Batch boundary: wait for the owner's instruction (Batch 6 not started).**
