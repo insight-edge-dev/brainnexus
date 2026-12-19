@@ -367,6 +367,56 @@ def test_cancel_during_planning_still_finalizes_cancelled(brain):
     assert brain.store.get(T1, B1, eid)["status"] == "CANCELLED"
 
 
+def test_cancel_during_finalize_still_ends_terminal(brain):
+    """Regression (batch 4): a cancel that lands while the final cb_finalize runs must not fail the workflow or
+    leave the execution non-terminal. The steps already finished, so the decided status stands."""
+    import threading
+    import time as _time
+
+    from brain_nexus.workflows.central_brain import BrainRunInput, BrainRunResult, CentralBrainWorkflow
+    from brain_nexus.workflows.central_brain import build_brain_worker
+    from brain_nexus.workflows.worker import connect
+
+    started = threading.Event()
+
+    class SlowFinalize:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def finalize(self, *args, **kwargs):
+            started.set()
+            _time.sleep(2.0)
+            return self._inner.finalize(*args, **kwargs)
+
+    row, _ = brain.store.create(tenant_id=T1, brand_id=B1, property_id=P_STD, actor_id="actor-a1",
+                                correlation_id="corr-cancel-final", idempotency_key=f"idem-{uuid.uuid4()}",
+                                request_sha256="3" * 64, objective=req().model_dump(mode="json"))
+    eid = str(row["execution_id"])
+
+    async def go():
+        client = await connect()
+        queue = f"proto-cb-test-{uuid.uuid4()}"
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            async with build_brain_worker(client, queue, SlowFinalize(brain), ex):
+                h = await client.start_workflow(CentralBrainWorkflow.run, BrainRunInput(
+                    eid, T1, B1, "corr-cancel-final", {}), id=f"central-brain-{eid}", task_queue=queue)
+                for _ in range(300):
+                    if started.is_set():
+                        break
+                    await asyncio.sleep(0.05)
+                assert started.is_set(), "cb_finalize never started"
+                await h.cancel()
+                return await h.result(rpc_timeout=None)
+
+    res: BrainRunResult = asyncio.run(go())
+    final = brain.store.get(T1, B1, eid)["status"]
+    assert final == res.status
+    assert final in {"AWAITING_APPROVAL", "HELD", "FAILED", "DENIED", "CANCELLED"}  # terminal, never RUNNING
+
+
 def test_reads_are_scope_isolated(brain):
     _, view = brain.submit(principal(), req(), f"idem-{uuid.uuid4()}", "corr-iso")
     assert brain.store.get(T2, B3, view["execution_id"]) is None  # other tenant: RLS hides it

@@ -120,6 +120,23 @@ HELD = {"POLICY_HOLD", "MISSING_CONTEXT", "SPEND_DENIED"}
 DENIED = {"SCOPE_DENIED", "POLICY_BLOCKED", "TOOL_DENIED", "AGENT_NOT_EXECUTABLE", "CAPABILITY_UNSUPPORTED"}
 
 
+async def _finalize_shielded(inp: BrainRunInput, status: str, failure: dict[str, Any] | None,
+                             outputs: dict[str, dict[str, Any]], retry: RetryPolicy) -> FinalizeResult:
+    """Run cb_finalize so that a cancel cannot cancel it (batch 4 fix).
+
+    Without the shield, a cancel delivered while cb_finalize is scheduled or running cancels the
+    activity too: the workflow then fails and the execution row is never made terminal (it stays
+    RUNNING). A cancel that arrives after the steps finished is too late to change the outcome, so
+    finalization completes with the status already decided and the run always ends terminal."""
+    handle = workflow.start_activity(
+        "cb_finalize", args=[inp, status, failure, outputs], result_type=FinalizeResult,
+        start_to_close_timeout=timedelta(seconds=30), retry_policy=retry)
+    try:
+        return await asyncio.shield(handle)
+    except asyncio.CancelledError:
+        return await handle
+
+
 @workflow.defn(name="CentralBrainWorkflow")
 class CentralBrainWorkflow:
     @workflow.run
@@ -136,9 +153,7 @@ class CentralBrainWorkflow:
             # (otherwise the execution row stays non-terminal). Non-cancel planning failures re-raise.
             if isinstance(e, ActivityError) and _classify(e)["failure_class"] != "CANCELLED":
                 raise
-            fin0: FinalizeResult = await workflow.execute_activity(
-                "cb_finalize", args=[inp, "CANCELLED", cancelled, {}], result_type=FinalizeResult,
-                start_to_close_timeout=timedelta(seconds=30), retry_policy=short)
+            fin0 = await _finalize_shielded(inp, "CANCELLED", cancelled, {}, short)
             return BrainRunResult(status=fin0.status, reason=cancelled["message"])
         if prep.status != "PLANNED":
             return BrainRunResult(status=prep.status, reason=prep.reason)
@@ -169,9 +184,7 @@ class CentralBrainWorkflow:
                     break
         except asyncio.CancelledError:
             final_status, failure = "CANCELLED", {"failure_class": "CANCELLED", "message": "cancelled by request"}
-        fin: FinalizeResult = await workflow.execute_activity(
-            "cb_finalize", args=[inp, final_status, failure, outputs], result_type=FinalizeResult,
-            start_to_close_timeout=timedelta(seconds=30), retry_policy=short)
+        fin = await _finalize_shielded(inp, final_status, failure, outputs, short)
         return BrainRunResult(status=fin.status, approval_id=fin.approval_id,
                               reason=(failure or {}).get("message"))
 
