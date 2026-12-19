@@ -97,6 +97,17 @@ PREPARE_ONLY_STEPS[("W24", 4)] = ("C041", frozenset({"publish receipt ledger", "
 # step to its lowest-ID eligible capability. A pin only ever narrows the mapped, implemented and authorized
 # candidates; if the pinned capability is not executable the step has no executable capability (never a fallback).
 STEP_CAPABILITY: dict[tuple[str, int], str] = {}
+# W29 usage metering: A38 owns steps 1, 2 and 4 (each pinned to the capability that produces its output).
+PLATFORM_LABELS["usage"] = set()  # W29: shared operations only
+WORKFLOW_FOR[(IntentKind.USAGE_METERING, "usage")] = "W29"
+STEP_CAPABILITY.update({("W29", 1): "V4C10", ("W29", 2): "V4C11", ("W29", 4): "V4C13"})
+_STEP_ACTIONS_W29 = {
+    ("W29", 1): "Raw provider usage capture: dedup request+meter line; failed usage recorded; traced",
+    ("W29", 2): "Versioned rate and INR conversion: history never rewritten; missing rate/FX stays UNKNOWN",
+    ("W29", 3): "Task and content cost DNA: totals reconcile to unique lines; failed/incomplete visible",
+    ("W29", 4): "Shared-resource allocation: shares sum to the source; no double charge across brands",
+    ("W29", 5): "Provider invoice reconciliation: duplicates ignored; corrections kept; discrepancy to billing owner",
+}
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -189,6 +200,7 @@ STEP_ACTIONS.update({
     ("W06", 9): "Performance record: needs a real publication; not reached (nothing is fabricated)",
     ("W06", 10): "Learning and feedback ticket: needs a performance record; not reached",
 })
+STEP_ACTIONS.update(_STEP_ACTIONS_W29)  # W29 usage metering (defined with its pins above)
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -415,6 +427,12 @@ class Planner:
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a human approves the reporting view before any client can see it",
                          "decision cards recommend only; nothing is approved, released, retried or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W29":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named human reviews the usage and cost evidence; invoice discrepancies go to the billing "
+                         "owner and are never resolved automatically", "no spend is reserved, paid or committed",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id == "W24":
             approval = ApprovalRequirement(

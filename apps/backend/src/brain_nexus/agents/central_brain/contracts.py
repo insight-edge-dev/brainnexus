@@ -515,6 +515,37 @@ class ArticleParams(BrainModel):
     distribution_platforms: Annotated[tuple[Literal["whatsapp", "youtube"], ...], Field(max_length=2)] = ()
 
 
+UTC_MS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
+
+
+class UsageAllocationWeightIn(BrainModel):
+    """One brand's explicit weight in a W29 shared-resource allocation basis (supplied, never inferred)."""
+
+    brand_id: NonEmpty
+    weight: Annotated[str, Field(pattern=r"^\d{1,12}(\.\d{1,6})?$")]
+
+
+class UsageMeteringParams(BrainModel):
+    """W29 universal usage metering and cost DNA for one window of the brand (platform/channel "usage"). Usage
+    lines, rate-card versions, FX evidence and invoice entries are read from the append-only usage tables;
+    ``tenant_wide`` is filled by the usage router from the principal, never from a request body."""
+
+    trigger: Literal["scheduled_usage_event", "authorized_request"] = "authorized_request"
+    period_start: Annotated[str, Field(pattern=UTC_MS)]
+    period_end: Annotated[str, Field(pattern=UTC_MS)]
+    trace_execution_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    trace_task_id: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    trace_asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    allocation_basis: Annotated[tuple[UsageAllocationWeightIn, ...], Field(max_length=20)] = ()
+    tenant_wide: bool = False
+
+    @model_validator(mode="after")
+    def _window(self) -> "UsageMeteringParams":
+        if self.period_end <= self.period_start:
+            raise ValueError("period_end must be after period_start")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -540,6 +571,7 @@ class ObjectiveRequest(BrainModel):
     failure_recovery: FailureRecoveryParams | None = None  # W24 (platform/channel "recovery")
     standard_pipeline: StandardPipelineParams | None = None  # W06 (the calendar entry's own platform/channel)
     article: ArticleParams | None = None  # W11 (platform/channel "article")
+    usage_metering: UsageMeteringParams | None = None  # W29 (platform/channel "usage")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -596,6 +628,18 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("standard_pipeline (W06) runs on the calendar entry's own channel platform")
         return self
 
+    @model_validator(mode="after")
+    def _w29_alone(self) -> "ObjectiveRequest":
+        if (self.usage_metering is not None) != (self.platform == "usage"):
+            raise ValueError("platform 'usage' is used exactly for usage metering requests")
+        if self.usage_metering is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
+                self.article)):
+            raise ValueError("usage_metering (W29) cannot be combined with another structured mode")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -613,6 +657,7 @@ class IntentKind(str, Enum):
     FAILURE_RECOVERY = "FAILURE_RECOVERY"  # W24: structured request (durable event processing, recovery)
     STANDARD_CONTENT = "STANDARD_CONTENT"  # W06: structured request (standard content pipeline for one entry)
     ARTICLE = "ARTICLE"  # W11: structured request (native article specification; website publishing disabled)
+    USAGE_METERING = "USAGE_METERING"  # W29: structured request (usage metering and cost DNA)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
