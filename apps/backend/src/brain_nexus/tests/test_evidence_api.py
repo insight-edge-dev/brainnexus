@@ -86,6 +86,7 @@ def test_manual_evidence_snapshot_needs_an_independent_approver(client, admin_en
     assert out["permission_decision"] == "ALLOW" and out["snapshot_id"] and out["published"] is False
     vals = {e["metric"]: e["value"] for e in out["entries"]}
     assert vals == {"subscribers": None, "views": 1520.0}  # missing stays null, never zero
+    assert out["counts"] and all(k == k.lower() for k in out["counts"]), out["counts"]  # snake_case wire keys
     assert all(e["observed_at"] is None or re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", e["observed_at"])
                for e in out["entries"]), out["entries"]  # canonical wire timestamp, not the typed form
     assert out["ai_index_eligible"] is False  # AI analysis was not an authorized purpose

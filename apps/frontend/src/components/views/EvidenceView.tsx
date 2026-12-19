@@ -247,8 +247,8 @@ function Outcome({ result, defs }: { result: ManualEvidenceResult; defs: Definit
       {result.status === "AWAITING_APPROVAL" ? (
         <Notice tone="ok" icon="file">
           {o.label}: snapshot <code>{result.snapshot_id}</code> for {result.channel_id}, window {result.window.join(" to ")}. Coverage{" "}
-          {Math.round((result.coverage_ratio ?? 0) * 100)}% of the requested metrics; {counts.ACCEPTED ?? 0} accepted, {counts.MISSING ?? 0} missing (kept missing, never zero),{" "}
-          {counts.STALE ?? 0} stale, {counts.REJECTED ?? 0} rejected, {counts.CONFLICT ?? 0} in conflict. Manual observation: not live API data, not full-market data. AI index:{" "}
+          {Math.round((result.coverage_ratio ?? 0) * 100)}% of the requested metrics; {counts.accepted ?? 0} accepted, {counts.missing ?? 0} missing (kept missing, never zero),{" "}
+          {counts.stale ?? 0} stale, {counts.rejected ?? 0} rejected, {counts.conflict ?? 0} in conflict. Manual observation: not live API data, not full-market data. AI index:{" "}
           {result.ai_index_reason ?? (result.ai_index_eligible ? "eligible" : "not eligible")}. Nothing was fetched, scraped or published.{" "}
           <Link href="/approvals">Approve or reject the snapshot in Approvals</Link>.
         </Notice>
@@ -617,7 +617,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
                       <td className="muted">
                         {i.status === "AWAITING_APPROVAL" ? (
                           <>
-                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {c.ACCEPTED ?? 0} accepted · {c.MISSING ?? 0} missing · {c.STALE ?? 0} stale
+                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {c.accepted ?? 0} accepted · {c.missing ?? 0} missing · {c.stale ?? 0} stale
                             {(i.refresh_tickets?.length ?? 0) > 0 ? ` · ${i.refresh_tickets?.length} refresh ticket(s)` : ""}
                           </>
                         ) : (

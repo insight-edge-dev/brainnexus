@@ -63,7 +63,8 @@ def evidence_summary(view: dict[str, Any], decision: str | None = None) -> dict[
             "platform": res.get("platform") or perm.get("platform"),
             "window": list(res.get("window") or []), "snapshot_id": res.get("snapshot_id"),
             "coverage_ratio": res.get("coverage_ratio"), "entries": entries,
-            "counts": dict(res.get("counts") or ev.get("counts") or {}),
+            "counts": {k.lower(): v  # snake_case wire keys
+                       for k, v in (res.get("counts") or ev.get("counts") or {}).items()},
             "refresh_tickets": _tickets(res.get("refresh_tickets") or ev.get("refresh_tickets") or []),
             "conflict_tickets": _tickets(res.get("conflict_tickets") or ev.get("conflict_tickets") or []),
             "ai_index_eligible": ai.get("eligible"), "ai_index_reason": ai.get("reason"),
