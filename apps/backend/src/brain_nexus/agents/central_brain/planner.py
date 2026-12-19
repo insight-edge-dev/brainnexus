@@ -92,6 +92,11 @@ PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"})),
 # W24 step 4 "Reconciled state or unknown-side-effect hold" as C041 (receipt verification): reads the receipt
 # ledger and the idempotency store only; never the publishing adapter, never a re-publish.
 PREPARE_ONLY_STEPS[("W24", 4)] = ("C041", frozenset({"publish receipt ledger", "idempotency store"}))
+# Step-level capability pins (spec step output -> the one mapped capability that produces it). A role that owns
+# several steps of one workflow (e.g. A38 in W29 steps 1/2/4, A45 in W30 steps 2/3) would otherwise route every
+# step to its lowest-ID eligible capability. A pin only ever narrows the mapped, implemented and authorized
+# candidates; if the pinned capability is not executable the step has no executable capability (never a fallback).
+STEP_CAPABILITY: dict[tuple[str, int], str] = {}
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -263,6 +268,13 @@ class Planner:
         restrictions = [f"tools limited to {list(reg.agents[role_id].allowed_tools)}",
                         "mock provider only; real spend cap 0", "agent output cannot grant permissions",
                         "no delegation: receivers are assigned by the planner only"]
+        pin = STEP_CAPABILITY.get((workflow_id, index))
+        if pin is not None:
+            for _, other in eligible:
+                if other != pin:
+                    rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                                      reason=f"step {index} output is produced by {pin} (step pin)"))
+            eligible = [e for e in eligible if e[1] == pin]
         prep = PREPARE_ONLY_STEPS.get((workflow_id, index))
         if role_id in PUBLISH_ROLES and prep is not None:
             keep = [e for e in eligible if e[1] == prep[0]]
@@ -506,6 +518,9 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
             errors.append(f"{s.step_id}: timeout exceeds the limit")
         if s.disposition is StepDisposition.EXECUTE:
             budget += s.timeout_s * s.max_attempts
+            pin = STEP_CAPABILITY.get((plan.workflow_id, s.workflow_step_index))
+            if pin is not None and s.capability_id != pin:
+                errors.append(f"{s.step_id}: step is pinned to {pin}")
             prep = PREPARE_ONLY_STEPS.get((plan.workflow_id, s.workflow_step_index))
             if s.role_id in PUBLISH_ROLES and not (prep and s.capability_id == prep[0]
                                                    and set(s.allowed_tools) <= prep[1]):
