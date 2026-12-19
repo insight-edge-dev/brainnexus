@@ -56,6 +56,31 @@ def _idem() -> dict[str, str]:
     return {"Idempotency-Key": f"idem-{uuid.uuid4()}"}
 
 
+@pytest.fixture(scope="module", autouse=True)
+def healthy_watchdog(tmp_path_factory):
+    """Batch 5 lane E: a resume needs a readable, current, healthy watchdog state (PROVISIONAL default), so this
+    module points BN_WATCHDOG_STATE at a temporary healthy state file (one service, a fresh heartbeat, a one-day
+    cadence). ``test_resume_holds_when_the_watchdog_is_missing`` removes it."""
+    import os
+    import time
+
+    from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+    path = tmp_path_factory.mktemp("wd") / "watchdog.sqlite"
+    now = int(time.time() * 1000)
+    with WatchdogStore(path).tx() as conn:
+        conn.execute("INSERT INTO services VALUES ('api', 'global', 'http://127.0.0.1:1/h', 86400, 3600, ?, 'ops',"
+                     " 'high', '[]', 300, 'x', ?, 'test')", (now, now))
+        conn.execute("INSERT INTO heartbeats (service_id, at_ms, source) VALUES ('api', ?, 'test')", (now,))
+    old = os.environ.get(recovery_pipeline.WATCHDOG_ENV)
+    os.environ[recovery_pipeline.WATCHDOG_ENV] = str(path)
+    yield str(path)
+    if old is None:
+        os.environ.pop(recovery_pipeline.WATCHDOG_ENV, None)
+    else:
+        os.environ[recovery_pipeline.WATCHDOG_ENV] = old
+
+
 @pytest.fixture(scope="module")
 def client(db, settings, admin_engine):
     with admin_engine.begin() as c:
@@ -348,3 +373,23 @@ def test_recovery_claims_are_append_only_and_brand_scoped(db, store, admin_engin
                 " generation, recovery_execution_id, trigger, claimed_by)"
                 " VALUES (:c, :t, :b, CAST(:s AS uuid), 'FAILED', 99, CAST(:s AS uuid), 'timeout', 'x')"),
                 {"c": uuid.uuid4(), "t": T1, "b": B, "s": sid})
+
+
+def test_resume_holds_when_the_watchdog_is_missing(client, store, monkeypatch):
+    """Batch 5 lane E: MISSING watchdog state -> the plan refuses a resume; an approved plan is refused at resume
+    time too (WATCHDOG_UNHEALTHY), and nothing is re-submitted."""
+    sid = _subject(store)
+    monkeypatch.delenv(recovery_pipeline.WATCHDOG_ENV, raising=False)
+    out = _post(client, headers=H, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()
+    assert out["status"] == "AWAITING_APPROVAL" and out["disposition"] == "RETRY_PROPOSED", out
+    assert out["resume_allowed"] is False and any("watchdog state MISSING" in r for r in out["refusals"])
+
+
+def test_approved_resume_is_refused_when_the_watchdog_becomes_missing(client, store, monkeypatch):
+    sid = _subject(store)
+    out = _post(client, headers=H, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()
+    assert out["resume_allowed"] is True, out
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    monkeypatch.delenv(recovery_pipeline.WATCHDOG_ENV, raising=False)
+    r = _resume(client, out["execution_id"])
+    assert r.status_code == 409 and r.json()["error_code"] == "WATCHDOG_UNHEALTHY", r.text

@@ -47,19 +47,22 @@ from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal, sha
+from brain_nexus.config import provisional_defaults as provisional
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
 from brain_nexus.core.redaction import secret_kinds
 
 DEMAND_TARGET_MONTHS = (12, 24)  # launch target, not a hard gate
 CONTENT_TARGET_DAYS = (30, 90)
-MIN_BASELINE_PERIODS = 3  # fewer usable periods -> INSUFFICIENT_HISTORY (values null, never estimated)
-MIN_COHORT = 50  # an audience aggregate below this size could identify people: rejected
+# Batch 5 lane E: thresholds come from config.provisional_defaults (PROVISIONAL; same values as batch 4)
+MIN_BASELINE_PERIODS = provisional.MIN_BASELINE_PERIODS  # fewer usable periods -> INSUFFICIENT_HISTORY
+MIN_COHORT = provisional.W03_MIN_COHORT  # an audience aggregate below this size could identify people
 SENSITIVE_ATTRIBUTES = frozenset({"health", "religion", "caste", "ethnicity", "political", "politics",
                                   "sexual_orientation", "biometric", "precise_location", "minor", "children",
                                   "income", "personal_finance", "disability", "immigration", "trade_union"})
 RANK_CLAIM = re.compile(r"(?i)(#\s?1\b|\bnumber one\b|\bno\.\s?1\b|\branks? (first|top)\b|\btop[- ]ranked\b|"
                         r"\branked #?\d+\b|\bguaranteed (ranking|reach|views)\b)")
-SLA_HOURS = {"high": 24, "medium": 72, "low": 168}
+SLA_HOURS = dict(provisional.RESPONSE_WINDOW_HOURS)
+VERIFIED_MIN_SOURCES = provisional.VERIFIED_SIGNAL_MIN_SOURCES
 DEMAND_CATEGORIES = frozenset({"search_demand", "news", "community", "manual_research"})
 CONTENT_CATEGORIES = frozenset({"platform_history", "telegram"})
 REPORTING_ONLY = frozenset({"telegram"})
@@ -684,7 +687,7 @@ def verify_signals(rt: StepRuntime, inp: VerifyInput) -> HandlerResult:
         synthetic = c.synthetic or any(e.get("synthetic") for e in ev)
         if con:
             status, claim, nxt = "CONFLICTING", "CONTESTED", "hold and request clarification (conflicting evidence)"
-        elif len(sup) >= 2:
+        elif len(sup) >= VERIFIED_MIN_SOURCES:
             status, claim, nxt = "VERIFIED", "VERIFIED", "eligible for opportunity scoring"
         else:
             status, claim, nxt = "PENDING_EVIDENCE", "UNVERIFIED", ("pending evidence: corroborate from an independent "
