@@ -33,6 +33,7 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.tests.wire_rules import wire_errors
 
 S1, S2 = "manual:editor-notes-1 (synthetic)", "manual:editor-notes-2 (synthetic)"
 
@@ -536,20 +537,38 @@ def test_think_tank_summary_matches_the_api_model(reg):
     plan, prior, _ = _chain(reg, _req())
     role_out = {s.role_id: prior[s.step_id] for s in plan.steps}
     _, fields, _ = tp.finalize_w07(FakeBrain(), ROW, plan, role_out)
-    steps = [{"capability_id": s.capability_id, "output": prior[s.step_id]} for s in plan.steps]
+    steps = [{"step_id": s.step_id, "role_id": s.role_id, "capability_id": s.capability_id, "status": "COMPLETED",
+              "attempt": 1, "output": prior[s.step_id]} for s in plan.steps]
     view = {"execution_id": "e1", "status": "AWAITING_APPROVAL", "spec_workflow_id": "W07", "approval_id": "a1",
-            "result": fields["result"], "failure": None, "steps": steps, "created_at": "2026-12-19T12:00:00.000Z"}
-    out = m.ThinkTankResult.model_validate(think_tank_summary(view, "PENDING"))
+            "result": fields["result"], "failure": None, "steps": steps, "plan": plan.model_dump(mode="json"),
+            "created_at": "2026-12-19T12:00:00.000Z"}
+    summary = think_tank_summary(view, "PENDING")
+    # the console's validateWire rejects option IDs such as "opt-1" as keys: votes are a list of objects
+    assert wire_errors(summary) == [] and wire_errors({"result": view["result"], "steps": steps}) == []
+    out = m.ThinkTankResult.model_validate(summary)
+    assert [(v.option_id, v.votes) for v in out.votes] == [("opt-1", 5), ("opt-3", 1)]
+    assert out.majority_option_id == "opt-1" and out.votes_decide is False
+    assert [(x.role_id, x.capability_id, x.status) for x in out.steps][:2] == [("A03", "O03", "COMPLETED"),
+                                                                               ("A55", "O55", "COMPLETED")]
+    assert len(out.steps) == 6
     assert out.outcome == "EVIDENCE_LEADER" and out.leading_option_id == "opt-1" and out.published is False
     assert out.review_disposition == "HOLD_FOR_HUMAN_APPROVAL" and len(out.participants) == 6
     assert any(d.lens == "audience" for d in out.dissent) and len(out.alternatives) == 3
     assert out.unavailable_metrics == list(st.UNMEASURED_METRICS)
     plan2, prior2, held = _chain(reg, _req(options=(ThinkTankOptionIn(**BLOCKED),)))
-    steps2 = [{"capability_id": s.capability_id, "output": prior2[s.step_id]} for s in plan2.steps
-              if s.step_id in prior2]
+    steps2 = [{"step_id": s.step_id, "role_id": s.role_id, "capability_id": s.capability_id,
+               "status": "HELD" if s.step_id == "s3" else "COMPLETED", "attempt": 1, "output": prior2[s.step_id]}
+              for s in plan2.steps if s.step_id in prior2]
     view2 = {"execution_id": "e2", "status": "HELD", "spec_workflow_id": "W07", "approval_id": None, "result": None,
              "failure": {"failure_class": "POLICY_HOLD", "message": held.warnings[0]}, "steps": steps2,
-             "created_at": None}
-    out2 = m.ThinkTankResult.model_validate(think_tank_summary(view2))
+             "plan": plan2.model_dump(mode="json"), "created_at": None}
+    summary2 = think_tank_summary(view2)
+    assert wire_errors(summary2) == [] and wire_errors(steps2) == []
+    out2 = m.ThinkTankResult.model_validate(summary2)
+    assert [x.status for x in out2.steps] == ["COMPLETED", "COMPLETED", "HELD", "NOT_RUN", "NOT_RUN", "NOT_RUN"]
+    # rows stored before the list form (votes keyed by option ID) are still served wire-safe
+    legacy = {**view2, "steps": [{**x, "output": {**x["output"], "votes": {"opt-0": 6}}} if x["step_id"] == "s3"
+                                 else x for x in steps2]}
+    assert think_tank_summary(legacy)["votes"] == [{"option_id": "opt-0", "votes": 6}]
     assert out2.outcome == "NO_COMPLIANT_PROPOSAL" and out2.approval_id is None and out2.decision_title is None
     assert out2.options[1].status == "BLOCKED" and out2.options[1].findings

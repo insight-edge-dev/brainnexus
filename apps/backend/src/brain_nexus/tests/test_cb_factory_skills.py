@@ -35,6 +35,7 @@ from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXE
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
+from brain_nexus.tests.wire_rules import wire_errors
 
 AS_OF = "2026-12-19T12:00:00Z"
 T0 = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)
@@ -553,16 +554,24 @@ def test_factory_summary_matches_the_api_model(reg):
     plan, prior, _, _ = _engine_chain(reg, _req())
     role_out = {s.role_id: prior[s.step_id] for s in plan.steps}
     _, fields, _ = fp.finalize_w22(FakeBrain(reg), ROW, plan, role_out)
-    steps = [{"capability_id": s.capability_id, "role_id": s.role_id, "output": prior[s.step_id]} for s in plan.steps]
+    steps = [{"step_id": s.step_id, "capability_id": s.capability_id, "role_id": s.role_id, "status": "COMPLETED",
+              "attempt": 1, "output": prior[s.step_id]} for s in plan.steps]
     view = {"execution_id": "e1", "status": "AWAITING_APPROVAL", "spec_workflow_id": "W22", "approval_id": "a1",
-            "result": fields["result"], "failure": None, "steps": steps, "created_at": "2026-12-19T12:00:00.000Z"}
-    out = m.AgentFactoryResult.model_validate(factory_summary(view, "PENDING"))
+            "result": fields["result"], "failure": None, "steps": steps, "plan": plan.model_dump(mode="json"),
+            "created_at": "2026-12-19T12:00:00.000Z"}
+    summary = factory_summary(view, "PENDING")
+    # console validateWire: hysteresis thresholds were keyed scale_up_at/scale_down_at (read as timestamps)
+    assert wire_errors(summary) == [] and wire_errors({"result": fields["result"], "steps": steps}) == []
+    out = m.AgentFactoryResult.model_validate(summary)
+    assert len(out.steps) == len(plan.steps) and all(x.status == "COMPLETED" for x in out.steps)
     assert out.proposal_kind == "worker_pool_change" and out.recommended_workers == 4 and out.activated is False
     assert out.recommendation == "RECOMMEND_SANDBOX_CANARY_AFTER_APPROVAL" and out.candidate_id
     _, prior2, held, _ = _engine_chain(reg, _req(samples=SPIKE))
     view2 = {"execution_id": "e2", "status": "HELD", "spec_workflow_id": "W22", "approval_id": None, "result": None,
              "failure": {"failure_class": "POLICY_HOLD", "message": "; ".join(held.warnings)},
              "steps": [{"capability_id": "O63", "role_id": "A63", "output": prior2["s1"]}], "created_at": None}
-    out2 = m.AgentFactoryResult.model_validate(factory_summary(view2))
+    summary2 = factory_summary(view2)
+    assert wire_errors(summary2) == []
+    out2 = m.AgentFactoryResult.model_validate(summary2)
     assert out2.load_pattern == "short_spike" and out2.action == "queue_and_monitor" and out2.candidate_id is None
     assert out2.target_role_id == "A15" and "short spike" in (out2.failure_message or "")

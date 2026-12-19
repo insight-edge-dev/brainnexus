@@ -39,6 +39,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 ROLLBACK_ROLES = WRITE_ROLES | {"sandbox_approver"}
@@ -64,6 +65,7 @@ def prompt_summary(view: dict[str, Any], decision: str | None = None) -> dict[st
             "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
             "approval_decision": decision,
             "failure_code": fail.get("code") or fail.get("failure_class"), "failure_message": fail.get("message"),
+            "steps": execution_steps(view),
             "target_role_id": res.get("target_role_id") or po.get("target_role_id") or "",
             "target_capability_id": res.get("target_capability_id") or po.get("target_capability_id") or "",
             "research_decision": dossier.get("decision"), "candidate_version_id": cand.get("candidate_version_id"),

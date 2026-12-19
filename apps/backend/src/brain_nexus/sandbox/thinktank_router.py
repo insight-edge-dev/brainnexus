@@ -35,6 +35,7 @@ from brain_nexus.agents.central_brain.skills_thinktank import (
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.step_summary import execution_steps, vote_counts
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 NOTE = ("Participants are deterministic lenses of existing registry roles evaluated inside one step, not separate "
@@ -65,7 +66,8 @@ def think_tank_summary(view: dict[str, Any], decision: str | None = None) -> dic
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "approval_id": view.get("approval_id"),
             "approval_decision": decision, "failure_code": fail.get("code") or fail.get("failure_class"),
-            "failure_message": fail.get("message"), "session_id": res.get("session_id") or sess.get("session_id"),
+            "failure_message": fail.get("message"),
+            "steps": execution_steps(view), "session_id": res.get("session_id") or sess.get("session_id"),
             "mode": res.get("mode") or sess.get("mode"), "question": res.get("question") or sess.get("question"),
             "participants": [{k: p[k] for k in ("lens", "role_id", "role_name", "allocated_by")}
                              for p in sess.get("participants") or []],
@@ -73,7 +75,7 @@ def think_tank_summary(view: dict[str, Any], decision: str | None = None) -> dic
             "decision_title": decided.get("title") or plan.get("title"),
             "direction": decided.get("direction") if res else plan.get("direction"),
             "rounds_used": mx.get("rounds_used"), "max_rounds": mx.get("max_rounds") or sess.get("max_rounds"),
-            "votes": dict(mx.get("votes") or {}), "majority_option_id": mx.get("majority_option_id"),
+            "votes": vote_counts(mx.get("votes")), "majority_option_id": mx.get("majority_option_id"),
             "votes_decide": False,  # evidence decides, never a majority vote
             "dissent": dissent,
             "alternatives": [{k: str(a[k]) for k in ("option_id", "title", "status", "reason")}

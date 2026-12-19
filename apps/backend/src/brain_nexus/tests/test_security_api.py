@@ -23,6 +23,7 @@ from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.core.redaction import scan
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
+from brain_nexus.tests.wire_rules import wire_errors
 
 B = "brand-sec23"
 CONN, CONN2 = f"{B}-youtube-1", f"{B}-whatsapp-1"
@@ -103,6 +104,12 @@ def test_onboarding_needs_an_independent_approver_then_is_active(client):
     assert _decide(client, out["approval_id"], H_APP).status_code == 200
     c = _connector(client)
     assert c["state"] == "ACTIVE" and c["ref_fingerprint"] == out["ref_fingerprint"]
+    # minute-precision request timestamps are served in the console's ms-Z wire form (validateWire)
+    assert c["issued_at"].endswith(":00.000Z") and c["rotation_due_at"].endswith(".000Z")
+    assert wire_errors(client.get(f"{SEC}/credentials", headers=H).json()) == [] and wire_errors(out) == []
+    detail = client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H).json()
+    assert wire_errors({"result": detail["result"], "steps": detail["steps"]}) == []
+    assert [s["role_id"] for s in out["steps"]] == [s["role_id"] for s in detail["plan"]["steps"]]
     assert c["operations"] == ["read_metadata", "prepare_schedule"] and "ROTATION_OVERDUE" not in c["flags"]
     ev = next(x for x in client.get(f"{SEC}/events", headers=H).json()["items"]
               if x["execution_id"] == out["execution_id"])

@@ -846,6 +846,16 @@ class ManualEvidenceList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# ---- shared by the W07/W21/W22/W23 summaries ----------------------------------------------------------
+class ExecutionStepOut(ResponseModel):
+    """One planned step: role, capability and the status it reached (``NOT_RUN`` when the run stopped earlier)."""
+    step_id: str
+    role_id: str
+    capability_id: str
+    status: str
+    attempt: int | None = None
+
+
 # ---- W21 prompt optimization and controlled promotion ---------------------------------------------------
 PromptRef = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")]
 
@@ -944,6 +954,7 @@ class PromptOptimizationResult(ResponseModel):
     approval_decision: str | None = None
     failure_code: str | None = None
     failure_message: str | None = None
+    steps: list[ExecutionStepOut] = []
     target_role_id: str
     target_capability_id: str
     research_decision: str | None = None
@@ -1047,6 +1058,7 @@ class CredentialEventResult(ResponseModel):
     approval_decision: str | None = None
     failure_code: str | None = None
     failure_message: str | None = None
+    steps: list[ExecutionStepOut] = []
     event: str | None = None
     connector_id: str
     platform: str | None = None
@@ -1221,6 +1233,7 @@ class AgentFactoryResult(ResponseModel):
     approval_decision: str | None = None
     failure_code: str | None = None
     failure_message: str | None = None
+    steps: list[ExecutionStepOut] = []
     trigger: str | None = None
     target_role_id: str
     proposal_kind: str | None = None
@@ -1325,6 +1338,12 @@ class ThinkTankDissentOut(ResponseModel):
     reason: str
 
 
+class ThinkTankVoteOut(ResponseModel):
+    """Final-position preferences for one option (transparency only: evidence decides, never the vote)."""
+    option_id: str
+    votes: int
+
+
 class ThinkTankResult(ResponseModel):
     """Outcome of one W07 session: a decision pending human approval, or why it was held (block, missing
     context, irresolvable) with the records produced up to that point."""
@@ -1335,6 +1354,7 @@ class ThinkTankResult(ResponseModel):
     approval_decision: str | None = None
     failure_code: str | None = None
     failure_message: str | None = None
+    steps: list[ExecutionStepOut] = []
     session_id: str | None = None
     mode: str | None = None
     question: str | None = None
@@ -1346,7 +1366,7 @@ class ThinkTankResult(ResponseModel):
     direction: dict[str, Any] | None = None
     rounds_used: int | None = None
     max_rounds: int | None = None
-    votes: dict[str, int] = {}
+    votes: list[ThinkTankVoteOut] = []
     majority_option_id: str | None = None
     votes_decide: Literal[False] = False
     dissent: list[ThinkTankDissentOut] = []

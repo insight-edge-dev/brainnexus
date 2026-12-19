@@ -438,6 +438,14 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "synthetic": {
             "const": true,
             "default": true,
@@ -5392,6 +5400,14 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "synthetic": {
             "const": true,
             "default": true,
@@ -5614,6 +5630,47 @@
           "action"
         ],
         "title": "EvidenceTicketOut",
+        "type": "object"
+      },
+      "ExecutionStepOut": {
+        "additionalProperties": false,
+        "description": "One planned step: role, capability and the status it reached (``NOT_RUN`` when the run stopped earlier).",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "role_id",
+          "capability_id",
+          "status"
+        ],
+        "title": "ExecutionStepOut",
         "type": "object"
       },
       "FactoryAlternativeOut": {
@@ -7865,6 +7922,14 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "synthetic": {
             "const": true,
             "default": true,
@@ -9757,6 +9822,14 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "synthetic": {
             "const": true,
             "default": true,
@@ -9788,12 +9861,12 @@
             "type": "array"
           },
           "votes": {
-            "additionalProperties": {
-              "type": "integer"
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankVoteOut"
             },
-            "default": {},
             "title": "Votes",
-            "type": "object"
+            "type": "array"
           },
           "votes_decide": {
             "const": false,
@@ -9809,6 +9882,26 @@
           "approval_id"
         ],
         "title": "ThinkTankResult",
+        "type": "object"
+      },
+      "ThinkTankVoteOut": {
+        "additionalProperties": false,
+        "description": "Final-position preferences for one option (transparency only: evidence decides, never the vote).",
+        "properties": {
+          "option_id": {
+            "title": "Option Id",
+            "type": "string"
+          },
+          "votes": {
+            "title": "Votes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "option_id",
+          "votes"
+        ],
+        "title": "ThinkTankVoteOut",
         "type": "object"
       },
       "ValidationError": {

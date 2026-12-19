@@ -5,6 +5,7 @@ import { isUtcTimestamp, validateEnvelope, validateScope, validateWire } from ".
 import { ApiError, createApiClient } from "../src/lib/api";
 import { approvalDecision, realProviderCallAllowed } from "../src/lib/policy";
 import { APPROVAL_QUEUE, PLATFORM_ROWS } from "../src/mock/data";
+import * as WORKFLOW_SAMPLES from "../src/mock/workflows";
 
 const goodEnvelope = {
   event_id: "00000000-0000-4000-8000-000000000001",
@@ -116,5 +117,28 @@ test.describe("guards", () => {
     expect(inScope.filter((r) => r.platform === "youtube")).toHaveLength(3);
     expect(inScope).toHaveLength(10);
     expect(PLATFORM_ROWS.every((r) => r.live_enabled === false)).toBe(true);
+  });
+});
+
+test.describe("W07/W21/W22/W23 wire contract", () => {
+  test("every offline sample passes validateWire", () => {
+    for (const [name, sample] of Object.entries(WORKFLOW_SAMPLES)) {
+      if (typeof sample !== "object") continue;
+      expect(validateWire(sample), name).toEqual({ ok: true });
+    }
+  });
+
+  test("the pre-fix W07 votes map keyed by option ID is rejected; the list form passes", () => {
+    const before = validateWire({ votes: { "opt-1": 5, "opt-3": 1 } });
+    expect(before.ok).toBe(false);
+    expect(!before.ok && before.errors[0]).toContain("$.votes.opt-1: key is not snake_case");
+    expect(validateWire({ votes: [{ option_id: "opt-1", votes: 5 }] })).toEqual({ ok: true });
+  });
+
+  test("the pre-fix W23 minute timestamps and W22 *_at thresholds are rejected", () => {
+    expect(validateWire({ issued_at: "2026-12-18T09:00Z" }).ok).toBe(false);
+    expect(validateWire({ rotation_due_at: "2027-03-18T09:00:00Z" }).ok).toBe(false);
+    expect(validateWire({ envelope: { scale_up_at: 0.85 } }).ok).toBe(false);
+    expect(validateWire({ issued_at: "2026-12-18T09:00:00.000Z", envelope: { scale_up_utilization: 0.85 } })).toEqual({ ok: true });
   });
 });

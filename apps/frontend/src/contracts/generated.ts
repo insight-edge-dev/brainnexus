@@ -66,6 +66,7 @@ export interface AgentFactoryResult {
   "rejected_duplicative_roles"?: string[];
   "spec_workflow_id": string | null;
   "status": string;
+  "steps"?: ExecutionStepOut[];
   "synthetic"?: true;
   "target_role_id": string;
   "trigger"?: string | null;
@@ -625,6 +626,7 @@ export interface CredentialEventResult {
   "restore_state"?: string | null;
   "spec_workflow_id": string | null;
   "status": string;
+  "steps"?: ExecutionStepOut[];
   "synthetic"?: true;
   "tools"?: string[];
 }
@@ -667,6 +669,14 @@ export interface EvidenceTicketOut {
   "metric": string;
   "ticket": string;
   "window": string[];
+}
+
+export interface ExecutionStepOut {
+  "attempt"?: number | null;
+  "capability_id": string;
+  "role_id": string;
+  "status": string;
+  "step_id": string;
 }
 
 export interface FactoryAlternativeOut {
@@ -1012,6 +1022,7 @@ export interface PromptOptimizationResult {
   "scorecard"?: Record<string, unknown> | null;
   "spec_workflow_id": string | null;
   "status": string;
+  "steps"?: ExecutionStepOut[];
   "synthetic"?: true;
   "target_capability_id": string;
   "target_role_id": string;
@@ -1308,12 +1319,18 @@ export interface ThinkTankResult {
   "session_id"?: string | null;
   "spec_workflow_id": string | null;
   "status": string;
+  "steps"?: ExecutionStepOut[];
   "synthetic"?: true;
   "tradeoffs"?: string[];
   "unavailable_metrics"?: string[];
   "uncertainty"?: string[];
-  "votes"?: Record<string, number>;
+  "votes"?: ThinkTankVoteOut[];
   "votes_decide"?: false;
+}
+
+export interface ThinkTankVoteOut {
+  "option_id": string;
+  "votes": number;
 }
 
 export interface ValidationError {

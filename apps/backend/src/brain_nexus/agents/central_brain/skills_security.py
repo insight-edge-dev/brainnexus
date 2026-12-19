@@ -94,7 +94,14 @@ def _ts(s: str) -> datetime:
 
 
 def _iso(d: datetime) -> str:
-    return d.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    """RFC 3339 UTC with milliseconds and Z (the /sandbox/v1 wire form)."""
+    d = d.astimezone(timezone.utc)
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"
+
+
+def wire_ts(s: str | None) -> str | None:
+    """Normalize a caller timestamp (minute or second precision, Z) to the ms-Z wire form; None stays None."""
+    return None if s is None else _iso(_ts(s))
 
 
 def fingerprint(ref: str | None) -> str | None:
@@ -468,9 +475,10 @@ def _grant(rt: StepRuntime, inp: AccessInput) -> HandlerResult:
             reasons.append("privilege expansion: an independent human approver must confirm (the requester cannot)")
         else:
             reasons.append("no privilege expansion; a human approves before anything changes")
-    issued = req.issued_at if req.event in ("onboarding", "rotation") else (cur.issued_at if cur else req.issued_at)
-    expires = req.expires_at if req.event in ("onboarding", "rotation") else (
-        (cur.expires_at if cur else None) or req.expires_at)
+    issued = wire_ts(req.issued_at if req.event in ("onboarding", "rotation")
+                     else (cur.issued_at if cur else req.issued_at))
+    expires = wire_ts(req.expires_at if req.event in ("onboarding", "rotation") else (
+        (cur.expires_at if cur else None) or req.expires_at))
     body = {"scope": sc.model_dump(), "event": req.event, "action": action, "decision": decision,
             "connector": req.connector_id, "ref": fingerprint(ref), "grantee": req.grantee_role_id, "ops": ops,
             "tools": tools, "issued": issued, "expires": expires, "reasons": reasons}
@@ -603,7 +611,7 @@ def credential_health(rt: StepRuntime, inp: CredentialInput) -> HandlerResult:
     csha = _sha(sha_body)
     event = {"event_type": "credential.health", "connector_id": g.connector_id, "status": status,
              "flags": list(flags), "connector_action": action, "ref_fingerprint": g.ref_fingerprint,
-             "observed_at": inp.as_of, "synthetic": True}
+             "observed_at": wire_ts(inp.as_of), "synthetic": True}
     out = CredentialStatus(
         connector_id=g.connector_id, status=status, flags=tuple(flags), connector_action=action,
         ref_fingerprint=g.ref_fingerprint, issued_at=g.issued_at, expires_at=g.expires_at, days_since_rotation=days,
@@ -805,8 +813,8 @@ def containment_plan(rt: StepRuntime, inp: ContainmentInput) -> HandlerResult:
             else "medium"
         iid = f"inc-{_sha([g.grant_sha256, v.verdict_sha256, inp.as_of])[:16]}"
         incident = Incident(incident_id=iid, severity=severity, triggers=tuple(triggers), connector_id=g.connector_id,
-                            ref_fingerprint=g.ref_fingerprint, affected_operations=paused, opened_at=inp.as_of,
-                            escalated_to=NOTIFY_ROLES)
+                            ref_fingerprint=g.ref_fingerprint, affected_operations=paused,
+                            opened_at=wire_ts(inp.as_of) or "", escalated_to=NOTIFY_ROLES)
         evidence = {"surfaces": list(surfaces), "description_redacted": redact(req.description)[:500],
                     "ref_fingerprint": g.ref_fingerprint, "isolation_verdict": v.verdict,
                     "leak_findings": [dict(f) for f in v.leak_findings], "preserved_with": "the execution record",
@@ -863,4 +871,4 @@ SECURITY_IMPLEMENTATIONS: tuple[Implementation, ...] = (
 
 __all__ = ["SECURITY_IMPLEMENTATIONS", "OPERATIONS", "REFUSED_OPERATIONS", "OVERRIDE_REASONS", "ROTATION_MAX_DAYS",
            "EXPIRY_WARNING_DAYS", "W23_GATES", "W23_EXCEPTIONS", "RLS_TABLES", "credential_state", "fingerprint",
-           "parse_ref", "ref_scope_problems", "EVENTS", "CONTROLS_KEPT"]
+           "wire_ts", "parse_ref", "ref_scope_problems", "EVENTS", "CONTROLS_KEPT"]

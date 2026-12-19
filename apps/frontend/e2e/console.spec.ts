@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence"] as const;
+const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security"] as const;
 
 /** Fail any request that leaves loopback; record it so the test can assert none happened. */
 async function guardNetwork(page: Page): Promise<string[]> {
@@ -202,4 +202,111 @@ test("evidence (W04): explicit review step; an empty value stays missing (never 
   await expect(result).toHaveAttribute("data-status", "NOT_FILED");
   await expect(result).toContainText("nothing was filed and no snapshot exists");
   expect(backendCalls).toEqual([]);
+});
+
+/** Offline Demo Mode must never call the backend: every sample is validated and rendered locally. */
+async function noBackend(page: Page): Promise<string[]> {
+  const calls: string[] = [];
+  await page.route("**/api/sandbox/**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  return calls;
+}
+
+test("think tank (W07): evidence-led proposal, dissent, alternatives, pending approval link; held session shows unreached steps", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/think-tank");
+  await expect(page.getByRole("link", { name: "Creative Think Tank" })).toBeVisible();
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  await expect(page.getByTestId("tt-pool-lens")).toHaveCount(6);
+  const runs = page.getByTestId("think-tank-session");
+  await expect(runs).toHaveCount(2);
+  const pending = runs.nth(0);
+  await expect(pending).toHaveAttribute("data-status", "AWAITING_APPROVAL");
+  await expect(pending.locator("[data-kind=PENDING_APPROVAL]")).toBeVisible();
+  await expect(pending.locator("[data-kind=SYNTHETIC]")).toBeVisible();
+  await expect(pending.getByTestId("tt-outcome")).toHaveText("Evidence leader");
+  await expect(pending.locator("[data-testid=tt-option-row][data-option-id=opt-2]")).toContainText("guaranteed-outcome");
+  await expect(pending.getByTestId("tt-dissent")).toContainText("A08");
+  await expect(pending.getByTestId("tt-alternatives")).toContainText("opt-3");
+  await expect(pending.getByTestId("execution-step")).toHaveCount(6);
+  await expect(pending.getByTestId("execution-steps")).toContainText("A04 / O04");
+  const link = pending.getByTestId("approval-link");
+  await expect(link).toHaveAttribute("data-state", "PENDING");
+  await expect(link.getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
+  await expect(link).toContainText("This page cannot approve");
+  const held = runs.nth(1);
+  await expect(held.locator("[data-kind=HELD]")).toBeVisible();
+  await expect(held.getByTestId("run-stop-reason")).toContainText("no compliant");
+  await expect(held.locator("[data-testid=execution-step][data-status=NOT_RUN]")).toHaveCount(3);
+  await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(page.getByTestId("tt-submit")).toBeDisabled(); // offline: nothing can be submitted
+  await expect(page.getByRole("button", { name: /approve/i })).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("prompts (W21): held-out comparison, rollback target, release pending a human; rollback is offline-disabled", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/prompts");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  const runs = page.getByTestId("w21-run");
+  await expect(runs).toHaveCount(2);
+  const pending = runs.nth(0);
+  await expect(pending.getByTestId("w21-recommendation")).toContainText("PROMOTE");
+  await expect(pending.getByTestId("w21-scorecard")).toContainText("held_out (same fixtures for both)");
+  await expect(pending.getByTestId("w21-scorecard")).toContainText("never gate evidence");
+  await expect(pending.getByTestId("w21-rollback-target")).toHaveText("A14/C018@2.0.0+registry.sample");
+  await expect(pending).toContainText("unchanged by this run");
+  await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  await expect(runs.nth(1).getByTestId("w21-scorecard")).toContainText("No held-out comparison");
+  const reg = page.getByTestId("w21-registry");
+  await expect(reg.getByTestId("w21-active")).toContainText("A14/C018@2.0.0+registry.sample");
+  await expect(reg.locator("[data-testid=w21-release-row][data-state=PENDING_APPROVAL]")).toContainText("decide in Approvals");
+  await expect(reg.getByTestId("w21-rollback-button")).toHaveCount(0); // only an APPROVED release can be rolled back
+  expect(calls).toEqual([]);
+});
+
+test("factory (W22): capacity diagnosis and a candidate marked proposal — not active", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/factory");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  await expect(page.getByTestId("kpi-w22-executable")).toContainText("37 / 65");
+  const run = page.getByTestId("w22-run");
+  await expect(run).toHaveCount(1);
+  await expect(run.getByTestId("w22-diagnosis")).toContainText("Sustained saturation");
+  await expect(run.getByTestId("w22-diagnosis")).toContainText("workers 2 → 4");
+  await expect(run.getByTestId("w22-candidate")).toContainText("Proposal — not active");
+  await expect(run.locator("[data-kind=NOT_ACTIVE]")).toBeVisible();
+  await expect(run).toContainText("activated: no");
+  await expect(run.getByTestId("w22-measured")).toContainText("Queue age minutes");
+  await expect(run.getByTestId("w22-checks")).toContainText("PASS Independence");
+  await expect(run.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  expect(calls).toEqual([]);
+});
+
+test("security (W23): vault fingerprints only, isolation verdicts, containment plan not applied, denied attempt held", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/security");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  const row = page.getByTestId("w23-credential-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute("data-state", "ACTIVE");
+  await expect(row).toContainText("ref-sample0001");
+  await expect(page.locator("body")).not.toContainText("vault://");
+  await expect(page.locator("[data-testid=w23-operation][data-grantable=false]")).toContainText("never granted");
+  const runs = page.getByTestId("w23-run");
+  await expect(runs).toHaveCount(2);
+  const leak = runs.nth(0);
+  await expect(leak.getByTestId("w23-isolation")).toContainText("10 / 10 passed");
+  const plan = leak.getByTestId("w23-containment");
+  await expect(plan).toContainText("Plan — not applied");
+  await expect(plan).toContainText("applied: no");
+  await expect(leak.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  const denied = runs.nth(1);
+  await expect(denied.locator("[data-kind=HELD]")).toBeVisible();
+  await expect(denied.getByTestId("w23-grant")).toContainText("denied attempt logged");
+  await expect(denied.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  expect(calls).toEqual([]);
 });

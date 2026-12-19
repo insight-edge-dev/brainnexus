@@ -388,3 +388,45 @@ test("backend token is not exposed in the browser DOM or page source", async ({ 
   expect(html.includes(token!)).toBe(false);
   expect(dom.includes(token!)).toBe(false);
 });
+
+// ---- W07 / W21 / W22 / W23 operational consoles (Batch 2, Lane F) ----------------------------------
+for (const [path, ready] of [
+  ["/think-tank", "think-tank-pool"],
+  ["/prompts", "kpi-w21-pending"],
+  ["/factory", "w22-roles"],
+  ["/security", "w23-controls"],
+] as const) {
+  test(`${path}: loads from the backend, every response passes the wire contract, no offline samples`, async ({ page }) => {
+    const external = await loopbackOnly(page);
+    await page.goto(path);
+    await expect(page.getByTestId("mode-indicator")).toContainText("Connected Sandbox Mode");
+    await expect(page.getByTestId(ready)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0); // a WIRE_CONTRACT violation renders this
+    await expect(page.getByTestId("offline-sample-notice")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("vault://"); // references are shown as fingerprints only
+    await expect(page.getByRole("button", { name: /approve/i })).toHaveCount(0); // decisions only in Approvals
+    for (const link of await page.getByTestId("approval-link").all()) {
+      const state = await link.getAttribute("data-state");
+      if (state === "PENDING") await expect(link.getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
+    }
+    expect(external).toEqual([]);
+  });
+}
+
+test("think tank: a session with only a guaranteed-results option is held and creates no approval (W07)", async ({ page }) => {
+  await page.goto("/think-tank");
+  await expect(page.getByTestId("think-tank-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("tt-question").fill("e2e: should the next campaign promise results?");
+  await page.getByTestId("tt-criterion").fill("compliant direction");
+  await page.getByTestId("tt-option-1-title").fill("Guaranteed results challenge");
+  await page.getByTestId("tt-option-1-summary").fill("A guaranteed system that always wins (must be blocked)");
+  await page.getByTestId("tt-submit").click();
+  const result = page.getByTestId("tt-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(result).toHaveAttribute("data-status", "HELD");
+  await expect(result).toContainText("No approval was created");
+  const held = page.locator("[data-testid=think-tank-session][data-status=HELD]").first();
+  await expect(held).toBeVisible({ timeout: 15_000 });
+  await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(held.getByTestId("execution-step").first()).toContainText("A03 / O03");
+});

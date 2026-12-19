@@ -952,7 +952,8 @@ def lifecycle_record(rt: StepRuntime, inp: LifecycleInput) -> HandlerResult:
             drain = ("stop assigning new leases to the workers being retired",
                      "let in-flight tasks finish or time out into a retry under the same idempotency key",
                      "retire the worker only when it holds no lease: no job is lost")
-    hysteresis = {"scale_up_at": SCALE_UP_AT, "scale_down_at": SCALE_DOWN_AT, "recent_utilization": util}
+    hysteresis = {"scale_up_utilization": SCALE_UP_AT, "scale_down_utilization": SCALE_DOWN_AT,
+                  "recent_utilization": util}  # thresholds, not timestamps: no *_at keys on the wire
     new_role = c.kind == "new_role"
     approval = {"required": True, "approver": "sandbox_approver (not the requester: R16-02)",
                 "production_level": ("L3/L4 designated human approval for a new role or expanded authority; not "
