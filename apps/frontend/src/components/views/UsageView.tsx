@@ -39,12 +39,18 @@ export function Amount({ value, unit }: { value: string | number | null | undefi
   );
 }
 
-/** Synthetic vs recorded origin of one record, from the backend's own `synthetic` flag. */
-export function Origin({ synthetic }: { synthetic: boolean }) {
-  if (synthetic) return <SyntheticLabel />;
+/** Origin of one record: the evidence class from `source` (recorded export) and the SYNTHETIC label from the
+ * backend's own `synthetic` flag. A synthetic sample of a recorded export shows both. */
+export function Origin({ synthetic, source }: { synthetic: boolean; source?: string | null }) {
+  const recorded = source === "RECORDED_EXPORT" || source === "RECORDED" || (!synthetic && !source);
   return (
-    <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
-      Recorded
+    <span className="chip-row">
+      {recorded ? (
+        <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
+          Recorded
+        </span>
+      ) : null}
+      {synthetic ? <SyntheticLabel /> : null}
     </span>
   );
 }
@@ -157,7 +163,7 @@ function RecordsTable({ items }: { items: UsageRecordOut[] }) {
                   <td>{humanize(u.outcome)}</td>
                   <td>{humanize(u.source)}</td>
                   <td>
-                    <Origin synthetic={u.synthetic} />
+                    <Origin synthetic={u.synthetic} source={u.source} />
                   </td>
                   <td>
                     {u.execution_id ? (
@@ -224,7 +230,7 @@ function RateCards({ data }: { data: UsageRateCardList }) {
                     {humanize(r.source)} <span className="muted small">{r.source_ref}</span>
                   </td>
                   <td>
-                    <Origin synthetic={r.synthetic} />
+                    <Origin synthetic={r.synthetic} source={r.source} />
                   </td>
                 </tr>
               ))}

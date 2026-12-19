@@ -4,7 +4,7 @@
  * (analytics_pipeline.finalize_w16/w17/w18). Rule and flag texts mirror the backend constants; every number,
  * id and evidence reference is a neutral placeholder ("offline-sample:..."). Nothing here is measured, recorded
  * or real, and nothing here is evidence: records that model "manual" or "recorded" evidence only exercise the
- * display paths for those classes. Every sample passes validateWire before it is rendered (offlineSample()).
+ * display paths for those classes, and every one of them carries synthetic: true (both labels are shown). Every sample passes validateWire before it is rendered (offlineSample()).
  */
 import type { AnalyticsRunList, AnalyticsRunResult } from "../contracts/generated";
 
@@ -69,8 +69,8 @@ const fact = (o: Record<string, unknown>) => ({
 });
 
 const W16_FACTS = [
-  fact({ fact_id: "mf-sample00000001", platform: "youtube", channel_id: YT, metric: "views", value: 120, evidence_class: "manual", synthetic: false, evidence_ref: "offline-sample:manual-export-001", usable: true }),
-  fact({ fact_id: "mf-sample00000002", platform: "youtube", channel_id: YT, metric: "watch_time", value: null, unit: "seconds", status: "MISSING", missing_reason: "sample: the export for this window has no watch time column", evidence_class: "manual", synthetic: false, evidence_ref: "offline-sample:manual-export-001", usable: false }),
+  fact({ fact_id: "mf-sample00000001", platform: "youtube", channel_id: YT, metric: "views", value: 120, evidence_class: "manual", synthetic: true, evidence_ref: "offline-sample:manual-export-001", usable: true }),
+  fact({ fact_id: "mf-sample00000002", platform: "youtube", channel_id: YT, metric: "watch_time", value: null, unit: "seconds", status: "MISSING", missing_reason: "sample: the export for this window has no watch time column", evidence_class: "manual", synthetic: true, evidence_ref: "offline-sample:manual-export-001", usable: false }),
   fact({ fact_id: "mf-sample00000003", platform: "whatsapp", channel_id: WA, metric: "reactions", value: 14, evidence_class: "synthetic", synthetic: true, evidence_ref: "offline-sample:synthetic-a", usable: false }),
   fact({ fact_id: "mf-sample00000004", platform: "whatsapp", channel_id: WA, metric: "reactions", value: 16, evidence_class: "synthetic", synthetic: true, evidence_ref: "offline-sample:synthetic-b", usable: false }),
 ];
@@ -182,8 +182,12 @@ const W16_HELD_RUN: AnalyticsRunResult = {
 };
 
 // ---- W17: an attribution report a human approved (GO) ---------------------------------------------------
+// Approver identity (Batch 5 lane D backend field; spread so it typechecks before contract regeneration).
+const W17_APPROVER = { approver_id: "actor-sample-approver", approver_kind: "SANDBOX_SYNTHETIC" };
+
 const W17_RUN: AnalyticsRunResult = {
   ...base(W17_GO, "W17", "AWAITING_APPROVAL"),
+  ...W17_APPROVER,
   approval_id: "a17c2a10-0000-4000-8000-000000000017",
   approval_decision: "GO",
   kind: "attribution_report",
@@ -194,13 +198,13 @@ const W17_RUN: AnalyticsRunResult = {
   payload: "Offline sample attribution report (synthetic placeholder text).",
   report: {
     facts: [
-      fact({ fact_id: "mf-sample00000101", platform: "website", channel_id: WS, metric: "verified_outcomes", value: 2, measure_class: "first_party", evidence_class: "manual", synthetic: false, evidence_ref: "offline-sample:ev-3;offline-sample:ev-4", segment: "youtube/yt-cta-1/manual", usable: true }),
-      fact({ fact_id: "mf-sample00000102", platform: "website", channel_id: WS, metric: "verified_outcomes", value: 1, measure_class: "first_party", evidence_class: "manual", synthetic: false, window_start_at: C_START, window_end_at: C_END, evidence_ref: "offline-sample:ev-9", segment: "youtube/yt-cta-1/manual", usable: true }),
+      fact({ fact_id: "mf-sample00000101", platform: "website", channel_id: WS, metric: "verified_outcomes", value: 2, measure_class: "first_party", evidence_class: "manual", synthetic: true, evidence_ref: "offline-sample:ev-3;offline-sample:ev-4", segment: "youtube/yt-cta-1/manual", usable: true }),
+      fact({ fact_id: "mf-sample00000102", platform: "website", channel_id: WS, metric: "verified_outcomes", value: 1, measure_class: "first_party", evidence_class: "manual", synthetic: true, window_start_at: C_START, window_end_at: C_END, evidence_ref: "offline-sample:ev-9", segment: "youtube/yt-cta-1/manual", usable: true }),
     ],
     funnels: [
-      { period: "comparison", origin_platform: "youtube", link_tag: "yt-cta-1", evidence_class: "manual", synthetic: false, counts: { click: 2, qualified_visit: 1, verified_outcome: 1 }, calculated_ratios: { qualified_visit_per_click: 0.5, verified_outcome_per_qualified_visit: 1 }, event_ids: ["ev-7", "ev-8", "ev-9"] },
-      { period: "current", origin_platform: "youtube", link_tag: "yt-cta-1", evidence_class: "manual", synthetic: false, counts: { click: 3, qualified_visit: 2, verified_outcome: 2 }, calculated_ratios: { qualified_visit_per_click: 0.6667, verified_outcome_per_qualified_visit: 1 }, event_ids: ["ev-1", "ev-2", "ev-3", "ev-4"] },
-      { period: "current", origin_platform: "unknown", link_tag: "unlinked", evidence_class: "manual", synthetic: false, counts: { click: 0, qualified_visit: 0, verified_outcome: 1 }, calculated_ratios: { qualified_visit_per_click: null, verified_outcome_per_qualified_visit: null }, event_ids: ["ev-5"] },
+      { period: "comparison", origin_platform: "youtube", link_tag: "yt-cta-1", evidence_class: "manual", synthetic: true, counts: { click: 2, qualified_visit: 1, verified_outcome: 1 }, calculated_ratios: { qualified_visit_per_click: 0.5, verified_outcome_per_qualified_visit: 1 }, event_ids: ["ev-7", "ev-8", "ev-9"] },
+      { period: "current", origin_platform: "youtube", link_tag: "yt-cta-1", evidence_class: "manual", synthetic: true, counts: { click: 3, qualified_visit: 2, verified_outcome: 2 }, calculated_ratios: { qualified_visit_per_click: 0.6667, verified_outcome_per_qualified_visit: 1 }, event_ids: ["ev-1", "ev-2", "ev-3", "ev-4"] },
+      { period: "current", origin_platform: "unknown", link_tag: "unlinked", evidence_class: "manual", synthetic: true, counts: { click: 0, qualified_visit: 0, verified_outcome: 1 }, calculated_ratios: { qualified_visit_per_click: null, verified_outcome_per_qualified_visit: null }, event_ids: ["ev-5"] },
     ],
     attribution: [
       {
@@ -211,7 +215,7 @@ const W17_RUN: AnalyticsRunResult = {
         content_ref: "offline-sample-content-1",
         confidence: "medium",
         qualified_visit_on_path: true,
-        synthetic: false,
+        synthetic: true,
         evidence: [
           { event_id: "ev-1", evidence_ref: "offline-sample:ev-1" },
           { event_id: "ev-3", evidence_ref: "offline-sample:ev-3" },

@@ -117,7 +117,7 @@ export const MOCK_USAGE_RECORDS: UsageRecordList = {
       record_sha256: HASH,
       created_at: AT3,
       duplicate: false,
-      synthetic: false,
+      synthetic: true,
     },
   ],
   next_cursor: null,

@@ -50,26 +50,46 @@ export function MetricValue({ value, unit, status, reason }: { value: unknown; u
   );
 }
 
-/** Evidence class of one fact or event: recorded export, manual evidence, or SYNTHETIC test data. */
+/** Evidence class of one fact or event (recorded export, manual evidence or synthetic), plus the SYNTHETIC label
+ * whenever the backend flags the value synthetic: a synthetic sample of manual evidence shows BOTH. */
 export function EvidenceClass({ evidenceClass, synthetic }: { evidenceClass: unknown; synthetic?: unknown }) {
-  if (synthetic === true || evidenceClass === "synthetic") {
+  if (evidenceClass === "synthetic") {
     return (
       <span data-testid="evidence-class" data-class="synthetic">
         <SyntheticLabel /> <span className="cell-sub">synthetic test data</span>
       </span>
     );
   }
+  const label = synthetic === true ? (
+    <>
+      {" "}
+      <SyntheticLabel />
+    </>
+  ) : null;
   if (evidenceClass === "manual") {
     return (
-      <span className="badge badge-warn" data-testid="evidence-class" data-class="manual" title="Manually recorded evidence, not a live API value">
-        Manual evidence
+      <span className="chip-row">
+        <span className="badge badge-warn" data-testid="evidence-class" data-class="manual" data-synthetic={String(synthetic === true)} title="Manually recorded evidence, not a live API value">
+          Manual evidence
+        </span>
+        {label}
       </span>
     );
   }
   if (evidenceClass === "recorded") {
     return (
-      <span className="badge badge-ok" data-testid="evidence-class" data-class="recorded" title="A recorded export with an evidence reference">
-        Recorded export
+      <span className="chip-row">
+        <span className="badge badge-ok" data-testid="evidence-class" data-class="recorded" data-synthetic={String(synthetic === true)} title="A recorded export with an evidence reference">
+          Recorded export
+        </span>
+        {label}
+      </span>
+    );
+  }
+  if (synthetic === true) {
+    return (
+      <span data-testid="evidence-class" data-class="synthetic">
+        <SyntheticLabel /> <span className="cell-sub">synthetic test data</span>
       </span>
     );
   }
@@ -88,6 +108,12 @@ export function approvalState(run: AnalyticsRunResult): string {
   return "NONE";
 }
 
+/** approver_id / approver_kind are new optional summary fields (Batch 5 lane D); read without relying on the
+ * committed generated.ts so the console compiles before and after contract regeneration. */
+export function approverOf(run: AnalyticsRunResult): { approver_id?: string | null; approver_kind?: string | null } {
+  return run as { approver_id?: string | null; approver_kind?: string | null };
+}
+
 export function ApprovalStatus({ run }: { run: AnalyticsRunResult }) {
   const s = approvalState(run);
   const tone = s === "GO" ? "ok" : s === "REJECTED" || s === "HELD" ? "bad" : s === "PENDING" ? "warn" : "";
@@ -96,8 +122,15 @@ export function ApprovalStatus({ run }: { run: AnalyticsRunResult }) {
     <span className="chip-row" data-testid="approval-status" data-state={s}>
       <span className={`pill ${tone}`}>{s === "NONE" ? "No approval" : s}</span>
       {decided ? (
-        <span className="cell-sub" data-testid="approver">
-          Decided by a named human in Approvals (the approver is not part of this summary; see Approvals).
+        <span className="cell-sub" data-testid="approver" data-approver-id={approverOf(run).approver_id ?? ""}>
+          {approverOf(run).approver_id ? (
+            <>
+              Decided by <code>{approverOf(run).approver_id}</code>
+              {approverOf(run).approver_kind ? ` (${humanize(approverOf(run).approver_kind)})` : ""}, a named human in Approvals other than the requester.
+            </>
+          ) : (
+            "Decided by a named human in Approvals (the approver is not part of this summary; see Approvals)."
+          )}
         </span>
       ) : null}
     </span>

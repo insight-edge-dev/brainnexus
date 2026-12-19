@@ -24,6 +24,7 @@ import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
 import { AnalyticsOptimizationForm } from "./AnalyticsOptimizationForm";
+import { AttributionForm, MetricsForm } from "./AnalyticsEvidenceForms";
 import { ApprovalStatus, AttributionReport, MetricReport, OptimizationProposal, asRec, sourceList } from "./AnalyticsReports";
 
 const EMPTY: AnalyticsRunList = { items: [], next_cursor: null, synthetic: true };
@@ -227,6 +228,7 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
           </div>
         </section>
         <Group testId="analytics-w16" title="Performance metrics (W16)" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
+          <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           {w16.length === 0 ? (
             <EmptyState icon="analytics" title="No metric reports yet" testId="w16-empty">
               A W16 run records exported, manual or synthetic observations for one reporting window.
@@ -236,6 +238,7 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
           )}
         </Group>
         <Group testId="analytics-w17" title="First-party attribution (W17)" note="Funnels, attribution claims with confidence and evidence, and like-for-like period comparisons as returned.">
+          <AttributionForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           {w17.length === 0 ? (
             <EmptyState icon="analytics" title="No attribution reports yet" testId="w17-empty">
               A W17 run takes manually evidenced or synthetic first-party events (the website scope is PENDING).
