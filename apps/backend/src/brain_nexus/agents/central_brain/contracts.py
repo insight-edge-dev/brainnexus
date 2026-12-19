@@ -92,6 +92,16 @@ class PolicyChangeParams(BrainModel):
     override_veto: bool = False  # a request to keep affected assets anyway: always refused
 
 
+class ContextHandoffParams(BrainModel):
+    """W20 context handoff of one subject to a receiving workflow (platform/channel "context")."""
+
+    subject_kind: Literal["calendar_entry", "execution"]
+    subject_id: Annotated[str, Field(min_length=1, max_length=64)]
+    target_workflow_id: Literal["W12", "W09", "W10", "W14"]
+    purpose: Annotated[str, Field(min_length=3, max_length=300)]
+    due_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -106,16 +116,19 @@ class ObjectiveRequest(BrainModel):
     portfolio: PortfolioParams | None = None  # W05 (platform/channel "portfolio")
     schedule: ScheduleParams | None = None  # W14
     policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
+    context_handoff: ContextHandoffParams | None = None  # W20 (platform/channel "context")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
-                                       self.policy_change)) > 1:
-            raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change")
+                                       self.policy_change, self.context_handoff)) > 1:
+            raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
         if (self.policy_change is not None) != (self.platform == "policy"):
             raise ValueError("platform 'policy' is used exactly for policy change requests")
+        if (self.context_handoff is not None) != (self.platform == "context"):
+            raise ValueError("platform 'context' is used exactly for context handoff requests")
         return self
 
 
@@ -124,6 +137,7 @@ class IntentKind(str, Enum):
     PORTFOLIO_PLANNING = "PORTFOLIO_PLANNING"  # W05: structured request, not free-text inference
     SCHEDULE_PREPARATION = "SCHEDULE_PREPARATION"  # W14: structured request; publishing stays blocked
     POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
+    CONTEXT_HANDOFF = "CONTEXT_HANDOFF"  # W20: structured request (context passport + handoff)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

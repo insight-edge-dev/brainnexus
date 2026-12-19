@@ -398,6 +398,80 @@ export interface ContentRequestOut {
   "workflow_id": string;
 }
 
+export interface ContextHandoffCreate {
+  "brand_id": string;
+  "due_date"?: string | null;
+  "purpose": string;
+  "subject_id": string;
+  "subject_kind": "calendar_entry" | "execution";
+  "target_workflow_id": "W12" | "W09" | "W10" | "W14";
+}
+
+export interface ContextHandoffList {
+  "items": ContextHandoffOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ContextHandoffOut {
+  "approval_id": string;
+  "brand_id": string;
+  "conflicts": HandoffConflictOut[];
+  "context_version": string;
+  "created_at": UtcTimestamp;
+  "decided_at": UtcTimestamp | null;
+  "decided_by": string | null;
+  "decisions": HandoffDecisionOut[];
+  "envelope_sha256": string;
+  "excluded": HandoffExclusionOut[];
+  "execution_id": string;
+  "hypotheses": HandoffRefOut[];
+  "limit": number;
+  "niche_id": string | null;
+  "objective": string;
+  "origin_workflow_id": "W20";
+  "originating_owner": string;
+  "passport_id": string;
+  "passport_sha256": string;
+  "policy_version": number;
+  "property_id": string | null;
+  "receipt_checks": Record<string, boolean>;
+  "receipt_sha256": string;
+  "receiver_capability_id": string;
+  "receiver_role_id": string;
+  "record_sha256": string;
+  "seal_kind": string;
+  "sources": HandoffRefOut[];
+  "status": "PENDING_ACCEPTANCE" | "ACCEPTED" | "REJECTED";
+  "subject_id": string;
+  "subject_kind": "calendar_entry" | "execution";
+  "synthetic"?: true;
+  "target_workflow_id": string;
+  "task_id": string;
+  "trimmed": number;
+}
+
+export interface ContextHandoffResult {
+  "approval_id": string | null;
+  "conflicts"?: number;
+  "decisions"?: number;
+  "excluded"?: number;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "hypotheses"?: number;
+  "passport_sha256"?: string | null;
+  "published"?: false;
+  "receiver_capability_id"?: string | null;
+  "receiver_role_id"?: string | null;
+  "sources"?: number;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "target_workflow_id"?: string | null;
+  "task_id"?: string | null;
+}
+
 export interface ContextResponse {
   "actor_id": string;
   "roles": string[];
@@ -409,6 +483,36 @@ export type EventStatus = "accepted" | "rejected" | "duplicate";
 
 export interface HTTPValidationError {
   "detail"?: ValidationError[];
+}
+
+export interface HandoffConflictOut {
+  "item_ids": string[];
+  "kind": string;
+  "resolution": string;
+  "ticket": string;
+  "title": string;
+}
+
+export interface HandoffDecisionOut {
+  "approval_id": string;
+  "asset_sha256": string;
+  "binding": boolean;
+  "decision": string;
+}
+
+export interface HandoffExclusionOut {
+  "item_id": string;
+  "reason": string;
+}
+
+export interface HandoffRefOut {
+  "classification": "fact" | "hypothesis";
+  "essential": boolean;
+  "item_id": string;
+  "kind": string;
+  "relevance": number;
+  "source_ref": string;
+  "version": number;
 }
 
 export interface HealthResponse {

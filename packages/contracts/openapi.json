@@ -2448,6 +2448,505 @@
         "title": "ContentRequestOut",
         "type": "object"
       },
+      "ContextHandoffCreate": {
+        "additionalProperties": false,
+        "description": "Hand one subject (a calendar entry or a Central Brain execution of this brand) to a receiving\nworkflow with a Context Passport. The receiver is resolved from the registry, never from this body.",
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "purpose": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "subject_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_kind": {
+            "enum": [
+              "calendar_entry",
+              "execution"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "target_workflow_id": {
+            "enum": [
+              "W12",
+              "W09",
+              "W10",
+              "W14"
+            ],
+            "title": "Target Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "subject_kind",
+          "subject_id",
+          "target_workflow_id",
+          "purpose"
+        ],
+        "title": "ContextHandoffCreate",
+        "type": "object"
+      },
+      "ContextHandoffList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContextHandoffOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ContextHandoffList",
+        "type": "object"
+      },
+      "ContextHandoffOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffConflictOut"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "context_version": {
+            "title": "Context Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffDecisionOut"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "envelope_sha256": {
+            "title": "Envelope Sha256",
+            "type": "string"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffExclusionOut"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "hypotheses": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffRefOut"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "niche_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche Id"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "origin_workflow_id": {
+            "const": "W20",
+            "title": "Origin Workflow Id",
+            "type": "string"
+          },
+          "originating_owner": {
+            "title": "Originating Owner",
+            "type": "string"
+          },
+          "passport_id": {
+            "title": "Passport Id",
+            "type": "string"
+          },
+          "passport_sha256": {
+            "title": "Passport Sha256",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "receipt_checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Receipt Checks",
+            "type": "object"
+          },
+          "receipt_sha256": {
+            "title": "Receipt Sha256",
+            "type": "string"
+          },
+          "receiver_capability_id": {
+            "title": "Receiver Capability Id",
+            "type": "string"
+          },
+          "receiver_role_id": {
+            "title": "Receiver Role Id",
+            "type": "string"
+          },
+          "record_sha256": {
+            "title": "Record Sha256",
+            "type": "string"
+          },
+          "seal_kind": {
+            "title": "Seal Kind",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffRefOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "PENDING_ACCEPTANCE",
+              "ACCEPTED",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_kind": {
+            "enum": [
+              "calendar_entry",
+              "execution"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "target_workflow_id": {
+            "title": "Target Workflow Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "trimmed": {
+            "title": "Trimmed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "brand_id",
+          "property_id",
+          "niche_id",
+          "status",
+          "origin_workflow_id",
+          "target_workflow_id",
+          "receiver_role_id",
+          "receiver_capability_id",
+          "subject_kind",
+          "subject_id",
+          "execution_id",
+          "approval_id",
+          "originating_owner",
+          "objective",
+          "passport_id",
+          "passport_sha256",
+          "envelope_sha256",
+          "record_sha256",
+          "receipt_sha256",
+          "seal_kind",
+          "context_version",
+          "policy_version",
+          "sources",
+          "hypotheses",
+          "decisions",
+          "excluded",
+          "conflicts",
+          "trimmed",
+          "limit",
+          "receipt_checks",
+          "decided_by",
+          "decided_at",
+          "created_at"
+        ],
+        "title": "ContextHandoffOut",
+        "type": "object"
+      },
+      "ContextHandoffResult": {
+        "additionalProperties": false,
+        "description": "Compact W20 outcome (full view: GET /sandbox/v1/brain/executions/{id}). Never claims publication.",
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "conflicts": {
+            "default": 0,
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "decisions": {
+            "default": 0,
+            "title": "Decisions",
+            "type": "integer"
+          },
+          "excluded": {
+            "default": 0,
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "hypotheses": {
+            "default": 0,
+            "title": "Hypotheses",
+            "type": "integer"
+          },
+          "passport_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passport Sha256"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "receiver_capability_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver Capability Id"
+          },
+          "receiver_role_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver Role Id"
+          },
+          "sources": {
+            "default": 0,
+            "title": "Sources",
+            "type": "integer"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "target_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Workflow Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id"
+        ],
+        "title": "ContextHandoffResult",
+        "type": "object"
+      },
       "ContextResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2504,6 +3003,139 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandoffConflictOut": {
+        "additionalProperties": false,
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Ids",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "kind",
+          "title",
+          "item_ids",
+          "resolution"
+        ],
+        "title": "HandoffConflictOut",
+        "type": "object"
+      },
+      "HandoffDecisionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "binding": {
+            "title": "Binding",
+            "type": "boolean"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "decision",
+          "asset_sha256",
+          "binding"
+        ],
+        "title": "HandoffDecisionOut",
+        "type": "object"
+      },
+      "HandoffExclusionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "reason"
+        ],
+        "title": "HandoffExclusionOut",
+        "type": "object"
+      },
+      "HandoffRefOut": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "enum": [
+              "fact",
+              "hypothesis"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "essential": {
+            "title": "Essential",
+            "type": "boolean"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "relevance": {
+            "title": "Relevance",
+            "type": "number"
+          },
+          "source_ref": {
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "source_ref",
+          "version",
+          "classification",
+          "essential",
+          "relevance"
+        ],
+        "title": "HandoffRefOut",
         "type": "object"
       },
       "HealthResponse": {
@@ -5938,6 +6570,203 @@
           }
         },
         "summary": "Context"
+      }
+    },
+    "/sandbox/v1/context/handoffs": {
+      "get": {
+        "operationId": "list_handoffs_sandbox_v1_context_handoffs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextHandoffList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Handoffs"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_context_handoffs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextHandoffCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextHandoffResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/context/handoffs/{task_id}": {
+      "get": {
+        "operationId": "get_handoff_sandbox_v1_context_handoffs__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextHandoffOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Handoff"
       }
     },
     "/sandbox/v1/media/{asset_id}": {

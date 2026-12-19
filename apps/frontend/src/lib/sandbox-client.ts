@@ -29,6 +29,10 @@ import type {
   ContentRequestCreated,
   ContentRequestList,
   ContentRequestOut,
+  ContextHandoffCreate,
+  ContextHandoffList,
+  ContextHandoffOut,
+  ContextHandoffResult,
   ContextResponse,
   HealthResponse,
   PolicyChangeCreate,
@@ -194,4 +198,9 @@ export const sandboxApi = {
     sandboxGet<PolicyImpactList>(`policy/impacts?${new URLSearchParams({ brand_id: brandId, policy_id: policyId })}`),
   changePolicy: (body: PolicyChangeCreate, idempotencyKey: string) =>
     sandboxPost<PolicyChangeResult>("policy/changes", body, idempotencyKey),
+  // W20 context handoffs (Context Passport + durable task record; a human accepts each handoff)
+  contextHandoffs: (brandId: string) => sandboxGet<ContextHandoffList>(`context/handoffs?${new URLSearchParams({ brand_id: brandId })}`),
+  contextHandoff: (taskId: string) => sandboxGet<ContextHandoffOut>(`context/handoffs/${idSegment(taskId)}`),
+  createContextHandoff: (body: ContextHandoffCreate, idempotencyKey: string) =>
+    sandboxPost<ContextHandoffResult>("context/handoffs", body, idempotencyKey),
 };

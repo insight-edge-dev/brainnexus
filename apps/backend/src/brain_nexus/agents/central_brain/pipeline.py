@@ -143,6 +143,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.policy_pipeline import change_context
 
         return change_context(brain, p, req), None
+    if req.context_handoff is not None:
+        from brain_nexus.agents.central_brain.handoff_pipeline import handoff_context
+
+        return handoff_context(brain, p, req), None
     return (), None
 
 

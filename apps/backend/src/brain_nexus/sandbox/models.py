@@ -636,3 +636,110 @@ class PolicyChangeResult(ResponseModel):
     override_refused: bool = False
     published: Literal[False] = False
     synthetic: Literal[True] = True
+
+
+# ---- W20 context handoffs (T03 durable task records) -------------------------------------------------
+class ContextHandoffCreate(RequestModel):
+    """Hand one subject (a calendar entry or a Central Brain execution of this brand) to a receiving
+    workflow with a Context Passport. The receiver is resolved from the registry, never from this body."""
+    brand_id: str = Field(min_length=1)
+    subject_kind: Literal["calendar_entry", "execution"]
+    subject_id: str = Field(min_length=1, max_length=64)
+    target_workflow_id: Literal["W12", "W09", "W10", "W14"]
+    purpose: str = Field(min_length=3, max_length=300)
+    due_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class HandoffRefOut(ResponseModel):
+    item_id: str
+    kind: str
+    source_ref: str
+    version: int
+    classification: Literal["fact", "hypothesis"]
+    essential: bool
+    relevance: float
+
+
+class HandoffExclusionOut(ResponseModel):
+    item_id: str
+    reason: str
+
+
+class HandoffDecisionOut(ResponseModel):
+    approval_id: str
+    decision: str
+    asset_sha256: str
+    binding: bool
+
+
+class HandoffConflictOut(ResponseModel):
+    ticket: str
+    kind: str
+    title: str
+    item_ids: list[str]
+    resolution: str
+
+
+class ContextHandoffOut(ResponseModel):
+    task_id: str
+    brand_id: str
+    property_id: str | None
+    niche_id: str | None
+    status: Literal["PENDING_ACCEPTANCE", "ACCEPTED", "REJECTED"]
+    origin_workflow_id: Literal["W20"]
+    target_workflow_id: str
+    receiver_role_id: str
+    receiver_capability_id: str
+    subject_kind: Literal["calendar_entry", "execution"]
+    subject_id: str
+    execution_id: str
+    approval_id: str
+    originating_owner: str
+    objective: str
+    passport_id: str
+    passport_sha256: str
+    envelope_sha256: str
+    record_sha256: str
+    receipt_sha256: str
+    seal_kind: str
+    context_version: str
+    policy_version: int
+    sources: list[HandoffRefOut]
+    hypotheses: list[HandoffRefOut]
+    decisions: list[HandoffDecisionOut]
+    excluded: list[HandoffExclusionOut]
+    conflicts: list[HandoffConflictOut]
+    trimmed: int
+    limit: int
+    receipt_checks: dict[str, bool]
+    decided_by: str | None
+    decided_at: UtcTimestamp | None
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class ContextHandoffList(Page):
+    items: list[ContextHandoffOut]
+    synthetic: Literal[True] = True
+
+
+class ContextHandoffResult(ResponseModel):
+    """Compact W20 outcome (full view: GET /sandbox/v1/brain/executions/{id}). Never claims publication."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    task_id: str | None = None
+    target_workflow_id: str | None = None
+    receiver_role_id: str | None = None
+    receiver_capability_id: str | None = None
+    passport_sha256: str | None = None
+    sources: int = 0
+    hypotheses: int = 0
+    decisions: int = 0
+    excluded: int = 0
+    conflicts: int = 0
+    published: Literal[False] = False
+    synthetic: Literal[True] = True

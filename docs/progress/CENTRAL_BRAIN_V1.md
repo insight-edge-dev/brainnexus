@@ -47,8 +47,8 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 20 roles / 27 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) |
-| Tested | 20 / 27 | unit tests per pair (every per-workflow variant declares its own tests); W10 and W26 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
+| Implemented | 20 roles / 27 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) · W20: W20 variants of A48 C035, A46 O46, A03 O03 (no new pair) |
+| Tested | 20 / 27 | unit tests per pair (every per-workflow variant declares its own tests); W10, W26 and W20 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
 | Executable | 20 / 27 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
 A29 (publisher) is executable **only** for W14 step 3 and W26 step 5 (`C040`, tool `idempotency store`; prepare, hold and
@@ -144,6 +144,36 @@ add `brand_policy.*` BLOCK findings (prohibited phrase, missing required disclos
 font licence); a REVOKED approval cannot be decided (409 `APPROVAL_REVOKED`) and fails W14 preflight; the requester cannot
 confirm its own policy change (409 `SELF_APPROVAL`).
 
+## W20 memory retrieval and context handoff + T03 alignment (2026-12-19, day 2)
+
+`agents/central_brain/skills_handoff.py` (W20 variants of three already-executable pairs; one handler serves both steps
+of a role, selected by `stage`), `handoff_pipeline.py` (context, inputs by step id, finalize, approval hook),
+`agents/handoff/repository.py` (T03 durable task records), migration `0006_context_handoffs`, API `/sandbox/v1/context`,
+console page **Context Handoffs**. A structured request (`context_handoff`, platform/channel `context`) hands one subject
+(a calendar entry or an earlier execution of the same brand) to a receiving workflow (W12, W09, W10 or W14). Requirements
+addressed (sandbox evidence only, not closure): R09-01, R09-02, R09-05 (A48), R02-07 (A46), W20 gates, T03 deliverable
+items (receiver from the registry, explicit capability, five-part scope, globally unique task ID, duplicate/stale/unknown
+receiver fail safely).
+
+| Step | Pair | Output | Gate (spec) |
+|---|---|---|---|
+| 1 | A48 C035 (W20 variant, `passport`) | Context Passport: task/role/workflow/version IDs, purpose, scope (niche `null`), subject, approved **sources** (references: item, version, hash, source_ref), labelled **hypotheses** (drafts, reviewer notes), prior **decisions**, policy version, gates, expected output, next owner, due date, exclusions with reasons, conflict tickets | other brand, retracted, superseded, secret-like and restricted items excluded; missing subject → HOLD (R09-02); essentials kept within the 24-item limit, else HOLD (R09-05) |
+| 2 | A46 O46 (W20 variant) | authorized envelope: allowed refs (fact / hypothesis, not binding / binding decision), denied refs, the receiver's own registry tools; `added_grants` empty by model | deny by default; receiver ≠ registry owner or no exact mapping → refused (escalate to A03); revoked subject approval → blocked (R02-07); policy-disabled platform → refused |
+| 3 | A03 O03 (W20 variant, `task_record`) | durable task record: opaque task ID, five-part scope, target step, explicit capability, originating owner, passport/envelope hashes, context/registry/policy versions, checkpoints, lineage; `depends_on_transcript = false` | not from chat transcript or transient context |
+| 4 | A03 O03 (W20 variant, `receipt`) | handoff receipt with 10 checks and a SHA-256 seal (**not** a cryptographic signature: the sandbox holds no signing key) | stale or missing context → HELD and routed back to the originating owner |
+| 5 | A48 C035 (W20 variant, `feedback`) | memory feedback record: facts vs hypotheses, accepted vs rejected vs pending decisions, conflict tickets; `overwrites` and `promotions` empty by model; HOLD_FOR_HUMAN_APPROVAL | approved decisions never overwritten silently |
+
+Finalize (deterministic): checks the hash chain across the five outputs, then re-reads the brand policy, the subject (calendar
+version), its decisions and every passport source; anything changed since the passport → HELD `STALE_CONTEXT`, routed back to
+the originating owner. Otherwise it writes one `context_handoffs` row (task ID = primary key, so one ID can never exist in two
+scopes: a collision with a row the caller cannot see is held as `TASK_ID_COLLISION`) plus an HMAC-chained audit row, and one
+PENDING approval (author = requester, so `SELF_APPROVAL` applies). GO → `ACCEPTED`, reject → `REJECTED`; a trigger refuses every
+other update, a second decision, deletes and TRUNCATE.
+
+T03 in the shared engine: `validate_plan` (run before execution and again by every step activity) now refuses a plan whose step
+role is not the registry owner of that workflow step ("unknown receiver … escalate to the Orchestration Agent (A03)") or whose
+(role, capability, workflow) is not an exact mapping. Receivers come only from the registry, never from agent output.
+
 ## W05 portfolio + content calendar + W14 scheduling preparation (2026-12-19)
 
 Integrated pipeline: brand context → **W05** opportunity scoring and ideation → one human approval of the
@@ -235,11 +265,12 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
 - Claim typing is conservative: every factual sentence needs brand-knowledge support or it is flagged.
   No external market research is fetched (MISSING by design).
 - The repetition check is lexical (Jaccard ≥ 0.8), not semantic.
-- Formal T03/T05/T06 items such as the context passport, worker lease and registry-driven prompts are
-  only partly covered. See the task packs in `docs/tasks/`.
+- Formal T03/T05/T06 items are only partly covered: W20 adds a Context Passport, durable task records and
+  registry-resolved receivers (sandbox); worker lease and registry-driven prompts remain. See `docs/tasks/`.
 
 ## Remaining technical work (as of 2026-12-19)
-- W10 (specs only) and W26 (policy changes) implemented; their DB/Temporal-backed tests (`test_calendar_pipeline` W10 case, `test_policy_changes`) are written but **not run yet**: Docker/virtualization is unavailable on this host. Next: W20/T03 handoff alignment, then the remaining 45 registered roles only with real handlers and tests.
+- W10 (specs only), W26 (policy changes) and W20 (context handoffs, T03 alignment) implemented; their DB/Temporal-backed tests (`test_calendar_pipeline` W10 case, `test_policy_changes`, `test_context_handoffs`, `test_rls`) and migrations 0005/0006 are written but **not run yet**: Docker/virtualization is unavailable on this host. Next: the remaining 45 registered roles only with real handlers and tests, in the spec dependency order.
+- W20 limits: relevance is lexical tag/title overlap, not semantic; memory items have no expiry or niche field yet (expired records are covered only by W26 retraction); decision timestamps are unknown for GO/REJECTED (the approvals table has none) and shown as such; the receipt seal is a digest, not a signature (no signing key in the sandbox); the receiving workflow does not yet consume the passport automatically (a human accepts the handoff, then starts the next step); T03 worker lease and retry stay with Temporal (ADR-0002), no separate lease table.
 - W26 limits: rules are deterministic text/metadata checks (phrase, disclosure, length, source/licence reference, platform); a jurisdiction change is recorded but needs concrete rules to have an effect; approvals without structured content (legacy sandbox requests) are only FLAGGED for a human; at most 200 candidate approvals per run (the rest are reported, not evaluated).
 - Watchdog freeze check not yet consulted by approvals/W14 (T22 consumer wiring).
 - Approvals by the single dev token are not human-attested; real identities and a requester ≠ approver rule between humans are needed before any real use.

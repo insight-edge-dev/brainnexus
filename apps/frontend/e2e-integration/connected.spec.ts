@@ -77,7 +77,7 @@ test("sandbox approval needs explicit confirmation; cancel changes nothing", asy
 test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Spend & Usage", "System Health"]) {
+  for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
   for (const name of ["Brand Memory", "Analytics", "Settings"]) {
@@ -212,6 +212,26 @@ test("policy page: an entitlement request is held and writes no policy version (
   await expect(result).toContainText("entitlement");
   await expect(result).toContainText("No policy version was written");
   await expect(page.getByTestId("kpi-policy-version")).toHaveText(before);
+  expect(external).toEqual([]);
+});
+
+test("handoffs page: an unknown subject is held before any task record is written (W20)", async ({ page }) => {
+  // Runs against the persistent sandbox DB, where task records are append-only: this test only takes the
+  // HELD path (missing mandatory context, R09-02), so it never adds a record or an approval.
+  test.setTimeout(60_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/handoffs");
+  await expect(page.getByTestId("handoff-form")).toBeVisible({ timeout: 15_000 });
+  const before = await page.getByTestId("kpi-handoffs-pending").innerText();
+  await page.getByTestId("handoff-kind").selectOption("execution");
+  await page.getByTestId("handoff-subject").fill("00000000-0000-4000-8000-000000000000");
+  await page.getByTestId("handoff-purpose").fill("e2e: hand off a run that does not exist");
+  await page.getByTestId("handoff-submit").click();
+  const result = page.getByTestId("handoff-result");
+  await expect(result).toHaveAttribute("data-status", "HELD", { timeout: 45_000 });
+  await expect(result).toContainText("R09-02");
+  await expect(result).toContainText("No task record was written");
+  await expect(page.getByTestId("kpi-handoffs-pending")).toHaveText(before);
   expect(external).toEqual([]);
 });
 

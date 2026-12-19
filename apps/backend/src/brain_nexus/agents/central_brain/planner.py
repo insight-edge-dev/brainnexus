@@ -52,14 +52,15 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
-                   "policy": set()}
+                   "policy": set(), "context": set()}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
                 (IntentKind.PORTFOLIO_PLANNING, "portfolio"): "W05",
                 (IntentKind.SCHEDULE_PREPARATION, "whatsapp"): "W14",
                 (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14",
-                (IntentKind.POLICY_CHANGE, "policy"): "W26"}
+                (IntentKind.POLICY_CHANGE, "policy"): "W26",
+                (IntentKind.CONTEXT_HANDOFF, "context"): "W20"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -86,6 +87,11 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W26", 4): "Scoped access change: reductions only, no restricted data in the record",
     ("W26", 5): "Updated queue: hold entries and cancel prepared schedules (prepare only)",
     ("W26", 6): "Memory update and lineage: retract obsolete sources; held for human confirmation",
+    ("W20", 1): "Context Passport: scoped sources, decisions and versions; secrets and restricted data excluded",
+    ("W20", 2): "Authorized context envelope: deny by default; receiver keeps its own allowlist",
+    ("W20", 3): "Durable task record: five-part scope, explicit capability, pinned hashes; no transcript",
+    ("W20", 4): "Handoff receipt: reject stale or missing context and route it to the originating owner",
+    ("W20", 5): "Memory feedback record: facts vs hypotheses, accepted vs rejected; nothing overwritten",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 
@@ -243,7 +249,13 @@ class Planner:
         prop = ctx.get("property")
         if prop and prop.value and prop.value.get("risk_class") == "REGULATED":
             risk = RiskClass.REGULATED
-        if wf_id == "W26":
+        if wf_id == "W20":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human accepts the context handoff before the receiving workflow relies on it",
+                         "nothing is published; the passport carries references, not copies",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a human confirms or reverts every new policy version",
@@ -303,6 +315,18 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
                     ready.append(s)
     if seen != len(graph):
         errors.append("dependency cycle detected")
+    # T03: every receiver is the registry owner of its workflow step, with an exact (role, capability,
+    # workflow) mapping. A plan naming any other role holds (unknown receiver: escalate to A03).
+    wf = registry.workflows.get(plan.workflow_id)
+    owners = {w.index: w.owner_id for w in wf.steps} if wf else {}
+    if wf is None:
+        errors.append(f"unknown workflow {plan.workflow_id}")
+    for s in plan.steps:
+        if wf is not None and owners.get(s.workflow_step_index) != s.role_id:
+            errors.append(f"{s.step_id}: unknown receiver {s.role_id} for {plan.workflow_id} step "
+                          f"{s.workflow_step_index}; escalate to the Orchestration Agent (A03)")
+        if s.capability_id and not registry.is_mapped(s.role_id, s.capability_id, plan.workflow_id):
+            errors.append(f"{s.step_id}: no exact mapping ({s.role_id}, {s.capability_id}, {plan.workflow_id})")
     lim = plan.limits
     if len(plan.steps) > lim.max_steps:
         errors.append("too many steps")

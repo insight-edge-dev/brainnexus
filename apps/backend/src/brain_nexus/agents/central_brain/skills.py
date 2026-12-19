@@ -1,7 +1,8 @@
 """Sandbox implementations for the first Central Brain workflow (W12 on WhatsApp).
 
 (W09 short-video skills live in ``skills_video``, W10 static/carousel skills in ``skills_creative``,
-W05 in ``skills_portfolio``, W14 in ``skills_schedule`` and W26 policy changes in ``skills_policy``;
+W05 in ``skills_portfolio``, W14 in ``skills_schedule``, W26 policy changes in ``skills_policy`` and W20
+context handoffs in ``skills_handoff``;
 ``IMPLEMENTATIONS`` below combines them.)
 
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
@@ -356,6 +357,7 @@ W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
 from brain_nexus.agents.central_brain.skills_creative import CREATIVE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_handoff import HANDOFF_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_policy import POLICY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
@@ -363,7 +365,7 @@ from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS 
 
 IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
                                                + SCHEDULE_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS
-                                               + POLICY_IMPLEMENTATIONS)
+                                               + POLICY_IMPLEMENTATIONS + HANDOFF_IMPLEMENTATIONS)
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

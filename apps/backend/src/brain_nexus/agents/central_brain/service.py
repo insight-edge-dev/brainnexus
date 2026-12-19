@@ -32,11 +32,12 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
-from brain_nexus.agents.central_brain import pipeline, policy_pipeline
+from brain_nexus.agents.central_brain import handoff_pipeline, pipeline, policy_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
 from brain_nexus.agents.central_brain.store import BrainStore
+from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.authz import Principal
@@ -92,6 +93,7 @@ class CentralBrain:
         self.memory = BrandMemory(self.db)
         self.calendar = CalendarStore(self.db, self.settings)
         self.policy = PolicyStore(self.db, self.settings)
+        self.handoffs = HandoffStore(self.db, self.settings)
 
     # ---- helpers ----------------------------------------------------------------------------------
     def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
@@ -167,9 +169,14 @@ class CentralBrain:
 
     # ---- activity: execute one step ---------------------------------------------------------------
     def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
-                     prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        inputs = self._build_inputs(plan, step_id, ctx, obj, prior)
+                     prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
         step = next(s for s in plan.steps if s.step_id == step_id)
+        if plan.workflow_id == "W20":  # by step, not by role: A48 and A03 each own two W20 steps
+            try:
+                return handoff_pipeline.w20_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W20 input builder") from e
+        inputs = self._build_inputs(plan, step_id, ctx, obj, prior)
         if (plan.workflow_id, step.role_id, step.capability_id) in POLICY_REVIEW_STEPS:
             policy = ctx.get("brand_policy")
             inputs = {**inputs, "platform": obj.platform,
@@ -352,7 +359,7 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
-        inputs = self.build_inputs(plan, step_id, ctx, obj, prior)
+        inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
         try:
             out = self.engine.execute(StepRequest(
@@ -397,12 +404,16 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26"):
-            fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
-                   "W26": policy_pipeline.finalize_w26}[plan.workflow_id]
-            st, fields, detail = fin(self, row, plan, role_out)
-            reason = {"AWAITING_APPROVAL": "policy version applied; pending human confirmation"
-                      if plan.workflow_id == "W26" else "portfolio proposed; pending human approval",
+        if plan.workflow_id in ("W05", "W14", "W26", "W20"):
+            if plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
+                st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
+            else:
+                fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
+                       "W26": policy_pipeline.finalize_w26}[plan.workflow_id]
+                st, fields, detail = fin(self, row, plan, role_out)
+            pending = {"W26": "policy version applied; pending human confirmation",
+                       "W20": "context handoff recorded; pending human acceptance"}
+            reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
@@ -520,6 +531,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "calendar_entries": changed},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W20":
+            out = handoff_pipeline.on_handoff_decision(self, p.actor_id, row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "handoff": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -607,6 +624,15 @@ class CentralBrain:
                                brand_id=brand_id, platform="policy", channel_id="policy", format="policy",
                                policy_change=params)
         return self.submit(p, req, f"policy-change:{idem}", correlation_id)
+
+    def submit_context_handoff(self, p: Principal, brand_id: str, params: Any, idem: str,
+                               correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W20: Context Passport + authorized envelope + durable task record + receipt for one subject."""
+        req = ObjectiveRequest(objective=f"Hand off the context of {params.subject_kind} {params.subject_id} to "
+                                         f"{params.target_workflow_id} for brand {brand_id}",
+                               brand_id=brand_id, platform="context", channel_id="context", format="context",
+                               context_handoff=params)
+        return self.submit(p, req, f"context-handoff:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,
