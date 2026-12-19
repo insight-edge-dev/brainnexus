@@ -251,7 +251,8 @@ def compliance_record(rt: StepRuntime, inp: ComplianceRecordInput) -> HandlerRes
             add("claim_unsupported", "HOLD", c.statement[:80])
     cchecks = inp.creative.get("checks") or {}
     if not cchecks or not all(cchecks.values()):
-        add("w06.creative_package", "HOLD", f"creative checks failing: {sorted(k for k, v in cchecks.items() if not v)}")
+        add("w06.creative_package", "HOLD",
+            f"creative checks failing: {sorted(k for k, v in cchecks.items() if not v)}")
     if not inp.adapt_checks or not all(inp.adapt_checks.values()):
         add("w06.platform_rules", "BLOCK",
             f"platform checks failing: {sorted(k for k, v in inp.adapt_checks.items() if not v)}")
@@ -355,6 +356,7 @@ def w06_variants(existing: Iterable[Implementation]) -> tuple[Implementation, ..
     return tuple(out)
 
 
-__all__ = ["STANDARD_IMPLEMENTATIONS", "REUSED", "w06_variants", "MAX_REDRAFT_ROUNDS", "NOT_REACHED", "W06_GATES", "ComplianceRecordInput",
+__all__ = ["STANDARD_IMPLEMENTATIONS", "REUSED", "w06_variants", "MAX_REDRAFT_ROUNDS", "NOT_REACHED", "W06_GATES",
+           "ComplianceRecordInput",
            "ComplianceRecordOutput", "WorkPlanInput", "WorkPlanOutput", "compliance_record", "redraft_directive",
            "work_plan"]

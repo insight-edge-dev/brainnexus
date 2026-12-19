@@ -161,7 +161,8 @@ def _wp(**kw):
 def test_work_plan_ready_with_approved_opportunity():
     r = _wp()
     assert r.status is ResultStatus.COMPLETED and r.output.decision == "READY" and all(r.output.checks.values())
-    assert r.output.passport["kind"] == "assembled_context_reference" and r.output.passport["source_ids"] == ["k1", "k2"]
+    assert r.output.passport["kind"] == "assembled_context_reference"
+    assert r.output.passport["source_ids"] == ["k1", "k2"]
     assert r.output.policy_version == 2 and r.output.revision == 1
     assert "real publication" in r.output.work_plan[1]["note"]  # step 9 planned as not reached, with the reason
     accepted = _wp(passport={"task_id": "h1", "status": "ACCEPTED", "passport_sha256": "f" * 64})

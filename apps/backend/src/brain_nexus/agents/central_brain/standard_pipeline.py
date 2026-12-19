@@ -34,7 +34,12 @@ from brain_nexus.agents.central_brain.contracts import (
     Trust,
 )
 from brain_nexus.agents.central_brain.context import ContextScopeError
-from brain_nexus.agents.central_brain.skills_standard import MAX_REDRAFT_ROUNDS, NOT_REACHED, W06_GATES, redraft_directive
+from brain_nexus.agents.central_brain.skills_standard import (
+    MAX_REDRAFT_ROUNDS,
+    NOT_REACHED,
+    W06_GATES,
+    redraft_directive,
+)
 from brain_nexus.publishing.calendar import CalendarError
 
 if TYPE_CHECKING:
@@ -42,6 +47,9 @@ if TYPE_CHECKING:
     from brain_nexus.core.authz import Principal
 
 DRAFTABLE = ("PLANNED", "REJECTED")
+# Context the W06 input contract cannot do without (step 1 gate). Optional items (audience, history, guidelines)
+# that are missing stay listed in the execution context but do not hold the run.
+ESSENTIAL_CONTEXT = frozenset({"calendar_entry", "opportunity", "topic_knowledge", "channel", "brand_policy"})
 W06_PLATFORMS = ("whatsapp", "youtube")
 
 
@@ -138,7 +146,8 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
                 "policy": ({k: (policy.value or {}).get(k) for k in ("version", "policy_sha256")}
                            if policy is not None and policy.status is ContextStatus.AVAILABLE else None),
                 "channel_in_scope": chan is not None and chan.status is ContextStatus.AVAILABLE,
-                "knowledge_ids": [k["item_id"] for k in knowledge], "missing_context": list(ctx.missing),
+                "knowledge_ids": [k["item_id"] for k in knowledge],
+                "missing_context": [k for k in ctx.missing if k in ESSENTIAL_CONTEXT],
                 "context_version": ctx.context_version, "registry_sha256": registry_sha256,
                 "steps": [{"step_id": s.step_id, "index": s.workflow_step_index, "role_id": s.role_id,
                            "capability_id": s.capability_id, "disposition": s.disposition.value} for s in plan.steps],
@@ -174,7 +183,8 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
         return {"payload": adapted.get("payload", ""), "payload_sha256": adapted.get("payload_sha256", ""),
                 "sentences": adapted.get("sentences", []), "draft_sha256": _sha(draft.get("body", "")),
                 "draft_sentences": draft.get("sentences", []), "fact_check": fc,
-                "creative": {k: concept.get(k) for k in ("checks", "brand_consistency", "concept_sha256", "profile_id")},
+                "creative": {k: concept.get(k)
+                             for k in ("checks", "brand_consistency", "concept_sha256", "profile_id")},
                 "adapt_checks": adapted.get("checks", {}), "work_plan_sha256": wp.get("work_plan_sha256", ""),
                 "financial": financial, "regulated": regulated, "format_limit_chars": limit,
                 "platform": obj.platform, "policy_rules": list(policy.get("rules") or []),
@@ -292,7 +302,8 @@ def pipeline_summary(view: dict[str, Any], approval_decision: str | None = None)
     returned = [c for c in fc.get("claims") or []
                 if c.get("claim_id") in set(fc.get("critical_unsupported") or ()) | set(fc.get("unsupported") or ())]
     return {
-        "execution_id": view["execution_id"], "status": view["status"], "spec_workflow_id": view.get("spec_workflow_id"),
+        "execution_id": view["execution_id"], "status": view["status"],
+        "spec_workflow_id": view.get("spec_workflow_id"),
         "entry_id": sp.get("entry_id"), "revision": int(sp.get("redraft_round") or 0) + 1,
         "redraft_of": sp.get("redraft_of"), "excluded_item_ids": list(sp.get("exclude_item_ids") or []),
         "approval_id": view.get("approval_id"), "approval_decision": approval_decision,
