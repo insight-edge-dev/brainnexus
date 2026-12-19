@@ -74,6 +74,7 @@ def think_tank_summary(view: dict[str, Any], decision: str | None = None) -> dic
             "direction": decided.get("direction") if res else plan.get("direction"),
             "rounds_used": mx.get("rounds_used"), "max_rounds": mx.get("max_rounds") or sess.get("max_rounds"),
             "votes": dict(mx.get("votes") or {}), "majority_option_id": mx.get("majority_option_id"),
+            "votes_decide": False,  # evidence decides, never a majority vote
             "dissent": dissent,
             "alternatives": [{k: str(a[k]) for k in ("option_id", "title", "status", "reason")}
                              for a in (res.get("alternatives") or plan.get("alternatives") or [])],
