@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "_comment": "TEMPLATE. Copy to .local/providers.json (git-ignored). Every model_id and rate is null = PENDING_OWNER: the router refuses. Only the owner (L02-B) fills model ids and rates after verifying them against the provider's current documentation and price page; set source to OWNER_VERIFIED and verified_at to the check date. Never commit the filled copy.",
+  "providers": {
+    "openai": {
+      "enabled": false,
+      "api_key_env": "OPENAI_API_KEY",
+      "base_url": null,
+      "default_timeout_s": 30,
+      "connect_timeout_s": 5,
+      "store_responses": false,
+      "image_response_format": "b64_json"
+    }
+  },
+  "routes": [
+    {
+      "provider_id": "openai",
+      "operation": "text",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "text",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "text",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "structured",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "structured",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "structured",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "reasoning",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "reasoning",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "reasoning",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "embedding",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "embedding",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "embedding",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "image",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "image",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "image",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "speech",
+      "complexity": "simple",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "speech",
+      "complexity": "standard",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    },
+    {
+      "provider_id": "openai",
+      "operation": "speech",
+      "complexity": "complex",
+      "model_id": null,
+      "verified_at": null,
+      "source": "PENDING_OWNER"
+    }
+  ],
+  "rates": [
+    {
+      "provider_id": "openai",
+      "model_id": null,
+      "version": null,
+      "unit": null,
+      "input_microcredits_per_unit": null,
+      "output_microcredits_per_unit": null,
+      "source": "PENDING_OWNER"
+    }
+  ]
+}
