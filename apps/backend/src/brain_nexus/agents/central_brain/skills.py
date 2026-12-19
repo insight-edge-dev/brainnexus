@@ -360,6 +360,7 @@ W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
 from brain_nexus.agents.central_brain.skills_cockpit import COCKPIT_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_article import ARTICLE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_creative import CREATIVE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_evidence import EVIDENCE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_factcheck import FACTCHECK_IMPLEMENTATIONS  # noqa: E402
@@ -383,7 +384,8 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + LONGFORM_IMPLEMENTATIONS + EVIDENCE_IMPLEMENTATIONS
                                                + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS
                                                + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS
-                                               + FACTCHECK_IMPLEMENTATIONS + COCKPIT_IMPLEMENTATIONS)
+                                               + FACTCHECK_IMPLEMENTATIONS + COCKPIT_IMPLEMENTATIONS
+                                               + ARTICLE_IMPLEMENTATIONS)
 IMPLEMENTATIONS = IMPLEMENTATIONS + ONBOARDING_IMPLEMENTATIONS  # W01 universe and brand onboarding
 IMPLEMENTATIONS = IMPLEMENTATIONS + RECOVERY_IMPLEMENTATIONS  # W24 (skills_recovery)
 IMPLEMENTATIONS += STANDARD_IMPLEMENTATIONS + w06_variants(W12_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS)  # W06

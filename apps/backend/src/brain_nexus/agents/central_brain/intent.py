@@ -153,7 +153,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
                   else IntentKind.CREDENTIAL_LIFECYCLE if req.credential_lifecycle is not None
                   else IntentKind.AGENT_FACTORY if req.agent_factory is not None
                   else IntentKind.THINK_TANK if req.think_tank is not None
-                  else IntentKind.COCKPIT if req.cockpit is not None else None)
+                  else IntentKind.COCKPIT if req.cockpit is not None
+                  else IntentKind.ARTICLE if req.article is not None else None)
     if structured is None and req.onboarding is not None:  # W01 (universe and brand onboarding)
         structured = IntentKind.BRAND_ONBOARDING
     if structured is None and req.failure_recovery is not None:  # W24

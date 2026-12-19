@@ -41,6 +41,7 @@ from brain_nexus.agents.central_brain import onboarding_pipeline
 from brain_nexus.agents.central_brain import cockpit_pipeline
 from brain_nexus.agents.central_brain import recovery_pipeline
 from brain_nexus.agents.central_brain import standard_pipeline
+from brain_nexus.agents.central_brain import article_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -145,6 +146,8 @@ class CentralBrain:
             if req.standard_pipeline is not None:  # W06: the entry, its opportunity and passport, the directive
                 extra, knowledge = standard_pipeline.w06_context(self, p, req)
             extra = tuple(extra) + (policy_pipeline.policy_context(self, tenant_id, brand_id),)
+            if req.article is not None:  # W11: approved knowledge, existing content, the request
+                extra = extra + article_pipeline.article_context(self, p, req)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
                                                extra_items=extra, knowledge=knowledge)
             plan = self.planner.plan(obj, ctx)
@@ -259,6 +262,11 @@ class CentralBrain:
         if plan.workflow_id == "W06":  # before the W12 branches: A14 C018 / A15 C096 / A28 C036 have W06 variants
             try:
                 return standard_pipeline.w06_inputs(plan, step, ctx, obj, prior, self.registry.sha256)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W11":  # A15 / A16 / A28 / A41 have other workflow variants
+            try:
+                return article_pipeline.w11_inputs(plan, step, ctx, obj, by_role)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
@@ -524,7 +532,7 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24"):
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24", "W11"):
             if plan.workflow_id == "W01":  # W01 universe and brand onboarding
                 st, fields, detail = onboarding_pipeline.finalize_w01(self, row, plan, role_out)
             elif plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
@@ -539,7 +547,8 @@ class CentralBrain:
                        "W21": prompt_pipeline.finalize_w21,
                        "W22": factory_pipeline.finalize_w22,
                        "W07": thinktank_pipeline.finalize_w07,
-                       "W19": cockpit_pipeline.finalize_w19}[plan.workflow_id]
+                       "W19": cockpit_pipeline.finalize_w19,
+                       "W11": article_pipeline.finalize_w11}[plan.workflow_id]
                 st, fields, detail = fin(self, row, plan, role_out)
             pending = {"W26": "policy version applied; pending human confirmation",
                        "W20": "context handoff recorded; pending human acceptance",
@@ -549,7 +558,8 @@ class CentralBrain:
                        "W22": "agent factory proposal recorded; pending human approval (nothing activated)",
                        "W07": "think tank decision recorded; pending human approval",
                        "W19": "cockpit reporting view recorded; pending human approval before any client sees it",
-                       "W24": "recovery plan and incident report recorded; pending human approval (nothing retried)"}
+                       "W24": "recovery plan and incident report recorded; pending human approval (nothing retried)",
+                       "W11": "article specification recorded; pending human approval (website publishing disabled)"}
             pending["W01"] = "onboarding manifests recorded; pending independent human approval (nothing activated)"
             reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
@@ -925,6 +935,15 @@ class CentralBrain:
                                brand_id=brand_id, platform="recovery", channel_id="recovery", format="recovery",
                                failure_recovery=params)
         return self.submit(p, req, f"failure-recovery:{idem}", correlation_id)
+
+    def submit_article(self, p: Principal, brand_id: str, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W11: native article specification -> one package pending a named human; never published."""
+        req = ObjectiveRequest(objective=f"Write a native article for brand {brand_id}: {params.title}. "
+                                         f"Purpose: {params.purpose}"[:2000],
+                               brand_id=brand_id, platform="article", channel_id="article", format="article",
+                               article=params)
+        return self.submit(p, req, f"article:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

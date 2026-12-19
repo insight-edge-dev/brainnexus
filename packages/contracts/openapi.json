@@ -883,6 +883,709 @@
         "title": "ApprovalSummary",
         "type": "object"
       },
+      "ArticleCheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "capability_id",
+          "status",
+          "detail"
+        ],
+        "title": "ArticleCheckOut",
+        "type": "object"
+      },
+      "ArticleCreate": {
+        "additionalProperties": false,
+        "description": "Ask for one W11 article specification grounded in the brand's approved knowledge. The result is a package\npending a named human; the website destination is disabled (scope pending), nothing is published or crawled.",
+        "properties": {
+          "audience": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Audience",
+            "type": "string"
+          },
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "distribution_platforms": {
+            "items": {
+              "enum": [
+                "whatsapp",
+                "youtube"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Distribution Platforms",
+            "type": "array"
+          },
+          "knowledge_refs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Knowledge Refs",
+            "type": "array"
+          },
+          "primary_keyword": {
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Primary Keyword",
+            "type": "string"
+          },
+          "purpose": {
+            "maxLength": 400,
+            "minLength": 10,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "research_notes": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleResearchNoteCreate"
+            },
+            "maxItems": 6,
+            "title": "Research Notes",
+            "type": "array"
+          },
+          "resource_kind": {
+            "default": "evergreen",
+            "enum": [
+              "evergreen",
+              "current",
+              "original"
+            ],
+            "title": "Resource Kind",
+            "type": "string"
+          },
+          "secondary_keywords": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Secondary Keywords",
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Sections",
+            "type": "array"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "structured_data_type": {
+            "default": "Article",
+            "enum": [
+              "Article",
+              "FAQPage",
+              "none"
+            ],
+            "title": "Structured Data Type",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 5,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "title",
+          "purpose",
+          "audience",
+          "primary_keyword"
+        ],
+        "title": "ArticleCreate",
+        "type": "object"
+      },
+      "ArticleList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ArticleList",
+        "type": "object"
+      },
+      "ArticleResearchNoteCreate": {
+        "additionalProperties": false,
+        "description": "A caller research note: synthetic, untrusted, a hypothesis only (never cited as support).",
+        "properties": {
+          "note_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Note Id",
+            "type": "string"
+          },
+          "source_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 3,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_id",
+          "text",
+          "source_ref"
+        ],
+        "title": "ArticleResearchNoteCreate",
+        "type": "object"
+      },
+      "ArticleResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W11 run: an article package pending human approval, or why it was held (thin knowledge,\nduplicate purpose, unsupported claim, stuffing, misleading schema, policy block) with what was produced.",
+        "properties": {
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Level"
+          },
+          "approver_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Role"
+          },
+          "article_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article Sha256"
+          },
+          "canonical_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Path"
+          },
+          "claims": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "distribution": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Distribution",
+            "type": "array"
+          },
+          "distribution_rejected": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Distribution Rejected",
+            "type": "array"
+          },
+          "evidence_gaps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Gaps",
+            "type": "array"
+          },
+          "evidence_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "factcheck_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factcheck Decision"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "findings": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "hold_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Code"
+          },
+          "indexing": {
+            "const": "NOT_ASSUMED",
+            "default": "NOT_ASSUMED",
+            "title": "Indexing",
+            "type": "string"
+          },
+          "meta_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Description"
+          },
+          "meta_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Title"
+          },
+          "payload_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Sha256"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "quarantined_notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Quarantined Notes",
+            "type": "array"
+          },
+          "ranking": {
+            "const": "NOT_ASSUMED",
+            "default": "NOT_ASSUMED",
+            "title": "Ranking",
+            "type": "string"
+          },
+          "rejected_refs": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Rejected Refs",
+            "type": "array"
+          },
+          "research_context": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Research Context",
+            "type": "array"
+          },
+          "sections": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArticleSectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "structured_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured Data"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "technical_checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArticleCheckOut"
+            },
+            "title": "Technical Checks",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "uniqueness": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Uniqueness",
+            "type": "object"
+          },
+          "website_publishing_enabled": {
+            "const": false,
+            "default": false,
+            "title": "Website Publishing Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status"
+        ],
+        "title": "ArticleResult",
+        "type": "object"
+      },
+      "ArticleRulesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "duplicate_purpose_threshold": {
+            "title": "Duplicate Purpose Threshold",
+            "type": "number"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "min_knowledge_items": {
+            "title": "Min Knowledge Items",
+            "type": "integer"
+          },
+          "min_sections": {
+            "title": "Min Sections",
+            "type": "integer"
+          },
+          "min_words": {
+            "title": "Min Words",
+            "type": "integer"
+          },
+          "not_run_checks": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleCheckOut"
+            },
+            "title": "Not Run Checks",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "website_publishing_enabled": {
+            "const": false,
+            "default": false,
+            "title": "Website Publishing Enabled",
+            "type": "boolean"
+          },
+          "website_scope": {
+            "title": "Website Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gates",
+          "min_knowledge_items",
+          "min_sections",
+          "min_words",
+          "duplicate_purpose_threshold",
+          "not_run_checks",
+          "website_scope",
+          "note"
+        ],
+        "title": "ArticleRulesOut",
+        "type": "object"
+      },
+      "ArticleSectionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "section_id": {
+            "title": "Section Id",
+            "type": "string"
+          },
+          "sentences": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArticleSentenceOut"
+            },
+            "title": "Sentences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "section_id",
+          "heading"
+        ],
+        "title": "ArticleSectionOut",
+        "type": "object"
+      },
+      "ArticleSentenceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "support": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Support",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "support"
+        ],
+        "title": "ArticleSentenceOut",
+        "type": "object"
+      },
       "AuditItem": {
         "additionalProperties": false,
         "properties": {
@@ -11646,6 +12349,178 @@
           }
         },
         "summary": "Decide"
+      }
+    },
+    "/sandbox/v1/articles": {
+      "get": {
+        "operationId": "list_articles_sandbox_v1_articles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Articles"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_articles_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/articles/rules": {
+      "get": {
+        "operationId": "get_rules_sandbox_v1_articles_rules_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rules"
       }
     },
     "/sandbox/v1/audit": {

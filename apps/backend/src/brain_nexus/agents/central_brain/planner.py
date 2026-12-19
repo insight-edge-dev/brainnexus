@@ -21,6 +21,7 @@ Rules (deterministic):
   think tank -> W07 (platform "think_tank").
   brand onboarding -> W01 (platform "onboarding"; proposals only, an independent human approves, L4 for a new brand).
   decision cockpit -> W19 (platform "cockpit"; read-only reporting, the client view held for a human).
+  article -> W11 (platform "article"; labels "Google / Search"; specification only, website publishing disabled).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -61,7 +62,7 @@ from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
                    "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
-                   "think_tank": set(), "cockpit": set()}
+                   "think_tank": set(), "cockpit": set(), "article": {"Google / Search"}}
 PLATFORM_LABELS["recovery"] = set()  # W24 failure recovery: shared operations only
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
@@ -77,7 +78,8 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.CREDENTIAL_LIFECYCLE, "security"): "W23",
                 (IntentKind.AGENT_FACTORY, "factory"): "W22",
                 (IntentKind.THINK_TANK, "think_tank"): "W07",
-                (IntentKind.COCKPIT, "cockpit"): "W19"}
+                (IntentKind.COCKPIT, "cockpit"): "W19",
+                (IntentKind.ARTICLE, "article"): "W11"}
 WORKFLOW_FOR[(IntentKind.FAILURE_RECOVERY, "recovery")] = "W24"
 # W06 standard pipeline for one approved calendar entry on its own channel. Step 8 (A29) is NOT prepare-only
 # here: it stays blocked until the human approves the exact hash; scheduling is then prepared through W14.
@@ -154,6 +156,13 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W24", 4): "Reconciled state or unknown-side-effect hold: receipts only; irreversible actions never retried",
     ("W24", 5): "Resume or rollback plan: new idempotency key; no replay of unapproved changes; human approves",
     ("W24", 6): "Incident report + corrective action: high-impact recovery approved; no silent resume",
+    ("W11", 1): "Master knowledge brief: unique purpose vs existing content; approved knowledge; gaps stated",
+    ("W11", 2): "Original article version: structured sections, every sentence linked to a knowledge item",
+    ("W11", 3): "Verified copy: factual QA of every claim; compliance-sensitive statements held",
+    ("W11", 4): "Search-ready metadata: title/description from verified copy; no stuffing or misleading schema",
+    ("W11", 5): "Technical acceptance (specification only): URL/canonical checked; live-site checks NOT_RUN",
+    ("W11", 6): "Distribution proposal: website disabled (scope pending); no duplicate spam or gated bait",
+    ("W11", 7): "Approval record: compliance re-check; regulated needs a qualified human; nothing published",
 }
 PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
 WORKFLOW_FOR[(IntentKind.BRAND_ONBOARDING, "onboarding")] = "W01"

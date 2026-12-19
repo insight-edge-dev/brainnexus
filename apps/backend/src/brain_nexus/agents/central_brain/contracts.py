@@ -485,6 +485,36 @@ class StandardPipelineParams(BrainModel):
         return self
 
 
+class ArticleResearchNoteIn(BrainModel):
+    """A caller-supplied research note for a W11 article. Synthetic, untrusted data and a hypothesis, never
+    evidence: nothing is fetched or verified, and a claim can only be supported by approved brand knowledge."""
+
+    note_id: Annotated[str, Field(min_length=1, max_length=64)]
+    text: Annotated[str, Field(min_length=3, max_length=600)]
+    source_ref: Annotated[str, Field(min_length=1, max_length=200)]
+    synthetic: Literal[True] = True
+
+
+class ArticleParams(BrainModel):
+    """W11 Native articles, knowledge hub and searchable resources (platform/channel "article"). Specification
+    only: the website destination is pending an owner decision, so nothing is published, submitted or crawled."""
+
+    title: Annotated[str, Field(min_length=5, max_length=120)]
+    purpose: Annotated[str, Field(min_length=10, max_length=400)]
+    resource_kind: Literal["evergreen", "current", "original"] = "evergreen"
+    audience: Annotated[str, Field(min_length=3, max_length=200)]
+    primary_keyword: Annotated[str, Field(min_length=2, max_length=60)]
+    secondary_keywords: Annotated[tuple[Annotated[str, Field(min_length=2, max_length=60)], ...],
+                                  Field(max_length=5)] = ()
+    sections: Annotated[tuple[Annotated[str, Field(min_length=3, max_length=120)], ...], Field(max_length=6)] = ()
+    knowledge_refs: Annotated[tuple[Annotated[str, Field(min_length=1, max_length=64)], ...],
+                              Field(max_length=12)] = ()
+    research_notes: Annotated[tuple[ArticleResearchNoteIn, ...], Field(max_length=6)] = ()
+    slug: Annotated[str, Field(min_length=3, max_length=80)] | None = None
+    structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
+    distribution_platforms: Annotated[tuple[Literal["whatsapp", "youtube"], ...], Field(max_length=2)] = ()
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -509,13 +539,14 @@ class ObjectiveRequest(BrainModel):
     cockpit: CockpitParams | None = None  # W19 (platform/channel "cockpit")
     failure_recovery: FailureRecoveryParams | None = None  # W24 (platform/channel "recovery")
     standard_pipeline: StandardPipelineParams | None = None  # W06 (the calendar entry's own platform/channel)
+    article: ArticleParams | None = None  # W11 (platform/channel "article")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
                                        self.policy_change, self.context_handoff, self.manual_evidence,
                                        self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
-                                       self.think_tank, self.cockpit)) > 1:
+                                       self.think_tank, self.cockpit, self.article)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
                              " manual_evidence, prompt_optimization, credential_lifecycle, agent_factory, think_tank")
         if (self.agent_factory is not None) != (self.platform == "factory"):
@@ -534,6 +565,8 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'think_tank' is used exactly for think tank requests")
         if (self.cockpit is not None) != (self.platform == "cockpit"):
             raise ValueError("platform 'cockpit' is used exactly for decision cockpit requests")
+        if (self.article is not None) != (self.platform == "article"):
+            raise ValueError("platform 'article' is used exactly for article requests")
         if (self.failure_recovery is not None) != (self.platform == "recovery"):
             raise ValueError("platform 'recovery' is used exactly for failure recovery requests")
         if self.failure_recovery is not None and any(x is not None for x in (
@@ -579,6 +612,7 @@ class IntentKind(str, Enum):
     COCKPIT = "COCKPIT"  # W19: structured request (decision cockpit and scoped reporting)
     FAILURE_RECOVERY = "FAILURE_RECOVERY"  # W24: structured request (durable event processing, recovery)
     STANDARD_CONTENT = "STANDARD_CONTENT"  # W06: structured request (standard content pipeline for one entry)
+    ARTICLE = "ARTICLE"  # W11: structured request (native article specification; website publishing disabled)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

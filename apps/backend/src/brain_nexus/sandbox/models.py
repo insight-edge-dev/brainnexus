@@ -1877,3 +1877,110 @@ class PipelineScheduleResult(ResponseModel):
     publish_state: Literal["NOT_PUBLISHED"] = "NOT_PUBLISHED"
     published: Literal[False] = False
     synthetic: Literal[True] = True
+
+
+# ---- W11 native articles (sandbox, specification only; website publishing disabled) ----------------------------
+class ArticleResearchNoteCreate(RequestModel):
+    """A caller research note: synthetic, untrusted, a hypothesis only (never cited as support)."""
+    note_id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=3, max_length=600)
+    source_ref: str = Field(min_length=1, max_length=200)
+    synthetic: Literal[True] = True
+
+
+class ArticleCreate(RequestModel):
+    """Ask for one W11 article specification grounded in the brand's approved knowledge. The result is a package
+    pending a named human; the website destination is disabled (scope pending), nothing is published or crawled."""
+    brand_id: str = Field(min_length=1)
+    title: str = Field(min_length=5, max_length=120)
+    purpose: str = Field(min_length=10, max_length=400)
+    resource_kind: Literal["evergreen", "current", "original"] = "evergreen"
+    audience: str = Field(min_length=3, max_length=200)
+    primary_keyword: str = Field(min_length=2, max_length=60)
+    secondary_keywords: list[str] = Field(default_factory=list, max_length=5)
+    sections: list[str] = Field(default_factory=list, max_length=6)
+    knowledge_refs: list[str] = Field(default_factory=list, max_length=12)
+    research_notes: list[ArticleResearchNoteCreate] = Field(default_factory=list, max_length=6)
+    slug: str | None = Field(default=None, min_length=3, max_length=80)
+    structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
+    distribution_platforms: list[Literal["whatsapp", "youtube"]] = Field(default_factory=list, max_length=2)
+
+
+class ArticleSentenceOut(ResponseModel):
+    text: str
+    support: list[str]
+
+
+class ArticleSectionOut(ResponseModel):
+    section_id: str
+    heading: str
+    sentences: list[ArticleSentenceOut] = []
+
+
+class ArticleCheckOut(ResponseModel):
+    check: str
+    capability_id: str
+    status: str
+    detail: str
+
+
+class ArticleResult(ResponseModel):
+    """Outcome of one W11 run: an article package pending human approval, or why it was held (thin knowledge,
+    duplicate purpose, unsupported claim, stuffing, misleading schema, policy block) with what was produced."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    hold_code: str | None = None
+    title: str | None = None
+    purpose: str | None = None
+    uniqueness: dict[str, Any] = {}
+    sections: list[ArticleSectionOut] = []
+    evidence_ids: list[str] = []
+    evidence_gaps: list[str] = []
+    research_context: list[dict[str, Any]] = []
+    quarantined_notes: list[str] = []
+    rejected_refs: list[dict[str, str]] = []
+    factcheck_decision: str | None = None
+    claims: list[dict[str, Any]] = []
+    meta_title: str | None = None
+    meta_description: str | None = None
+    slug: str | None = None
+    canonical_path: str | None = None
+    structured_data: dict[str, Any] | None = None
+    technical_checks: list[ArticleCheckOut] = []
+    indexing: Literal["NOT_ASSUMED"] = "NOT_ASSUMED"
+    ranking: Literal["NOT_ASSUMED"] = "NOT_ASSUMED"
+    distribution: list[dict[str, Any]] = []
+    distribution_rejected: list[dict[str, str]] = []
+    findings: list[dict[str, str]] = []
+    approval_level: str | None = None
+    approver_role: str | None = None
+    payload_sha256: str | None = None
+    article_sha256: str | None = None
+    website_publishing_enabled: Literal[False] = False
+    created_at: str | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class ArticleList(ResponseModel):
+    items: list[ArticleResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class ArticleRulesOut(ResponseModel):
+    gates: list[str]
+    min_knowledge_items: int
+    min_sections: int
+    min_words: int
+    duplicate_purpose_threshold: float
+    not_run_checks: list[ArticleCheckOut]
+    website_scope: str
+    website_publishing_enabled: Literal[False] = False
+    note: str
+    synthetic: Literal[True] = True
