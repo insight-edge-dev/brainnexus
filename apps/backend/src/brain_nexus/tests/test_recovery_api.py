@@ -393,3 +393,23 @@ def test_approved_resume_is_refused_when_the_watchdog_becomes_missing(client, st
     monkeypatch.delenv(recovery_pipeline.WATCHDOG_ENV, raising=False)
     r = _resume(client, out["execution_id"])
     assert r.status_code == 409 and r.json()["error_code"] == "WATCHDOG_UNHEALTHY", r.text
+
+
+def test_rejected_recovery_keeps_its_claim_and_history(client, store, admin_engine):
+    """Batch 5 lane E (PROVISIONAL default, verified): a REJECTED recovery decision is final and keeps its history;
+    the claim is not released silently, so a new event for the same failure is refused (409) instead of starting a
+    reassessment. A reassessment needs an explicit new attempt (not implemented: owner decision)."""
+    sid = _subject(store)
+    out = _post(client, headers=H, subject_execution_id=sid, trigger="worker_failure", requested_action="assess").json()
+    assert out["status"] == "AWAITING_APPROVAL", out
+    assert _decide(client, out["approval_id"], H_APP, decision="reject").status_code == 200
+    again = _post(client, headers=H, subject_execution_id=sid, trigger="worker_failure", requested_action="assess")
+    assert again.status_code == 409, again.text
+    assert again.json()["details"]["recovery_execution_id"] == out["execution_id"]
+    with admin_engine.connect() as c:
+        dec = c.execute(text("SELECT decision FROM approvals WHERE approval_id=:a"),
+                        {"a": uuid.UUID(out["approval_id"])}).scalar_one()
+        claims = c.execute(text("SELECT count(*) FROM recovery_claims WHERE failed_execution_id = CAST(:s AS uuid)"),
+                           {"s": sid}).scalar_one()
+    assert dec == "REJECTED" and claims == 1
+    assert _decide(client, out["approval_id"], H_APP).json()["error_code"] == "ALREADY_DECIDED"  # final
