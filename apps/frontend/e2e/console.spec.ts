@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/cockpit", "/onboarding", "/pipeline", "/articles", "/recovery", "/usage", "/credits"] as const;
+const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/cockpit", "/analytics", "/onboarding", "/pipeline", "/articles", "/recovery", "/usage", "/credits"] as const;
 
 /** Fail any request that leaves loopback; record it so the test can assert none happened. */
 async function guardNetwork(page: Page): Promise<string[]> {

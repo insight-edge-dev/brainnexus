@@ -49,7 +49,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Insights",
     items: [
       { href: "/cockpit", label: "Decision Cockpit", icon: "analytics" },
-      { label: "Analytics", icon: "analytics", planned: true },
+      { href: "/analytics", label: "Analytics", icon: "analytics" },
       { href: "/spend", label: "Spend & Usage", icon: "spend" },
       { href: "/usage", label: "Usage Metering", icon: "database" },
       { href: "/credits", label: "Credit Ledger", icon: "receipt" },
