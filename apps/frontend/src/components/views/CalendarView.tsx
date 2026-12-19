@@ -168,7 +168,7 @@ function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string;
   );
 }
 
-const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "static_post" | "carousel"; label: string }[]> = {
+const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long_video" | "static_post" | "carousel"; label: string }[]> = {
   whatsapp: [
     { value: "text_post", label: "Text post (W12)" },
     { value: "static_post", label: "Static image post (W10 spec)" },
@@ -176,12 +176,13 @@ const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "stat
   ],
   youtube: [
     { value: "short_video", label: "Short video (W09 spec)" },
+    { value: "long_video", label: "Long-form video (W08 spec)" },
     { value: "static_post", label: "Community image (W10 spec)" },
     { value: "carousel", label: "Multi-image post (W10 spec)" },
   ],
 };
 
-/** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09 or W10 later. */
+/** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
 function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; onDone: () => void }) {
   const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
   const [channelId, setChannelId] = useState("");

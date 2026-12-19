@@ -49,7 +49,8 @@ from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 from brain_nexus.publishing.calendar import CalendarError, CalendarStore
 
 # Review steps that also apply the brand's current versioned policy (W26) to the exact candidate.
-POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034")})
+POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034"),
+                                 ("W08", "A22", "C039")})
 DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
 HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
 DENIED_FAILURES = {FailureClass.SCOPE_DENIED, FailureClass.POLICY_BLOCKED, FailureClass.TOOL_DENIED,
@@ -193,6 +194,8 @@ class CentralBrain:
         limit = (ctx.get("execution_constraints").value or {}).get("format_limit_chars", 1000)
         financial = obj.intent.domain.startswith("finance.")
         key = (step.role_id, step.capability_id)
+        if plan.workflow_id == "W08":  # long-form video: W08 variants of the W09 roles
+            return self._w08_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
         if plan.workflow_id == "W10":  # before the W12 branches: A28 C036 / A43 C034 have W10 variants
             return self._w10_inputs(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
         if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
@@ -270,6 +273,58 @@ class CentralBrain:
                                "captions": caps.get("captions_sha256", ""), "cover": cover.get("cover_sha256", "")}}
         if key == ("A22", "C039"):
             author = next(s.role_id for s in plan.steps if s.capability_id == "C021")
+            return {"payload": meta.get("payload", ""), "payload_sha256": meta.get("payload_sha256", ""),
+                    "sentences": meta.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "upstream_checks": {name: out["checks"] for name, out in (
+                        ("storyboard", board), ("render", cut), ("captions", caps), ("cover", cover),
+                        ("metadata", meta)) if out.get("checks") is not None},
+                    "caption_cue_count": len(caps.get("cues", [])),
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
+
+    @staticmethod
+    def _w08_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], obj: NormalizedObjective,
+                    by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W08 long-form inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_longform import CHAPTER_RULES, LONGFORM_PROFILE, THUMBNAIL_PROFILE
+        from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES
+
+        script, board = by_role.get("A15") or {}, by_role.get("A18") or {}
+        cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
+        meta = by_role.get("A28") or {}
+        style = [g["content"] for g in guidelines]
+        topic = obj.intent.topic
+        title = script.get("title") or (topic[:1].upper() + topic[1:] + ": explained")
+        if key == ("A15", "C058"):
+            return {"title": title, "topic": topic, "financial": financial, "platform": obj.platform,
+                    "points": [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120],
+                                "text": k["content"]} for k in knowledge[:10]],
+                    "profile": LONGFORM_PROFILE, "chapter_rules": CHAPTER_RULES}
+        if key == ("A18", "C022"):
+            return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": LONGFORM_PROFILE}
+        if key == ("A19", "C052"):
+            return {"title": title, "shots": board.get("shots", []),
+                    "storyboard_sha256": board.get("storyboard_sha256", ""),
+                    "chapters": script.get("chapters", []), "profile": LONGFORM_PROFILE}
+        if key == ("A21", "C031"):
+            return {"beats": script.get("beats", []), "shots": board.get("shots", []), "rules": CAPTION_RULES}
+        if key == ("A20", "C056"):
+            return {"title": title, "topic": topic, "keywords": list(obj.keywords), "brand_style": style,
+                    "profile": THUMBNAIL_PROFILE}
+        if key == ("A28", "C027"):
+            return {"title": title, "topic": topic, "keywords": list(obj.keywords), "beats": script.get("beats", []),
+                    "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds,
+                    "long_form": True, "chapters": [{"title": c["title"], "start_s": c["start_s"]}
+                                                    for c in script.get("chapters", [])],
+                    "assets": {"storyboard": board.get("storyboard_sha256", ""),
+                               "render_manifest": cut.get("manifest_sha256", ""),
+                               "captions": caps.get("captions_sha256", ""), "cover": cover.get("cover_sha256", "")}}
+        if key == ("A22", "C039"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C058")
             return {"payload": meta.get("payload", ""), "payload_sha256": meta.get("payload_sha256", ""),
                     "sentences": meta.get("sentences", []), "financial": financial,
                     "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
@@ -477,15 +532,25 @@ class CentralBrain:
 
     @staticmethod
     def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
-        """W09 / W10: what the human reviewer approves besides the text (specs, not rendered media)."""
+        """W08 / W09 / W10: what the human reviewer approves besides the text (specs, not rendered media)."""
         if plan.workflow_id == "W10":
             return CentralBrain._creative_summary(role_out)
-        if plan.workflow_id != "W09":
+        if plan.workflow_id not in ("W09", "W08"):
             return None
         board, cut = role_out.get("A18") or {}, role_out.get("A19") or {}
         caps, cover, meta = role_out.get("A21") or {}, role_out.get("A20") or {}, role_out.get("A28") or {}
         selected = next((v for v in cover.get("variants", []) if v["variant_id"] == cover.get("selected_variant_id")),
                         None)
+        if plan.workflow_id == "W08":
+            script = role_out.get("A15") or {}
+            return {"format": "long-form video 16:9 (manifest only, not rendered)",
+                    "profile": board.get("destination_profile"), "duration_s": cut.get("duration_s"),
+                    "shots": len(board.get("shots", [])), "render_id": cut.get("render_id"), "rendered": False,
+                    "version": cut.get("version"), "chapters": list(cut.get("chapter_markers", [])),
+                    "merged_chapters": list(script.get("merged_chapters", [])),
+                    "caption_cues": len(caps.get("cues", [])), "srt": caps.get("srt"),
+                    "cover_headline": (selected or {}).get("headline"), "hashtags": meta.get("hashtags", []),
+                    "assets": meta.get("assets", {}), "synthetic": True}
         return {"format": "vertical short (manifest only, not rendered)", "profile": board.get("destination_profile"),
                 "duration_s": cut.get("duration_s"), "shots": len(board.get("shots", [])),
                 "render_id": cut.get("render_id"), "rendered": False, "caption_cues": len(caps.get("cues", [])),

@@ -188,7 +188,7 @@ export interface CalendarEntryCreate {
   "brand_id": string;
   "category"?: string;
   "channel_id": string;
-  "format"?: "text_post" | "short_video" | "static_post" | "carousel" | null;
+  "format"?: "text_post" | "short_video" | "long_video" | "static_post" | "carousel" | null;
   "planned_date": string;
   "priority"?: number;
   "property_id"?: string | null;

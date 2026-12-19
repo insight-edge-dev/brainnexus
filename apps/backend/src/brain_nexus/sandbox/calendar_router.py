@@ -31,7 +31,9 @@ WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 WORKFLOW_FOR = {"whatsapp": "W12", "youtube": "W09"}
 FORMAT_FOR = {"whatsapp": "text_post", "youtube": "short_video"}
 FORMATS_ALLOWED = {"whatsapp": ("text_post", "static_post", "carousel"),
-                   "youtube": ("short_video", "static_post", "carousel")}  # static/carousel -> W10 specs
+                   "youtube": ("short_video", "long_video", "static_post", "carousel")}
+# static/carousel -> W10 specs; long_video -> W08 long-form specs; otherwise the channel's workflow
+FORMAT_WORKFLOW = {"static_post": "W10", "carousel": "W10", "long_video": "W08"}
 
 
 def _hash(op: str, request: Request, body: Any) -> str:
@@ -98,8 +100,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         except CalendarError:
             utc = None
         keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "synthetic"}
-        return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": "W10" if e.get("format") in ("static_post", "carousel")
-                else WORKFLOW_FOR[e["platform"]], "synthetic": True}
+        wf = FORMAT_WORKFLOW.get(e.get("format") or "", WORKFLOW_FOR[e["platform"]])
+        return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": wf, "synthetic": True}
 
     def intent_out(i: dict[str, Any]) -> dict[str, Any]:
         keep = set(m.ScheduleIntentOut.model_fields) - {"scheduled_at_utc", "synthetic"}

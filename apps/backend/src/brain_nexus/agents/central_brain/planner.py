@@ -10,9 +10,10 @@ Rules (deterministic):
   nothing is rendered). Otherwise EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
   community briefings"; its trigger lists "educational question"); EDUCATIONAL_EXPLAINER on YouTube ->
   W09 ("Shorts / Reels / native short-video production"): V1 produces vertical short explainers for the
-  authorized YouTube channels (long-form video is not executable). Other combinations have no
+  authorized YouTube channels (long-form ``long_video`` routes to W08, specifications only). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
-* Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy").
+* Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy"),
+  context handoff -> W20 (platform "context").
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -94,6 +95,7 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W20", 5): "Memory feedback record: facts vs hypotheses, accepted vs rejected; nothing overwritten",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
+LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
 
 class PlanningRefused(Exception):
@@ -135,6 +137,8 @@ class Planner:
                                   f"{obj.platform} is disabled by brand policy v{(policy.value or {}).get('version')}")
         if wf in ("W12", "W09") and obj.format in CREATIVE_FORMATS:
             wf = "W10"  # static image / carousel specification for the same authorized channel
+        elif wf == "W09" and obj.format in LONGFORM_FORMATS:
+            wf = "W08"  # long-form YouTube video specification (nothing rendered)
         if wf is None:
             raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
                                   f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")

@@ -71,9 +71,9 @@ def policy_context(brain: CentralBrain, tenant: str, brand: str) -> ContextItem:
 
 def _reviewable_text(workflow_id: str | None, payload: str, media: dict[str, Any]) -> tuple[str, int | None]:
     """The text the review step checked, so W26 judges an approved asset exactly as its review did:
-    W09 narrative (not the manifest); W10 caption plus slide copy, with the caption's length."""
+    W09/W08 narrative (not the manifest); W10 caption plus slide copy, with the caption's length."""
     head = payload.split(MANIFEST_SEPARATOR, 1)[0]
-    if workflow_id == "W09":
+    if workflow_id in ("W09", "W08"):
         return head, None
     if workflow_id == "W10":
         slides = "\n".join(f"{s.get('headline') or ''}. {s.get('body') or ''} {s.get('footer') or ''}".strip()

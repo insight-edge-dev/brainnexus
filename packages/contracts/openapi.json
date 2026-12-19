@@ -1115,6 +1115,7 @@
                 "enum": [
                   "text_post",
                   "short_video",
+                  "long_video",
                   "static_post",
                   "carousel"
                 ],

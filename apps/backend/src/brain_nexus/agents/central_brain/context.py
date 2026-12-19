@@ -35,6 +35,8 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 
+LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
+
 PLANNING_PLATFORMS = frozenset({"whatsapp", "youtube"})
 SANDBOX_FORMAT_LIMITS = {"whatsapp": 1000, "youtube": 5000}  # sandbox configuration, not a platform fact
 POLICIES = (
@@ -166,8 +168,11 @@ class ContextEngine:
 
         mem_item("brand_guidelines", ("guideline", "tone"))
         mem_item("audience", ("audience",))
-        if knowledge is None:
-            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords))
+        if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
+            from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
+
+            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords),
+                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6)
         else:
             mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
             prefer = list(knowledge.get("prefer_ids", ()))

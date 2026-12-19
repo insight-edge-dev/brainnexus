@@ -171,6 +171,29 @@ test("content studio plans a YouTube Short with Central Brain W09 (manifest only
   await expect(result).toContainText("Submitted to the approval queue");
 });
 
+test("content studio plans a W08 long-form video: holds when knowledge is thin, never invents (W08)", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Authorized channel").selectOption({ label: "YouTube channel 1" });
+  await page.getByTestId("engine-select").selectOption("central_brain");
+  await page.getByLabel("Content format").selectOption("long_video");
+  await page.getByLabel("Content topic").fill("Forex risk management");
+  await page.getByLabel("Content brief").fill("Create an educational YouTube video explaining basic risk management in forex trading");
+  await page.getByTestId("generate-button").click();
+  const result = page.getByTestId("studio-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("studio-brain-info")).toContainText("W08");
+  await expect(page.getByTestId("studio-steps")).toContainText("Chapter script");
+  // The 5-item seed pack is too thin for three chapters: the script step holds. A brand with fuller
+  // approved knowledge reaches the approval queue with a chapter list instead. Both are honest outcomes.
+  await expect(result).toContainText(/nothing is invented|Submitted to the approval queue/);
+  if (await page.getByTestId("studio-long-package").count()) {
+    await expect(page.getByTestId("studio-chapters")).toContainText("0:00");
+    await expect(page.getByTestId("studio-long-package")).toContainText("not rendered");
+  }
+});
+
 test("content studio plans a W10 WhatsApp carousel (specifications only) and stops at approval", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/studio");

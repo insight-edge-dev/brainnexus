@@ -6,7 +6,8 @@ run by an AI agent; an independent human reviewer is still required.
 
 Commits on `integration/monorepo-sandbox` (local only; nothing pushed, B-02): `1eaa397` core · `f8238a1`
 API + Content Studio · `08ccb10` T22 watchdog foundation + cancel fix · `c2d11f6` brand-memory repeat check ·
-W09 YouTube Shorts (2026-12-19, see §W09 below).
+W09 YouTube Shorts (2026-12-19, see §W09 below). Day 2 (branch `development/dec19-workflows`): W10, W26, W20 and
+W08 long-form YouTube (see the sections below).
 
 ## What it does
 
@@ -22,7 +23,8 @@ trading"* goes through these steps:
    history, constraints and capabilities. Items the system does not have are marked **MISSING**
    (audience, market research) and never invented. Untrusted retrieved text is quarantined.
 3. **Plan and route** (`planner.py`). Rules select spec workflow **W12** (educational + WhatsApp) or
-   **W09** (educational + YouTube → vertical Short; see §W09).
+   **W09** (educational + YouTube → vertical Short; see §W09) or **W08** (educational + YouTube with format
+   `long_video` → chaptered long-form package; see §W08).
    Receivers come from the workflow steps plus role mapping, never from a model (ADR-0005). Each step
    carries an explanation and rejected candidates. Publishing (A29) is `BLOCKED_BY_POLICY` and community
    (A32) is `NOT_REACHED`. Approval level: `L4_qualified_human` for regulated content (ADR-0020).
@@ -47,9 +49,9 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 20 roles / 27 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) · W20: W20 variants of A48 C035, A46 O46, A03 O03 (no new pair) |
-| Tested | 20 / 27 | unit tests per pair (every per-workflow variant declares its own tests); W10, W26 and W20 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
-| Executable | 20 / 27 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
+| Implemented | 20 roles / 29 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) · W20: W20 variants of A48 C035, A46 O46, A03 O03 (no new pair) · W08: A15 C058, A19 C052 + W08 variants of A18 C022, A21 C031, A20 C056, A28 C027, A22 C039 |
+| Tested | 20 / 29 | unit tests per pair (every per-workflow variant declares its own tests); W10, W26, W20 and W08 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
+| Executable | 20 / 29 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
 A29 (publisher) is executable **only** for W14 step 3 and W26 step 5 (`C040`, tool `idempotency store`; prepare, hold and
 cancel only). The W14 publish step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 45 roles are
@@ -80,6 +82,32 @@ this: before the fix, W12 borrowed the W09-only C027. The profile and caption ru
 configuration, not platform facts. Check them against the platform's published rules before any real
 render. Studio: choose a YouTube channel plus the Central Brain engine. The result shows the
 short-video package and the SRT.
+
+## W08 long-form YouTube video (2026-12-19, day 2; specifications only)
+
+`agents/central_brain/skills_longform.py`. An educational YouTube objective with format `long_video` (Studio "Long-form
+video (W08 spec)", calendar entry format `long_video`) routes to **W08** instead of W09. Same seven roles as W09; two
+capabilities are new, five are W08 variants of the W09 handlers with long-form inputs. Nothing is rendered, voiced,
+uploaded or published; every media output is a manifest marked `synthetic`.
+
+| Step | Pair | Output | Checks |
+|---|---|---|---|
+| 1 | A15 C058 Chapters and timestamps (new) | script with timing, chapters and claims: introduction, one chapter per approved knowledge point, recap (+ finance disclosure) | ≥ 61 s (longer than the Shorts maximum), ≤ 1800 s, ≥ 3 chapters, first at 0:00, each ≥ 10 s, every beat grounded |
+| 2 | A18 C022 (W08 variant) | storyboard on the 16:9 profile (1920×1080 safe area) | the vertical Shorts profile is refused, and W09 refuses the 16:9 one |
+| 3 | A19 C052 Long-form video (new) | versioned render manifest with chapter markers | duration, 16:9 aspect, codec, segment pacing, markers inside the timeline; a correction is a new version with a new hash |
+| 4 | A21 C031 (W08 variant) | captions bundle (SRT; no voice) | reading rate, line length, minimum cue time |
+| 5 | A20 C056 (W08 variant) | thumbnail candidates on a 1280×720 profile | clipping, misleading signals |
+| 6 | A28 C027 (W08 variant) | YouTube-ready package with a `Chapters:` list in the description | `chapters_ok`: ≥ 3 lines, first `0:00`, `m:ss` / `h:mm:ss` format |
+| 7 | A22 C039 (W08 variant) | QA report → `HOLD_FOR_HUMAN_APPROVAL` (never automatic) | chapter timestamp lines are navigation metadata, not claims; brand-policy findings apply (W26) |
+
+Chapters shorter than the minimum are merged into a neighbour and the surviving title names both parts (for
+example "Introduction: Risk per trade", "Position sizing and recap"), so no point disappears from the list; the
+merged names are reported. Too much material: the last points are dropped. Too little: step 1 **holds** ("add fuller
+approved knowledge or plan a W09 Short; nothing is invented"). With the 5-item synthetic seed pack this is the honest
+outcome; a brand with fuller approved knowledge reaches the approval queue. Context retrieval takes up to 10 knowledge
+items for `long_video` (6 otherwise). Shared fix found while building W08: `caption_qa` now gives each cue of a split
+beat the minimum cue time before sharing the rest by length (a short trailing cue could be flashed under 1 s; W09's short
+beats never triggered it).
 
 ## W10 static images and carousels (2026-12-19, day 2; specifications only)
 
@@ -252,7 +280,8 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
 
 - Routing and drafting are deterministic templates over approved brand knowledge. This is **not**
   LLM reasoning and should not be described as such. The provider gateway is mock-only (₹0 cap).
-- Supported: educational WhatsApp text (W12), educational YouTube Shorts as a planned package (W09),
+- Supported: educational WhatsApp text (W12), educational YouTube Shorts as a planned package (W09), long-form
+  YouTube video as a chaptered planned package (W08),
   portfolio planning (W05) and scheduling **preparation** (W14). Nothing is ever submitted or published.
 - W05 ideas come only from approved brand knowledge and caller-supplied inputs; with few knowledge items the
   planner runs out of topics and HOLDs instead of inventing them. No trend, competitor or market data exists.
@@ -261,7 +290,7 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
   enforced against the agent author, not between two humans, until real identities exist. Exception: a W26 policy
   version cannot be confirmed by the actor who requested it (409 `SELF_APPROVAL`), so with the single dev token a policy
   version stays pending confirmation (its restrictions are already in force; nothing is loosened by waiting).
-  Long-form YouTube, other platforms and other intents are refused or held with a reason. W09 renders nothing.
+  Other platforms and other intents are refused or held with a reason. W09 and W08 render nothing.
 - Claim typing is conservative: every factual sentence needs brand-knowledge support or it is flagged.
   No external market research is fetched (MISSING by design).
 - The repetition check is lexical (Jaccard ≥ 0.8), not semantic.
@@ -269,7 +298,8 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
   registry-resolved receivers (sandbox); worker lease and registry-driven prompts remain. See `docs/tasks/`.
 
 ## Remaining technical work (as of 2026-12-19)
-- W10 (specs only), W26 (policy changes) and W20 (context handoffs, T03 alignment) implemented; their DB/Temporal-backed tests (`test_calendar_pipeline` W10 case, `test_policy_changes`, `test_context_handoffs`, `test_rls`) and migrations 0005/0006 are written but **not run yet**: Docker/virtualization is unavailable on this host. Next: the remaining 45 registered roles only with real handlers and tests, in the spec dependency order.
+- W10 (specs only), W26 (policy changes), W20 (context handoffs, T03 alignment) and W08 (long-form, specs only) implemented; their DB/Temporal-backed tests (`test_calendar_pipeline` W10 case, `test_policy_changes`, `test_context_handoffs`, `test_cb_longform_api`, `test_rls`) and migrations 0005/0006 are written but **not run yet**: Docker/virtualization is unavailable on this host. Next: the remaining 45 registered roles only with real handlers and tests, in the spec dependency order.
+- W08 limits: the duration estimate is words per second, not a voice track; the profile, thumbnail and chapter rules are sandbox planning configuration that must be checked against the platform's current published rules before any real render or upload; chapter titles come from knowledge titles (no editorial rewriting); no B-roll, music or voice is planned (no licensed media source); the W08 DB-backed API test (`test_cb_longform_api.py`) and the connected Studio test are written but **not run yet**.
 - W20 limits: relevance is lexical tag/title overlap, not semantic; memory items have no expiry or niche field yet (expired records are covered only by W26 retraction); decision timestamps are unknown for GO/REJECTED (the approvals table has none) and shown as such; the receipt seal is a digest, not a signature (no signing key in the sandbox); the receiving workflow does not yet consume the passport automatically (a human accepts the handoff, then starts the next step); T03 worker lease and retry stay with Temporal (ADR-0002), no separate lease table.
 - W26 limits: rules are deterministic text/metadata checks (phrase, disclosure, length, source/licence reference, platform); a jurisdiction change is recorded but needs concrete rules to have an effect; approvals without structured content (legacy sandbox requests) are only FLAGGED for a human; at most 200 candidate approvals per run (the rest are reported, not evaluated).
 - Watchdog freeze check not yet consulted by approvals/W14 (T22 consumer wiring).

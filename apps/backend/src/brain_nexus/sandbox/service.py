@@ -672,10 +672,12 @@ class SandboxService:
                          "C021": "short_script", "C022": "storyboard", "C051": "shorts_cut",
                          "C031": "captions_qa", "C056": "cover_variants", "C027": "metadata_candidate",
                          "C039": "creative_qa",
+                         # W08 long-form video (YouTube): shares C022 C031 C056 C027 C039 with W09
+                         "C058": "chapter_script", "C052": "longform_cut",
                          # W10 static image / carousel: specifications only, nothing is rendered
                          "C023": "visual_concept", "C026": "copy_deck", "C024": "design_spec",
                          "C033": "accessibility_qa"}
-    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12/W10 provenance+rights review / W09 creative QA)
+    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12/W10 provenance+rights review / W09/W08 creative QA)
     ADAPT_CAPS = ("C036", "C027")
 
     def _brain_call(self, fn, *args):

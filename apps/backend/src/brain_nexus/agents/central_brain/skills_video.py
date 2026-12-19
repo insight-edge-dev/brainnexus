@@ -216,12 +216,18 @@ FONT_PX, CHAR_W, LINE_H = 56, 0.55, 1.25  # sandbox typography for on-screen tex
 
 
 def storyboard(rt: StepRuntime, inp: StoryboardInput) -> HandlerResult:
+    return board_for(rt, inp, "9:16", "storyboard needs a destination-specific vertical profile "
+                                      "(no universal spec assumed)")
+
+
+def board_for(rt: StepRuntime, inp: StoryboardInput, aspect: str, refusal: str) -> HandlerResult:
+    """Shot list inside the destination's safe area. W09 needs the vertical profile, W08 the 16:9 one."""
     rt.use_tool("storyboard editor")
     rt.use_tool("brand style registry")
     rt.use_tool("creative review")
     pr = inp.profile
-    if pr.get("platform") != "youtube" or pr.get("aspect") != "9:16":
-        raise ValueError("storyboard needs a destination-specific vertical profile (no universal spec assumed)")
+    if pr.get("platform") != "youtube" or pr.get("aspect") != aspect:
+        raise ValueError(refusal)
     W, H, sz = int(pr["width"]), int(pr["height"]), pr["safe_zone"]
     safe = {"x": sz["left_px"], "y": sz["top_px"], "w": W - sz["left_px"] - sz["right_px"],
             "h": H - sz["top_px"] - sz["bottom_px"]}
@@ -353,7 +359,9 @@ def _ts(s: float) -> str:
 
 
 def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
-    """One or more cues per beat inside its shot window, split at word boundaries; then readability QA."""
+    """One or more cues per beat inside its shot window, split at word boundaries; then readability QA.
+    A beat split into several cues gives each cue the minimum cue time first and shares the rest by length,
+    so a short trailing cue is not flashed (when the window cannot hold the minimums the QA check fails)."""
     rt.use_tool("subtitle editor")
     rt.use_tool("language glossary")
     r = inp.rules
@@ -367,10 +375,12 @@ def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
         lines = _wrap(b.text, per_line)
         chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
         total = sum(len(" ".join(c)) for c in chunks)
+        floor = float(r["min_cue_s"]) if (end - start) >= len(chunks) * float(r["min_cue_s"]) else 0.0
+        spare = (end - start) - floor * len(chunks)
         t = start
         for n, c in enumerate(chunks):
             length = len(" ".join(c))
-            stop = end if n == len(chunks) - 1 else round(t + (end - start) * length / total, 2)
+            stop = end if n == len(chunks) - 1 else round(t + floor + spare * length / total, 2)
             dur = max(0.01, stop - t)
             cues.append(Cue(index=len(cues) + 1, start_s=round(t, 2), end_s=round(stop, 2), lines=tuple(c),
                             chars_per_second=round(length / dur, 2)))
@@ -479,6 +489,8 @@ class MetadataInput(SkillModel):
     format_limit_chars: int = Field(ge=200, le=5000)
     assets: dict[str, str]  # storyboard / render_manifest / captions / cover -> sha256
     max_rounds: int = Field(ge=0, le=3)
+    long_form: bool = False  # W08: a learning video with a chapter list in the description
+    chapters: tuple[dict[str, Any], ...] = ()  # W08: {title, start_s}; navigation metadata, not claims
 
 
 class MetadataOutput(SkillModel):
@@ -495,6 +507,13 @@ class MetadataOutput(SkillModel):
 
 TITLE_MAX, HASHTAG_MAX = 100, 3  # sandbox configuration
 ASSET_KEYS = ("storyboard", "render_manifest", "captions", "cover")
+CHAPTER_LINE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})? \S")  # "0:00 Introduction": navigation, not a claim
+
+
+def clock(s: float) -> str:
+    """Chapter timestamp as shown in a description: m:ss, or h:mm:ss from one hour."""
+    t = int(s)
+    return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
 
 
 def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
@@ -509,12 +528,14 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
         if f"#{w}" not in tags and len(tags) < HASHTAG_MAX:
             tags.append(f"#{w}")
     points = [b for b in inp.beats if b.kind == "point"]
-    intro = f"A short learning note on {inp.topic}."
+    intro = f"A learning video on {inp.topic}." if inp.long_form else f"A short learning note on {inp.topic}."
+    chapter_lines = [f"{clock(float(c['start_s']))} {c['title']}" for c in inp.chapters]
     disclosure = "AI-assisted synthetic sandbox draft."
     rounds: list[dict[str, Any]] = []
 
     def render(pts: list[ScriptBeat]) -> tuple[str, str]:
-        desc = intro + "\n\n" + "\n".join(f"• {b.text}" for b in pts)
+        desc = intro + ("\n\nChapters:\n" + "\n".join(chapter_lines) if chapter_lines else "")
+        desc += "\n\n" + "\n".join(f"• {b.text}" for b in pts)
         if inp.financial:
             desc += f"\n\n_{FINANCE_DISCLAIMER}_"
         desc += f"\n\n{disclosure}"
@@ -536,9 +557,14 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
               "hashtag_count_ok": 0 < len(tags) <= HASHTAG_MAX, "no_links": "http" not in payload,
               "disclaimer_ok": (not inp.financial) or FINANCE_DISCLAIMER in payload,
               "assets_complete": all(re.fullmatch(r"[0-9a-f]{64}", inp.assets.get(k, "")) for k in ASSET_KEYS)}
+    if inp.long_form:  # YouTube-style chapter list (sandbox rule set; verify before a real upload)
+        checks["chapters_ok"] = (len(chapter_lines) >= 3 and chapter_lines[0].startswith("0:00 ")
+                                 and all(CHAPTER_LINE.match(x) for x in chapter_lines))
     sentences = [DraftSentence(text=title, support=("template:title",)),
                  DraftSentence(text=intro, support=("template:intro",)),
                  DraftSentence(text=disclosure, support=("template:disclosure",))]
+    if chapter_lines:
+        sentences.append(DraftSentence(text="Chapters:", support=("template:chapters",)))
     sentences += [DraftSentence(text=b.text, support=b.support) for b in points]
     if inp.financial:
         sentences.append(DraftSentence(text=FINANCE_DISCLAIMER, support=("policy.adr0020_financial_content",)))
@@ -594,7 +620,8 @@ def creative_final_inspection(rt: StepRuntime, inp: CreativeQAInput) -> HandlerR
     support = {s.text: s.support for s in inp.sentences}
     claims = claim_ledger(narrative.replace("*", "").replace("_", ""),
                           {k.strip("*_• "): v for k, v in support.items()})
-    claims = [c for c in claims if not c.statement.startswith("#")]  # hashtag line is metadata, not a claim
+    claims = [c for c in claims if not c.statement.startswith("#")  # hashtag line is metadata, not a claim
+              and not CHAPTER_LINE.match(c.statement)]  # W08 chapter timestamps are navigation metadata
     findings = [f.as_dict() for f in content_policy(narrative, financial=inp.financial,
                                                      max_chars=inp.format_limit_chars)]
     findings += [f.as_dict() for f in brand_policy_findings(
@@ -679,4 +706,5 @@ VIDEO_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                     _t("test_creative_qa_rejects_self_review_and_tamper")), "1.0.0-sandbox", uses_provider=False),
 )
 
-__all__ = ["VIDEO_IMPLEMENTATIONS", "SHORTS_PROFILE", "CAPTION_RULES", "NARRATIVE_END", "ASSET_KEYS"]
+__all__ = ["VIDEO_IMPLEMENTATIONS", "SHORTS_PROFILE", "CAPTION_RULES", "NARRATIVE_END", "ASSET_KEYS", "board_for",
+           "clock", "CHAPTER_LINE"]

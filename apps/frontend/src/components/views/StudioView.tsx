@@ -32,6 +32,7 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
     { value: "short_script", label: "Short video script" },
     { value: "video_description", label: "Video description" },
     { value: "community_post", label: "Community post" },
+    { value: "long_video", label: "Long-form video (W08 spec)" },
     { value: "static_post", label: "Static image post (W10 spec)" },
     { value: "carousel", label: "Multi-image post (W10 spec)" },
   ],
@@ -71,7 +72,11 @@ function StepIcon({ status }: { status: string }) {
 }
 
 type ShortMedia = {
+  format?: string;
   profile?: string;
+  version?: number;
+  chapters?: { chapter_id: string; title: string; at_s: number; timestamp: string }[];
+  merged_chapters?: string[];
   duration_s?: number;
   shots?: number;
   caption_cues?: number;
@@ -82,12 +87,15 @@ type ShortMedia = {
   rendered?: boolean;
 };
 
-/** W09 short-video package: planned specs only. Nothing is rendered, voiced or uploaded in the sandbox. */
+/** W09 short / W08 long-form video package: planned specs only. Nothing is rendered, voiced or uploaded. */
 function ShortPackage({ media }: { media: ShortMedia }) {
+  const long = (media.format ?? "").startsWith("long-form");
   return (
-    <div data-testid="studio-short-package">
+    <div data-testid={long ? "studio-long-package" : "studio-short-package"}>
       <div className="row" style={{ marginBottom: "0.4rem" }}>
-        <span className="field-label">Short-video package · manifest only, not rendered</span>
+        <span className="field-label">
+          {long ? `Long-form video package · version ${media.version ?? 1}` : "Short-video package"} · manifest only, not rendered
+        </span>
         <SyntheticLabel />
       </div>
       <div className="grid grid-2">
@@ -105,6 +113,23 @@ function ShortPackage({ media }: { media: ShortMedia }) {
           ))}
         </ul>
       </div>
+      {long && (media.chapters ?? []).length > 0 && (
+        <div className="mt-1">
+          <div className="field-label">Chapters (description list)</div>
+          <ol className="small mono" style={{ margin: "0.25rem 0 0", paddingLeft: "1.2rem" }} data-testid="studio-chapters">
+            {(media.chapters ?? []).map((c) => (
+              <li key={c.chapter_id}>
+                {c.timestamp} {c.title}
+              </li>
+            ))}
+          </ol>
+          {(media.merged_chapters ?? []).length > 0 && (
+            <p className="small muted" style={{ margin: "0.25rem 0 0" }}>
+              Merged into a neighbouring chapter (too short to stand alone): {(media.merged_chapters ?? []).join(", ")}
+            </p>
+          )}
+        </div>
+      )}
       {media.srt && (
         <details className="mt-1">
           <summary className="small muted" style={{ cursor: "pointer" }}>Timed captions (SRT)</summary>
@@ -160,7 +185,7 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
               <p className="small muted mt-1" data-testid="studio-brain-info">
                 Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
                 workflow {specWf} · deterministic routing (no LLM reasoning) ·{" "}
-                {specWf === "W09"
+                {specWf === "W09" || specWf === "W08"
                   ? "media is planned, not rendered; nothing is uploaded"
                   : specWf === "W10"
                     ? "images are specified, not rendered or generated; nothing is uploaded"
@@ -399,6 +424,8 @@ function ConnectedStudio() {
                       {engine === "central_brain"
                         ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
                           ? "Plans W10 with 6 tested agents (visual concept, copy deck, design and asset specs, accessibility QA, ready package, rights review) from approved brand knowledge only. Images are specified and image prompts prepared, nothing is rendered or generated; stops at human approval."
+                          : platform === "youtube" && effectiveFormat === "long_video"
+                          ? "Plans W08 long-form video with 7 tested agents (chaptered script, 16:9 storyboard, versioned cut manifest, captions, thumbnail, metadata with a chapter list, creative QA) from approved brand knowledge only. Holds when the knowledge is too thin for chapters; nothing is invented, rendered or uploaded; stops at human approval."
                           : platform === "youtube"
                           ? "Plans W09 Shorts with 7 tested agents (script, storyboard, cut manifest, captions, cover, metadata, creative QA) from approved brand knowledge only. Media is specified, not rendered; stops at human approval."
                           : "Plans with the pinned agent registry (workflow W12, 4 tested agents), drafts from approved brand knowledge only, and stops at human approval. Educational content only; other requests are refused or held."
