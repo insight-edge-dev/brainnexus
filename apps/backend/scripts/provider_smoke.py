@@ -1,0 +1,249 @@
+"""OpenAI staging smoke test (batch 5 lane B). PREPARED, NOT RUN. Dry-run by default (no network, no DB).
+
+A live run sends at most TWO minimal requests (one text, one structured) and only through
+``ProviderGateway.execute`` (authorization, kill switches, approved cap, reservation, audit). It refuses unless ALL of:
+
+* ``--live`` and ``--confirm-spend`` are both given (``--dry-run`` is the default);
+* env ``BN_PROVIDER_REAL_ENABLED=1`` (from the environment or the git-ignored ``.local/provider.env``);
+* ``BN_ENV`` is not ``test``;
+* ``--max-microcredits N`` is given, N > 0, N covers the worst-case cost of both requests, and N is within the
+  approved spend limit the gateway reads from the DB (independent ``billing_approver``, ``PRIVATE_ACTUAL``, unexpired);
+* the provider config (``BN_PROVIDER_CONFIG``, default ``.local/providers.json``) routes both requests to
+  owner-verified model ids with owner-verified rates;
+* the credential variable is present (its value is never printed: only "present"/"absent");
+* the gateway exposes ``execute`` / ``register_adapter_factory`` (batch 5 lane A contract).
+
+Output: one JSON object per line with status, usage, request id and worst-case cost only. Never the key, never the
+model output text.
+
+Usage (repository root):
+  apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py              # dry run
+  apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py --live --confirm-spend \
+      --max-microcredits N --tenant <tenant> --actor <operator-id>                          # NOT AUTHORIZED YET
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from brain_nexus.connectors import model_routing  # noqa: E402
+from brain_nexus.connectors.adapters.openai_adapter import adapter_config_from  # noqa: E402
+from brain_nexus.connectors.provider_types import (  # noqa: E402
+    Complexity,
+    ContentPart,
+    Message,
+    Operation,
+    ProviderError,
+    ProviderRequest,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_ENV_FILE = REPO_ROOT / ".local" / "provider.env"
+DEFAULT_CONFIG = ".local/providers.json"
+PROVIDER = "openai"
+EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 2, 3
+
+SMOKE_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": False,
+}
+
+
+def emit(obj: dict[str, Any]) -> None:
+    print(json.dumps(obj, sort_keys=True), flush=True)
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Load NAME=value lines into os.environ (existing env wins). Returns the names loaded; never the values."""
+    names: list[str] = []
+    if not path.is_file():
+        return names
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name and name not in os.environ:
+            os.environ[name] = value.strip()
+            names.append(name)
+    return names
+
+
+def smoke_requests(tenant: str, run_id: str) -> list[ProviderRequest]:
+    msg = (Message(role="user", trusted=True, parts=(ContentPart(kind="text", text="Reply with the single word: ok"),)),)
+    common = {"tenant_id": tenant, "brand_id": None, "provider_id": PROVIDER, "complexity": Complexity.SIMPLE,
+              "messages": msg, "max_output_units": 16, "timeout_s": 30.0, "run_id": run_id}
+    return [
+        ProviderRequest(idempotency_key=f"smoke-{run_id}-text", correlation_id=f"smoke-{run_id}",
+                        operation=Operation.TEXT, **common),
+        ProviderRequest(idempotency_key=f"smoke-{run_id}-structured", correlation_id=f"smoke-{run_id}",
+                        operation=Operation.STRUCTURED, json_schema=SMOKE_SCHEMA, schema_name="bn_smoke",
+                        **{**common, "messages": (Message(role="user", trusted=True, parts=(
+                            ContentPart(kind="text", text='Return {"ok": true}.'),)),)}),
+    ]
+
+
+def plan(config_path: Path, tenant: str, run_id: str) -> tuple[list[dict[str, Any]], list[str], int | None, Any]:
+    """Validate config and route both requests. Returns (rows, refusals, total worst case, data)."""
+    refusals: list[str] = []
+    rows: list[dict[str, Any]] = []
+    try:
+        data = model_routing.load_config(config_path)
+        routes, rates = model_routing.routes_from(data), model_routing.rates_from(data)
+        adapter_config_from(data, provider_id=PROVIDER)
+    except (model_routing.ProviderConfigError, ValueError) as e:
+        return rows, [f"config: {e}"], None, None
+    total: int | None = 0
+    for req in smoke_requests(tenant, run_id):
+        row: dict[str, Any] = {"operation": req.operation.value, "complexity": req.complexity.value,
+                               "max_output_units": req.max_output_units}
+        try:
+            routed = model_routing.resolve(req, routes, rates)
+            rate = rates[(PROVIDER, routed.model_id or "")]
+            wc = model_routing.worst_case_microcredits(routed, rate)
+            row.update(model_id=routed.model_id, rate_version=rate.version, rate_source=rate.source,
+                       worst_case_microcredits=wc)
+            if rate.source != "OWNER_VERIFIED":
+                refusals.append(f"{req.operation.value}: rate source {rate.source} is not OWNER_VERIFIED")
+            if wc is None:
+                refusals.append(f"{req.operation.value}: worst case cannot be bounded")
+                total = None
+            elif total is not None:
+                total += wc
+        except ProviderError as e:
+            row["refused"] = f"{e.kind.value}: {e.message}"
+            refusals.append(f"{req.operation.value}: {e.kind.value}: {e.message}")
+            total = None
+        rows.append(row)
+    return rows, refusals, total, data
+
+
+def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", default=True, help="default: validate and plan, no network")
+    mode.add_argument("--live", action="store_true", help="send the two minimal requests through the gateway")
+    ap.add_argument("--confirm-spend", action="store_true")
+    ap.add_argument("--max-microcredits", type=int)
+    ap.add_argument("--tenant", default="tenant-sandbox")
+    ap.add_argument("--actor", default=None, help="operator actor id (live only)")
+    ap.add_argument("--env-file", default=str(DEFAULT_ENV_FILE))
+    args = ap.parse_args(argv)
+
+    loaded = load_env_file(Path(args.env_file))
+    cfg_path = Path(os.environ.get("BN_PROVIDER_CONFIG") or DEFAULT_CONFIG)
+    if not cfg_path.is_absolute():
+        cfg_path = REPO_ROOT / cfg_path
+    run_id = uuid.uuid4().hex[:12]
+    rows, refusals, total, data = plan(cfg_path, args.tenant, run_id)
+    key_env = ((data or {}).get("providers", {}).get(PROVIDER, {}) or {}).get("api_key_env") or "OPENAI_API_KEY"
+    key_present = bool(os.environ.get(key_env))
+    real_enabled = os.environ.get("BN_PROVIDER_REAL_ENABLED") == "1"
+    emit({"event": "plan", "mode": "live" if args.live else "dry-run", "config_file": cfg_path.name,
+          "env_names_loaded": sorted(loaded), "credential_env": key_env,
+          "credential": "present" if key_present else "absent", "real_enabled_flag": real_enabled,
+          "requests": rows, "worst_case_total_microcredits": total, "refusals": refusals, "network_calls": 0})
+
+    if not args.live:
+        emit({"event": "dry-run-complete", "ready_for_live": not refusals and key_present and total is not None,
+              "network_calls": 0})
+        return EXIT_OK if not refusals else EXIT_REFUSED
+
+    # ---- live: every local gate first, then the DB-held approval through the gateway -------------------------------
+    gates: list[str] = list(refusals)
+    if not real_enabled:
+        gates.append("BN_PROVIDER_REAL_ENABLED is not 1")
+    if not args.confirm_spend:
+        gates.append("--confirm-spend not given")
+    if os.environ.get("BN_ENV", "dev") == "test":
+        gates.append("BN_ENV=test refuses real provider calls")
+    if args.max_microcredits is None or args.max_microcredits <= 0:
+        gates.append("--max-microcredits N (>0) required")
+    elif total is None or total > args.max_microcredits:
+        gates.append("worst-case cost exceeds --max-microcredits or is unknown")
+    if not key_present:
+        gates.append(f"{key_env} absent")
+    if not args.actor:
+        gates.append("--actor required")
+    if gates:
+        emit({"event": "refused", "reasons": gates, "network_calls": 0})
+        return EXIT_REFUSED
+
+    try:
+        gw, principal, scope = (gateway_factory or _gateway)(args.tenant, args.actor)
+    except Exception as e:  # noqa: BLE001
+        emit({"event": "refused", "reasons": [f"gateway unavailable: {type(e).__name__}"], "network_calls": 0})
+        return EXIT_REFUSED
+    if not all(hasattr(gw, a) for a in ("execute", "register_adapter_factory")):
+        emit({"event": "refused", "reasons": ["gateway execute contract not available (lane A not integrated)"],
+              "network_calls": 0})
+        return EXIT_REFUSED
+    cap = _approved_cap(gw, args.tenant)
+    if cap <= 0 or args.max_microcredits > cap:
+        emit({"event": "refused", "reasons": ["--max-microcredits exceeds the approved spend limit (cap 0 = none)"],
+              "approved_cap_microcredits": cap, "network_calls": 0})
+        return EXIT_REFUSED
+
+    from brain_nexus.connectors.adapters.openai_adapter import OpenAIAdapter  # noqa: PLC0415
+
+    adapter_cfg = adapter_config_from(data, provider_id=PROVIDER)
+    routes, rates = model_routing.routes_from(data), model_routing.rates_from(data)
+    gw.register_adapter_factory(PROVIDER, lambda: OpenAIAdapter(adapter_cfg))
+    gw.route_resolver = lambda r: model_routing.resolve(r, routes, rates)
+    gw.rates = rates
+    rc = EXIT_OK
+    for req in smoke_requests(args.tenant, run_id):
+        outcome = gw.execute(principal, scope, req)
+        resp, err = getattr(outcome, "response", None), getattr(outcome, "error", None)
+        line: dict[str, Any] = {"event": "result", "operation": req.operation.value,
+                                "decision": getattr(getattr(outcome, "decision", None), "value", None),
+                                "reason": getattr(outcome, "reason", None)}
+        if resp is not None:
+            line.update(status="ok", request_id=resp.provider_request_ref, model_id=resp.model_id,
+                        usage=resp.usage.model_dump(), latency_ms=resp.latency_ms)
+        else:
+            rc = EXIT_FAILED
+            line.update(status="error", error_kind=getattr(getattr(err, "kind", None), "value", None),
+                        charge=getattr(getattr(err, "charge", None), "value", None),
+                        request_id=getattr(err, "provider_request_ref", None))
+        emit(line)
+        if rc != EXIT_OK:
+            break  # never continue after a failure (uncertain charges are reconciled, not retried)
+    return rc
+
+
+def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbox DB; never run in tests
+    from brain_nexus.config.settings import load_settings
+    from brain_nexus.connectors.provider_gateway import ProviderGateway
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+    from brain_nexus.infra.db import Database
+
+    settings = load_settings()
+    scope = Scope(tenant_id=tenant, brand_id=None, property_id=None)
+    principal = Principal(actor_id=actor, roles=frozenset({"operator"}), scope=scope, human=True)
+    return ProviderGateway(Database(settings.app_dsn()), settings), principal, scope
+
+
+def _approved_cap(gw: Any, tenant: str) -> int:
+    """The gateway's own approved-cap query (independent billing_approver, PRIVATE_ACTUAL, unexpired)."""
+    fn = getattr(gw, "approved_cap", None)
+    if callable(fn):
+        return int(fn(tenant, PROVIDER))
+    with gw.db.scoped(tenant, None) as conn:
+        return int(gw._approved_cap(conn, tenant, PROVIDER))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
