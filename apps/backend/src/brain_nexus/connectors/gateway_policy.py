@@ -1,0 +1,366 @@
+"""Deterministic provider-gateway policy (batch 5, lane A). Pure functions + settings; no I/O except the optional
+local config loader. Nothing here authorizes spend or makes a network call.
+
+* ``GatewaySettings``: timeouts, retry/backoff, circuit breaker, concurrency, mock budget limits, credential
+  *references* and (only from an ignored local file) registry decision overrides. Safe defaults; real execution
+  is never enabled by default.
+* ``real_execution_enabled``: the environment emergency switch (``BN_PROVIDER_REAL_ENABLED=1``; ``BN_ENV=test``
+  never enables real).
+* cost estimation / actual cost from a ``RateSnapshot`` (unknown => ``None``, never 0).
+* request and response validation (operation-specific; a small, fail-closed JSON-Schema subset validator).
+* ``safe_text``: every message that may reach audit/logs/responses goes through ``core.redaction``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from brain_nexus.config.settings import REPO_ROOT
+from brain_nexus.connectors.provider_types import (
+    MediaKind,
+    Operation,
+    ProviderRequest,
+    ProviderResponse,
+    RateSnapshot,
+    SecretRef,
+    Usage,
+)
+from brain_nexus.core.redaction import redact
+
+REAL_ENABLED_ENV = "BN_PROVIDER_REAL_ENABLED"
+CONFIG_ENV = "BN_PROVIDER_GATEWAY_CONFIG"
+DEFAULT_CONFIG_PATH = REPO_ROOT / ".local" / "provider_gateway.json"  # .local/ is git-ignored
+MAX_MESSAGE_CHARS = 300
+
+
+def safe_text(value: Any, limit: int = MAX_MESSAGE_CHARS) -> str:
+    """Redacted, bounded text for audit details, logs and responses."""
+    s = redact(str(value if value is not None else ""))
+    return s if len(s) <= limit else s[: limit - 3] + "..."
+
+
+def real_execution_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """Emergency switch. Off unless BN_PROVIDER_REAL_ENABLED is exactly "1"; BN_ENV=test never enables real."""
+    env = os.environ if environ is None else environ
+    return env.get(REAL_ENABLED_ENV) == "1" and env.get("BN_ENV", "dev") != "test"
+
+
+# ---- settings -------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ProviderTimeouts:
+    connect_timeout_s: float = 5.0
+    request_timeout_s: float = 60.0
+
+
+@dataclass(frozen=True)
+class StagedLimits:
+    """Mock-only optional limits (the real ones come from the approved ``spend_limits`` row). None = no limit."""
+
+    per_request_max_microcredits: int | None = None
+    per_run_max_microcredits: int | None = None
+    daily_max_microcredits: int | None = None
+
+
+@dataclass(frozen=True)
+class GatewaySettings:
+    timeouts: Mapping[str, ProviderTimeouts] = field(default_factory=dict)
+    default_timeouts: ProviderTimeouts = ProviderTimeouts()
+    total_deadline_s: float = 180.0          # whole logical request, all attempts + backoff
+    max_attempts: int = 3                    # T23: three bounded attempts for transient failures
+    backoff_base_s: float = 0.5
+    backoff_max_s: float = 20.0
+    retry_after_cap_s: float = 30.0
+    circuit_failure_threshold: int = 5
+    circuit_cooldown_s: float = 30.0
+    max_concurrency: Mapping[str, int] = field(default_factory=dict)
+    default_max_concurrency: int = 4
+    mock_limits: StagedLimits = StagedLimits()
+    credential_refs: Mapping[str, SecretRef] = field(default_factory=dict)  # names/refs only, never values
+    # Only ever set from the ignored local file (see load_gateway_settings); empty by default.
+    registry_decision_overrides: Mapping[str, str] = field(default_factory=dict)
+    source: str = "DEFAULTS"
+
+    def timeouts_for(self, provider_id: str) -> ProviderTimeouts:
+        return self.timeouts.get(provider_id, self.default_timeouts)
+
+    def concurrency_for(self, provider_id: str) -> int:
+        return max(1, int(self.max_concurrency.get(provider_id, self.default_max_concurrency)))
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.max_attempts <= 10:  # provider_requests.attempts CHECK <= 10
+            raise ValueError("max_attempts must be in 1..10")
+        if self.total_deadline_s <= 0 or self.backoff_base_s < 0 or self.backoff_max_s < 0:
+            raise ValueError("deadline/backoff must be non-negative")
+
+
+_ALLOWED_OVERRIDE_DECISIONS = {"APPROVED", "CORE_AFTER_APPROVAL", "DISABLED"}
+
+
+def load_gateway_settings(path: str | Path | None = None, environ: Mapping[str, str] | None = None) -> GatewaySettings:
+    """Settings from the git-ignored local JSON file (``.local/provider_gateway.json`` or ``BN_PROVIDER_GATEWAY_CONFIG``).
+
+    Missing file => safe defaults. Under ``BN_ENV=test`` the implicit file is never read (only an explicit path).
+    The file may hold timeouts, retry, concurrency, credential *references* and registry decision overrides; it
+    must never hold a secret value (a value that looks like one is refused).
+    """
+    env = os.environ if environ is None else environ
+    if path is None:
+        if env.get("BN_ENV", "dev") == "test":
+            return GatewaySettings()
+        path = env.get(CONFIG_ENV) or DEFAULT_CONFIG_PATH
+    p = Path(path)
+    if not p.is_file():
+        return GatewaySettings()
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("provider gateway config must be a JSON object")
+    from brain_nexus.core.redaction import scan
+
+    if scan(raw):
+        raise ValueError("provider gateway config contains a secret-like value; store only env var names")
+    kw: dict[str, Any] = {"source": "LOCAL_FILE"}
+    for k in ("total_deadline_s", "backoff_base_s", "backoff_max_s", "retry_after_cap_s", "circuit_cooldown_s"):
+        if k in raw:
+            kw[k] = float(raw[k])
+    for k in ("max_attempts", "circuit_failure_threshold", "default_max_concurrency"):
+        if k in raw:
+            kw[k] = int(raw[k])
+    if "timeouts" in raw:
+        kw["timeouts"] = {pid: ProviderTimeouts(float(v.get("connect_timeout_s", 5.0)),
+                                                float(v.get("request_timeout_s", 60.0)))
+                          for pid, v in dict(raw["timeouts"]).items()}
+    if "max_concurrency" in raw:
+        kw["max_concurrency"] = {pid: int(v) for pid, v in dict(raw["max_concurrency"]).items()}
+    if "credential_refs" in raw:
+        kw["credential_refs"] = {pid: SecretRef.model_validate(v) for pid, v in dict(raw["credential_refs"]).items()}
+    if "registry_decision_overrides" in raw:
+        ov = {str(pid): str(v) for pid, v in dict(raw["registry_decision_overrides"]).items()}
+        bad = [v for v in ov.values() if v not in _ALLOWED_OVERRIDE_DECISIONS]
+        if bad:
+            raise ValueError(f"unsupported registry decision override(s): {sorted(set(bad))}")
+        kw["registry_decision_overrides"] = ov
+    return GatewaySettings(**kw)
+
+
+# ---- retry / backoff ------------------------------------------------------------------------------------------
+def backoff_delay(attempt: int, s: GatewaySettings, rand: float, retry_after_s: float | None = None) -> float:
+    """Delay before attempt ``attempt + 1`` (attempt counts from 1). Full jitter; Retry-After honoured (capped)."""
+    ceiling = min(s.backoff_max_s, s.backoff_base_s * (2 ** max(0, attempt - 1)))
+    delay = max(0.0, min(1.0, rand)) * ceiling
+    if retry_after_s is not None and retry_after_s > 0:
+        delay = max(delay, min(float(retry_after_s), s.retry_after_cap_s))
+    return delay
+
+
+# ---- cost -----------------------------------------------------------------------------------------------------
+def _text_chars(r: ProviderRequest) -> int:
+    n = sum(len(t) for t in r.input_texts)
+    for m in r.messages:
+        n += sum(len(p.text or "") for p in m.parts)
+    if r.json_schema is not None:
+        n += len(json.dumps(r.json_schema, sort_keys=True))
+    return n
+
+
+def estimated_units(r: ProviderRequest, unit: str) -> tuple[int, int] | None:
+    """Upper-bound (input, output) units for a request in ``unit``; ``None`` = cannot estimate (fail closed)."""
+    chars = _text_chars(r)
+    image_parts = sum(1 for m in r.messages for p in m.parts if p.kind == "image_ref")
+    if unit in ("token", "1k_tokens"):
+        if r.operation in (Operation.IMAGE, Operation.SPEECH):
+            return None  # token pricing for media output is not estimable here
+        # Conservative: one token per 2 chars (+ overhead per message), images need their own rate => refuse.
+        if image_parts:
+            return None
+        tin = math.ceil(chars / 2) + 16 * max(1, len(r.messages))
+        tout = 0 if r.operation is Operation.EMBEDDING else r.max_output_units
+        if unit == "1k_tokens":
+            return math.ceil(tin / 1000), math.ceil(tout / 1000)
+        return tin, tout
+    if unit == "character":
+        return (chars, 0) if r.operation is Operation.SPEECH else None
+    if unit == "image":
+        if r.operation is not Operation.IMAGE:
+            return None
+        n = r.options.get("n", 1)
+        return (0, int(n)) if isinstance(n, int) and 1 <= n <= 10 else None
+    if unit == "second":
+        d = r.options.get("max_duration_s")
+        return (0, int(d)) if isinstance(d, int) and d > 0 else None
+    return None
+
+
+def estimate_cost(r: ProviderRequest, rate: RateSnapshot | None) -> int | None:
+    if rate is None:
+        return None
+    units = estimated_units(r, rate.unit)
+    if units is None:
+        return None
+    tin, tout = units
+    if (tin and rate.input_microcredits_per_unit is None) or (tout and rate.output_microcredits_per_unit is None):
+        return None
+    return tin * (rate.input_microcredits_per_unit or 0) + tout * (rate.output_microcredits_per_unit or 0)
+
+
+def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
+    """Cost from reported usage x rate; ``None`` when usage or a needed rate is missing (=> keep the estimate)."""
+    if rate is None or u.input_units is None or u.output_units is None:
+        return None
+    if (u.input_units and rate.input_microcredits_per_unit is None) or \
+            (u.output_units and rate.output_microcredits_per_unit is None):
+        return None
+    return u.input_units * (rate.input_microcredits_per_unit or 0) + u.output_units * (rate.output_microcredits_per_unit or 0)
+
+
+def rate_admissible(rate: RateSnapshot | None, *, real: bool) -> bool:
+    """A real request needs an owner-verified rate; the mock path accepts its synthetic rate."""
+    if rate is None:
+        return False
+    if real:
+        return rate.source == "OWNER_VERIFIED"
+    return rate.source == "SYNTHETIC"
+
+
+# ---- JSON Schema subset (fail closed) -------------------------------------------------------------------------
+_ANNOTATIONS = {"title", "description", "$schema", "$id", "default", "examples", "$comment"}
+_SUPPORTED = _ANNOTATIONS | {"type", "properties", "required", "additionalProperties", "items", "enum", "const",
+                             "minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems"}
+_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
+
+
+def schema_problem(schema: Any, path: str = "$") -> str | None:
+    """None when the schema only uses the supported subset, else the first problem (unsupported => refuse)."""
+    if not isinstance(schema, dict):
+        return f"{path}: schema must be an object"
+    extra = set(schema) - _SUPPORTED
+    if extra:
+        return f"{path}: unsupported schema keyword(s) {sorted(extra)}"
+    t = schema.get("type")
+    for one in (t if isinstance(t, list) else [t] if t is not None else []):
+        if one not in _TYPES and one not in ("integer", "number"):
+            return f"{path}: unsupported type {one!r}"
+    for k, sub in (schema.get("properties") or {}).items():
+        if (p := schema_problem(sub, f"{path}.{k}")) is not None:
+            return p
+    ap = schema.get("additionalProperties")
+    if isinstance(ap, dict) and (p := schema_problem(ap, f"{path}.*")) is not None:
+        return p
+    if "items" in schema and (p := schema_problem(schema["items"], f"{path}[]")) is not None:
+        return p
+    return None
+
+
+def _type_ok(v: Any, t: str) -> bool:
+    if t == "integer":
+        return isinstance(v, int) and not isinstance(v, bool)
+    if t == "number":
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return isinstance(v, _TYPES[t])
+
+
+def schema_errors(v: Any, schema: dict[str, Any], path: str = "$", limit: int = 5) -> list[str]:
+    errs: list[str] = []
+    t = schema.get("type")
+    if t is not None:
+        ts = t if isinstance(t, list) else [t]
+        if not any(_type_ok(v, x) for x in ts):
+            return [f"{path}: expected {ts}"]
+    if "const" in schema and v != schema["const"]:
+        errs.append(f"{path}: const mismatch")
+    if "enum" in schema and v not in schema["enum"]:
+        errs.append(f"{path}: not in enum")
+    if isinstance(v, str):
+        if len(v) < schema.get("minLength", 0) or len(v) > schema.get("maxLength", 10**9):
+            errs.append(f"{path}: length out of range")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if ("minimum" in schema and v < schema["minimum"]) or ("maximum" in schema and v > schema["maximum"]):
+            errs.append(f"{path}: value out of range")
+    if isinstance(v, dict):
+        props = schema.get("properties") or {}
+        for k in schema.get("required") or []:
+            if k not in v:
+                errs.append(f"{path}: missing {k!r}")
+        ap = schema.get("additionalProperties", True)
+        for k, item in v.items():
+            if k in props:
+                errs.extend(schema_errors(item, props[k], f"{path}.{k}", limit))
+            elif ap is False:
+                errs.append(f"{path}: unexpected key")
+            elif isinstance(ap, dict):
+                errs.extend(schema_errors(item, ap, f"{path}.*", limit))
+    if isinstance(v, list):
+        if len(v) < schema.get("minItems", 0) or len(v) > schema.get("maxItems", 10**9):
+            errs.append(f"{path}: item count out of range")
+        if isinstance(schema.get("items"), dict):
+            for i, item in enumerate(v):
+                errs.extend(schema_errors(item, schema["items"], f"{path}[{i}]", limit))
+                if len(errs) >= limit:
+                    break
+    return errs[:limit]
+
+
+# ---- request / response validation ----------------------------------------------------------------------------
+def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None = None) -> tuple[str, str] | None:
+    """(reason, message) when the request is inadmissible; None when valid."""
+    if supported is not None and r.operation not in supported:
+        return "UNSUPPORTED_OPERATION", f"operation {r.operation.value!r} is not supported by this adapter"
+    op = r.operation
+    if op in (Operation.TEXT, Operation.STRUCTURED, Operation.REASONING) and not r.messages:
+        return "REQUEST_INVALID", "messages are required"
+    if op in (Operation.EMBEDDING, Operation.SPEECH) and not r.input_texts:
+        return "REQUEST_INVALID", "input_texts are required"
+    if op is Operation.IMAGE and not (r.messages or r.input_texts):
+        return "REQUEST_INVALID", "an image prompt is required"
+    if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
+        return "REQUEST_INVALID", "structured requests need json_schema and schema_name"
+    if r.json_schema is not None and (p := schema_problem(r.json_schema)) is not None:
+        return "REQUEST_INVALID", p
+    if not all(m.trusted for m in r.messages if m.role in ("system", "developer")):
+        return "REQUEST_INVALID", "system/developer messages must be trusted (untrusted input is never instructions)"
+    return None
+
+
+def response_problem(r: ProviderRequest, resp: ProviderResponse, *, synthetic: bool) -> str | None:
+    """None when the response satisfies the request contract, else a short (non-secret) reason."""
+    if resp.idempotency_key != r.idempotency_key or resp.provider_id != r.provider_id or resp.operation != r.operation:
+        return "response does not match the request (key/provider/operation)"
+    if resp.synthetic is not synthetic:
+        return "response synthetic flag does not match the adapter"
+    op = r.operation
+    if op is Operation.TEXT and not (resp.output_text and resp.output_text.strip()):
+        return "empty text output"
+    if op is Operation.REASONING and not ((resp.output_text and resp.output_text.strip()) or resp.output_json):
+        return "empty reasoning output"
+    if op is Operation.STRUCTURED or (op is Operation.REASONING and r.json_schema is not None):
+        if resp.output_json is None:
+            return "structured output missing"
+        if r.json_schema is not None and (errs := schema_errors(resp.output_json, r.json_schema)):
+            return "structured output failed schema: " + "; ".join(errs)
+    if op is Operation.EMBEDDING:
+        e = resp.embeddings
+        if not e or len(e) != len(r.input_texts):
+            return "embedding count does not match input"
+        dim = len(e[0])
+        if dim == 0 or any(len(v) != dim for v in e) or any(not math.isfinite(x) for v in e for x in v):
+            return "embedding vectors invalid"
+    if op in (Operation.IMAGE, Operation.SPEECH):
+        want = MediaKind.IMAGE if op is Operation.IMAGE else MediaKind.AUDIO
+        if resp.asset is None or resp.asset.kind is not want:
+            return f"{want.value} asset reference missing"
+        if resp.asset.synthetic is not synthetic:
+            return "asset synthetic flag does not match the adapter"
+    return None
+
+
+__all__ = [
+    "REAL_ENABLED_ENV", "CONFIG_ENV", "DEFAULT_CONFIG_PATH", "GatewaySettings", "ProviderTimeouts", "StagedLimits",
+    "load_gateway_settings", "real_execution_enabled", "backoff_delay", "estimate_cost", "estimated_units",
+    "actual_cost", "rate_admissible", "schema_problem", "schema_errors", "request_problem", "response_problem",
+    "safe_text",
+]

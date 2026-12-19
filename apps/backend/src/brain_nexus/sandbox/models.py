@@ -2500,3 +2500,25 @@ class ResearchConnectorList(ResponseModel):
     items: list[ResearchConnectorRow]
     real_adapters_enabled: Literal[False] = False
     synthetic: Literal[True] = True
+
+
+# ---- Batch 5 lane A: provider gateway health (read-only; never exposes a credential value) ---------------------
+class ProviderHealthItem(ResponseModel):
+    provider_id: str
+    kind: Literal["mock", "real"]
+    decision: str
+    enabled: bool
+    configured: bool  # a credential *reference* exists; the value is never read or returned
+    circuit_state: Literal["CLOSED", "OPEN", "HALF_OPEN"]
+    last_error_kind: str | None = None
+    supported_operations: list[str]
+    approved_cap_microcredits: int
+    real_calls_total: int
+    synthetic: bool
+
+
+class ProviderHealthList(ResponseModel):
+    items: list[ProviderHealthItem]
+    real_execution: Literal["DISABLED", "ENABLED"]
+    checked_at: str
+    synthetic: Literal[True] = True
