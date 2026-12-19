@@ -13,7 +13,9 @@ Rules (deterministic):
   authorized YouTube channels (long-form ``long_video`` routes to W08, specifications only). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
 * Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy"),
-  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform).
+  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform),
+  credential lifecycle -> W23 (platform "security"; never disabled by a brand policy, so a suspected leak
+  on any connector can always be contained).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -53,7 +55,7 @@ from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
-                   "policy": set(), "context": set()}
+                   "policy": set(), "context": set(), "security": set()}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
@@ -63,7 +65,8 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.POLICY_CHANGE, "policy"): "W26",
                 (IntentKind.CONTEXT_HANDOFF, "context"): "W20",
                 (IntentKind.MANUAL_EVIDENCE, "whatsapp"): "W04",
-                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04"}
+                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04",
+                (IntentKind.CREDENTIAL_LIFECYCLE, "security"): "W23"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -99,6 +102,11 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W04", 2): "Validated manual evidence: labelled manual, fresh, in window; never claimed as live API data",
     ("W04", 3): "Coverage update: a manual gap stays missing, never zero; restricted data not transformed",
     ("W04", 4): "Approved source snapshot: restricted raw data excluded from the AI index; held for a human",
+    ("W23", 1): "Access grant and audit record: least-privilege vault reference; deny and log unauthorized attempts",
+    ("W23", 2): "Credential status and health event: expiry pauses the connector; overdue rotation flagged",
+    ("W23", 3): "Isolation verdict: deny-path probes for cross-tenant access, injection and unauthorized execution",
+    ("W23", 4): "Incident and containment plan: pause, revoke (human), redacted evidence; no credential in messages",
+    ("W23", 5): "Recovery review: restore least privilege only after validation; controls never removed",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
@@ -270,6 +278,12 @@ class Planner:
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a human approves the manual evidence snapshot before any report relies on it",
                          "manual observations are labelled manual; nothing is fetched, scraped or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W23":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("an independent human approves every grant, privilege expansion, revocation and recovery",
+                         "nothing is applied to a vault, provider or connector; credentials are references only",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(

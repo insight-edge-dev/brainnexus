@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 MAX_CANDIDATES = 200
 MANIFEST_SEPARATOR = "\n\n---\n"  # skills_video.NARRATIVE_END == skills_creative.PACKAGE_END
 LIVE_ENTRY = ("AWAITING_APPROVAL", "APPROVED", "SCHEDULE_PREPARED")
-NOT_CONTENT = ("portfolio", "policy_change", "context_handoff", "manual_evidence")  # not content approvals
+NOT_CONTENT = ("portfolio", "policy_change", "context_handoff", "manual_evidence",
+               "credential_lifecycle")  # not content approvals
 
 
 def _item(key: str, value: Any, source: str, trust: Trust = Trust.SYSTEM, ok: bool = True) -> ContextItem:

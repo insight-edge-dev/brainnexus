@@ -132,6 +132,53 @@ class ManualEvidenceParams(BrainModel):
     observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
 
 
+VAULT_REF = (r"^vault://sandbox/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,119}"
+             r"/[a-z0-9][a-z0-9._-]{0,63}$")  # vault://sandbox/<tenant>/<brand>/<connector>/<name>
+UtcMinute = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")]
+
+
+class CredentialLifecycleParams(BrainModel):
+    """W23 credential lifecycle event for one connector of the brand (platform/channel "security").
+
+    A credential is only ever a vault *reference* (``credential_ref``); its secret value is never accepted.
+    A free-text field that looks like a raw secret is refused (the message names the field, never the
+    value; ``hide_input_in_errors`` keeps it out of validation errors). ``publish``/``account_admin`` and the
+    ``availability_overrides`` are accepted only so they are refused with a recorded reason."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    event: Literal["onboarding", "rotation", "access_change", "suspected_leak"]
+    connector_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")]
+    credential_ref: Annotated[str, Field(pattern=VAULT_REF)] | None = None
+    grantee_role_id: RoleId
+    operations: Annotated[tuple[Literal["read_metadata", "read_insights", "prepare_drafts", "prepare_schedule",
+                                        "publish", "account_admin"], ...], Field(max_length=6)] = ()
+    tools: Annotated[tuple[Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9 -]{1,63}$")], ...],
+                     Field(max_length=10)] = ()
+    issued_at: UtcMinute | None = None  # metadata of the referenced credential (never its value)
+    expires_at: UtcMinute | None = None
+    rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
+    exposure_surfaces: Annotated[tuple[Literal["prompt", "log", "export", "browser_storage", "incident_message",
+                                               "other_brand", "outside_connector", "unknown"], ...],
+                                 Field(max_length=8)] = ()
+    description: Annotated[str, Field(min_length=3, max_length=500)]
+    availability_overrides: Annotated[tuple[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
+                                                    "disable_kill_switch", "reuse_exposed_credential"], ...],
+                                      Field(max_length=6)] = ()
+
+    @model_validator(mode="after")
+    def _no_raw_secret(self) -> "CredentialLifecycleParams":
+        from brain_nexus.core.redaction import first_secret_field
+
+        bad = first_secret_field([("description", self.description), ("connector_id", self.connector_id),
+                                  *(("tools", t) for t in self.tools)])
+        if bad:
+            raise ValueError(f"raw secret-like value refused in {bad}: supply a vault reference, never a secret")
+        if self.event in ("onboarding", "rotation") and self.credential_ref is None:
+            raise ValueError(f"{self.event} needs a credential_ref (a vault reference)")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -148,19 +195,23 @@ class ObjectiveRequest(BrainModel):
     policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
     context_handoff: ContextHandoffParams | None = None  # W20 (platform/channel "context")
     manual_evidence: ManualEvidenceParams | None = None  # W04 (the channel's own platform)
+    credential_lifecycle: CredentialLifecycleParams | None = None  # W23 (platform/channel "security")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
-                                       self.policy_change, self.context_handoff, self.manual_evidence)) > 1:
+                                       self.policy_change, self.context_handoff, self.manual_evidence,
+                                       self.credential_lifecycle)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
-                             " manual_evidence")
+                             " manual_evidence, credential_lifecycle")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
         if (self.policy_change is not None) != (self.platform == "policy"):
             raise ValueError("platform 'policy' is used exactly for policy change requests")
         if (self.context_handoff is not None) != (self.platform == "context"):
             raise ValueError("platform 'context' is used exactly for context handoff requests")
+        if (self.credential_lifecycle is not None) != (self.platform == "security"):
+            raise ValueError("platform 'security' is used exactly for credential lifecycle requests")
         return self
 
 
@@ -171,6 +222,7 @@ class IntentKind(str, Enum):
     POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
     CONTEXT_HANDOFF = "CONTEXT_HANDOFF"  # W20: structured request (context passport + handoff)
     MANUAL_EVIDENCE = "MANUAL_EVIDENCE"  # W04: structured request (permitted manual data fallback)
+    CREDENTIAL_LIFECYCLE = "CREDENTIAL_LIFECYCLE"  # W23: structured request (security isolation, credentials)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

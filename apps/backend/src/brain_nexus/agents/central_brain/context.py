@@ -123,7 +123,7 @@ class ContextEngine:
             if prop else None, source="db:properties", trust=Trust.SYSTEM))
 
         channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
-        if obj.platform in ("portfolio", "policy", "context"):  # W05/W26/W20: every authorized planning channel
+        if obj.platform in ("portfolio", "policy", "context", "security"):  # W05/W26/W20/W23: every planning channel
             allowed = [c for c in channels_for_brand(scope.brand_id or "")
                        if c["planning_scope"] and c["platform"] in PLANNING_PLATFORMS]
             wanted = set(req.portfolio.channel_ids) if req.portfolio and req.portfolio.channel_ids else None

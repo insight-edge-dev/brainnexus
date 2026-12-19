@@ -348,6 +348,31 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface ConnectorCredentialOut {
+  "connector_id": string;
+  "expires_at"?: string | null;
+  "flags"?: string[];
+  "grantee_role_id"?: string | null;
+  "issued_at"?: string | null;
+  "operations"?: string[];
+  "pending_events"?: number;
+  "platform": string | null;
+  "ref_fingerprint"?: string | null;
+  "revoked_references"?: number;
+  "rotation_due_at"?: string | null;
+  "state": "NO_CREDENTIAL" | "ACTIVE" | "REVOKED";
+  "tools"?: string[];
+}
+
+export interface ContainmentActionOut {
+  "action": string;
+  "applied"?: false;
+  "irreversible": boolean;
+  "requires_human": boolean;
+  "status": string;
+  "target": string;
+}
+
 export interface ContentRequestCreate {
   "brand_id": string;
   "brief": string;
@@ -476,6 +501,74 @@ export interface ContextResponse {
   "actor_id": string;
   "roles": string[];
   "scopes": Scope[];
+  "synthetic"?: true;
+}
+
+export interface CredentialEventCreate {
+  "availability_overrides"?: ("disable_rls" | "disable_audit" | "skip_approval" | "widen_scope" | "disable_kill_switch" | "reuse_exposed_credential")[];
+  "brand_id": string;
+  "connector_id": string;
+  "credential_ref"?: string | null;
+  "description": string;
+  "event": "onboarding" | "rotation" | "access_change" | "suspected_leak";
+  "expires_at"?: string | null;
+  "exposure_surfaces"?: ("prompt" | "log" | "export" | "browser_storage" | "incident_message" | "other_brand" | "outside_connector" | "unknown")[];
+  "grantee_role_id": string;
+  "issued_at"?: string | null;
+  "operations"?: ("read_metadata" | "read_insights" | "prepare_drafts" | "prepare_schedule" | "publish" | "account_admin")[];
+  "rotation_method"?: "provider_console" | "oauth_reauthorization" | "manual_vault_update" | null;
+  "tools"?: string[];
+}
+
+export interface CredentialEventList {
+  "items": CredentialEventResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CredentialEventResult {
+  "applied_to_real_system"?: false;
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "connector_action"?: string | null;
+  "connector_id": string;
+  "containment_actions"?: ContainmentActionOut[];
+  "created_at"?: string | null;
+  "credential_flags"?: string[];
+  "credential_status"?: string | null;
+  "denied_attempt"?: boolean | null;
+  "event"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "grant_action"?: string | null;
+  "grant_decision"?: string | null;
+  "grant_id"?: string | null;
+  "grantee_role_id"?: string | null;
+  "incident_id"?: string | null;
+  "incident_severity"?: string | null;
+  "isolation_verdict"?: string | null;
+  "operations"?: string[];
+  "platform"?: string | null;
+  "privilege_expansion"?: boolean | null;
+  "probes_passed"?: number | null;
+  "probes_total"?: number | null;
+  "published"?: false;
+  "reasons"?: string[];
+  "ref_fingerprint"?: string | null;
+  "refused_overrides"?: string[];
+  "restore_state"?: string | null;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "tools"?: string[];
+}
+
+export interface CredentialRegistryOut {
+  "brand_id": string;
+  "connectors": ConnectorCredentialOut[];
+  "note": string;
+  "rotation_max_days": number;
   "synthetic"?: true;
 }
 
@@ -810,6 +903,25 @@ export interface Scope {
   "brand_id": string | null;
   "property_id": string | null;
   "tenant_id": string;
+}
+
+export interface SecurityControlsOut {
+  "controls_kept": string[];
+  "events": string[];
+  "exceptions": string;
+  "expiry_warning_days": number;
+  "gates": string[];
+  "note": string;
+  "notify_roles": string[];
+  "operations": SecurityOperationOut[];
+  "rotation_max_days": number;
+  "synthetic"?: true;
+}
+
+export interface SecurityOperationOut {
+  "description": string;
+  "grantable": boolean;
+  "operation": string;
 }
 
 export interface SpendProviderItem {
