@@ -128,6 +128,8 @@ export interface AnalyticsRunResult {
   "approval_decision"?: string | null;
   "approval_id"?: string | null;
   "approval_level"?: string | null;
+  "approver_id"?: string | null;
+  "approver_kind"?: string | null;
   "created_at"?: string | null;
   "data_status"?: string | null;
   "evidence_synthetic_only"?: boolean | null;
@@ -913,6 +915,17 @@ export interface ContextResponse {
   "synthetic"?: true;
 }
 
+export interface ContinuityCheckCreate {
+  "billing"?: (Record<string, unknown>)[];
+  "brand_id"?: string | null;
+  "lanes"?: (Record<string, unknown>)[];
+  "note"?: string | null;
+  "provider_events"?: (Record<string, unknown>)[];
+  "restore_receipt"?: Record<string, unknown> | null;
+  "security_incidents"?: (Record<string, unknown>)[];
+  "trigger"?: "scheduled_check" | "usage_event" | "lifecycle_event" | "authorized_request";
+}
+
 export interface CredentialEventCreate {
   "availability_overrides"?: ("disable_rls" | "disable_audit" | "skip_approval" | "widen_scope" | "disable_kill_switch" | "reuse_exposed_credential")[];
   "brand_id": string;
@@ -1007,7 +1020,7 @@ export interface CreditLedgerEntryOut {
 export interface CreditLedgerOut {
   "brand_id": string;
   "items": CreditLedgerEntryOut[];
-  "reservations"?: (Record<string, unknown>)[];
+  "reservations"?: CreditReservationOut[];
   "synthetic"?: true;
 }
 
@@ -1061,6 +1074,20 @@ export interface CreditReconciliationOut {
   "state": string;
   "sums": Record<string, number>;
   "synthetic"?: true;
+}
+
+export interface CreditReservationOut {
+  "amount_microcredits": number;
+  "closed_at"?: string | null;
+  "created_at"?: string | null;
+  "idempotency_key": string;
+  "release_reason"?: string | null;
+  "reservation_id": string;
+  "settled_microcredits"?: number | null;
+  "spend_reservation_id"?: string | null;
+  "state": string;
+  "synthetic": boolean;
+  "usage_record_id"?: string | null;
 }
 
 export interface CreditRunCreate {
@@ -1189,6 +1216,35 @@ export interface FactoryTargetCreate {
   "value": number;
 }
 
+export interface GuardianRunList {
+  "items": GuardianRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface GuardianRunResult {
+  "applied"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "created_at"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "guardian_status"?: string | null;
+  "p0"?: string[];
+  "payload"?: string | null;
+  "probed"?: false;
+  "published"?: false;
+  "recharged"?: false;
+  "report"?: Record<string, unknown> | null;
+  "restored"?: false;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "synthetic"?: true;
+  "workflow"?: string | null;
+}
+
 export interface HTTPValidationError {
   "detail"?: ValidationError[];
 }
@@ -1258,6 +1314,16 @@ export interface K01Envelope {
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface LifecycleCheckCreate {
+  "assets"?: (Record<string, unknown>)[];
+  "brand_id"?: string | null;
+  "capacity"?: (Record<string, unknown>)[];
+  "credentials"?: (Record<string, unknown>)[];
+  "endpoints"?: (Record<string, unknown>)[];
+  "note"?: string | null;
+  "trigger"?: "scheduled_check" | "usage_event" | "lifecycle_event" | "authorized_request";
 }
 
 export interface ManualEvidenceCreate {
@@ -1763,6 +1829,27 @@ export interface Provenance {
   "source_id": string;
 }
 
+export interface ProviderHealthItem {
+  "approved_cap_microcredits": number;
+  "circuit_state": "CLOSED" | "OPEN" | "HALF_OPEN";
+  "configured": boolean;
+  "decision": string;
+  "enabled": boolean;
+  "kind": "mock" | "real";
+  "last_error_kind"?: string | null;
+  "provider_id": string;
+  "real_calls_total": number;
+  "supported_operations": string[];
+  "synthetic": boolean;
+}
+
+export interface ProviderHealthList {
+  "checked_at": string;
+  "items": ProviderHealthItem[];
+  "real_execution": "DISABLED" | "ENABLED";
+  "synthetic"?: true;
+}
+
 export interface ReceiptItem {
   "approval_id": string | null;
   "asset_sha256": string;
@@ -2167,6 +2254,20 @@ export interface ThinkTankVoteOut {
 export interface UsageAllocationWeight {
   "brand_id": string;
   "weight": string;
+}
+
+export interface UsageControlsOut {
+  "billing_owner_role": string;
+  "exceptions": string;
+  "gates": string[];
+  "note": string;
+  "outcomes": string[];
+  "rate_sources": string[];
+  "real_spend_cap_microcredits"?: 0;
+  "sources": string[];
+  "synthetic"?: true;
+  "target_currency": string;
+  "unknown": string;
 }
 
 export interface UsageEscalationOut {

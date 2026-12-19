@@ -11,46 +11,18 @@ import type {
   CreditPriceBookOut,
   CreditReconciliationOut,
   CreditRunList,
+  CreditReservationOut,
   CreditWalletOut,
   UsageRateCardList,
   UsageRecordList,
+  UsageControlsOut,
   UsageRunList,
 } from "../contracts/generated";
 import { sandboxGet } from "./sandbox-client";
 
-/**
- * GET /sandbox/v1/usage/controls has no response_model in the backend, so the generated contract has no
- * type for it. This mirrors the backend dict (usage_router.controls) field by field; every field is
- * optional so an absent field renders nothing instead of a guessed value.
- */
-export interface UsageControls {
-  outcomes?: string[];
-  sources?: string[];
-  rate_sources?: string[];
-  target_currency?: string;
-  unknown?: string;
-  real_spend_cap_microcredits?: number;
-  billing_owner_role?: string;
-  gates?: string[];
-  exceptions?: string;
-  note?: string;
-  synthetic?: boolean;
-}
-
-/** One credit reservation as the backend's reservation_fact() returns it (typed loosely in the contract). */
-export interface CreditReservationRow {
-  reservation_id?: string;
-  idempotency_key?: string;
-  amount_microcredits?: number;
-  state?: string;
-  settled_microcredits?: number | null;
-  release_reason?: string | null;
-  spend_reservation_id?: string | null;
-  usage_record_id?: string | null;
-  created_at?: string | null;
-  closed_at?: string | null;
-  synthetic?: boolean;
-}
+/** Typed by the backend response models UsageControlsOut / CreditReservationOut (Batch 5). */
+export type UsageControls = UsageControlsOut;
+export type CreditReservationRow = CreditReservationOut;
 
 /** The sentinel the backend uses for an unknown quantity, rate, FX or total (usage_meter.UNKNOWN). */
 export const UNKNOWN = "UNKNOWN";

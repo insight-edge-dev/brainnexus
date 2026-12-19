@@ -879,6 +879,28 @@
             ],
             "title": "Approval Level"
           },
+          "approver_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Id"
+          },
+          "approver_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Kind"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -6117,6 +6139,97 @@
         "title": "ContextResponse",
         "type": "object"
       },
+      "ContinuityCheckCreate": {
+        "additionalProperties": false,
+        "description": "W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and\nsecurity incidents (manual or synthetic). Watchdog and backup state are read by the API (read-only). Nothing is\nretried, restored, recharged, switched, acknowledged or reset.",
+        "properties": {
+          "billing": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 10,
+            "title": "Billing",
+            "type": "array"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "lanes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 30,
+            "title": "Lanes",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "provider_events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Provider Events",
+            "type": "array"
+          },
+          "restore_receipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Receipt"
+          },
+          "security_incidents": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 20,
+            "title": "Security Incidents",
+            "type": "array"
+          },
+          "trigger": {
+            "default": "authorized_request",
+            "enum": [
+              "scheduled_check",
+              "usage_event",
+              "lifecycle_event",
+              "authorized_request"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "title": "ContinuityCheckCreate",
+        "type": "object"
+      },
       "CredentialEventCreate": {
         "additionalProperties": false,
         "description": "One credential lifecycle event for one connector of the brand (W23). ``credential_ref`` is a vault\nreference (``vault://sandbox/<tenant>/<brand>/<connector>/<name>``); there is no field for a secret value,\nand free text that looks like a raw secret is refused (the error names the field, never the value).\n``publish``/``account_admin`` and ``availability_overrides`` are accepted only so they are refused with a\nrecorded reason. Nothing is applied to a vault, provider or connector.",
@@ -6846,8 +6959,7 @@
           "reservations": {
             "default": [],
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/CreditReservationOut"
             },
             "title": "Reservations",
             "type": "array"
@@ -7224,6 +7336,106 @@
           "discrepancies"
         ],
         "title": "CreditReconciliationOut",
+        "type": "object"
+      },
+      "CreditReservationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_microcredits": {
+            "title": "Amount Microcredits",
+            "type": "integer"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "release_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Reason"
+          },
+          "reservation_id": {
+            "title": "Reservation Id",
+            "type": "string"
+          },
+          "settled_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Microcredits"
+          },
+          "spend_reservation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spend Reservation Id"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "usage_record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Record Id"
+          }
+        },
+        "required": [
+          "reservation_id",
+          "idempotency_key",
+          "amount_microcredits",
+          "state",
+          "synthetic"
+        ],
+        "title": "CreditReservationOut",
         "type": "object"
       },
       "CreditRunCreate": {
@@ -7995,6 +8207,225 @@
         "title": "FactoryTargetCreate",
         "type": "object"
       },
+      "GuardianRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GuardianRunResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GuardianRunList",
+        "type": "object"
+      },
+      "GuardianRunResult": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "const": false,
+            "default": false,
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Level"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "guardian_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardian Status"
+          },
+          "p0": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "P0",
+            "type": "array"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload"
+          },
+          "probed": {
+            "const": false,
+            "default": false,
+            "title": "Probed",
+            "type": "boolean"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "recharged": {
+            "const": false,
+            "default": false,
+            "title": "Recharged",
+            "type": "boolean"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report"
+          },
+          "restored": {
+            "const": false,
+            "default": false,
+            "title": "Restored",
+            "type": "boolean"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status"
+        ],
+        "title": "GuardianRunResult",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8385,6 +8816,85 @@
           "trace_id"
         ],
         "title": "K01Envelope",
+        "type": "object"
+      },
+      "LifecycleCheckCreate": {
+        "additionalProperties": false,
+        "description": "W28: digital assets, recorded TLS/DNS/HTTP observations (never probed), credential references (vault/env names\nonly) and capacity metrics (manual or synthetic).",
+        "properties": {
+          "assets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Assets",
+            "type": "array"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "capacity": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Capacity",
+            "type": "array"
+          },
+          "credentials": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 50,
+            "title": "Credentials",
+            "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "trigger": {
+            "default": "authorized_request",
+            "enum": [
+              "scheduled_check",
+              "usage_event",
+              "lifecycle_event",
+              "authorized_request"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "title": "LifecycleCheckCreate",
         "type": "object"
       },
       "ManualEvidenceCreate": {
@@ -11926,6 +12436,125 @@
         "title": "Provenance",
         "type": "object"
       },
+      "ProviderHealthItem": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_cap_microcredits": {
+            "title": "Approved Cap Microcredits",
+            "type": "integer"
+          },
+          "circuit_state": {
+            "enum": [
+              "CLOSED",
+              "OPEN",
+              "HALF_OPEN"
+            ],
+            "title": "Circuit State",
+            "type": "string"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "mock",
+              "real"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Kind"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "real_calls_total": {
+            "title": "Real Calls Total",
+            "type": "integer"
+          },
+          "supported_operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supported Operations",
+            "type": "array"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider_id",
+          "kind",
+          "decision",
+          "enabled",
+          "configured",
+          "circuit_state",
+          "supported_operations",
+          "approved_cap_microcredits",
+          "real_calls_total",
+          "synthetic"
+        ],
+        "title": "ProviderHealthItem",
+        "type": "object"
+      },
+      "ProviderHealthList": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealthItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "real_execution": {
+            "enum": [
+              "DISABLED",
+              "ENABLED"
+            ],
+            "title": "Real Execution",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "real_execution",
+          "checked_at"
+        ],
+        "title": "ProviderHealthList",
+        "type": "object"
+      },
       "ReceiptItem": {
         "additionalProperties": false,
         "properties": {
@@ -14680,6 +15309,84 @@
           "weight"
         ],
         "title": "UsageAllocationWeight",
+        "type": "object"
+      },
+      "UsageControlsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_owner_role": {
+            "title": "Billing Owner Role",
+            "type": "string"
+          },
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outcomes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "rate_sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rate Sources",
+            "type": "array"
+          },
+          "real_spend_cap_microcredits": {
+            "const": 0,
+            "default": 0,
+            "title": "Real Spend Cap Microcredits",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "target_currency": {
+            "title": "Target Currency",
+            "type": "string"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcomes",
+          "sources",
+          "rate_sources",
+          "target_currency",
+          "unknown",
+          "billing_owner_role",
+          "gates",
+          "exceptions",
+          "note"
+        ],
+        "title": "UsageControlsOut",
         "type": "object"
       },
       "UsageEscalationOut": {
@@ -19376,6 +20083,134 @@
         "summary": "Get Handoff"
       }
     },
+    "/sandbox/v1/continuity/checks": {
+      "post": {
+        "operationId": "checks_sandbox_v1_continuity_checks_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinuityCheckCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardianRunResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Checks"
+      }
+    },
+    "/sandbox/v1/continuity/runs": {
+      "get": {
+        "operationId": "runs_sandbox_v1_continuity_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardianRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      }
+    },
     "/sandbox/v1/credits/ledger": {
       "get": {
         "operationId": "ledger_sandbox_v1_credits_ledger_get",
@@ -20129,6 +20964,134 @@
           }
         },
         "summary": "Get Roles"
+      }
+    },
+    "/sandbox/v1/lifecycle/checks": {
+      "post": {
+        "operationId": "checks_sandbox_v1_lifecycle_checks_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleCheckCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardianRunResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Checks"
+      }
+    },
+    "/sandbox/v1/lifecycle/runs": {
+      "get": {
+        "operationId": "runs_sandbox_v1_lifecycle_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardianRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
       }
     },
     "/sandbox/v1/media/{asset_id}": {
@@ -21161,6 +22124,52 @@
           }
         },
         "summary": "Rollback"
+      }
+    },
+    "/sandbox/v1/providers": {
+      "get": {
+        "operationId": "providers_sandbox_v1_providers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderHealthList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Providers"
       }
     },
     "/sandbox/v1/receipts": {
@@ -22228,9 +23237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Controls Sandbox V1 Usage Controls Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UsageControlsOut"
                 }
               }
             },

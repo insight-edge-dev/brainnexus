@@ -108,10 +108,9 @@ export function approvalState(run: AnalyticsRunResult): string {
   return "NONE";
 }
 
-/** approver_id / approver_kind are new optional summary fields (Batch 5 lane D); read without relying on the
- * committed generated.ts so the console compiles before and after contract regeneration. */
+/** approver_id / approver_kind summary fields (Batch 5 lane D), now in the generated AnalyticsRunResult. */
 export function approverOf(run: AnalyticsRunResult): { approver_id?: string | null; approver_kind?: string | null } {
-  return run as { approver_id?: string | null; approver_kind?: string | null };
+  return { approver_id: run.approver_id, approver_kind: run.approver_kind };
 }
 
 export function ApprovalStatus({ run }: { run: AnalyticsRunResult }) {
