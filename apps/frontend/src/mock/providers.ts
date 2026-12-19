@@ -17,7 +17,7 @@ export const MOCK_PROVIDERS: ProviderHealthList = {
       circuit_state: "CLOSED",
       last_error_kind: null,
       supported_operations: ["text", "structured", "reasoning", "embedding", "image", "speech"],
-      approved_cap_microcredits: 0,
+      approved_cap_microcredits: 1_000_000, // synthetic sandbox allowance, as the backend reports for the mock
       real_calls_total: 0,
       synthetic: true,
     },

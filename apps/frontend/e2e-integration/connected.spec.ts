@@ -652,7 +652,12 @@ test("providers: read-only readiness shows real execution DISABLED, or an honest
   await expect(ready.first()).toBeVisible({ timeout: 15_000 });
   if (await page.getByTestId("real-execution").count()) {
     await expect(page.getByTestId("real-execution")).toHaveAttribute("data-state", "DISABLED");
-    for (const c of await page.getByTestId("provider-cap").all()) await expect(c).toHaveAttribute("data-state", "ZERO");
+    // Every REAL provider has approved cap 0; a mock cap is synthetic sandbox credits and must be labelled SYNTHETIC.
+    const real = page.locator('[data-testid="provider-row"][data-kind="real"]');
+    expect(await real.count()).toBeGreaterThan(0);
+    for (const r of await real.all()) await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "ZERO");
+    for (const r of await page.locator('[data-testid="provider-row"][data-kind="mock"]').all())
+      await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "SYNTHETIC");
   }
   await expect(page.locator("main").locator("button:not(:has-text('Refresh')), input, select, textarea")).toHaveCount(0);
   expect(external).toEqual([]);

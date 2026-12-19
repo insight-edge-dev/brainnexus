@@ -41,9 +41,16 @@ function yesNo(v: boolean | null | undefined, yes: string, no: string): string {
   return v === true ? yes : v === false ? no : "Unknown";
 }
 
-/** The approved cap exactly as returned; absent is Unknown (never shown as 0). */
-function Cap({ v }: { v: number | null | undefined }) {
+/** The approved cap exactly as returned; absent is Unknown (never shown as 0). A mock provider's cap is the synthetic
+ * sandbox allowance (settings.synthetic_cap_microcredits), never money: it is labelled SYNTHETIC, not approved spend. */
+function Cap({ v, mock }: { v: number | null | undefined; mock: boolean }) {
   if (typeof v !== "number") return <span data-testid="provider-cap" data-state="UNKNOWN">Unknown</span>;
+  if (mock)
+    return (
+      <span data-testid="provider-cap" data-state="SYNTHETIC">
+        {v.toLocaleString("en-US")} µcr (synthetic sandbox credits, not spend)
+      </span>
+    );
   return (
     <span data-testid="provider-cap" data-state={v === 0 ? "ZERO" : "NONZERO"}>
       {v.toLocaleString("en-US")} µcr{v === 0 ? " (no approved spend)" : ""}
@@ -68,7 +75,7 @@ function ProviderRow({ p }: { p: ProviderHealthItem }) {
       <td data-testid="provider-last-error">{p.last_error_kind ? humanize(p.last_error_kind) : "None recorded"}</td>
       <td data-testid="provider-operations">{ops.length ? ops.join(", ") : "None"}</td>
       <td className="num">
-        <Cap v={p.approved_cap_microcredits} />
+        <Cap v={p.approved_cap_microcredits} mock={p.kind === "mock"} />
       </td>
       <td className="num" data-testid="provider-real-calls">
         {typeof p.real_calls_total === "number" ? p.real_calls_total : "Unknown"}

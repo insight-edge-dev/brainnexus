@@ -105,7 +105,10 @@ test.describe("providers offline", () => {
     await expect(page.getByTestId("real-execution")).toContainText("DISABLED");
     const rows = page.getByTestId("provider-row");
     await expect(rows).toHaveCount(2);
-    for (const r of await rows.all()) await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "ZERO");
+    // Real providers: approved cap 0. The mock's cap is the synthetic sandbox allowance, labelled as such.
+    for (const r of await page.locator('[data-testid="provider-row"][data-kind="real"]').all())
+      await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "ZERO");
+    await expect(page.locator('[data-testid="provider-row"][data-kind="mock"]').getByTestId("provider-cap")).toHaveAttribute("data-state", "SYNTHETIC");
     const openai = page.locator('[data-testid="provider-row"][data-provider="openai"]');
     await expect(openai).toHaveAttribute("data-enabled", "false");
     await expect(openai.getByTestId("provider-kind")).toHaveText("Real (disabled)");
