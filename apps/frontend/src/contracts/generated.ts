@@ -178,9 +178,11 @@ export interface ApprovalItem {
   "regulated": boolean;
   "requested_at": UtcTimestamp;
   "revoked_reason"?: string | null;
+  "separation_of_duties"?: "OK" | "VIOLATED_LEGACY" | "AUTHOR_UNKNOWN" | null;
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "viewer_is_author"?: boolean | null;
 }
 
 export interface ApprovalList {
@@ -1865,6 +1867,34 @@ export interface RecoveryResumeResult {
   "synthetic"?: true;
 }
 
+export interface ResearchBackfillCreate {
+  "brand_id"?: string | null;
+  "content_window_end_at"?: string | null;
+  "content_window_start_at"?: string | null;
+  "demand_window_end_at": string;
+  "demand_window_start_at": string;
+  "note"?: string | null;
+  "records"?: (Record<string, unknown>)[];
+  "sources": (Record<string, unknown>)[];
+  "trigger"?: "new_universe" | "missing_coverage" | "scheduled_refresh";
+}
+
+export interface ResearchConnectorList {
+  "items": ResearchConnectorRow[];
+  "real_adapters_enabled"?: false;
+  "synthetic"?: true;
+}
+
+export interface ResearchConnectorRow {
+  "admitted_now": boolean;
+  "connector_id": string;
+  "entitlement": string;
+  "env_var_names"?: string[];
+  "kind": string;
+  "paid"?: boolean | null;
+  "provider_category": string;
+}
+
 export interface ResearchInputIn {
   "input_id": string;
   "kind": "audience_question" | "topic_request" | "performance_note" | "trend_note";
@@ -1872,6 +1902,46 @@ export interface ResearchInputIn {
   "source_ref": string;
   "synthetic"?: boolean;
   "text": string;
+}
+
+export interface ResearchRunList {
+  "items": ResearchRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ResearchRunResult {
+  "applied"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "created_at"?: string | null;
+  "day1_hold"?: false;
+  "evidence_status"?: string | null;
+  "evidence_synthetic_only"?: boolean | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "kind"?: string | null;
+  "payload"?: string | null;
+  "published"?: false;
+  "queued"?: number | null;
+  "report"?: Record<string, unknown> | null;
+  "route_to"?: string | null;
+  "route_to_w04"?: string[];
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "synthetic"?: true;
+  "workflow"?: string | null;
+}
+
+export interface ResearchSignalsCreate {
+  "audience"?: (Record<string, unknown>)[];
+  "brand_id"?: string | null;
+  "note"?: string | null;
+  "signals"?: (Record<string, unknown>)[];
+  "sources": (Record<string, unknown>)[];
+  "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
 }
 
 export interface RoleProposalCreate {
