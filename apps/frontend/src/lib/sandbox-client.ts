@@ -5,6 +5,7 @@
  * No mock fallback: any failure throws SandboxApiError and the UI shows an error + Retry.
  */
 import type {
+  AgentFactoryList,
   AgentList,
   ApprovalDecisionRequest,
   ApprovalDecisionResponse,
@@ -34,7 +35,12 @@ import type {
   ContextHandoffOut,
   ContextHandoffResult,
   ContextResponse,
+  CredentialEventCreate,
+  CredentialEventList,
+  CredentialEventResult,
+  CredentialRegistryOut,
   EvidenceDefinitionsOut,
+  FactoryRolesOut,
   HealthResponse,
   ManualEvidenceCreate,
   ManualEvidenceList,
@@ -43,10 +49,19 @@ import type {
   PolicyChangeResult,
   PolicyImpactList,
   PolicyState,
+  PromptOptimizationList,
+  PromptRegistryOut,
+  PromptRollbackCreate,
+  PromptRollbackResult,
   ReceiptList,
   ScheduleIntentList,
   ScheduleIntentOut,
+  SecurityControlsOut,
   SpendResponse,
+  ThinkTankCreate,
+  ThinkTankList,
+  ThinkTankPoolOut,
+  ThinkTankResult,
   WorkflowExecutionList,
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
@@ -149,6 +164,18 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
   return json as T;
 }
 
+/**
+ * Offline Demo Mode: bundled synthetic sample data passes the same wire check as a backend response,
+ * so a sample that drifts from the contract fails loudly instead of rendering.
+ */
+export function offlineSample<T>(data: T): Promise<T> {
+  const v = validateWire(data);
+  if (!v.ok) {
+    return Promise.reject(new SandboxApiError(`Offline sample violates the snake_case/UTC wire contract: ${v.errors[0]}`, 0, "WIRE_CONTRACT", null, false));
+  }
+  return Promise.resolve(data);
+}
+
 const SAFE_ID = /^[A-Za-z0-9_.-]+$/;
 function idSegment(id: string): string {
   if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
@@ -213,4 +240,25 @@ export const sandboxApi = {
   evidenceSnapshots: (brandId: string) => sandboxGet<ManualEvidenceList>(`evidence/snapshots?${new URLSearchParams({ brand_id: brandId })}`),
   fileManualEvidence: (body: ManualEvidenceCreate, idempotencyKey: string) =>
     sandboxPost<ManualEvidenceResult>("evidence/manual", body, idempotencyKey),
+  // W07 Creative Think Tank (a recommendation pending a named human; nothing is produced or published)
+  thinkTankPool: () => sandboxGet<ThinkTankPoolOut>("think-tank/pool"),
+  thinkTankSessions: (brandId: string) => sandboxGet<ThinkTankList>(`think-tank/sessions?${new URLSearchParams({ brand_id: brandId })}`),
+  createThinkTankSession: (body: ThinkTankCreate, idempotencyKey: string) =>
+    sandboxPost<ThinkTankResult>("think-tank/sessions", body, idempotencyKey),
+  // W21 prompt optimization (a release pending a human; never promoted automatically)
+  promptOptimizations: (brandId: string) =>
+    sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
+    sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
+  rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>
+    sandboxPost<PromptRollbackResult>(`prompts/releases/${idSegment(executionId)}/rollback?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  // W22 Agent Factory (proposals only: nothing becomes executable, the registry never changes)
+  factoryRoles: () => sandboxGet<FactoryRolesOut>("factory/roles"),
+  factoryProposals: (brandId: string) => sandboxGet<AgentFactoryList>(`factory/proposals?${new URLSearchParams({ brand_id: brandId })}`),
+  // W23 security and credentials (vault references only; nothing is applied to a vault, provider or connector)
+  securityControls: () => sandboxGet<SecurityControlsOut>("security/controls"),
+  securityCredentials: (brandId: string) => sandboxGet<CredentialRegistryOut>(`security/credentials?${new URLSearchParams({ brand_id: brandId })}`),
+  securityEvents: (brandId: string) => sandboxGet<CredentialEventList>(`security/events?${new URLSearchParams({ brand_id: brandId })}`),
+  createCredentialEvent: (body: CredentialEventCreate, idempotencyKey: string) =>
+    sandboxPost<CredentialEventResult>("security/credential-events", body, idempotencyKey),
 };
