@@ -177,6 +177,17 @@ def test_permanent_failure_blocks_and_resume_is_refused_even_after_approval(clie
     assert _resume(client, out["execution_id"]).json()["error_code"] == "RESUME_NOT_ALLOWED"
 
 
+def test_cancelled_subject_is_never_resumed_even_after_approval(client, store):
+    sid = _subject(store, final="CANCELLED", cls="TRANSIENT")  # cancelled after a transient failure
+    out = _post(client, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()
+    assert out["status"] == "AWAITING_APPROVAL" and out["disposition"] == "BLOCKED", out
+    assert out["resume_allowed"] is False and out["retry_schedule_s"] == []
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    r = _resume(client, out["execution_id"])
+    assert r.status_code == 409 and r.json()["error_code"] == "RESUME_NOT_ALLOWED"
+    assert store.get(T1, B, sid)["status"] == "CANCELLED"
+
+
 def test_other_brand_cannot_recover_the_subject_and_nothing_is_published(client, store, admin_engine):
     sid = _subject(store)
     out = _post(client, headers=H1, subject_execution_id=sid, trigger="worker_failure").json()

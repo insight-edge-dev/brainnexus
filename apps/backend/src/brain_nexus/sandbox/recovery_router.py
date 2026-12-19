@@ -183,7 +183,9 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
         if wd["frozen"] or wd["systemic"]:
             raise SandboxError(409, "WATCHDOG_FROZEN", f"resume refused: {wd['reason']}")
         subject = svc.brain.store.get(t, b, res["subject_execution_id"])
-        if subject is None or subject["status"] not in ("FAILED", "HELD", "CANCELLED"):
+        if subject is not None and subject["status"] == "CANCELLED":  # defence in depth (A47 blocks it too)
+            raise SandboxError(409, "RESUME_NOT_ALLOWED", "a cancelled execution is never resumed")
+        if subject is None or subject["status"] not in ("FAILED", "HELD"):
             raise SandboxError(409, "SUBJECT_CHANGED", "the subject execution is no longer in a recoverable state")
         req = ObjectiveRequest.model_validate(subject["objective"])
         if req.failure_recovery is not None:
