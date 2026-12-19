@@ -4,25 +4,34 @@ Subject executions are written through the real ``BrainStore`` (legal transition
 is exact. An editor reports a failure event -> six executable steps -> one PENDING approval; the requester
 cannot approve it, an independent approver can. A transient failure gets a bounded retry proposal; the resume
 is refused before approval and, after it, re-submits the subject's objective under the plan's NEW derived
-idempotency key (idempotent on repeat). A duplicate event is a no-op, a running subject is refused (out of
+idempotency key (idempotent on repeat). A duplicate or concurrent event for a claimed failure is refused by
+the recovery_claims constraint (409, nothing created, audited), a running subject is refused (out of
 order), a permanent failure blocks (resume refused even after approval), another brand cannot see the subject,
 and nothing is ever published.
 """
 
 from __future__ import annotations
 
+import json
 import secrets
+import threading
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
-from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+from brain_nexus.agents.central_brain import recovery_pipeline
+from brain_nexus.agents.central_brain.contracts import ExecutionStatus, FailureRecoveryParams, ObjectiveRequest
+from brain_nexus.agents.central_brain.service import CentralBrain
 from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.app import create_app
-from brain_nexus.core.authz import DevTokenAuthenticator
+from brain_nexus.config.settings import APP_ROLE
+from brain_nexus.core.authz import DevTokenAuthenticator, Principal
+from brain_nexus.core.contracts import Scope
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
+from brain_nexus.tests.wire_rules import wire_errors
 
 B = "brand-rec24"
 ED, APPR, BOTH = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -126,18 +135,30 @@ def test_transient_failure_retry_needs_an_independent_human_then_resumes_with_a_
     assert subject["idempotency_key"] != body["new_idempotency_key"]  # never the subject's own key
 
 
-def test_duplicate_event_is_a_noop_with_audit(client, store, admin_engine):
+def test_duplicate_event_is_a_db_refused_noop_with_audit(client, store, admin_engine):
+    """A second event for an already claimed failure (another key) is refused by the recovery_claims
+    constraint: 409 naming the existing claim, no second run created, the refusal in the audit log."""
     sid = _subject(store)
     first = _post(client, subject_execution_id=sid, trigger="lost_heartbeat").json()
     assert first["claim_decision"] == "CLAIMED"
-    dup = _post(client, subject_execution_id=sid, trigger="lost_heartbeat").json()  # another key, same event
-    assert dup["status"] == "HELD" and dup["claim_decision"] == "NO_OP_DUPLICATE", dup
-    assert dup["duplicate_of"] == first["execution_id"] and dup["approval_id"] is None
-    assert dup["disposition"] is None  # nothing after the claim ran
+    r = _post(client, subject_execution_id=sid, trigger="lost_heartbeat")  # another key, same event
+    assert r.status_code == 409, r.text
+    err = r.json()
+    assert err["error_code"] == "RECOVERY_ALREADY_CLAIMED" and first["execution_id"] in err["message"], err
+    d = err["details"]
+    assert d["recovery_execution_id"] == first["execution_id"] and d["failed_execution_id"] == sid
+    assert d["generation"] == 1 and d["claim_status"] == "AWAITING_APPROVAL" and not wire_errors(err)
+    # another trigger / event_ref for the same failure is the same failure: refused too
+    other = _post(client, subject_execution_id=sid, trigger="timeout", event_ref="evt-other-1")
+    assert other.status_code == 409 and other.json()["details"]["claim_id"] == d["claim_id"]
     with admin_engine.connect() as c:
-        n = c.execute(text("SELECT count(*) FROM audit_log WHERE event::text LIKE :p"),
-                      {"p": f"%{dup['execution_id']}%"}).scalar_one()
-    assert n >= 1
+        n = c.execute(text("SELECT count(*) FROM audit_log WHERE event::text LIKE :p AND event::text LIKE :q"),
+                      {"p": f"%{d['claim_id']}%", "q": "%brain.recovery.claim_conflict%"}).scalar_one()
+        runs = c.execute(text("SELECT count(*) FROM brain_executions WHERE"
+                              " objective->'failure_recovery'->>'subject_execution_id' = :s"), {"s": sid}).scalar_one()
+        claims = c.execute(text("SELECT count(*) FROM recovery_claims WHERE failed_execution_id = CAST(:s AS uuid)"),
+                           {"s": sid}).scalar_one()
+    assert n == 2 and runs == 1 and claims == 1
 
 
 def test_running_subject_is_out_of_order(client, store):
@@ -156,6 +177,17 @@ def test_permanent_failure_blocks_and_resume_is_refused_even_after_approval(clie
     assert _resume(client, out["execution_id"]).json()["error_code"] == "RESUME_NOT_ALLOWED"
 
 
+def test_cancelled_subject_is_never_resumed_even_after_approval(client, store):
+    sid = _subject(store, final="CANCELLED", cls="TRANSIENT")  # cancelled after a transient failure
+    out = _post(client, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()
+    assert out["status"] == "AWAITING_APPROVAL" and out["disposition"] == "BLOCKED", out
+    assert out["resume_allowed"] is False and out["retry_schedule_s"] == []
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    r = _resume(client, out["execution_id"])
+    assert r.status_code == 409 and r.json()["error_code"] == "RESUME_NOT_ALLOWED"
+    assert store.get(T1, B, sid)["status"] == "CANCELLED"
+
+
 def test_other_brand_cannot_recover_the_subject_and_nothing_is_published(client, store, admin_engine):
     sid = _subject(store)
     out = _post(client, headers=H1, subject_execution_id=sid, trigger="worker_failure").json()
@@ -164,3 +196,155 @@ def test_other_brand_cannot_recover_the_subject_and_nothing_is_published(client,
                                                          "trigger": "timeout"}).status_code == 400  # no key
     with admin_engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM publish_records WHERE brand_id=:b"), {"b": B}).scalar_one() == 0
+
+
+# ---- DB-enforced claim (migration 0007 recovery_claims) -------------------------------------------------
+def _req(sid: str, trigger: str = "worker_failure") -> ObjectiveRequest:
+    return ObjectiveRequest(objective=f"Recover from {trigger} of execution {sid} for brand {B}", brand_id=B,
+                            platform="recovery", channel_id="recovery", format="recovery",
+                            failure_recovery=FailureRecoveryParams(subject_execution_id=sid, trigger=trigger))
+
+
+def _editor() -> Principal:
+    return Principal(actor_id="actor-rec-editor", roles=frozenset({"brand_editor"}),
+                     scope=Scope(tenant_id=T1, brand_id=B, property_id=None))
+
+
+def _claim_rows(admin_engine, sid: str) -> list[dict]:
+    with admin_engine.connect() as c:
+        return [dict(r) for r in c.execute(text(
+            "SELECT claim_id, generation, recovery_execution_id, failed_status FROM recovery_claims"
+            " WHERE failed_execution_id = CAST(:s AS uuid) ORDER BY generation"), {"s": sid}).mappings()]
+
+
+def test_concurrent_events_claim_a_failure_exactly_once(db, settings, store, admin_engine):
+    """Eight threads, eight connections, eight idempotency keys, one failure: exactly one run is created
+    (the claim INSERT and the run share a transaction); every other one gets RecoveryClaimConflict naming the
+    winner and leaves no run behind. No workflow runs here (create only)."""
+    sid = _subject(store)
+    brain = CentralBrain(db, settings)
+    n = 8
+    gate = threading.Barrier(n)
+    won: list[str] = []
+    lost: list[dict] = []
+    other: list[BaseException] = []
+
+    def go(i: int) -> None:
+        gate.wait()
+        try:
+            row, created = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"conc-{sid}-{i}",
+                                                                f"corr-conc-{i}")
+            assert created
+            won.append(str(row["execution_id"]))
+        except recovery_pipeline.RecoveryClaimConflict as e:
+            lost.append(e.details)
+        except BaseException as e:  # noqa: BLE001 - surfaced below
+            other.append(e)
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert not other, other
+    assert len(won) == 1 and len(lost) == n - 1, (won, lost)
+    assert {d["recovery_execution_id"] for d in lost} == set(won) and {d["generation"] for d in lost} == {1}
+    claims = _claim_rows(admin_engine, sid)
+    assert len(claims) == 1 and str(claims[0]["recovery_execution_id"]) == won[0]
+    with admin_engine.connect() as c:
+        runs = c.execute(text("SELECT count(*) FROM brain_executions WHERE"
+                              " objective->'failure_recovery'->>'subject_execution_id' = :s"), {"s": sid}).scalar_one()
+    assert runs == 1
+
+
+def test_uncommitted_claim_blocks_then_wins_by_constraint(db, settings, store, admin_engine):
+    """Deterministic interleaving: connection A inserts a run + claim and keeps its transaction open; B's
+    pre-check cannot see it, so B reaches the INSERT and waits on the unique index; when A commits, B's
+    ON CONFLICT DO NOTHING returns nothing and B is refused naming A's claim (the DB decided, not the read)."""
+    sid = _subject(store)
+    brain = CentralBrain(db, settings)
+    a_run = uuid.uuid4()
+    cid = recovery_pipeline.claim_id_for(T1, sid, 1)
+    result: dict = {}
+
+    def b() -> None:
+        try:
+            result["row"] = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid, "timeout"),
+                                                                 f"block-{sid}-b", "corr-block-b")
+        except recovery_pipeline.RecoveryClaimConflict as e:
+            result["conflict"] = e.details
+
+    with db.scoped(T1, B) as conn:
+        conn.execute(text(
+            "INSERT INTO brain_executions (execution_id, tenant_id, brand_id, property_id, actor_id, correlation_id,"
+            " idempotency_key, request_sha256, temporal_workflow_id, status, objective)"
+            " VALUES (:e, :t, :b, NULL, 'actor-rec-editor', 'corr-block-a', :k, :h, :w, 'RECEIVED',"
+            " CAST(:o AS jsonb))"),
+            {"e": a_run, "t": T1, "b": B, "k": f"block-{sid}-a", "h": "0" * 64, "w": f"central-brain-{a_run}",
+             "o": json.dumps(_req(sid).model_dump(mode="json"))})
+        conn.execute(text(
+            "INSERT INTO recovery_claims (claim_id, tenant_id, brand_id, failed_execution_id, failed_status,"
+            " generation, recovery_execution_id, trigger, claimed_by)"
+            " VALUES (:c, :t, :b, CAST(:s AS uuid), 'FAILED', 1, :e, 'worker_failure', 'actor-rec-editor')"),
+            {"c": cid, "t": T1, "b": B, "s": sid, "e": a_run})
+        tb = threading.Thread(target=b)
+        tb.start()
+        tb.join(1.5)
+        assert tb.is_alive(), result  # blocked on the unique index, not decided by its own read
+    tb.join(30)
+    assert "row" not in result and result["conflict"]["claim_id"] == str(cid), result
+    assert result["conflict"]["recovery_execution_id"] == str(a_run)
+    assert [str(c["recovery_execution_id"]) for c in _claim_rows(admin_engine, sid)] == [str(a_run)]
+
+
+def test_claim_is_released_only_when_the_claiming_run_ended_failed(db, settings, store, admin_engine):
+    sid = _subject(store)
+    brain = CentralBrain(db, settings)
+    row, created = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"rel-{sid}-1", "corr-rel-1")
+    assert created
+    with pytest.raises(recovery_pipeline.RecoveryClaimConflict):  # live (RECEIVED) claim
+        recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"rel-{sid}-2", "corr-rel-2")
+    store.transition(T1, B, str(row["execution_id"]), ExecutionStatus.FAILED, reason="test: recovery run failed",
+                     fields={"failure": {"failure_class": "TRANSIENT", "message": "test"}})
+    row2, created2 = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"rel-{sid}-3", "corr-rel-3")
+    assert created2
+    again, created3 = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"rel-{sid}-3", "corr-rel-3")
+    assert created3 is False and again["execution_id"] == row2["execution_id"]  # same key: the stored run
+    assert [c["generation"] for c in _claim_rows(admin_engine, sid)] == [1, 2]
+
+
+def test_no_claim_for_a_running_or_missing_subject(db, settings, store, admin_engine):
+    brain = CentralBrain(db, settings)
+    sid = _subject(store, final="RUNNING")
+    _, created = recovery_pipeline.create_claimed_run(brain, _editor(), _req(sid), f"run-{sid}", "corr-run")
+    assert created and _claim_rows(admin_engine, sid) == []  # the pipeline refuses it (OUT_OF_ORDER)
+    ghost = str(uuid.uuid4())
+    _, created = recovery_pipeline.create_claimed_run(brain, _editor(), _req(ghost), f"ghost-{ghost}", "corr-g")
+    assert created and _claim_rows(admin_engine, ghost) == []  # the pipeline refuses it (not found)
+
+
+def test_recovery_claims_are_append_only_and_brand_scoped(db, store, admin_engine):
+    with admin_engine.connect() as c:
+        forced = c.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class"
+                                " WHERE relname='recovery_claims' AND relkind='r'")).scalar_one()
+        privs = set(c.execute(text(
+            "SELECT privilege_type FROM information_schema.role_table_grants WHERE table_name='recovery_claims'"
+            " AND grantee=:r"), {"r": APP_ROLE}).scalars())
+    assert forced is True and privs == {"SELECT", "INSERT"}, privs  # no UPDATE / DELETE for the app
+    sid = _subject(store)
+    with db.scoped(T1, B) as conn:
+        assert conn.execute(text("SELECT count(*) FROM recovery_claims")).scalar_one() >= 0
+    for stmt in ("UPDATE recovery_claims SET generation = generation + 10", "DELETE FROM recovery_claims"):
+        with pytest.raises(DBAPIError):
+            with db.scoped(T1, B) as conn:
+                conn.execute(text(stmt))
+    with db.scoped(T1, "brand-a1") as conn:  # another brand of the same tenant sees no rec24 claim
+        assert conn.execute(text("SELECT count(*) FROM recovery_claims WHERE brand_id=:b"),
+                            {"b": B}).scalar_one() == 0
+    with pytest.raises(DBAPIError):  # the brand predicate also guards writes
+        with db.scoped(T1, "brand-a1") as conn:
+            conn.execute(text(
+                "INSERT INTO recovery_claims (claim_id, tenant_id, brand_id, failed_execution_id, failed_status,"
+                " generation, recovery_execution_id, trigger, claimed_by)"
+                " VALUES (:c, :t, :b, CAST(:s AS uuid), 'FAILED', 99, CAST(:s AS uuid), 'timeout', 'x')"),
+                {"c": uuid.uuid4(), "t": T1, "b": B, "s": sid})

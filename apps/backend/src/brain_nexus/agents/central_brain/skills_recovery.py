@@ -410,6 +410,10 @@ def classify(inp: RecoveryInput) -> Disposition:
         disp, cat = "RECONCILE_REQUIRED", "ambiguous_side_effect"
         reasons.append("possible external side effect: reconcile against receipts; an irreversible action is never "
                        "retried blindly")
+    elif sub.status == "CANCELLED":  # a cancellation is a decision, never a failure to retry around
+        disp, cat = "BLOCKED", "permanent"
+        reasons.append(f"subject was cancelled ({cls or 'no failure class'}): a cancelled run is never retried or "
+                       "resumed; a new request is a new run")
     elif cls in UNAUTHORIZED:
         disp, cat = "BLOCKED", "unauthorized"
         reasons.append(f"{cls}: unauthorized -> block (retrying cannot change an authorization decision)")
