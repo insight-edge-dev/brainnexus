@@ -47,9 +47,9 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 17 roles / 19 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) |
-| Tested | 17 / 19 | unit + integration tests per pair |
-| Executable | 17 / 19 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
+| Implemented | 17 roles / 23 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 |
+| Tested | 17 / 23 | unit + integration tests per pair (every per-workflow variant declares its own tests) |
+| Executable | 17 / 23 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
 A29 (publisher) is executable **only** for W14 step 3 (`C040`, tool `idempotency store`). The W14 publish
 step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 48 roles are
@@ -80,6 +80,38 @@ this: before the fix, W12 borrowed the W09-only C027. The profile and caption ru
 configuration, not platform facts. Check them against the platform's published rules before any real
 render. Studio: choose a YouTube channel plus the Central Brain engine. The result shows the
 short-video package and the SRT.
+
+## W10 static images and carousels (2026-12-19, day 2; specifications only)
+
+`agents/central_brain/skills_creative.py`, 6 deterministic handlers in the spec's W10 order ("Static creative,
+carousel and billboard workflow"). Selected when an educational request on an authorized WhatsApp or YouTube
+channel asks for the format `static_post` or `carousel` (Studio, or a calendar entry with that format). They
+produce **specifications, not images**: nothing is rendered, generated, fetched or exported, and the image
+prompts are *prepared* for a later approved tool, never executed (`PREPARED_NOT_EXECUTED`, `adapter: null`).
+
+| Step | Pair | Output | Checks (failing → HELD) |
+|---|---|---|---|
+| 1 | A18 C023 Visual identity | concept brief: palette + typeface from the brand style registry (guidelines; missing roles use a sandbox neutral palette marked *not brand-approved*), imagery allowed/prohibited, visual hierarchy, slide plan (one slide per approved knowledge point; never padded), Think Tank not invoked (single asset) | destination profile, slide count, knowledge present, no bait/signal/promise concept |
+| 2 | A15 C026 Captions and descriptions | copy deck: per-slide headline/body/footer with source IDs, alt text, caption message; point text verbatim (never shortened: no factual substitution; over-long points dropped and reported) | lengths, every point sourced, disclosure on caption + last image, no CTA/links, alt text |
+| 3 | A20 C024 Graphic and illustration | two design versions (light / brand colour), WCAG contrast per version, the best one selected; per-slide layout boxes, fonts, colours; asset specs (file name, size, colour space, rights record); prepared image prompts with negative prompts | aspect, safe zone, no overlap, text fits (estimated lines), mobile legibility, contrast, prompt screening, rights recorded |
+| 4 | A22 C033 Accessibility review | QA record with **layout wireframe previews** (from the spec, not renders); independent recomputation of contrast/legibility/fit | contrast ≥ 4.5 (≥ 3 large), ≥ 12 px on a 360 px display, alt text, reading order 1/N…N/N, no CTA/link, no text in illustrations, disclosure visible |
+| 5 | A28 C036 (W10 variant) | ready package: caption + creative manifest with every asset spec hash in one payload (the approval covers this exact hash); field availability per placement (e.g. alt text `NOT_ASSUMED` on WhatsApp, native carousel `NOT_ASSUMED`) | caption length, disclaimer, assets complete, QA passed, fields recorded |
+| 6 | A43 C034 (W10 variant) | exact-version claims + rights review: claim ledger over caption and every image's text, content policy, per-asset rights (font licence, third-party media), prompt rights risk (likeness/logo/style imitation → BLOCK), AI-image disclosure note | defects → BLOCKED; else HOLD_FOR_HUMAN_APPROVAL of the payload hash |
+
+Registry change: one (role, capability) pair may now have **one implementation per workflow** (`CentralRegistry.variants`,
+`implementation(role, cap, workflow)`, `declared_workflows`). A28 C036 and A43 C034 are the only pairs W10 can use for
+steps 5–6 (C027 is W09's, C030 is audio clearance), and their W12 inputs differ. Duplicates per workflow are refused, and
+every variant of an authorized pair must declare tests. Routing, `authorize_step`, the engine and the planner resolve the
+variant for the plan's workflow.
+
+Profiles (`CREATIVE_PROFILES`: WhatsApp static / image sequence, YouTube community image / multi-image) and the legibility
+thresholds are sandbox configuration, not platform facts; verify them against the platforms' published rules before any
+real export. Calendar: `POST /calendar/entries` accepts an optional `format` (`text_post`/`short_video`/`static_post`/
+`carousel`; refused with 422 `FORMAT_UNSUPPORTED` when the platform does not offer it); creative entries report
+`workflow_id: W10`, draft through W10, then go through the same human approval and W14 preparation. Seed: `./dev.sh sandbox
+init` adds a synthetic "Visual style" guideline for `brand-synthetic-a` (sandbox colours, Inter under SIL OFL; not a real
+brand system). Console: Studio formats "Static image post" / "Carousel" (Central Brain engine), a creative-package panel
+with wireframe previews (Studio and Approvals), and "Add an entry" with a format selector on the Content Calendar page.
 
 ## W05 portfolio + content calendar + W14 scheduling preparation (2026-12-19)
 
@@ -174,7 +206,7 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
   only partly covered. See the task packs in `docs/tasks/`.
 
 ## Remaining technical work (as of 2026-12-19)
-- W10 static/carousel specs (next), W26 compliance, W20/T03 handoff alignment, then the remaining 48 registered roles only with real handlers and tests.
+- W10 implemented (specs only; DB/Temporal-backed tests written, pending a run once Docker/virtualization is back), W26 compliance, W20/T03 handoff alignment, then the remaining 48 registered roles only with real handlers and tests.
 - Watchdog freeze check not yet consulted by approvals/W14 (T22 consumer wiring).
 - Approvals by the single dev token are not human-attested; real identities and a requester ≠ approver rule between humans are needed before any real use.
 - W05 needs more approved brand knowledge to produce more than a few distinct topics; there is no research connector (by design).

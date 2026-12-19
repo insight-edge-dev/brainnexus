@@ -311,6 +311,43 @@ def test_manual_entries_and_duplicate_prevention(client):
     assert r.status_code == 201, r.text
 
 
+def test_carousel_entry_runs_w10_specs_then_prepares_never_publishes(client, admin_engine):
+    """W10: a manual carousel entry -> 6 executable steps (specifications only, nothing rendered) -> human
+    approval of the exact package hash -> W14 preparation. A static post on YouTube is accepted; a text
+    post format is refused for YouTube."""
+    day = (START + timedelta(days=80)).isoformat()
+    body = {"brand_id": B2, "property_id": P_B2, "channel_id": WA3, "planned_date": day, "slot_local": "12:00",
+            "topic": "Risk management for forex beginners", "category": "forex", "format": "carousel"}
+    r = client.post(f"{BASE}/entries", headers={**H, **_idem()}, json=body)
+    assert r.status_code == 201, r.text
+    e = r.json()
+    assert e["format"] == "carousel" and e["workflow_id"] == "W10"
+    bad = client.post(f"{BASE}/entries", headers={**H, **_idem()},
+                      json={**body, "channel_id": YT, "format": "text_post", "topic": "Spread basics explained"})
+    assert bad.status_code == 422 and bad.json()["error_code"] == "FORMAT_UNSUPPORTED"
+
+    ex = _draft_and_approve(client, e["entry_id"])
+    assert ex["spec_workflow_id"] == "W10"
+    full = _full(client, ex["execution_id"])
+    assert [s["capability_id"] for s in full["steps"]] == ["C023", "C026", "C024", "C033", "C036", "C034"]
+    assert [s["role_id"] for s in full["steps"]] == ["A18", "A15", "A20", "A22", "A28", "A43"]
+    res = full["result"]
+    media = res["media"]
+    assert media["kind"] == "static_creative" and media["rendered"] is False and media["format"] == "carousel"
+    assert len(media["slides"]) >= 3 and media["qa_decision"] == "PASS"
+    assert all(a["status"] == "SPEC_ONLY_NOT_RENDERED" for a in media["assets"])
+    assert all(p["executed"] is False for p in media["image_prompts"])
+    assert all(a["spec_sha256"] in res["payload"] for a in media["assets"])  # approval covers every asset spec
+    assert "Not financial advice" in res["payload"] and res["approval_level"] == "L4_qualified_human"
+
+    r = client.post(f"{BASE}/entries/{e['entry_id']}/schedule", headers={**H, **_idem()})
+    assert r.status_code == 202, r.text
+    sx = r.json()["execution"]
+    assert sx["spec_workflow_id"] == "W14" and sx["status"] == "PREPARED" and sx["published"] is False, sx
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+
+
 def test_channel_config(client):
     r = client.get(f"{BASE}/config", headers=H)
     assert r.status_code == 200

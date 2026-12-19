@@ -394,6 +394,9 @@ class CalendarEntryCreate(RequestModel):
     angle: str | None = Field(default=None, max_length=120)
     category: str = Field(default="general", min_length=1, max_length=40)
     priority: int = Field(default=3, ge=1, le=5)
+    # Optional: the channel's native format by default (WhatsApp text_post, YouTube short_video).
+    # static_post / carousel run W10 (static creative specifications; nothing is rendered).
+    format: Literal["text_post", "short_video", "static_post", "carousel"] | None = None
 
 
 class CalendarReschedule(RequestModel):

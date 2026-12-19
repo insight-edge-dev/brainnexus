@@ -20,6 +20,7 @@ import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../..
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 
 function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) {
   if (kind === "regulated") return <span className="badge badge-regulated">REGULATED</span>;
@@ -198,6 +199,11 @@ function DetailPanel({ item, request, onClose }: { item: ApiApproval; request: C
                 {platformLabel(request.platform)} · {humanize(request.format)} · request {shortId(request.request_id)}
               </p>
               <div className="draft" data-testid="approval-draft">{request.draft ?? "(no draft text)"}</div>
+              {isCreativeMedia(request.media) && (
+                <div className="mt-1">
+                  <CreativePackage media={request.media} />
+                </div>
+              )}
             </>
           ) : (
             <p className="small muted">

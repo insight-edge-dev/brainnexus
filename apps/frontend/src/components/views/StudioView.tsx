@@ -17,6 +17,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatTimeUtc, formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 
 /** Format options offered per planning-scope platform. The backend records the value with the request. */
 const FORMATS: Record<string, { value: string; label: string }[]> = {
@@ -24,11 +25,15 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
     { value: "text_post", label: "Text post" },
     { value: "broadcast_message", label: "Broadcast message" },
     { value: "status_update", label: "Status update" },
+    { value: "static_post", label: "Static image post (W10 spec)" },
+    { value: "carousel", label: "Carousel / image sequence (W10 spec)" },
   ],
   youtube: [
     { value: "short_script", label: "Short video script" },
     { value: "video_description", label: "Video description" },
     { value: "community_post", label: "Community post" },
+    { value: "static_post", label: "Static image post (W10 spec)" },
+    { value: "carousel", label: "Multi-image post (W10 spec)" },
   ],
 };
 
@@ -114,7 +119,8 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
   const proposal = req.optimization_proposal as { summary?: string } | null;
   const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
   const brain = req.engine === "central_brain";
-  const media = (req.media ?? null) as ShortMedia | null;
+  const creative = isCreativeMedia(req.media) ? req.media : null;
+  const media = creative ? null : ((req.media ?? null) as ShortMedia | null);
   const specWf = req.spec_workflow_id ?? "—";
   return (
     <section className="card" data-testid="studio-result">
@@ -154,7 +160,11 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
               <p className="small muted mt-1" data-testid="studio-brain-info">
                 Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
                 workflow {specWf} · deterministic routing (no LLM reasoning) ·{" "}
-                {specWf === "W09" ? "media is planned, not rendered; nothing is uploaded" : "publish and community steps are not reached"}
+                {specWf === "W09"
+                  ? "media is planned, not rendered; nothing is uploaded"
+                  : specWf === "W10"
+                    ? "images are specified, not rendered or generated; nothing is uploaded"
+                    : "publish and community steps are not reached"}
               </p>
             )}
           </div>
@@ -189,6 +199,7 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
           </div>
         </div>
         {media && <ShortPackage media={media} />}
+        {creative && <CreativePackage media={creative} />}
         <div>
           <div className="row" style={{ marginBottom: "0.4rem" }}>
             <span className="field-label">Draft preview</span>
@@ -386,7 +397,9 @@ function ConnectedStudio() {
                     </select>
                     <span className="field-hint">
                       {engine === "central_brain"
-                        ? platform === "youtube"
+                        ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
+                          ? "Plans W10 with 6 tested agents (visual concept, copy deck, design and asset specs, accessibility QA, ready package, rights review) from approved brand knowledge only. Images are specified and image prompts prepared, nothing is rendered or generated; stops at human approval."
+                          : platform === "youtube"
                           ? "Plans W09 Shorts with 7 tested agents (script, storyboard, cut manifest, captions, cover, metadata, creative QA) from approved brand knowledge only. Media is specified, not rendered; stops at human approval."
                           : "Plans with the pinned agent registry (workflow W12, 4 tested agents), drafts from approved brand knowledge only, and stops at human approval. Educational content only; other requests are refused or held."
                         : "Runs ContentTaskWorkflow: spend reservation, mock draft, approval request."}

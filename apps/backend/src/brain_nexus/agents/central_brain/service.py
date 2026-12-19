@@ -98,10 +98,11 @@ class CentralBrain:
 
     def workflow_capabilities(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
         out = []
-        for (r, c), impl in sorted(self.registry.impls.items()):
-            if (workflow_id is None or workflow_id in impl.workflows) and self.registry.executable_pair(r, c):
+        for r, c in sorted(self.registry.impls):
+            wfs = self.registry.declared_workflows(r, c)
+            if (workflow_id is None or workflow_id in wfs) and self.registry.executable_pair(r, c):
                 out.append({"role_id": r, "capability_id": c, "name": self.registry.capabilities[c].name,
-                            "workflows": sorted(impl.workflows)})
+                            "workflows": list(wfs)})
         return out
 
     # ---- activity: prepare ------------------------------------------------------------------------
@@ -170,6 +171,8 @@ class CentralBrain:
         limit = (ctx.get("execution_constraints").value or {}).get("format_limit_chars", 1000)
         financial = obj.intent.domain.startswith("finance.")
         key = (step.role_id, step.capability_id)
+        if plan.workflow_id == "W10":  # before the W12 branches: A28 C036 / A43 C034 have W10 variants
+            return self._w10_inputs(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
         if key == ("A14", "C018"):
             return {"topic": obj.intent.topic, "keywords": list(obj.keywords), "financial": financial,
                     "platform": obj.platform, "history_titles": [h["title"] for h in history if h.get("title")],
@@ -249,6 +252,67 @@ class CentralBrain:
                         ("metadata", meta)) if out.get("checks") is not None},
                     "caption_cue_count": len(caps.get("cues", [])),
                     "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
+
+    @staticmethod
+    def _w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                    obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W10 static image / carousel inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_creative import profile_for
+
+        profile = profile_for(obj.platform, obj.format)
+        if profile is None:
+            raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id,
+                              f"no creative profile for {obj.platform}/{obj.format}")
+        concept, deck = by_role.get("A18") or {}, by_role.get("A15") or {}
+        design, qa, pkg = by_role.get("A20") or {}, by_role.get("A22") or {}, by_role.get("A28") or {}
+        topic = obj.intent.topic
+        title = concept.get("title") or (topic[:1].upper() + topic[1:] + (
+            ": a visual guide" if obj.format == "carousel" else ": the basics"))
+        points = [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120], "text": k["content"]}
+                  for k in knowledge[:5]]
+        aud = ctx.get("audience")
+        if key == ("A18", "C023"):
+            return {"title": title, "topic": topic, "platform": obj.platform, "format": obj.format,
+                    "profile": profile, "brand_style": [g["content"] for g in guidelines],
+                    "point_ids": [p["item_id"] for p in points], "financial": financial,
+                    "audience_available": aud is not None and aud.value is not None}
+        if key == ("A15", "C026"):
+            return {"title": title, "topic": topic, "platform": obj.platform, "format": obj.format,
+                    "slide_plan": concept.get("slide_plan", []), "points": points, "financial": financial,
+                    "caption_limit_chars": limit}
+        if key == ("A20", "C024"):
+            return {"title": title, "format": obj.format, "profile": profile, "palette": concept.get("palette", {}),
+                    "typography": concept.get("typography", {}), "mood": concept.get("mood", []),
+                    "imagery": concept.get("imagery", {}), "slides": deck.get("slides", []),
+                    "concept_sha256": concept.get("concept_sha256", ""), "copy_sha256": deck.get("copy_sha256", "")}
+        if key == ("A22", "C033"):
+            designer = next(s.role_id for s in plan.steps if s.capability_id == "C024")
+            return {"profile": profile, "layouts": design.get("layouts", []), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "image_prompts": design.get("image_prompts", []),
+                    "design_sha256": design.get("design_sha256", ""), "financial": financial,
+                    "author_role": designer, "reviewer_role": step.role_id}
+        if key == ("A28", "C036"):
+            return {"title": title, "platform": obj.platform, "format": obj.format, "profile": profile,
+                    "caption": deck.get("caption", ""), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "selected_version_id": design.get("selected_version_id", ""),
+                    "design_sha256": design.get("design_sha256", ""), "qa_decision": qa.get("decision", "HOLD"),
+                    "qa_sha256": qa.get("qa_sha256", ""), "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds, "sentences": deck.get("sentences", [])}
+        if key == ("A43", "C034"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C026")
+            return {"payload": pkg.get("payload", ""), "payload_sha256": pkg.get("payload_sha256", ""),
+                    "caption": pkg.get("caption", ""), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "image_prompts": design.get("image_prompts", []),
+                    "sentences": pkg.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge},
+                    "version_pins": {"concept_sha256": concept.get("concept_sha256", ""),
+                                     "copy_sha256": deck.get("copy_sha256", ""),
+                                     "design_sha256": design.get("design_sha256", ""),
+                                     "qa_sha256": qa.get("qa_sha256", "")}}
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
@@ -380,7 +444,9 @@ class CentralBrain:
 
     @staticmethod
     def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
-        """W09 only: what the human reviewer approves besides the text (specs, not rendered media)."""
+        """W09 / W10: what the human reviewer approves besides the text (specs, not rendered media)."""
+        if plan.workflow_id == "W10":
+            return CentralBrain._creative_summary(role_out)
         if plan.workflow_id != "W09":
             return None
         board, cut = role_out.get("A18") or {}, role_out.get("A19") or {}
@@ -392,6 +458,34 @@ class CentralBrain:
                 "render_id": cut.get("render_id"), "rendered": False, "caption_cues": len(caps.get("cues", [])),
                 "srt": caps.get("srt"), "cover_headline": (selected or {}).get("headline"),
                 "hashtags": meta.get("hashtags", []), "assets": meta.get("assets", {}), "synthetic": True}
+
+    @staticmethod
+    def _creative_summary(role_out: dict[str, Any]) -> dict[str, Any]:
+        concept, deck = role_out.get("A18") or {}, role_out.get("A15") or {}
+        design, qa, pkg = role_out.get("A20") or {}, role_out.get("A22") or {}, role_out.get("A28") or {}
+        manifest = pkg.get("manifest") or {}
+        typo = concept.get("typography") or {}
+        return {"kind": "static_creative", "format": manifest.get("format"),
+                "format_note": "specifications only: no image was rendered, generated or exported",
+                "profile": manifest.get("profile_id"), "delivery": manifest.get("delivery"),
+                "canvas": manifest.get("canvas"), "concept_id": concept.get("concept_id"),
+                "palette": concept.get("palette", {}),
+                "palette_from_brand": bool((concept.get("brand_consistency") or {}).get("palette_from_brand")),
+                "brand_notes": (concept.get("brand_consistency") or {}).get("notes", []),
+                "typeface": typo.get("family"), "typeface_license": typo.get("license"),
+                "imagery_prohibited": (concept.get("imagery") or {}).get("prohibited", []),
+                "slides": [{k: s.get(k) for k in ("slide_no", "role", "index_label", "headline", "body", "footer",
+                                                   "alt_text")} for s in deck.get("slides", [])],
+                "selected_version": design.get("selected_version_id"),
+                "versions": [{k: v.get(k) for k in ("version_id", "label", "background", "min_contrast",
+                                                     "contrast_ok")} for v in design.get("versions", [])],
+                "image_prompts": [{k: p.get(k) for k in ("prompt_id", "slide_no", "prompt", "status", "executed")}
+                                  for p in design.get("image_prompts", [])],
+                "assets": [{k: a.get(k) for k in ("slide_no", "file_name", "mime", "width", "height", "spec_sha256",
+                                                   "status")} for a in design.get("assets", [])],
+                "previews": qa.get("previews", []), "qa_decision": qa.get("decision"),
+                "qa_checks": qa.get("checks", {}), "field_availability": pkg.get("field_availability", {}),
+                "design_sha256": design.get("design_sha256"), "rendered": False, "synthetic": True}
 
     # ---- approval feedback (brand memory) ---------------------------------------------------------
     def on_approval_decision(self, p: Principal, approval_id: str, decision: str, note: str | None) -> None:

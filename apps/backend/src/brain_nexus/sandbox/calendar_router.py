@@ -30,6 +30,8 @@ from brain_nexus.sandbox.service import SandboxError, SandboxService, channels_f
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 WORKFLOW_FOR = {"whatsapp": "W12", "youtube": "W09"}
 FORMAT_FOR = {"whatsapp": "text_post", "youtube": "short_video"}
+FORMATS_ALLOWED = {"whatsapp": ("text_post", "static_post", "carousel"),
+                   "youtube": ("short_video", "static_post", "carousel")}  # static/carousel -> W10 specs
 
 
 def _hash(op: str, request: Request, body: Any) -> str:
@@ -96,8 +98,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         except CalendarError:
             utc = None
         keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "synthetic"}
-        return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": WORKFLOW_FOR[e["platform"]],
-                "synthetic": True}
+        return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": "W10" if e.get("format") in ("static_post", "carousel")
+                else WORKFLOW_FOR[e["platform"]], "synthetic": True}
 
     def intent_out(i: dict[str, Any]) -> dict[str, Any]:
         keep = set(m.ScheduleIntentOut.model_fields) - {"scheduled_at_utc", "synthetic"}
@@ -198,6 +200,9 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         low = body.topic.lower()
         if any(re.search(pat, low) for pat in SIGNAL_PATTERNS + PROMOTION_PATTERNS):
             raise SandboxError(422, "POLICY_BLOCKED", "topic is a signal, promise or regulated promotion")
+        fmt = body.format or FORMAT_FOR[c["platform"]]
+        if fmt not in FORMATS_ALLOWED[c["platform"]]:
+            raise SandboxError(422, "FORMAT_UNSUPPORTED", f"format {fmt} is not available for {c['platform']}")
         tz = body.timezone or next(x for x in brain.calendar.config(p.scope.tenant_id, b, [c]))["timezone"]
         call(check_timezone, tz)
         call(local_to_utc, parse_date(body.planned_date), body.slot_local, tz)
@@ -207,7 +212,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
             ids = call(brain.calendar.insert_entries, p.scope.tenant_id, b, p.actor_id, [{
                 "channel_id": c["channel_id"], "platform": c["platform"], "planned_date": body.planned_date,
                 "slot_local": body.slot_local, "timezone": tz, "topic": body.topic, "topic_key": topic_key(body.topic),
-                "angle": body.angle, "category": body.category, "format": FORMAT_FOR[c["platform"]],
+                "angle": body.angle, "category": body.category, "format": fmt,
                 "priority": body.priority, "financial": bool(words & set(FINANCE_TERMS)),
                 "property_id": body.property_id}], status="PLANNED", source="manual", correlation_id=corr(request))
             return entry_out(brain.calendar.get_entry(p.scope.tenant_id, b, ids[0]))

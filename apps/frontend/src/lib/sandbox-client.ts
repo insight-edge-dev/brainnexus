@@ -13,6 +13,7 @@ import type {
   BrandList,
   CalendarActionResult,
   CalendarCancel,
+  CalendarEntryCreate,
   CalendarEntryDetail,
   CalendarEntryList,
   CalendarEntryOut,
@@ -169,6 +170,8 @@ export const sandboxApi = {
   calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),
   updateCalendarConfig: (brandId: string, channelId: string, body: ChannelConfigUpdate) =>
     sandboxPut<ChannelConfigItem>(`calendar/config/${idSegment(channelId)}?${new URLSearchParams({ brand_id: brandId })}`, body),
+  createCalendarEntry: (body: CalendarEntryCreate, idempotencyKey: string) =>
+    sandboxPost<CalendarEntryOut>("calendar/entries", body, idempotencyKey),
   planCalendar: (body: CalendarPlanCreate, idempotencyKey: string) =>
     sandboxPost<CalendarExecutionSummary>("calendar/plan", body, idempotencyKey),
   generateEntry: (entryId: string, idempotencyKey: string) =>

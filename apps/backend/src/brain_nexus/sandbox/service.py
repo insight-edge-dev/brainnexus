@@ -665,8 +665,11 @@ class SandboxService:
                          # W09 short video (YouTube): specs and manifests only, nothing is rendered
                          "C021": "short_script", "C022": "storyboard", "C051": "shorts_cut",
                          "C031": "captions_qa", "C056": "cover_variants", "C027": "metadata_candidate",
-                         "C039": "creative_qa"}
-    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12 provenance review / W09 creative QA)
+                         "C039": "creative_qa",
+                         # W10 static image / carousel: specifications only, nothing is rendered
+                         "C023": "visual_concept", "C026": "copy_deck", "C024": "design_spec",
+                         "C033": "accessibility_qa"}
+    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12/W10 provenance+rights review / W09 creative QA)
     ADAPT_CAPS = ("C036", "C027")
 
     def _brain_call(self, fn, *args):

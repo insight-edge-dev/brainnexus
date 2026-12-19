@@ -171,6 +171,29 @@ test("content studio plans a YouTube Short with Central Brain W09 (manifest only
   await expect(result).toContainText("Submitted to the approval queue");
 });
 
+test("content studio plans a W10 WhatsApp carousel (specifications only) and stops at approval", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("engine-select").selectOption("central_brain");
+  await page.getByLabel("Content format").selectOption("carousel");
+  await page.getByLabel("Content topic").fill("Forex risk management");
+  await page.getByLabel("Content brief").fill("Create educational WhatsApp content explaining basic risk management in forex trading");
+  await page.getByTestId("generate-button").click();
+  const result = page.getByTestId("studio-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("studio-brain-info")).toContainText("W10");
+  const steps = page.getByTestId("studio-steps");
+  for (const s of ["Visual concept", "Copy deck", "Design spec", "Accessibility qa", "Adapt for channel", "Claims and compliance"]) {
+    await expect(steps).toContainText(s);
+  }
+  const pkg = page.getByTestId("creative-package");
+  await expect(pkg).toContainText("specifications only, not rendered");
+  await expect(page.getByTestId("creative-wireframe").first()).toBeVisible();
+  await expect(page.getByTestId("studio-draft")).toContainText("Not financial advice");
+  await expect(result).toContainText("Submitted to the approval queue");
+});
+
 test("connected spend page shows cap 0 and synthetic provider rows", async ({ page }) => {
   await page.goto("/spend");
   await expect(page.getByTestId("spend-cap")).toContainText("0 INR", { timeout: 15_000 });

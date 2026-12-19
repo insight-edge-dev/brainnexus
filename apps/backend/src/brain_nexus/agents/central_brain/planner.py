@@ -5,7 +5,9 @@ never from model output (ADR-0005). For every step the router records which capa
 why, which candidates it rejected and why, and whether execution is authorized.
 
 Rules (deterministic):
-* Workflow selection: EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
+* Workflow selection: an EDUCATIONAL_EXPLAINER whose requested format is ``static_post`` or ``carousel``
+  on WhatsApp or YouTube -> W10 ("Static creative, carousel and billboard workflow"; specifications only,
+  nothing is rendered). Otherwise EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
   community briefings"; its trigger lists "educational question"); EDUCATIONAL_EXPLAINER on YouTube ->
   W09 ("Shorts / Reels / native short-video production"): V1 produces vertical short explainers for the
   authorized YouTube channels (long-form video is not executable). Other combinations have no
@@ -64,7 +66,14 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W12", 4): "Check source claims, rights, disclosures and link eligibility",
     ("W12", 5): "Execute permitted publish or manual handoff; verify placement receipt",
     ("W12", 6): "Record permitted aggregate responses and feedback themes",
+    ("W10", 1): "Visual concept brief: palette, type, imagery rules, hierarchy and slide plan",
+    ("W10", 2): "Copy deck: slide-by-slide copy, caption and alt text from approved knowledge",
+    ("W10", 3): "Design versions, layouts, asset specs and prepared (not executed) image prompts",
+    ("W10", 4): "Accessibility and creative QA record with layout previews",
+    ("W10", 5): "Ready package with exact asset hashes and field availability",
+    ("W10", 6): "Exact-version claims and rights review; held for independent human approval",
 }
+CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 
 
 class PlanningRefused(Exception):
@@ -99,6 +108,8 @@ class Planner:
             raise PlanningRefused(Decision.HOLD, "MISSING_CONTEXT",
                                   "channel updates need verified event evidence; none is available in the sandbox")
         wf = WORKFLOW_FOR.get((intent.intent, obj.platform))
+        if wf in ("W12", "W09") and obj.format in CREATIVE_FORMATS:
+            wf = "W10"  # static image / carousel specification for the same authorized channel
         if wf is None:
             raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
                                   f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")
@@ -115,14 +126,14 @@ class Planner:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason=f"platform {cap.platform!r} does not match {platform}"))
                 continue
-            impl = reg.implementation(role_id, cid)
-            if impl is None:
+            if reg.implementation(role_id, cid) is None:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason=f"{cap.name!r} has no sandbox implementation"))
                 continue
-            if workflow_id not in impl.workflows:
+            if reg.implementation(role_id, cid, workflow_id) is None:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
-                                                  reason=f"implementation is declared for {sorted(impl.workflows)} "
+                                                  reason=f"implementation is declared for "
+                                                         f"{list(reg.declared_workflows(role_id, cid))} "
                                                          f"only, not {workflow_id}"))
                 continue
             if not reg.executable_pair(role_id, cid):
@@ -186,7 +197,7 @@ class Planner:
                 raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_AGENT",
                                       f"{wf_id} step {st.index} ({st.owner_id}) has no executable capability; "
                                       "escalated to the Orchestration Agent (A03)")
-            impl = self.registry.implementation(st.owner_id, r.capability_id) if r.capability_id else None
+            impl = self.registry.implementation(st.owner_id, r.capability_id, wf_id) if r.capability_id else None
             steps.append(PlanStep(
                 step_id=sid, workflow_step_index=st.index, role_id=st.owner_id, capability_id=r.capability_id,
                 action=STEP_ACTIONS.get((wf_id, st.index), st.output), expected_output=st.output, gate=st.gate,

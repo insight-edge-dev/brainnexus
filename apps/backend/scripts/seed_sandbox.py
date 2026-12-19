@@ -73,7 +73,7 @@ def main() -> int:
         has_kind = c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name='memory_items'"
                                   " AND column_name='kind'")).first()
         if has_kind:
-            for kind, title, content, tags in seed_knowledge.ITEMS:
+            for kind, title, content, tags in seed_knowledge.ITEMS + seed_knowledge.VISUAL_ITEMS:
                 iid = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-sandbox-knowledge:brand-synthetic-a:{kind}:{title}")
                 c.execute(text(
                     "INSERT INTO memory_items (item_id, tenant_id, brand_id, property_id, content, embedding, trust,"
