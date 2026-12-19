@@ -195,6 +195,10 @@ def reserve(conn: Connection, tenant: str, brand: str, amount: int, key: str, ac
     w = get_wallet(conn, tenant, brand, lock=True)
     if w is None or w["tenant_id"] != tenant:
         return {"decision": "DENIED", "reason": "no credit wallet in this scope (cross-tenant/brand reserve denied)"}
+    if spend_reservation_id is not None and conn.execute(text(
+            "SELECT 1 FROM spend_reservations WHERE reservation_id=:s AND tenant_id=:t"),
+            {"s": spend_reservation_id, "t": tenant}).first() is None:
+        return {"decision": "DENIED", "reason": "spend reservation not found in this tenant"}
     prior = find_reservation(conn, tenant, key)
     if prior is not None:
         same = int(prior["amount_microcredits"]) == amount and prior["wallet_id"] == w["wallet_id"]
