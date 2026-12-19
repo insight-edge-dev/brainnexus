@@ -88,6 +88,67 @@ export interface AgentList {
   "synthetic"?: true;
 }
 
+export interface AnalyticsAttributionCreate {
+  "brand_id"?: string | null;
+  "comparison_window_end_at"?: string | null;
+  "comparison_window_start_at"?: string | null;
+  "events"?: (Record<string, unknown>)[];
+  "note"?: string | null;
+  "observations"?: (Record<string, unknown>)[];
+  "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
+  "window_end_at": string;
+  "window_start_at": string;
+}
+
+export interface AnalyticsMetricsCreate {
+  "brand_id"?: string | null;
+  "note"?: string | null;
+  "observations"?: (Record<string, unknown>)[];
+  "trigger"?: "scheduled_cadence" | "first_party_event" | "manual_import";
+  "window_end_at": string;
+  "window_start_at": string;
+}
+
+export interface AnalyticsOptimizationCreate {
+  "brand_id"?: string | null;
+  "note"?: string | null;
+  "objective_metric"?: string | null;
+  "source_execution_ids": string[];
+  "trigger"?: "metric_anomaly" | "cohort_review" | "missed_objective" | "trend_opportunity" | "completed_content_cycle";
+}
+
+export interface AnalyticsRunList {
+  "items": AnalyticsRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface AnalyticsRunResult {
+  "applied"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "created_at"?: string | null;
+  "data_status"?: string | null;
+  "evidence_synthetic_only"?: boolean | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "insufficient_evidence"?: boolean | null;
+  "kind"?: string | null;
+  "payload"?: string | null;
+  "proposal_id"?: string | null;
+  "proposal_status"?: string | null;
+  "published"?: false;
+  "report"?: Record<string, unknown> | null;
+  "source_execution_ids"?: string[];
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "synthetic"?: true;
+  "verdict"?: string | null;
+  "workflow"?: string | null;
+}
+
 export interface ApprovalDecisionRequest {
   "asset_hash": string;
   "decision": "approve" | "reject";
@@ -917,6 +978,136 @@ export interface CredentialRegistryOut {
   "note": string;
   "rotation_max_days": number;
   "synthetic"?: true;
+}
+
+export interface CreditDiscrepancyOut {
+  "balance"?: number | null;
+  "field": string;
+  "ledger_sum"?: number | null;
+}
+
+export interface CreditLedgerEntryOut {
+  "actor_id": string;
+  "available_delta": number;
+  "consumed_delta": number;
+  "created_at"?: string | null;
+  "execution_id"?: string | null;
+  "granted_delta": number;
+  "idempotency_key": string;
+  "kind": string;
+  "reason": string;
+  "reservation_id"?: string | null;
+  "reserved_delta": number;
+  "synthetic"?: true;
+  "transaction_id": string;
+}
+
+export interface CreditLedgerOut {
+  "brand_id": string;
+  "items": CreditLedgerEntryOut[];
+  "reservations"?: (Record<string, unknown>)[];
+  "synthetic"?: true;
+}
+
+export interface CreditOperationCreate {
+  "amount_microcredits"?: number | null;
+  "op": "grant" | "reserve" | "settle" | "release";
+  "op_key": string;
+  "outcome"?: "accepted" | "declined" | "cancelled" | null;
+  "reservation_op_key"?: string | null;
+  "spend_reservation_id"?: string | null;
+  "usage_record_id"?: string | null;
+}
+
+export interface CreditPriceBookOut {
+  "audience": "internal" | "client";
+  "brand_id": string;
+  "credit_definition": Record<string, unknown>;
+  "items": CreditPriceEntryOut[];
+  "synthetic"?: true;
+}
+
+export interface CreditPriceChangeCreate {
+  "effective_from": UtcTimestamp;
+  "rate_microcredits"?: number | null;
+  "rate_status": "SYNTHETIC" | "PENDING_OWNER";
+  "rollback_to_version"?: number | null;
+  "supplier_cost_microcredits"?: number | null;
+  "unit_key": string;
+}
+
+export interface CreditPriceEntryOut {
+  "approval_decision"?: string | null;
+  "commercial"?: false;
+  "effective_from"?: string | null;
+  "entry_id"?: string | null;
+  "gross_spread"?: Record<string, unknown> | null;
+  "rate_microcredits"?: number | null;
+  "rate_status": string;
+  "supplier_cost_microcredits"?: number | null;
+  "supplier_cost_visibility"?: string;
+  "synthetic"?: true;
+  "unit_key": string;
+  "version": number;
+}
+
+export interface CreditReconciliationOut {
+  "auto_fixed"?: false;
+  "brand_id": string;
+  "discrepancies": CreditDiscrepancyOut[];
+  "entry_count": number;
+  "state": string;
+  "sums": Record<string, number>;
+  "synthetic"?: true;
+}
+
+export interface CreditRunCreate {
+  "brand_id"?: string | null;
+  "note"?: string | null;
+  "operations"?: CreditOperationCreate[];
+  "price_changes"?: CreditPriceChangeCreate[];
+  "trigger"?: "scheduled_reconciliation" | "usage_event" | "price_change_request" | "authorized_request";
+}
+
+export interface CreditRunList {
+  "items": CreditRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CreditRunResult {
+  "activated"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "billed"?: false;
+  "created_at"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "findings"?: (Record<string, string>)[];
+  "held"?: string[];
+  "ledger_results"?: (Record<string, unknown>)[];
+  "price_book_decision"?: string | null;
+  "price_errors"?: string[];
+  "proposed_versions"?: (Record<string, unknown>)[];
+  "reconciliation_state"?: string | null;
+  "review_decision"?: string | null;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "synthetic"?: true;
+}
+
+export interface CreditWalletOut {
+  "available_microcredits"?: number | null;
+  "billed"?: false;
+  "brand_id": string;
+  "consumed_microcredits"?: number | null;
+  "created_at"?: string | null;
+  "granted_microcredits"?: number | null;
+  "open_reservations"?: number;
+  "reserved_microcredits"?: number | null;
+  "synthetic"?: true;
+  "wallet_exists": boolean;
 }
 
 export type EventStatus = "accepted" | "rejected" | "duplicate";
@@ -1903,12 +2094,271 @@ export interface ThinkTankVoteOut {
   "votes": number;
 }
 
+export interface UsageAllocationWeight {
+  "brand_id": string;
+  "weight": string;
+}
+
+export interface UsageEscalationOut {
+  "auto_resolved"?: false;
+  "currency"?: string | null;
+  "discrepancy_kind"?: string | null;
+  "escalation_key": string;
+  "invoiced"?: string | null;
+  "kind": string;
+  "metered"?: string | null;
+  "owner_role": string;
+  "provider_id"?: string | null;
+  "status": string;
+}
+
+export interface UsageFxCreate {
+  "as_of": string;
+  "from_currency": string;
+  "rate": string;
+  "source": "RECORDED" | "SYNTHETIC";
+  "source_ref": string;
+  "synthetic"?: boolean;
+}
+
+export interface UsageFxOut {
+  "as_of": string | null;
+  "duplicate"?: boolean;
+  "from_currency": string;
+  "fx_id": string;
+  "rate": string;
+  "source": string;
+  "source_ref": string;
+  "synthetic": boolean;
+  "to_currency": string;
+}
+
+export interface UsageInvoiceEntryCreate {
+  "amount"?: string | null;
+  "currency": string;
+  "invoice_id": string;
+  "line_id": string;
+  "meter": string;
+  "period_end": string;
+  "period_start": string;
+  "provider_id": string;
+  "quantity"?: string | null;
+  "revision"?: number;
+  "source": "RECORDED_EXPORT" | "SYNTHETIC";
+  "synthetic"?: boolean;
+}
+
+export interface UsageInvoiceEntryOut {
+  "amount": string;
+  "currency": string;
+  "duplicate"?: boolean;
+  "entry_id": string;
+  "entry_sha256": string;
+  "invoice_id": string;
+  "line_id": string;
+  "meter": string;
+  "period_end": string | null;
+  "period_start": string | null;
+  "provider_id": string;
+  "quantity": string;
+  "revision": number;
+  "synthetic": boolean;
+}
+
+export interface UsageRateCardCreate {
+  "currency": string;
+  "effective_from": string;
+  "meter": string;
+  "provider_id": string;
+  "rate_card_id": string;
+  "rate_per_unit": string;
+  "source": "RECORDED" | "SYNTHETIC";
+  "source_ref": string;
+  "synthetic"?: boolean;
+  "unit": string;
+  "version": number;
+}
+
+export interface UsageRateCardList {
+  "items": UsageRateCardOut[];
+  "synthetic"?: true;
+}
+
+export interface UsageRateCardOut {
+  "currency": string;
+  "duplicate"?: boolean;
+  "effective_from": string | null;
+  "meter": string;
+  "provider_id": string;
+  "rate_card_id": string;
+  "rate_per_unit": string;
+  "source": string;
+  "source_ref": string;
+  "synthetic": boolean;
+  "unit": string;
+  "version": number;
+}
+
+export interface UsageRecordCreate {
+  "asset_sha256"?: string | null;
+  "brand_id"?: string | null;
+  "capability_id"?: string | null;
+  "execution_id"?: string | null;
+  "line_id": string;
+  "meter": string;
+  "occurred_at": string;
+  "outcome": "SUCCEEDED" | "FAILED" | "INCOMPLETE";
+  "provider_id": string;
+  "quantity"?: string | null;
+  "request_id": string;
+  "reservation_id"?: string | null;
+  "role_id"?: string | null;
+  "source": "MOCK_GATEWAY" | "RECORDED_EXPORT" | "SYNTHETIC";
+  "step_id"?: string | null;
+  "synthetic"?: boolean;
+  "task_id"?: string | null;
+  "unit": string;
+}
+
+export interface UsageRecordList {
+  "items": UsageRecordOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface UsageRecordOut {
+  "asset_sha256": string | null;
+  "brand_id": string | null;
+  "capability_id": string | null;
+  "created_at": string | null;
+  "duplicate"?: boolean;
+  "execution_id": string | null;
+  "line_id": string;
+  "meter": string;
+  "occurred_at": string | null;
+  "outcome": string;
+  "provider_id": string;
+  "quantity": string;
+  "record_sha256": string;
+  "request_id": string;
+  "reservation_id": string | null;
+  "role_id": string | null;
+  "source": string;
+  "step_id": string | null;
+  "synthetic": boolean;
+  "task_id": string | null;
+  "unit": string;
+  "usage_record_id": string;
+}
+
+export interface UsageRunCreate {
+  "allocation_basis"?: UsageAllocationWeight[];
+  "brand_id"?: string | null;
+  "period_end": string;
+  "period_start": string;
+  "trace_asset_sha256"?: string | null;
+  "trace_execution_id"?: string | null;
+  "trace_task_id"?: string | null;
+  "trigger"?: "scheduled_usage_event" | "authorized_request";
+}
+
+export interface UsageRunList {
+  "items": UsageRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface UsageRunResult {
+  "allocation_balanced"?: boolean | null;
+  "allocation_decision"?: string | null;
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "conflicts"?: number | null;
+  "cost_dna_reconciled"?: boolean | null;
+  "created_at"?: string | null;
+  "duplicates_ignored"?: number | null;
+  "escalations"?: UsageEscalationOut[];
+  "execution_id": string;
+  "failed_lines"?: number | null;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "incomplete_lines"?: number | null;
+  "known_total_inr"?: string | null;
+  "others_redacted"?: boolean | null;
+  "period_end"?: string | null;
+  "period_start"?: string | null;
+  "problems"?: string[];
+  "published"?: false;
+  "shares"?: UsageShareOut[];
+  "spec_workflow_id": string | null;
+  "spend_committed"?: false;
+  "status": string;
+  "synthetic"?: true;
+  "total_inr"?: string | null;
+  "unique_lines"?: number | null;
+  "unknown_lines"?: number | null;
+}
+
+export interface UsageShareOut {
+  "brand_id": string;
+  "share_inr": string;
+  "weight": string;
+}
+
 export interface ValidationError {
   "ctx"?: Record<string, unknown>;
   "input"?: unknown;
   "loc": (string | number)[];
   "msg": string;
   "type": string;
+}
+
+export interface WatchdogFreezeOut {
+  "actions": string[];
+  "frozen_at": string;
+  "incident_id": string;
+  "scope": string;
+}
+
+export interface WatchdogIncidentOut {
+  "acknowledged": boolean;
+  "escalation_level": number;
+  "incident_id": string;
+  "kind": string;
+  "opened_at": string;
+  "scope": string;
+  "service_id": string;
+  "service_recovered": boolean;
+  "severity": string;
+  "status": "OPEN" | "ACKED";
+}
+
+export interface WatchdogServiceOut {
+  "cadence_s": number;
+  "grace_s": number;
+  "last_heartbeat_at": string | null;
+  "scope": string;
+  "service_id": string;
+  "state": string;
+}
+
+export interface WatchdogStateOut {
+  "active_freezes"?: WatchdogFreezeOut[];
+  "age_s"?: number | null;
+  "auto_restart"?: false;
+  "checked_at": string;
+  "frozen"?: boolean | null;
+  "last_activity_at"?: string | null;
+  "monitoring_only"?: true;
+  "note"?: string;
+  "open_incidents"?: WatchdogIncidentOut[];
+  "read_only"?: true;
+  "reason": string;
+  "services"?: WatchdogServiceOut[];
+  "stale_after_s"?: number | null;
+  "status": "OK" | "MISSING" | "STALE" | "INVALID";
+  "synthetic"?: true;
+  "truncated"?: boolean;
 }
 
 export interface WorkflowExecutionItem {
