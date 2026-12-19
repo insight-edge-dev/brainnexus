@@ -171,6 +171,7 @@ main { flex: 1; padding: 1.75rem; outline: none; width: 100%; max-width: 1480px;
 .grid-main { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .stack { display: grid; gap: 1rem; align-content: start; }
 .rule-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 2fr) auto; gap: 0.6rem; align-items: center; }
+.obs-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.3fr) auto; gap: 0.6rem; align-items: center; }
 .check-row { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.84rem; color: var(--text-2); }
 .section { margin-top: 1.25rem; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); min-width: 0; }
@@ -358,11 +359,12 @@ dialog.modal::backdrop { background: rgba(3, 6, 15, 0.7); backdrop-filter: blur(
   .nav-item { justify-content: center; padding: 0.6rem; }
   .brand { justify-content: center; padding-inline: 0; }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .obs-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topbar, .safety-strip, main, .app-footer { padding-left: 1.1rem; padding-right: 1.1rem; }
   .profile-text { display: none; }
 }
 @media (max-width: 760px) {
-  .grid-2, .grid-3, .form-grid, .scope-form, .rule-row { grid-template-columns: minmax(0, 1fr); }
+  .grid-2, .grid-3, .form-grid, .scope-form, .rule-row, .obs-row { grid-template-columns: minmax(0, 1fr); }
   .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topbar { flex-wrap: wrap; }
 }

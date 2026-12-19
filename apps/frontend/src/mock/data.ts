@@ -175,3 +175,67 @@ export const MOCK_USAGE: MockUsageRow[] = [
   { provider_label: "Model provider 1 (mock)", calls_attempted: 12, calls_denied: 12, real_spend: 0, synthetic: true },
   { provider_label: "Media provider 1 (mock)", calls_attempted: 3, calls_denied: 3, real_spend: 0, synthetic: true },
 ];
+
+/**
+ * SYNTHETIC offline copy of the backend's W04 sandbox metric definition registry and method registry
+ * (apps/backend/.../skills_evidence.py, METRIC_DEFINITIONS / PERMITTED_METHODS). Planning configuration only:
+ * not a statement of any platform's current features, terms or metric definitions. Offline Demo Mode shows
+ * it read-only; it never files evidence and never produces a snapshot.
+ */
+export interface MockEvidenceDefinitions {
+  platform: "whatsapp" | "youtube";
+  metrics: { key: string; label: string; unit: string; aggregation: "sum" | "latest" | "ratio"; people: boolean; denominator: string | null }[];
+  permitted_methods: { method: string; description: string }[];
+  freshness_days: number;
+  gates: string[];
+  note: string;
+  synthetic: true;
+}
+
+const EVIDENCE_GATES = [
+  "No restriction bypass or assumed AI ingestion.",
+  "Must not claim manual observation as live API, exact full-market data or access unavailable.",
+  "Manual gap cannot silently map to zero; no transformations of restricted data.",
+  "Restricted raw data excluded from AI index.",
+];
+const EVIDENCE_NOTE =
+  "Offline copy of the sandbox definitions and methods: planning configuration, not statements of any platform's current features, terms or metric definitions; verify them before any real use.";
+
+export const MOCK_EVIDENCE_DEFINITIONS: Record<"whatsapp" | "youtube", MockEvidenceDefinitions> = {
+  whatsapp: {
+    platform: "whatsapp",
+    metrics: [
+      { key: "followers", label: "Followers", unit: "count", aggregation: "latest", people: true, denominator: null },
+      { key: "posts_published", label: "Posts published", unit: "count", aggregation: "sum", people: false, denominator: null },
+      { key: "views", label: "Post views", unit: "count", aggregation: "sum", people: false, denominator: null },
+      { key: "reactions", label: "Reactions", unit: "count", aggregation: "sum", people: false, denominator: null },
+    ],
+    permitted_methods: [
+      { method: "native_ui_reading", description: "read from the platform's own insights screen by an authorized person" },
+      { method: "owner_report", description: "reported in writing by the account owner from the platform's own screens" },
+    ],
+    freshness_days: 7,
+    gates: EVIDENCE_GATES,
+    note: EVIDENCE_NOTE,
+    synthetic: true,
+  },
+  youtube: {
+    platform: "youtube",
+    metrics: [
+      { key: "subscribers", label: "Subscribers", unit: "count", aggregation: "latest", people: true, denominator: null },
+      { key: "views", label: "Views", unit: "count", aggregation: "sum", people: false, denominator: null },
+      { key: "watch_time_hours", label: "Watch time", unit: "hours", aggregation: "sum", people: false, denominator: null },
+      { key: "impressions", label: "Impressions", unit: "count", aggregation: "sum", people: false, denominator: null },
+      { key: "impression_ctr", label: "Impression click-through rate", unit: "ratio_0_1", aggregation: "ratio", people: false, denominator: "impressions" },
+    ],
+    permitted_methods: [
+      { method: "native_ui_export", description: "exported from the platform's own analytics screen by an authorized person" },
+      { method: "native_ui_reading", description: "read from the platform's own analytics screen by an authorized person" },
+      { method: "owner_report", description: "reported in writing by the channel owner from the platform's own screens" },
+    ],
+    freshness_days: 7,
+    gates: EVIDENCE_GATES,
+    note: EVIDENCE_NOTE,
+    synthetic: true,
+  },
+};

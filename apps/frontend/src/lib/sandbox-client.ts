@@ -34,7 +34,11 @@ import type {
   ContextHandoffOut,
   ContextHandoffResult,
   ContextResponse,
+  EvidenceDefinitionsOut,
   HealthResponse,
+  ManualEvidenceCreate,
+  ManualEvidenceList,
+  ManualEvidenceResult,
   PolicyChangeCreate,
   PolicyChangeResult,
   PolicyImpactList,
@@ -203,4 +207,10 @@ export const sandboxApi = {
   contextHandoff: (taskId: string) => sandboxGet<ContextHandoffOut>(`context/handoffs/${idSegment(taskId)}`),
   createContextHandoff: (body: ContextHandoffCreate, idempotencyKey: string) =>
     sandboxPost<ContextHandoffResult>("context/handoffs", body, idempotencyKey),
+  // W04 permitted manual data fallback (labelled manual observations; a human approves each snapshot)
+  evidenceDefinitions: (platform: "whatsapp" | "youtube") =>
+    sandboxGet<EvidenceDefinitionsOut>(`evidence/definitions?${new URLSearchParams({ platform })}`),
+  evidenceSnapshots: (brandId: string) => sandboxGet<ManualEvidenceList>(`evidence/snapshots?${new URLSearchParams({ brand_id: brandId })}`),
+  fileManualEvidence: (body: ManualEvidenceCreate, idempotencyKey: string) =>
+    sandboxPost<ManualEvidenceResult>("evidence/manual", body, idempotencyKey),
 };

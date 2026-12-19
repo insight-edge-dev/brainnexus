@@ -258,6 +258,66 @@ test("handoffs page: an unknown subject is held before any task record is writte
   expect(external).toEqual([]);
 });
 
+async function openEvidenceForBrandAWhatsApp(page: Page) {
+  await page.goto("/evidence");
+  await expect(page.getByTestId("evidence-form")).toBeVisible({ timeout: 15_000 });
+  const brand = page.getByTestId("evidence-brand");
+  if (await brand.count()) {
+    await brand.selectOption("brand-synthetic-a");
+    await expect(page.getByTestId("evidence-form")).toBeVisible({ timeout: 15_000 });
+  }
+  await page.getByTestId("evidence-channel").selectOption("brand-synthetic-a-whatsapp-1");
+  await expect(page.getByTestId("evidence-definitions")).toHaveAttribute("data-platform", "whatsapp", { timeout: 15_000 });
+}
+
+test("evidence page: a scrape claim is blocked at step 1 and writes no snapshot or approval (W04)", async ({ page }) => {
+  // HELD path only: nothing is added to the persistent sandbox DB's approval queue.
+  test.setTimeout(60_000);
+  const external = await loopbackOnly(page);
+  await openEvidenceForBrandAWhatsApp(page);
+  const before = (await page.getByTestId("kpi-evidence-pending").textContent()) ?? ""; // same text form as toHaveText
+  await page.getByTestId("evidence-method-select").selectOption("scrape");
+  await page.getByTestId("evidence-source").fill("e2e: scraped page (must be refused)");
+  await page.locator("[data-testid=evidence-obs-row][data-metric=views]").getByTestId("evidence-obs-value").fill("100");
+  await page.getByTestId("evidence-review").click();
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog).toContainText("scraping is never permitted");
+  await dialog.getByTestId("confirm-submit").click();
+  const result = page.getByTestId("evidence-result");
+  await expect(result).toHaveAttribute("data-status", "HELD", { timeout: 45_000 });
+  await expect(result).toHaveAttribute("data-decision", "BLOCK");
+  await expect(result).toContainText("scraping");
+  await expect(result).toContainText("No snapshot or approval was written");
+  await expect(page.getByTestId("kpi-evidence-pending")).toHaveText(before);
+  expect(external).toEqual([]);
+});
+
+test("evidence page: a manual WhatsApp reading becomes a snapshot pending human approval, labelled manual (W04)", async ({ page }) => {
+  // Adds one PENDING sandbox approval of a synthetic snapshot (like the Content Studio tests); nothing is published.
+  test.setTimeout(60_000);
+  const external = await loopbackOnly(page);
+  await openEvidenceForBrandAWhatsApp(page);
+  await page.getByTestId("evidence-method-select").selectOption("native_ui_reading");
+  await page.getByTestId("evidence-source").fill("e2e: channel insights screen, read by the account owner");
+  await page.locator("[data-testid=evidence-obs-row][data-metric=views]").getByTestId("evidence-obs-value").fill("1520");
+  // followers, posts_published and reactions stay empty: filed as missing, never zero
+  await page.getByTestId("evidence-review").click();
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog.getByTestId("evidence-review-obs")).toContainText("Followers: MISSING (not zero)");
+  await dialog.getByTestId("confirm-submit").click();
+  const result = page.getByTestId("evidence-result");
+  await expect(result).toHaveAttribute("data-status", "AWAITING_APPROVAL", { timeout: 45_000 });
+  await expect(result).toHaveAttribute("data-decision", "ALLOW");
+  await expect(result).toContainText("Pending human approval");
+  await expect(result).toContainText("not live API data");
+  await expect(result).toContainText("Nothing was fetched, scraped or published");
+  await expect(result.locator("[data-testid=evidence-entry][data-status=COVERED_MANUAL]")).toHaveCount(1);
+  await expect(result.locator("[data-testid=evidence-entry][data-status=MISSING]").first()).toContainText("MISSING (not zero)");
+  await expect(result.getByRole("link", { name: /Approvals/ })).toBeVisible();
+  await expect(page.locator("[data-testid=evidence-row][data-status=AWAITING_APPROVAL]").first()).toBeVisible({ timeout: 15_000 });
+  expect(external).toEqual([]);
+});
+
 test("connected spend page shows cap 0 and synthetic provider rows", async ({ page }) => {
   await page.goto("/spend");
   await expect(page.getByTestId("spend-cap")).toContainText("0 INR", { timeout: 15_000 });

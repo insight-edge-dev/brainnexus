@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/platforms", "/approvals", "/spend"] as const;
+const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence"] as const;
 
 /** Fail any request that leaves loopback; record it so the test can assert none happened. */
 async function guardNetwork(page: Page): Promise<string[]> {
@@ -135,4 +135,71 @@ test("dashboard: scope switcher keeps a valid snake_case scope", async ({ page }
   await page.getByLabel("Tenant").selectOption("tenant-synthetic-2");
   await expect(out).toContainText('"brand_id":null,"property_id":null');
   await expect(page.getByText("Pending owner decision (not built)")).toBeVisible();
+});
+
+test("evidence (W04): sandbox definitions and permitted methods per platform; refused methods are labelled", async ({ page }) => {
+  const backendCalls: string[] = [];
+  await page.route("**/api/sandbox/**", (route) => {
+    backendCalls.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/evidence");
+  await expect(page.getByRole("link", { name: "Manual Evidence" })).toBeVisible();
+  const defs = page.getByTestId("evidence-definitions");
+  await expect(defs).toHaveAttribute("data-platform", "whatsapp");
+  await expect(defs.getByTestId("synthetic-label")).toBeVisible();
+  await expect(defs.getByTestId("evidence-metric")).toHaveCount(4);
+  await expect(defs.getByTestId("evidence-method")).toHaveCount(2);
+  await expect(defs.locator("[data-testid=evidence-method][data-method=native_ui_export]")).toHaveCount(0);
+  await expect(page.getByTestId("evidence-obs-row")).toHaveCount(4);
+  const method = page.getByTestId("evidence-method-select");
+  await expect(method.locator("option[value=scrape]")).toHaveText(/refused: scraping is never permitted/);
+  await expect(method.locator("option[value=api_export]")).toHaveText(/refused/);
+  await expect(method.locator("option[value=independent_source]")).toHaveText(/held for a human/);
+  await page.getByTestId("evidence-channel").selectOption("brand-synthetic-a-youtube-1");
+  await expect(defs).toHaveAttribute("data-platform", "youtube");
+  await expect(defs.getByTestId("evidence-metric")).toHaveCount(5);
+  await expect(defs.getByTestId("evidence-method")).toHaveCount(3);
+  await expect(defs.locator("[data-metric=impression_ctr]")).toContainText("ratio of parts");
+  await expect(page.getByTestId("evidence-obs-row")).toHaveCount(5);
+  await expect(page.getByText("Snapshots and runs are stored by the local backend")).toBeVisible();
+  expect(backendCalls).toEqual([]);
+});
+
+test("evidence (W04): explicit review step; an empty value stays missing (never zero); offline files nothing", async ({ page }) => {
+  const backendCalls: string[] = [];
+  await page.route("**/api/sandbox/**", (route) => {
+    backendCalls.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/evidence");
+  const review = page.getByTestId("evidence-review");
+  await expect(review).toBeDisabled(); // no source description yet
+  await page.getByTestId("evidence-source").fill("Channel insights screen, read by the account owner");
+  await expect(review).toBeEnabled();
+  const views = page.locator("[data-testid=evidence-obs-row][data-metric=views]");
+  await views.getByTestId("evidence-obs-value").fill("-5");
+  await expect(review).toBeDisabled();
+  await expect(page.getByText("A value must be a number of 0 or more")).toBeVisible();
+  await views.getByTestId("evidence-obs-value").fill("1520");
+  await review.click();
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Native ui reading");
+  await expect(dialog.getByTestId("evidence-review-obs")).toContainText("Post views: 1,520");
+  await expect(dialog.getByTestId("evidence-review-obs")).toContainText("Followers: MISSING (not zero)");
+  await expect(dialog).toContainText("never shown as live API data");
+  await expect(dialog).toContainText("pending human approval");
+  await dialog.getByTestId("confirm-cancel").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("evidence-result")).toHaveCount(0);
+  await page.getByTestId("evidence-method-select").selectOption("scrape");
+  await review.click();
+  await expect(dialog).toContainText("Scrape is refused: scraping is never permitted");
+  await dialog.getByTestId("confirm-submit").click();
+  await expect(dialog).toHaveCount(0);
+  const result = page.getByTestId("evidence-result");
+  await expect(result).toHaveAttribute("data-status", "NOT_FILED");
+  await expect(result).toContainText("nothing was filed and no snapshot exists");
+  expect(backendCalls).toEqual([]);
 });

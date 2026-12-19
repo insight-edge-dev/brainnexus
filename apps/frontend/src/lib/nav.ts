@@ -33,6 +33,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/approvals", label: "Approvals", icon: "approvals" },
       { href: "/policy", label: "Policy & Rights", icon: "shield" },
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
+      { href: "/evidence", label: "Manual Evidence", icon: "file" },
       { label: "Brand Memory", icon: "brand", planned: true },
     ],
   },
