@@ -12,6 +12,8 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { CredentialEventForm } from "../forms/CredentialEventForm";
+import { useActor } from "../forms/shared";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -94,6 +96,7 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
 
 export function SecurityView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<SecurityControlsOut>(mode, sandboxApi.securityControls, MOCK_SECURITY_CONTROLS);
   const [chosen, setChosen] = useState("");
@@ -156,7 +159,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Denied or held" value={items.filter((i) => i.status === "HELD" || i.denied_attempt).length} note="Logged, never applied" icon="ban" />
         </div>
         <Notice tone="info">
-          Lifecycle events are submitted through POST /sandbox/v1/security/credential-events with a vault reference, never a secret; this console lists them. {c.note}
+          Lifecycle events are submitted with a vault reference, never a secret (form below). {c.note}
         </Notice>
         <section className="card" data-testid="w23-credentials">
           <div className="card-head">
@@ -215,6 +218,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
             ))}
           </div>
         </section>
+        <CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
         {items.length === 0 ? (
           <EmptyState icon="shield" title="No credential lifecycle events yet" testId="w23-empty">
             A raw secret, an out-of-scope reference or a refused operation is denied and logged before anything else runs.

@@ -13,6 +13,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { PromptOptimizationForm } from "../forms/PromptOptimizationForm";
+import { useActor } from "../forms/shared";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 function newKey(): string {
@@ -248,6 +250,7 @@ function Registry({ mode, brandId, roleId, capabilityId, onDone }: { mode: ApiMo
 
 export function PromptsView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
@@ -296,13 +299,14 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Held" value={items.filter((i) => i.status === "HELD").length} note="Disallowed data, regression or protected edit" icon="ban" />
         </div>
         <Notice tone="info">
-          Submitting an optimization needs fixture results recorded by a sandbox harness (POST /sandbox/v1/prompts/optimizations); this console lists runs and offers the human rollback only.{" "}
+          Submitting an optimization needs fixture results recorded by a sandbox harness for both versions (form below); this console never computes a score and offers only the human rollback of an approved release.{" "}
           <KindBadge kind="NOT_ACTIVE" label="No runtime effect" />
         </Notice>
         {targets.map((t) => {
           const [roleId, capabilityId] = t.split("/");
           return <Registry key={`${brand}-${t}`} mode={mode} brandId={brand} roleId={roleId} capabilityId={capabilityId} onDone={runs.refresh} />;
         })}
+        <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
         {items.length === 0 ? (
           <EmptyState icon="refresh" title="No prompt optimization runs yet" testId="w21-empty">
             A run starts from a measured defect and a held-out comparison; disallowed data sources are held before any candidate is built.

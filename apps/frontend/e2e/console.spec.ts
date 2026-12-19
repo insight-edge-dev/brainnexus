@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/cockpit"] as const;
+const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/cockpit", "/onboarding", "/pipeline", "/articles", "/recovery"] as const;
 
 /** Fail any request that leaves loopback; record it so the test can assert none happened. */
 async function guardNetwork(page: Page): Promise<string[]> {
@@ -320,3 +320,104 @@ test("cockpit (W19) offline: demonstration only, no invented measures, the repor
   await expect(page.getByTestId("cockpit-prepare-button")).toBeDisabled();
   expect(external).toEqual([]);
 });
+
+// ---- W01 / W06 / W11 / W24 consoles and the W21 / W22 / W23 forms (Batch 3, Lane D) -------------------
+test("onboarding (W01) offline: gates, readiness checklist, missing baseline stays missing, held run has no approval", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/onboarding");
+  await expect(page.getByRole("link", { name: "Brand Onboarding" })).toBeVisible();
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  await expect(page.getByTestId("w01-gate-step")).toHaveCount(6);
+  const runs = page.getByTestId("w01-run");
+  await expect(runs).toHaveCount(2);
+  const pending = runs.nth(0);
+  await expect(pending).toHaveAttribute("data-status", "AWAITING_APPROVAL");
+  await expect(pending.locator("[data-kind=PENDING_APPROVAL]")).toBeVisible();
+  await expect(pending.locator("[data-kind=NOT_ACTIVE]")).toBeVisible();
+  await expect(pending.getByTestId("w01-objectives")).toContainText("baseline MISSING");
+  await expect(pending.locator("[data-testid=w01-check][data-status=MISSING]")).toContainText("NOT_RUN");
+  await expect(pending).toContainText("memory written: no");
+  await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  const held = runs.nth(1);
+  await expect(held.locator("[data-kind=HELD]")).toBeVisible();
+  await expect(held.getByTestId("w01-isolation")).toContainText("FAIL");
+  await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(page.getByTestId("w01-submit")).toBeDisabled();
+  await expect(page.getByRole("button", { name: /approve/i })).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("pipeline (W06) offline: step trace with blocked step 8, scheduling locked until a human GO, held redraft", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  const runs = page.getByTestId("w06-run");
+  await expect(runs).toHaveCount(2);
+  const pending = runs.nth(0);
+  await expect(pending.getByTestId("execution-step")).toHaveCount(8);
+  await expect(pending.locator("[data-testid=execution-step][data-status=BLOCKED]")).toHaveCount(1);
+  await expect(pending.getByTestId("w06-schedule-state")).toHaveAttribute("data-state", "WAITING");
+  await expect(pending.getByTestId("w06-schedule-button")).toHaveCount(0);
+  await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  await expect(pending).toContainText("never estimated");
+  const held = runs.nth(1);
+  await expect(held.getByTestId("run-stop-reason")).toContainText("critical unsupported claim");
+  await expect(held.getByTestId("w06-returned-claims")).toContainText("cl-sample-1");
+  await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(page.getByTestId("w06-submit")).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("articles (W11) offline: indexing never assumed, website publishing disabled, held for thin knowledge", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/articles");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  await expect(page.getByTestId("w11-rules")).toContainText("Website publishing disabled");
+  await expect(page.getByTestId("w11-not-run")).toContainText("NOT_RUN");
+  const runs = page.getByTestId("w11-run");
+  await expect(runs).toHaveCount(2);
+  await expect(runs.nth(0).getByTestId("w11-indexing")).toContainText("Not assumed");
+  await expect(runs.nth(0).getByTestId("w11-sections")).toContainText("kn-sample-1");
+  await expect(runs.nth(0).getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+  await expect(runs.nth(1).locator("[data-kind=HELD]")).toBeVisible();
+  await expect(runs.nth(1).getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(page.getByTestId("w11-submit")).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("recovery (W24) offline: disposition and reconciliation shown, resume locked until a human GO, nothing applied", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/recovery");
+  await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+  await expect(page.getByTestId("w24-backoff")).toContainText("deterministic half-jitter");
+  const runs = page.getByTestId("w24-run");
+  await expect(runs).toHaveCount(2);
+  const pending = runs.nth(0);
+  await expect(pending.getByTestId("w24-disposition")).toContainText("Retry proposed");
+  await expect(pending.getByTestId("w24-resume-state")).toHaveAttribute("data-state", "WAITING");
+  await expect(pending.getByTestId("w24-resume-button")).toHaveCount(0);
+  await expect(pending).toContainText("applied: no");
+  const held = runs.nth(1);
+  await expect(held.getByTestId("w24-reconcile")).toContainText("Unknown side effect hold");
+  await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  await expect(page.getByTestId("w24-submit")).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+for (const [path, form, submit] of [
+  ["/prompts", "w21-form", "w21-submit"],
+  ["/factory", "w22-form", "w22-submit"],
+  ["/security", "w23-form", "w23-submit"],
+] as const) {
+  test(`${path} offline: the submission form is visible but cannot submit; no approve control`, async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto(path);
+    await expect(page.getByTestId(form)).toBeVisible();
+    await expect(page.getByTestId(form)).toContainText("Offline Demo Mode: submitting is disabled");
+    await expect(page.getByTestId(submit)).toBeDisabled();
+    await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("vault://");
+    expect(calls).toEqual([]);
+  });
+}
