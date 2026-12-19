@@ -430,3 +430,16 @@ test("think tank: a session with only a guaranteed-results option is held and cr
   await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
   await expect(held.getByTestId("execution-step").first()).toContainText("A03 / O03");
 });
+
+// ---- W19 decision cockpit (Batch 2, Lane D) -------------------------------------------------------------
+test("cockpit: scoped measures from recorded rows, cards only link to human decisions (W19)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/cockpit");
+  await expect(page.getByTestId("mode-indicator")).toContainText("Connected Sandbox Mode");
+  await expect(page.getByTestId("cockpit-measures")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("connection-error")).toHaveCount(0); // a WIRE_CONTRACT violation renders this
+  await expect(page.getByTestId("cockpit-demo")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /approve/i })).toHaveCount(0); // decisions only in Approvals
+  await expect(page.getByTestId("cockpit-prepare-button")).toBeEnabled();
+  expect(external).toEqual([]);
+});

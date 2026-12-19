@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security"] as const;
+const PAGES = ["/", "/platforms", "/approvals", "/spend", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/cockpit"] as const;
 
 /** Fail any request that leaves loopback; record it so the test can assert none happened. */
 async function guardNetwork(page: Page): Promise<string[]> {
@@ -309,4 +309,14 @@ test("security (W23): vault fingerprints only, isolation verdicts, containment p
   await expect(denied.getByTestId("w23-grant")).toContainText("denied attempt logged");
   await expect(denied.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
   expect(calls).toEqual([]);
+});
+
+test("cockpit (W19) offline: demonstration only, no invented measures, the report control is non-operative", async ({ page }) => {
+  const external = await guardNetwork(page);
+  await page.goto("/cockpit");
+  await expect(page.getByTestId("cockpit-demo")).toBeVisible();
+  await expect(page.getByTestId("cockpit-demo")).toContainText("never invents measures");
+  await expect(page.getByTestId("cockpit-measures")).toHaveCount(0);
+  await expect(page.getByTestId("cockpit-prepare-button")).toBeDisabled();
+  expect(external).toEqual([]);
 });
