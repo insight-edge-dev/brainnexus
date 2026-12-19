@@ -359,6 +359,7 @@ W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                    (_t("test_review_holds_for_human"), _t("test_review_blocks_signals"),
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
+from brain_nexus.agents.central_brain.skills_cockpit import COCKPIT_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_creative import CREATIVE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_evidence import EVIDENCE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_factory import FACTORY_IMPLEMENTATIONS  # noqa: E402
@@ -377,7 +378,8 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + POLICY_IMPLEMENTATIONS + HANDOFF_IMPLEMENTATIONS
                                                + LONGFORM_IMPLEMENTATIONS + EVIDENCE_IMPLEMENTATIONS
                                                + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS
-                                               + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS)
+                                               + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS
+                                               + COCKPIT_IMPLEMENTATIONS)
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

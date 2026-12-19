@@ -362,6 +362,17 @@ class ThinkTankParams(BrainModel):
     target_format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
 
 
+class CockpitParams(BrainModel):
+    """W19 decision cockpit reporting run (platform/channel "cockpit"). ``audience``, ``requester_roles`` and
+    ``tenant_wide`` are filled by the cockpit router from the authenticated principal, never from a request body."""
+
+    trigger: Literal["routine_reporting_window", "approval_request", "new_event_insight", "user_review"] = "user_review"
+    window_days: Annotated[int, Field(ge=1, le=90)] = 7
+    audience: Literal["founder", "team", "client"]
+    requester_roles: Annotated[tuple[Annotated[str, Field(min_length=1, max_length=64)], ...], Field(max_length=16)]
+    tenant_wide: bool = False
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -382,13 +393,14 @@ class ObjectiveRequest(BrainModel):
     credential_lifecycle: CredentialLifecycleParams | None = None  # W23 (platform/channel "security")
     agent_factory: AgentFactoryParams | None = None  # W22 (platform/channel "factory")
     think_tank: ThinkTankParams | None = None  # W07 (platform/channel "think_tank")
+    cockpit: CockpitParams | None = None  # W19 (platform/channel "cockpit")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
                                        self.policy_change, self.context_handoff, self.manual_evidence,
                                        self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
-                                       self.think_tank)) > 1:
+                                       self.think_tank, self.cockpit)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
                              " manual_evidence, prompt_optimization, credential_lifecycle, agent_factory, think_tank")
         if (self.agent_factory is not None) != (self.platform == "factory"):
@@ -405,6 +417,8 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'security' is used exactly for credential lifecycle requests")
         if (self.think_tank is not None) != (self.platform == "think_tank"):
             raise ValueError("platform 'think_tank' is used exactly for think tank requests")
+        if (self.cockpit is not None) != (self.platform == "cockpit"):
+            raise ValueError("platform 'cockpit' is used exactly for decision cockpit requests")
         return self
 
 
@@ -419,6 +433,7 @@ class IntentKind(str, Enum):
     CREDENTIAL_LIFECYCLE = "CREDENTIAL_LIFECYCLE"  # W23: structured request (security isolation, credentials)
     AGENT_FACTORY = "AGENT_FACTORY"  # W22: structured request (capacity diagnosis + expansion proposal)
     THINK_TANK = "THINK_TANK"  # W07: structured request (bounded multidisciplinary decision)
+    COCKPIT = "COCKPIT"  # W19: structured request (decision cockpit and scoped reporting)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

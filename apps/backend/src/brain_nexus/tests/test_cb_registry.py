@@ -39,7 +39,7 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 37  # roles with >= 1 executable capability
+    assert c["implemented"] == c["tested"] == c["executable"] == 38  # roles with >= 1 executable capability
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -48,7 +48,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # W23 3 new (A45 C045, A44 C042, A47 O47) + W23 variant of A46 O46 (same pair)
     # W22 5 new (A63 O63, A61 O61, A62 O62, A64 O64, A65 O65) + W22 variant of A45 C045 (same pair)
     # W07 1 new (A55 O55) + W07 variants of A44 C042 / A03 O03 / A04 O04 / A18 C022 / A48 C035 (same pairs)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 46
+    # W19 1 new (A37 C050) + W19 variants of A46 O46 / A38 C048 / A04 O04 / A45 C045 (same pairs)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 47
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -58,7 +59,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A50", "A51", "A52", "A53", "A54", "A40",  # W21
         "A44", "A45", "A47",  # W23 (A46 adds a W23 variant)
         "A63", "A61", "A62", "A64", "A65",  # W22 Agent Factory (proposals only; A45 adds a W22 variant)
-        "A55"}  # W07 (A44/A03/A04/A18/A48 add W07 variants)
+        "A55",  # W07 (A44/A03/A04/A18/A48 add W07 variants)
+        "A37"}  # W19 (A46/A38/A04/A45 add W19 variants)
     assert reg.agent_status("A01") is AgentStatus.REGISTERED  # defined in the spec, never executable here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
