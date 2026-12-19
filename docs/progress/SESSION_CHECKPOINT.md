@@ -230,3 +230,32 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   - Pending sandbox approvals await human decisions.
   - Docker disk still on C: (B-19).
 - **Next task:** none until the owner instructs.
+
+## Checkpoint #24 (2026-12-19, day 2 desktop: parallel development batch 1; resume here)
+- **Method:** five background lanes, each in its own git worktree under `.claude/worktrees/` (git-excluded locally), branched from `f95fa89`. They ran only DB-free tests. The main session merged them in dependency order (W04 page → W21 → W23 → W22 → W07), resolved the additive conflicts in the shared orchestration files, regenerated contracts after each merge and ran the full suites. There were no migrations and no new dependencies.
+- **Added (sandbox, pre-T00, local commits only; all end PENDING an independent human approval, self-approval refused, `synthetic: true`):**
+  - **W21** prompt optimization and controlled promotion: A50–A54 O50–O54, A40 O40, `/sandbox/v1/prompts`. Never promoted automatically. Any held-out regression or safety failure rejects. A human rollback is available.
+  - **W22** Agent Factory and capacity scaling: A61–A65 O61–O65 + a W22 variant of A45 C045, `/sandbox/v1/factory`. It produces proposals only; the registry and execution policy hashes are checked unchanged.
+  - **W23** security isolation and credentials lifecycle: A44 C042, A45 C045, A47 O47 + a W23 variant of A46 O46, `/sandbox/v1/security`. Credentials are vault references only, and raw secrets are refused and redacted (`core/redaction.py`). Ten deny-path probes, including a forced-RLS probe. Containment is planned, never applied.
+  - **W07** Creative Think Tank: A55 O55 + W07 variants of A44 C042, A03 O03, A04 O04, A18 C022, A48 C035, `/sandbox/v1/think-tank`. At most 2 rounds and 6 participants. Evidence decides, never a majority vote; dissent is preserved; thin knowledge → HELD.
+  - **W04** console page Manual Evidence (`/evidence`).
+- **Counts:** executable **37 roles / 46 capabilities** of 65 / 185 (was 22 / 31). Workflows with executable variants: W04 W05 W07 W08 W09 W10 W12 W14 W20 W21 W22 W23 W26 (13 of 34).
+- **Verified (AI-run, not gate evidence):** `./dev.sh test backend` 548 passed / 0 failed; `./dev.sh test integration` 21/21; `./dev.sh test frontend` 47/47; contracts ok×3. Services: 6/6 OK; HOLD; live false; paid false; cap 0. Persistent DB: still 0006; audit 382 rows valid=True; publish_records 0.
+- **Defects found at integration and fixed:**
+  - W04 `observed_at` echoed in the typed form → now RFC 3339 ms-Z.
+  - W04 `counts` keys were upper-case → now snake_case. The console was updated to read them.
+  - W07 POST summary lacked `votes_decide`.
+  - An indentation slip in my own W22 merge resolution, caught by compileall before the commit.
+- **Known gaps:**
+  - There are no console pages for W07/W21/W22/W23. Their responses must be checked against the console wire validator before pages are built; for example, W07 `votes` is keyed by option IDs like `opt-1`.
+  - `test_cb_execution.py` is DB-backed; the agents' "DB-free" list was wrong.
+  - W07 step timeout ends FAILED, where the spec says escalate/hold.
+  - A56 O56 (W07) and A60 O60 (W23) are mapped to those workflows but own no step; not implemented.
+  - Real telemetry, evaluation runs, vault/provider actions, canary and activation: provider or human pending.
+- **Remaining workflows, classified:**
+  - Independent (next): W01, W06, W11, W19, W24.
+  - Dependency-bound: W16 → W17 → W18 (metrics, on W04 manual data); W15.
+  - External provider: W02, W03, W13.
+  - Human/production gate: W25, W34.
+  - Commercial V4: W27–W33. W29 metering and W30 credit ledger are possible as zero-spend sandbox ledgers; pricing and entitlements need owner decisions.
+- **Next task:** none until the owner instructs.
