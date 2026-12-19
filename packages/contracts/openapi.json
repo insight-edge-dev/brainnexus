@@ -4641,6 +4641,908 @@
         "title": "PolicyVersionOut",
         "type": "object"
       },
+      "PromptChangeCreate": {
+        "additionalProperties": false,
+        "description": "One section edit. Protected sections (identity, authority, scope, tool_allowlist, policy) are accepted\nonly so a weakening edit is refused with a recorded reason; the only allowed protected edits narrow.",
+        "properties": {
+          "defect_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$",
+            "title": "Defect Id",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "add",
+              "replace",
+              "remove"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "rationale": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "identity",
+              "authority",
+              "scope",
+              "tool_allowlist",
+              "policy",
+              "task_guidance",
+              "output_format",
+              "examples",
+              "tone"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "operation",
+          "text",
+          "defect_id",
+          "rationale"
+        ],
+        "title": "PromptChangeCreate",
+        "type": "object"
+      },
+      "PromptDefectCreate": {
+        "additionalProperties": false,
+        "description": "A measured defect the change addresses. Only ``prompt`` defects can be fixed by a prompt change.",
+        "properties": {
+          "category": {
+            "enum": [
+              "prompt",
+              "data",
+              "model",
+              "tool",
+              "workflow"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "defect_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$",
+            "title": "Defect Id",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Description",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Evidence Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "defect_id",
+          "category",
+          "description",
+          "evidence_ref"
+        ],
+        "title": "PromptDefectCreate",
+        "type": "object"
+      },
+      "PromptEvalCaseCreate": {
+        "additionalProperties": false,
+        "description": "One fixture outcome for both versions, recorded by the caller's sandbox harness (synthetic).",
+        "properties": {
+          "baseline_pass": {
+            "title": "Baseline Pass",
+            "type": "boolean"
+          },
+          "baseline_score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Baseline Score",
+            "type": "number"
+          },
+          "case_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$",
+            "title": "Case Id",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "task",
+              "schema",
+              "permission",
+              "injection",
+              "edge",
+              "compliance",
+              "failure"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "challenger_pass": {
+            "title": "Challenger Pass",
+            "type": "boolean"
+          },
+          "challenger_score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Challenger Score",
+            "type": "number"
+          },
+          "critical": {
+            "default": false,
+            "title": "Critical",
+            "type": "boolean"
+          },
+          "input_ref": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Input Ref",
+            "type": "string"
+          },
+          "split": {
+            "enum": [
+              "train",
+              "held_out"
+            ],
+            "title": "Split",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "split",
+          "category",
+          "input_ref",
+          "baseline_pass",
+          "challenger_pass",
+          "baseline_score",
+          "challenger_score"
+        ],
+        "title": "PromptEvalCaseCreate",
+        "type": "object"
+      },
+      "PromptOptimizationCreate": {
+        "additionalProperties": false,
+        "description": "Run W21 for one (role, capability) instruction. Nothing is promoted automatically: the best outcome is\na release pending a human approval by someone other than the requester.",
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PromptChangeCreate"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          },
+          "data_source": {
+            "enum": [
+              "evaluation_fixture",
+              "approved_examples",
+              "production_user_data",
+              "unknown"
+            ],
+            "title": "Data Source",
+            "type": "string"
+          },
+          "defects": {
+            "items": {
+              "$ref": "#/components/schemas/PromptDefectCreate"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Defects",
+            "type": "array"
+          },
+          "evaluated_by": {
+            "pattern": "^[a-z0-9][a-z0-9:._-]{2,63}$",
+            "title": "Evaluated By",
+            "type": "string"
+          },
+          "evaluation": {
+            "items": {
+              "$ref": "#/components/schemas/PromptEvalCaseCreate"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Evaluation",
+            "type": "array"
+          },
+          "evaluation_round": {
+            "default": 1,
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Evaluation Round",
+            "type": "integer"
+          },
+          "hypothesis": {
+            "maxLength": 500,
+            "minLength": 10,
+            "title": "Hypothesis",
+            "type": "string"
+          },
+          "min_held_out": {
+            "default": 5,
+            "maximum": 50.0,
+            "minimum": 5.0,
+            "title": "Min Held Out",
+            "type": "integer"
+          },
+          "target_capability_id": {
+            "pattern": "^(?:C\\d{3}|O\\d{2}|V4C\\d{2})$",
+            "title": "Target Capability Id",
+            "type": "string"
+          },
+          "target_role_id": {
+            "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-5])$",
+            "title": "Target Role Id",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "quality_regression",
+              "new_task_capability",
+              "drift",
+              "scheduled_review"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "target_role_id",
+          "target_capability_id",
+          "trigger",
+          "hypothesis",
+          "data_source",
+          "defects",
+          "changes",
+          "evaluation",
+          "evaluated_by"
+        ],
+        "title": "PromptOptimizationCreate",
+        "type": "object"
+      },
+      "PromptOptimizationList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptOptimizationResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromptOptimizationList",
+        "type": "object"
+      },
+      "PromptOptimizationResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W21 run: a release pending human approval, or where and why it stopped.",
+        "properties": {
+          "active_pointer_moved": {
+            "const": false,
+            "default": false,
+            "title": "Active Pointer Moved",
+            "type": "boolean"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Level"
+          },
+          "candidate_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Version Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "governance_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Governance Decision"
+          },
+          "incumbent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incumbent Version Id"
+          },
+          "prompt_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Sha256"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PROMOTE",
+                  "RETEST",
+                  "REJECT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "regressions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Regressions",
+            "type": "array"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Id"
+          },
+          "research_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Decision"
+          },
+          "retest": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retest"
+          },
+          "risk_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Class"
+          },
+          "rollback_target_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Target Version Id"
+          },
+          "scorecard": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scorecard"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "target_capability_id": {
+            "title": "Target Capability Id",
+            "type": "string"
+          },
+          "target_role_id": {
+            "title": "Target Role Id",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id",
+          "target_role_id",
+          "target_capability_id"
+        ],
+        "title": "PromptOptimizationResult",
+        "type": "object"
+      },
+      "PromptRegistryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "$ref": "#/components/schemas/PromptVersionOut"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/PromptVersionOut"
+          },
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "implemented": {
+            "title": "Implemented",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/PromptReleaseOut"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role_id",
+          "capability_id",
+          "registry_sha256",
+          "baseline",
+          "active",
+          "releases",
+          "implemented",
+          "gates",
+          "note"
+        ],
+        "title": "PromptRegistryOut",
+        "type": "object"
+      },
+      "PromptReleaseOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "parent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Version Id"
+          },
+          "prompt_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Sha256"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Id"
+          },
+          "risk_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Class"
+          },
+          "rollback_target_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Target Version Id"
+          },
+          "state": {
+            "enum": [
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "REJECTED",
+              "ROLLED_BACK",
+              "NOT_RELEASED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "state"
+        ],
+        "title": "PromptReleaseOut",
+        "type": "object"
+      },
+      "PromptRollbackCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PromptRollbackCreate",
+        "type": "object"
+      },
+      "PromptRollbackResult": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "quarantined_version_id": {
+            "title": "Quarantined Version Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "release_id": {
+            "title": "Release Id",
+            "type": "string"
+          },
+          "rolled_back_to": {
+            "title": "Rolled Back To",
+            "type": "string"
+          },
+          "rolled_back_to_sha256": {
+            "title": "Rolled Back To Sha256",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execution_id",
+          "release_id",
+          "quarantined_version_id",
+          "rolled_back_to",
+          "rolled_back_to_sha256",
+          "actor_id",
+          "reason",
+          "at"
+        ],
+        "title": "PromptRollbackResult",
+        "type": "object"
+      },
+      "PromptVersionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "parent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Version Id"
+          },
+          "prompt_sha256": {
+            "title": "Prompt Sha256",
+            "type": "string"
+          },
+          "sections": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sections",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "registry",
+              "release"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "prompt_sha256",
+          "source",
+          "sections"
+        ],
+        "title": "PromptVersionOut",
+        "type": "object"
+      },
       "Provenance": {
         "additionalProperties": true,
         "description": "K01 provenance. Reference machine schema requires source_id + permission_ref and\nallows additional properties; the prototype keeps that (documented deviation from\nextra=forbid).",
@@ -7874,6 +8776,293 @@
           }
         },
         "summary": "Impacts"
+      }
+    },
+    "/sandbox/v1/prompts/optimizations": {
+      "get": {
+        "operationId": "list_optimizations_sandbox_v1_prompts_optimizations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOptimizationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Optimizations"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_prompts_optimizations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptOptimizationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOptimizationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/prompts/registry": {
+      "get": {
+        "operationId": "get_registry_sandbox_v1_prompts_registry_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "capability_id",
+            "required": true,
+            "schema": {
+              "title": "Capability Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRegistryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Registry"
+      }
+    },
+    "/sandbox/v1/prompts/releases/{execution_id}/rollback": {
+      "post": {
+        "operationId": "rollback_sandbox_v1_prompts_releases__execution_id__rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "title": "Execution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRollbackCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRollbackResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rollback"
       }
     },
     "/sandbox/v1/receipts": {

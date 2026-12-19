@@ -151,6 +151,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.evidence_pipeline import evidence_context
 
         return evidence_context(brain, p, req), None
+    if req.prompt_optimization is not None:
+        from brain_nexus.agents.central_brain.prompt_pipeline import prompt_context
+
+        return prompt_context(brain, p, req), None
     return (), None
 
 
