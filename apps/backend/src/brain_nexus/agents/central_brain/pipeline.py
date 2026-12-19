@@ -183,6 +183,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.recovery_pipeline import recovery_context
 
         return recovery_context(brain, p, req), None
+    if req.usage_metering is not None:  # W29
+        from brain_nexus.agents.central_brain.usage_pipeline import usage_context
+
+        return usage_context(brain, p, req), None
     return (), None
 
 

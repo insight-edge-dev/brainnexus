@@ -159,6 +159,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
         structured = IntentKind.BRAND_ONBOARDING
     if structured is None and req.failure_recovery is not None:  # W24
         structured = IntentKind.FAILURE_RECOVERY
+    if structured is None and req.usage_metering is not None:  # W29
+        structured = IntentKind.USAGE_METERING
     if structured is None and req.standard_pipeline is not None:  # W06: typed by its parameters
         structured = IntentKind.STANDARD_CONTENT
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:

@@ -1984,3 +1984,236 @@ class ArticleRulesOut(ResponseModel):
     website_publishing_enabled: Literal[False] = False
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W29 universal usage metering and cost DNA (sandbox/usage_router) ----------------------------------
+UTC_MS_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
+DECIMAL_PATTERN = r"^\d{1,15}(\.\d{1,9})?$"
+UsageText = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$")]
+
+
+class UsageRecordCreate(RequestModel):
+    """One provider request + meter line (W29 step 1 input). ``quantity`` null = UNKNOWN (never 0). Usage comes
+    only from the mock gateway (``reservation_id`` of its spend reservation), a recorded export or explicit
+    synthetic input; real (non-synthetic) usage with a non-zero quantity is denied (spend cap 0). ``brand_id``
+    null records tenant-level shared usage (tenant-wide principals only)."""
+
+    brand_id: str | None = None
+    provider_id: UsageText
+    request_id: UsageText
+    line_id: UsageText
+    meter: UsageText
+    unit: UsageText
+    quantity: Annotated[str, Field(pattern=DECIMAL_PATTERN)] | None = None
+    outcome: Literal["SUCCEEDED", "FAILED", "INCOMPLETE"]
+    execution_id: UsageText | None = None
+    task_id: UsageText | None = None
+    step_id: UsageText | None = None
+    role_id: UsageText | None = None
+    capability_id: UsageText | None = None
+    asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")] | None = None
+    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
+    synthetic: bool = True
+    occurred_at: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+
+
+class UsageRecordOut(ResponseModel):
+    usage_record_id: str
+    brand_id: str | None
+    provider_id: str
+    request_id: str
+    line_id: str
+    meter: str
+    unit: str
+    quantity: str
+    outcome: str
+    execution_id: str | None
+    task_id: str | None
+    step_id: str | None
+    role_id: str | None
+    capability_id: str | None
+    asset_sha256: str | None
+    reservation_id: str | None
+    source: str
+    occurred_at: str | None
+    record_sha256: str
+    created_at: str | None
+    duplicate: bool = False
+    synthetic: bool
+
+
+class UsageRecordList(ResponseModel):
+    items: list[UsageRecordOut]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class UsageRateCardCreate(RequestModel):
+    """A supplied rate-card version (never invented). A rate change is a NEW version; an existing version is
+    never rewritten (a different body for the same version is refused)."""
+
+    rate_card_id: UsageText
+    provider_id: UsageText
+    meter: UsageText
+    unit: UsageText
+    version: Annotated[int, Field(ge=1, le=100000)]
+    rate_per_unit: Annotated[str, Field(pattern=DECIMAL_PATTERN)]
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    effective_from: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    source: Literal["RECORDED", "SYNTHETIC"]
+    source_ref: Annotated[str, Field(min_length=3, max_length=300)]
+    synthetic: bool = True
+
+
+class UsageRateCardOut(ResponseModel):
+    rate_card_id: str
+    provider_id: str
+    meter: str
+    unit: str
+    version: int
+    rate_per_unit: str
+    currency: str
+    effective_from: str | None
+    source: str
+    source_ref: str
+    duplicate: bool = False
+    synthetic: bool
+
+
+class UsageRateCardList(ResponseModel):
+    items: list[UsageRateCardOut]
+    synthetic: Literal[True] = True
+
+
+class UsageFxCreate(RequestModel):
+    """FX evidence currency -> INR with its source; without one an INR amount stays UNKNOWN."""
+
+    from_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    rate: Annotated[str, Field(pattern=DECIMAL_PATTERN)]
+    as_of: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    source: Literal["RECORDED", "SYNTHETIC"]
+    source_ref: Annotated[str, Field(min_length=3, max_length=300)]
+    synthetic: bool = True
+
+
+class UsageFxOut(ResponseModel):
+    fx_id: str
+    from_currency: str
+    to_currency: str
+    rate: str
+    as_of: str | None
+    source: str
+    source_ref: str
+    duplicate: bool = False
+    synthetic: bool
+
+
+class UsageInvoiceEntryCreate(RequestModel):
+    """One provider invoice line (recorded export or synthetic; never fetched). A correction is a higher
+    ``revision``; the earlier entry is retained. An identical entry is a duplicate and ignored."""
+
+    provider_id: UsageText
+    invoice_id: UsageText
+    line_id: UsageText
+    revision: Annotated[int, Field(ge=1, le=1000)] = 1
+    meter: UsageText
+    quantity: Annotated[str, Field(pattern=DECIMAL_PATTERN)] | None = None
+    amount: Annotated[str, Field(pattern=r"^-?\d{1,15}(\.\d{1,6})?$")] | None = None
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    period_start: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    period_end: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    source: Literal["RECORDED_EXPORT", "SYNTHETIC"]
+    synthetic: bool = True
+
+
+class UsageInvoiceEntryOut(ResponseModel):
+    entry_id: str
+    provider_id: str
+    invoice_id: str
+    line_id: str
+    revision: int
+    meter: str
+    quantity: str
+    amount: str
+    currency: str
+    period_start: str | None
+    period_end: str | None
+    entry_sha256: str
+    duplicate: bool = False
+    synthetic: bool
+
+
+class UsageAllocationWeight(RequestModel):
+    brand_id: Annotated[str, Field(min_length=1, max_length=64)]
+    weight: Annotated[str, Field(pattern=r"^\d{1,12}(\.\d{1,6})?$")]
+
+
+class UsageRunCreate(RequestModel):
+    """Run W29 over one window of the brand: capture -> versioned rate/INR -> cost DNA -> shared allocation ->
+    invoice reconciliation, pending a named human. Nothing is reserved, paid or committed."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_usage_event", "authorized_request"] = "authorized_request"
+    period_start: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    period_end: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
+    trace_execution_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    trace_task_id: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    trace_asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    allocation_basis: Annotated[list[UsageAllocationWeight], Field(max_length=20)] = []
+
+
+class UsageShareOut(ResponseModel):
+    brand_id: str
+    share_inr: str
+    weight: str
+
+
+class UsageEscalationOut(ResponseModel):
+    escalation_key: str
+    kind: str
+    owner_role: str
+    status: str
+    provider_id: str | None = None
+    currency: str | None = None
+    invoiced: str | None = None
+    metered: str | None = None
+    discrepancy_kind: str | None = None
+    auto_resolved: Literal[False] = False
+
+
+class UsageRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    period_start: str | None = None
+    period_end: str | None = None
+    unique_lines: int | None = None
+    duplicates_ignored: int | None = None
+    conflicts: int | None = None
+    failed_lines: int | None = None
+    incomplete_lines: int | None = None
+    unknown_lines: int | None = None
+    total_inr: str | None = None
+    known_total_inr: str | None = None
+    cost_dna_reconciled: bool | None = None
+    allocation_decision: str | None = None
+    allocation_balanced: bool | None = None
+    shares: list[UsageShareOut] = []
+    others_redacted: bool | None = None
+    escalations: list[UsageEscalationOut] = []
+    problems: list[str] = []
+    created_at: str | None = None
+    spend_committed: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class UsageRunList(ResponseModel):
+    items: list[UsageRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True

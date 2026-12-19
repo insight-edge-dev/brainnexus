@@ -388,6 +388,8 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + ARTICLE_IMPLEMENTATIONS)
 IMPLEMENTATIONS = IMPLEMENTATIONS + ONBOARDING_IMPLEMENTATIONS  # W01 universe and brand onboarding
 IMPLEMENTATIONS = IMPLEMENTATIONS + RECOVERY_IMPLEMENTATIONS  # W24 (skills_recovery)
+from brain_nexus.agents.central_brain.skills_usage import USAGE_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + USAGE_IMPLEMENTATIONS  # W29 (skills_usage)
 IMPLEMENTATIONS += STANDARD_IMPLEMENTATIONS + w06_variants(W12_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS)  # W06
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
