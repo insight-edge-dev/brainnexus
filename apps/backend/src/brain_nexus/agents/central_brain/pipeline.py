@@ -160,6 +160,11 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.security_pipeline import security_context
 
         return security_context(brain, p, req), None
+
+    if req.agent_factory is not None:
+        from brain_nexus.agents.central_brain.factory_pipeline import factory_context
+
+        return factory_context(brain, p, req), None
     return (), None
 
 

@@ -24,6 +24,7 @@ from brain_nexus.sandbox.router import build_router
 from brain_nexus.sandbox.calendar_router import build_calendar_router
 from brain_nexus.sandbox.context_router import build_context_router
 from brain_nexus.sandbox.evidence_router import build_evidence_router
+from brain_nexus.sandbox.factory_router import build_factory_router
 from brain_nexus.sandbox.policy_router import build_policy_router
 from brain_nexus.sandbox.prompt_router import build_prompt_router
 from brain_nexus.sandbox.security_router import build_security_router
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_evidence_router(sandbox))
     app.include_router(build_prompt_router(sandbox))
     app.include_router(build_security_router(sandbox))
+    app.include_router(build_factory_router(sandbox))
 
     @app.get("/healthz")
     def healthz() -> dict:
