@@ -39,7 +39,7 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 44  # roles with >= 1 executable capability
+    assert c["implemented"] == c["tested"] == c["executable"] == 45  # roles with >= 1 executable capability
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -55,7 +55,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # A44 C042 (same pairs); no new role (A29 was already executable through prepare-only C040)
     # W06: variants only (A03 O03, A41 O41 new W06 handlers; A14 C018 / A15 C096 / A18 C023 / A28 C036 reused)
     # W11 4 new (A17 C014, A15 C065, A25 C066, A24 C067) + W11 variants of A28 C036 / A41 O41 (same pairs)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 55
+    # W29 5 new (A38 V4C10 V4C11 V4C13, A36 V4C12, A44 V4C14); A36 is a new executable role
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 60
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -69,7 +70,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A16",  # W06/W11 shared fact-check (C038)
         "A02", "A01",  # W01 onboarding (proposals only; A46/A41/A45/A48 add W01 variants)
         "A37",  # W19 (A46/A38/A04/A45 add W19 variants)
-        "A17", "A24", "A25"}  # W11 (A15/A28/A41 add a W11 capability or variant)
+        "A17", "A24", "A25",  # W11 (A15/A28/A41 add a W11 capability or variant)
+        "A36"}  # W29 cost DNA (A38/A44 add W29 capabilities)
     assert reg.agent_status("A05") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
