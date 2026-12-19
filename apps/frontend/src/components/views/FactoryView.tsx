@@ -12,6 +12,8 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { FactoryProposalForm } from "../forms/FactoryProposalForm";
+import { useActor } from "../forms/shared";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -115,6 +117,7 @@ function ProposalDetail({ p }: { p: AgentFactoryResult }) {
 
 export function FactoryView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const roles = useConsoleResource<FactoryRolesOut>(mode, sandboxApi.factoryRoles, MOCK_FACTORY_ROLES);
   const [chosen, setChosen] = useState("");
@@ -164,7 +167,7 @@ export function FactoryView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Real spend cap" value={String(r.envelope.real_spend_cap ?? 0)} note="Sandbox envelope only" icon="spend" />
         </div>
         <Notice tone="info">
-          Submitting a capacity review needs measured queue windows (POST /sandbox/v1/factory/proposals); this console lists the proposals. A candidate role is a{" "}
+          Submitting a capacity review needs measured queue windows (form below). A candidate role is a{" "}
           <KindBadge kind="PROPOSAL" label="proposal — not active" /> until a separate, human-approved process exists (production HOLD).
         </Notice>
         <section className="card" data-testid="w22-roles">
@@ -187,6 +190,7 @@ export function FactoryView({ mode }: { mode: ApiMode }) {
             </div>
           </div>
         </section>
+        <FactoryProposalForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
         {items.length === 0 ? (
           <EmptyState icon="cpu" title="No factory proposals yet" testId="w22-empty">
             A short spike, a duplicate role or a request for credentials stops before any approval is created.

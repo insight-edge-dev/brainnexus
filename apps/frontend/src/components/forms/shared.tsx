@@ -105,8 +105,8 @@ export function FormErrors({ errors, testId }: { errors: string[]; testId: strin
   if (errors.length === 0) return null;
   return (
     <ul className="muted" data-testid={testId} style={{ margin: 0, paddingLeft: "1.1rem" }}>
-      {errors.map((e) => (
-        <li key={e}>{e}</li>
+      {errors.map((e, i) => (
+        <li key={i}>{e}</li>
       ))}
     </ul>
   );

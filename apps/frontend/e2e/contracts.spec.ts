@@ -6,6 +6,7 @@ import { ApiError, createApiClient } from "../src/lib/api";
 import { approvalDecision, realProviderCallAllowed } from "../src/lib/policy";
 import { APPROVAL_QUEUE, PLATFORM_ROWS } from "../src/mock/data";
 import * as WORKFLOW_SAMPLES from "../src/mock/workflows";
+import * as OPERATION_SAMPLES from "../src/mock/operations";
 
 const goodEnvelope = {
   event_id: "00000000-0000-4000-8000-000000000001",
@@ -125,6 +126,15 @@ test.describe("W07/W21/W22/W23 wire contract", () => {
     for (const [name, sample] of Object.entries(WORKFLOW_SAMPLES)) {
       if (typeof sample !== "object") continue;
       expect(validateWire(sample), name).toEqual({ ok: true });
+    }
+  });
+
+  test("every W01/W06/W11/W24 offline sample passes validateWire and is synthetic", () => {
+    const entries = Object.entries(OPERATION_SAMPLES);
+    expect(entries.length).toBe(7);
+    for (const [name, sample] of entries) {
+      expect(validateWire(sample), name).toEqual({ ok: true });
+      expect((sample as { synthetic?: boolean }).synthetic, name).toBe(true);
     }
   });
 

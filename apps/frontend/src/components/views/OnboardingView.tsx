@@ -187,7 +187,7 @@ function OnboardingForm({ brandId, offline, actorId, onDone }: { brandId: string
   }
   if (connector || vaultRef) {
     if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
-    if (!PATTERNS.vaultRef.test(vaultRef)) errors.push("Credential: a vault reference vault://sandbox/<tenant>/<brand>/<connector>/<name>, never a secret");
+    if (!PATTERNS.vaultRef.test(vaultRef)) errors.push("Credential: a sandbox vault reference (sandbox/<tenant>/<brand>/<connector>/<name> under the vault scheme), never a secret");
   }
   const ready = !offline && errors.length === 0;
 

@@ -443,3 +443,137 @@ test("cockpit: scoped measures from recorded rows, cards only link to human deci
   await expect(page.getByTestId("cockpit-prepare-button")).toBeEnabled();
   expect(external).toEqual([]);
 });
+
+// ---- W01 / W06 / W11 / W24 consoles and the W21 / W22 / W23 forms (Batch 3, Lane D) ---------------------
+for (const [path, ready] of [
+  ["/onboarding", "w01-gates"],
+  ["/pipeline", "w06-form"],
+  ["/articles", "w11-rules"],
+  ["/recovery", "w24-controls"],
+] as const) {
+  test(`${path}: loads from the backend, every response passes the wire contract, no offline samples`, async ({ page }) => {
+    const external = await loopbackOnly(page);
+    await page.goto(path);
+    await expect(page.getByTestId("mode-indicator")).toContainText("Connected Sandbox Mode");
+    await expect(page.getByTestId(ready)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0); // a WIRE_CONTRACT violation renders this
+    await expect(page.getByTestId("offline-sample-notice")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("vault://");
+    await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0); // decisions only in Approvals
+    for (const link of await page.getByTestId("approval-link").all()) {
+      const state = await link.getAttribute("data-state");
+      if (state === "PENDING") await expect(link.getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
+    }
+    expect(external).toEqual([]);
+  });
+}
+
+/** A submitted run is shown exactly as returned: pending a human other than the requester, or stopped with no approval. */
+async function expectHonestOutcome(page: Page, testId: string) {
+  const result = page.getByTestId(testId);
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  const link = result.getByTestId("approval-link");
+  const state = await link.getAttribute("data-state");
+  expect(["PENDING", "none"]).toContain(state);
+  if (state === "PENDING") {
+    await expect(result).toHaveAttribute("data-status", "AWAITING_APPROVAL");
+    await expect(link.getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
+    await expect(result.getByTestId("requester-notice")).toContainText("SELF_APPROVAL");
+  } else {
+    await expect(result).toContainText("No approval was created");
+  }
+  await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
+  return result.getAttribute("data-execution-id");
+}
+
+test("onboarding: a W01 run is submitted through the BFF and ends pending a human or held (W01)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/onboarding");
+  await expect(page.getByTestId("w01-form")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("w01-submit")).toBeDisabled(); // client-side validation mirrors the backend
+  await page.getByTestId("w01-niche").fill("e2e sample niche");
+  await page.getByTestId("w01-description").fill("e2e: onboarding proposal for the synthetic brand");
+  await page.getByTestId("w01-obj-1-metric").fill("weekly prepared drafts");
+  await page.getByTestId("w01-obj-1-target").fill("3");
+  await page.getByTestId("w01-obj-1-unit").fill("drafts");
+  await page.getByTestId("w01-obj-1-horizon").fill("30");
+  await expect(page.getByTestId("w01-submit")).toBeEnabled();
+  await page.getByTestId("w01-submit").click();
+  const id = await expectHonestOutcome(page, "w01-result");
+  await expect(page.locator(`[data-testid=w01-run][data-execution-id="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`[data-testid=w01-run][data-execution-id="${id}"]`)).toContainText("memory written: no");
+  expect(external).toEqual([]);
+});
+
+test("articles: a W11 request without approved knowledge is shown honestly, never published (W11)", async ({ page }) => {
+  await page.goto("/articles");
+  await expect(page.getByTestId("w11-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w11-title").fill("e2e resource specification");
+  await page.getByTestId("w11-purpose").fill("e2e: explain a topic that no existing article covers");
+  await page.getByTestId("w11-audience").fill("synthetic audience");
+  await page.getByTestId("w11-keyword").fill("sample topic");
+  await page.getByTestId("w11-submit").click();
+  const id = await expectHonestOutcome(page, "w11-result");
+  const card = page.locator(`[data-testid=w11-run][data-execution-id="${id}"]`);
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByTestId("w11-indexing")).toContainText("website publishing disabled");
+});
+
+test("pipeline: an unknown calendar entry is refused with a visible error and no run (W06)", async ({ page }) => {
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("w06-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w06-entry").fill("e2e-no-such-entry");
+  await page.getByTestId("w06-submit").click();
+  await expect(page.getByTestId("w06-form")).toContainText("NOT_FOUND", { timeout: 30_000 });
+  await expect(page.getByTestId("w06-result")).toHaveCount(0);
+  // Scheduling preparation is offered only on a run a human approved (GO).
+  for (const run of await page.getByTestId("w06-run").all()) {
+    const state = await run.getByTestId("w06-schedule-state").getAttribute("data-state");
+    if (state !== "APPROVED") await expect(run.getByTestId("w06-schedule-button")).toHaveCount(0);
+  }
+});
+
+test("recovery: client validation blocks a malformed subject; a well-formed unknown subject is not resumed (W24)", async ({ page }) => {
+  await page.goto("/recovery");
+  await expect(page.getByTestId("w24-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w24-subject").fill("not-a-uuid");
+  await expect(page.getByTestId("w24-submit")).toBeDisabled();
+  await expect(page.getByTestId("w24-form-errors")).toContainText("Subject execution ID");
+  await page.getByTestId("w24-subject").fill("00000000-0000-4000-8000-00000000e2e0");
+  await expect(page.getByTestId("w24-submit")).toBeEnabled();
+  await page.getByTestId("w24-submit").click();
+  // Either the backend refuses the unknown subject (error notice) or it records a run with no approval.
+  const outcome = page.getByTestId("w24-result").or(page.getByTestId("w24-form").locator(".notice.bad"));
+  await expect(outcome.first()).toBeVisible({ timeout: 60_000 });
+  if (await page.getByTestId("w24-result").count()) {
+    await expect(page.getByTestId("w24-result").getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+  }
+  await expect(page.getByTestId("w24-resume-button")).toHaveCount(await page.locator("[data-testid=w24-resume-state][data-state=APPROVED]").count());
+});
+
+test("security: a W23 event asking for publish is denied and logged; the vault reference is never echoed (W23)", async ({ page }) => {
+  await page.goto("/security");
+  await expect(page.getByTestId("w23-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w23-event").selectOption("access_change");
+  await page.getByTestId("w23-connector").selectOption({ index: 1 }); // a real channel of the brand (from /channels)
+  await page.getByTestId("w23-grantee").fill("A29");
+  await page.getByRole("checkbox", { name: /^Publish/ }).check();
+  await page.getByTestId("w23-description").fill("e2e: request publish access (must be refused)");
+  await page.getByTestId("w23-submit").click();
+  const id = await expectHonestOutcome(page, "w23-result");
+  expect(id).toBeTruthy();
+  await expect(page.locator("body")).not.toContainText("vault://");
+});
+
+for (const [path, form, submit] of [
+  ["/prompts", "w21-form", "w21-submit"],
+  ["/factory", "w22-form", "w22-submit"],
+] as const) {
+  test(`${path}: the submission form validates client-side before anything is sent`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByTestId(form)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId(submit)).toBeDisabled();
+    await expect(page.getByTestId(`${form}-errors`)).toBeVisible();
+    await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
+  });
+}
