@@ -449,6 +449,25 @@ class CockpitParams(BrainModel):
     tenant_wide: bool = False
 
 
+RECOVERY_TRIGGERS = ("worker_failure", "lost_heartbeat", "timeout", "connector_error", "service_restart",
+                     "corrupted_job", "storage_failure")  # W24 trigger list + the "storage failure" exception
+
+
+class FailureRecoveryParams(BrainModel):
+    """W24 durable event processing and failure recovery for one execution of the brand (platform/channel
+    "recovery"). ``subject_execution_id`` is the failed/held execution; ``event_ref`` the failure event's own id
+    if the caller has one (otherwise it is derived from the subject's last failure event). ``note`` is untrusted
+    data. Every outcome is a proposal pending a named human: nothing is retried, resumed or published here."""
+
+    subject_execution_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+    trigger: Literal["worker_failure", "lost_heartbeat", "timeout", "connector_error", "service_restart",
+                     "corrupted_job", "storage_failure"]
+    requested_action: Literal["assess", "resume", "rollback"] = "assess"
+    event_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
+    suspected_side_effect: bool = False  # an operator saw signs of a partial external effect (reconcile, never retry)
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -471,6 +490,7 @@ class ObjectiveRequest(BrainModel):
     think_tank: ThinkTankParams | None = None  # W07 (platform/channel "think_tank")
     onboarding: OnboardingParams | None = None  # W01 (platform/channel "onboarding")
     cockpit: CockpitParams | None = None  # W19 (platform/channel "cockpit")
+    failure_recovery: FailureRecoveryParams | None = None  # W24 (platform/channel "recovery")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -496,6 +516,11 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'think_tank' is used exactly for think tank requests")
         if (self.cockpit is not None) != (self.platform == "cockpit"):
             raise ValueError("platform 'cockpit' is used exactly for decision cockpit requests")
+        if (self.failure_recovery is not None) != (self.platform == "recovery"):
+            raise ValueError("platform 'recovery' is used exactly for failure recovery requests")
+        if self.failure_recovery is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.schedule, self.manual_evidence)):
+            raise ValueError("a failure recovery request carries no other structured mode")
         return self
 
     @model_validator(mode="after")
@@ -523,6 +548,7 @@ class IntentKind(str, Enum):
     THINK_TANK = "THINK_TANK"  # W07: structured request (bounded multidisciplinary decision)
     BRAND_ONBOARDING = "BRAND_ONBOARDING"  # W01: structured request (universe and brand onboarding)
     COCKPIT = "COCKPIT"  # W19: structured request (decision cockpit and scoped reporting)
+    FAILURE_RECOVERY = "FAILURE_RECOVERY"  # W24: structured request (durable event processing, recovery)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

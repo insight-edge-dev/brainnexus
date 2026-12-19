@@ -62,6 +62,7 @@ from brain_nexus.core.contracts import Decision
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
                    "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
                    "think_tank": set(), "cockpit": set()}
+PLATFORM_LABELS["recovery"] = set()  # W24 failure recovery: shared operations only
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
@@ -77,11 +78,15 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.AGENT_FACTORY, "factory"): "W22",
                 (IntentKind.THINK_TANK, "think_tank"): "W07",
                 (IntentKind.COCKPIT, "cockpit"): "W19"}
+WORKFLOW_FOR[(IntentKind.FAILURE_RECOVERY, "recovery")] = "W24"
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
 PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"})),
                       ("W26", 5): ("C040", frozenset({"idempotency store"}))}
+# W24 step 4 "Reconciled state or unknown-side-effect hold" as C041 (receipt verification): reads the receipt
+# ledger and the idempotency store only; never the publishing adapter, never a re-publish.
+PREPARE_ONLY_STEPS[("W24", 4)] = ("C041", frozenset({"publish receipt ledger", "idempotency store"}))
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -140,6 +145,12 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W19", 3): "Decision cards: each links a real approval, policy hold or escalation; a human decides",
     ("W19", 4): "Verified activity stream: recorded events only, stale or disconnected labelled; no live nodes",
     ("W19", 5): "Approved reporting view: client subset without confidential rationale; held for a human",
+    ("W24", 1): "Processing claim + trace: atomic, idempotent claim; a duplicate event is a no-op with audit",
+    ("W24", 2): "Stage checkpoint + follow-up event: no out-of-order transition; predecessor and approval gates",
+    ("W24", 3): "Recovery disposition: bounded backoff with jitter for transient only; repeated -> dead-letter",
+    ("W24", 4): "Reconciled state or unknown-side-effect hold: receipts only; irreversible actions never retried",
+    ("W24", 5): "Resume or rollback plan: new idempotency key; no replay of unapproved changes; human approves",
+    ("W24", 6): "Incident report + corrective action: high-impact recovery approved; no silent resume",
 }
 PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
 WORKFLOW_FOR[(IntentKind.BRAND_ONBOARDING, "onboarding")] = "W01"
@@ -371,6 +382,12 @@ class Planner:
                 reasons=("a human approves the reporting view before any client can see it",
                          "decision cards recommend only; nothing is approved, released, retried or published",
                          "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W24":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named human approves every retry, resume, rollback and corrective action; none runs "
+                         "automatically", "high-impact or systemic recovery: qualified human approval (L4)",
+                         "nothing is published or re-published", "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,

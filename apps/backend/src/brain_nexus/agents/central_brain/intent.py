@@ -156,6 +156,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
                   else IntentKind.COCKPIT if req.cockpit is not None else None)
     if structured is None and req.onboarding is not None:  # W01 (universe and brand onboarding)
         structured = IntentKind.BRAND_ONBOARDING
+    if structured is None and req.failure_recovery is not None:  # W24
+        structured = IntentKind.FAILURE_RECOVERY
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
         # structured W05/W14/W26/W20/W04/W21/W23/W22/W07 requests are typed by their parameters, not inferred
         # from free text;

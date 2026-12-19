@@ -51,7 +51,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # Batch 2 shared: A16 C038 content factual QA (W06 + W11; C019 not routed, so not implemented)
     # W01 2 new (A02 O02, A01 O01) + W01 variants of A46 O46 / A41 O41 / A45 C045 / A48 C035 (same pairs)
     # W19 1 new (A37 C050) + W19 variants of A46 O46 / A38 C048 / A04 O04 / A45 C045 (same pairs)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 50
+    # W24 1 new (A29 C041 receipt verification, reconcile only) + W24 variants of A45 C045 / A03 O03 / A47 O47 /
+    # A44 C042 (same pairs); no new role (A29 was already executable through prepare-only C040)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 51
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
