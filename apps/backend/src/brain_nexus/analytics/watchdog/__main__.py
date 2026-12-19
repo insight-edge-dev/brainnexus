@@ -9,7 +9,7 @@
 ``run`` registers the configured services first (so ``dev.sh up`` can start the watchdog *before* the
 services it watches), then probes each loopback target at its cadence. A successful HTTP 200 counts as a
 heartbeat. It then evaluates absent/stale heartbeats and missed acknowledgements. A read-only status page
-is served on 127.0.0.1 only. Ack and reset are CLI-only and need a named human.
+is served on 127.0.0.1 by default (--host for a private container network). Ack and reset are CLI-only and need a named human.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def status(store: WatchdogStore, last_tick_ms: int | None = None) -> dict[str, A
             "notification_receipt": "HELD (B-13): mock sinks only"}
 
 
-def serve_status(store: WatchdogStore, port: int, state: dict[str, Any]) -> ThreadingHTTPServer:
+def serve_status(store: WatchdogStore, port: int, state: dict[str, Any], host: str = "127.0.0.1") -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             if self.path not in ("/", "/status"):
@@ -86,7 +86,7 @@ def serve_status(store: WatchdogStore, port: int, state: dict[str, Any]) -> Thre
         def log_message(self, *_a: Any) -> None:
             return
 
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = ThreadingHTTPServer((host, port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -103,10 +103,10 @@ def tick(store: WatchdogStore, cfg: dict[str, Any], next_probe: dict[str, int]) 
             "escalations": escalation.escalate_due(store, cfg["_sinks"], t), "at_ms": t}
 
 
-def run(store: WatchdogStore, cfg: dict[str, Any], port: int, once: bool) -> int:
+def run(store: WatchdogStore, cfg: dict[str, Any], port: int, once: bool, host: str = "127.0.0.1") -> int:
     register_all(store, cfg, actor="watchdog-config")
     state: dict[str, Any] = {"last_tick_ms": None}
-    srv = None if once else serve_status(store, port, state)
+    srv = None if once else serve_status(store, port, state, host)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -137,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--config", required=True)
         if name == "run":
             p.add_argument("--port", type=int, default=8090)
+            # Loopback by default; a container sets 0.0.0.0 on its private network (status is read-only).
+            p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--once", action="store_true")
         if name in ("ack", "reset"):
             p.add_argument("incident_id")
@@ -151,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"registered": register_all(store, load_config(a.config), actor="watchdog-config")}))
         return 0
     if a.cmd == "run":
-        return run(store, load_config(a.config), a.port, a.once)
+        return run(store, load_config(a.config), a.port, a.once, a.host)
     if a.cmd == "status":
         print(json.dumps(status(store), indent=2, sort_keys=True))
         return 0

@@ -78,11 +78,25 @@ class ExpectedService:
         return cls(**data)
 
 
+def probe_hosts(environ: dict[str, str] | None = None) -> frozenset[str]:
+    """Extra internal host names from ``BN_WATCHDOG_PROBE_HOSTS`` (comma list). Read here, not through the
+    application's settings layer: the watchdog stays an independent process with no application imports (T22)."""
+    import os
+
+    raw = (os.environ if environ is None else environ).get("BN_WATCHDOG_PROBE_HOSTS", "")
+    hosts = {h.strip().lower() for h in raw.split(",") if h.strip()}
+    if any(not re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", h) for h in hosts):
+        raise RegistrationError("BN_WATCHDOG_PROBE_HOSTS contains an invalid host name")
+    return frozenset(hosts)
+
+
 def require_loopback(url: str) -> None:
-    """Dev foundation: probes only reach this machine. Remote targets belong to the staging design (T13)."""
+    """Probes reach this machine, plus only the internal service host names explicitly allow-listed in
+    ``BN_WATCHDOG_PROBE_HOSTS`` (deployment network, e.g. ``backend``). Anything else is refused."""
     u = urlparse(url)
-    if u.scheme not in {"http", "https"} or (u.hostname or "") not in LOOPBACK_HOSTS:
-        raise RegistrationError(f"target must be a loopback http(s) URL in the dev foundation: {url!r}")
+    allowed = LOOPBACK_HOSTS | probe_hosts()
+    if u.scheme not in {"http", "https"} or (u.hostname or "").lower() not in allowed:
+        raise RegistrationError(f"target must be a loopback or allow-listed internal http(s) URL: {url!r}")
 
 
 def register(store: WatchdogStore, svc: ExpectedService, *, actor: str, now_ms: int) -> bool:

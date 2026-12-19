@@ -16,6 +16,8 @@ from sqlalchemy import create_engine, text
 
 # Must be set before brain_nexus modules read the environment.
 os.environ["BN_ENV"] = "test"
+# Never read the repository's root .env / .local/provider.env (developer credentials) from a test process.
+os.environ["BN_CONFIG_FILES"] = "0"
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 os.environ.pop("LANGSMITH_API_KEY", None)

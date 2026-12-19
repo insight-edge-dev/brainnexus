@@ -19,10 +19,15 @@
 #   ./dev.sh sandbox migrate|status|backup|guard-check
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
-#   ./dev.sh test [backend|contracts|frontend|integration|all]
+#   ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]
+# Configuration and deployment preparation (never deploys, never prints a secret)
+#   ./dev.sh config check              validate the resolved configuration; report names/sources + key presence
+#   ./dev.sh deploy check [--build]    validate infra/deploy/compose.yml (and optionally build both images, no push)
 #
-# Secrets: .local/sandbox.env (generated once by `sandbox init`, git-ignored, never printed) and
-# infra/compose/.env (git-ignored). Sandbox API state: .local/data/sandbox_state.json.
+# Configuration (docs/operations/CONFIGURATION.md): root .env (git-ignored; template .env.example) for provider
+# credentials and local overrides; .local/sandbox.env (generated once by `sandbox init`, never printed) for the
+# sandbox DB/audit/token secrets; infra/compose/.env (git-ignored) for the local containers.
+# Sandbox API state: .local/data/sandbox_state.json. PowerShell: .\dev.ps1 <same arguments> (runs this script).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,9 +45,26 @@ PG_CONTAINER="brain-nexus-dev-postgres-1"
 PG_IMAGE="pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 CI_PG_NAME="bn-ci-pg-$$"
 CI_PG_PORT="${BN_CI_PG_PORT:-55432}"
-BACKEND_PORT=8000
+# Backend tests also get a throwaway Temporal (same pinned image as compose.dev.yml), so test workflows never load
+# or fill the development Temporal server (its 1 GiB limit was exhausted by repeated test runs, 2026-12-19).
+TEMPORAL_IMAGE="temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225"
+CI_TEMPORAL_NAME="bn-ci-temporal-$$"
+CI_TEMPORAL_PORT="${BN_CI_TEMPORAL_PORT:-57233}"
+# Non-secret local overrides may come from the root .env (runtime environment wins). Only these names are read
+# here; secrets in the root .env are read by the backend's settings layer, never by this shell.
+root_env_value() { # NAME -> value from the root .env, or empty
+  [ -f "$ROOT/.env" ] || return 0
+  sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
+}
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT; do
+  [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
+done
+BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
 FRONTEND_PORT="${BN_FRONTEND_PORT:-3100}"
-WATCHDOG_PORT=8090
+WATCHDOG_PORT="${BN_WATCHDOG_PORT:-8090}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT"; do
+  case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
+done
 WATCHDOG_CONFIG="$ROOT/infra/watchdog/dev.json"
 WATCHDOG_STATE="$LOCAL_DIR/watchdog/watchdog.sqlite"
 
@@ -188,8 +210,9 @@ cmd_backend() {
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
-    BN_WATCHDOG_STATE="$WATCHDOG_STATE" \
-    start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT"
+    BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
+    start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
+      --timeout-graceful-shutdown 20
   wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
   record_listener backend "$BACKEND_PORT"
 }
@@ -247,13 +270,25 @@ ci_pg_start() {
   die "throwaway Postgres did not become ready"
 }
 ci_pg_stop() { docker rm -f "$CI_PG_NAME" >/dev/null 2>&1 || true; rm -f "${CI_ENV_FILE:-}"; }
+ci_temporal_start() {
+  docker run -d --rm --name "$CI_TEMPORAL_NAME" -p "127.0.0.1:$CI_TEMPORAL_PORT:7233" "$TEMPORAL_IMAGE" \
+    server start-dev --ip 0.0.0.0 --namespace brain-nexus-dev --headless >/dev/null
+  for _ in $(seq 1 60); do
+    docker exec "$CI_TEMPORAL_NAME" temporal operator cluster health --address 127.0.0.1:7233 >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "throwaway Temporal did not become ready"
+}
+ci_temporal_stop() { docker rm -f "$CI_TEMPORAL_NAME" >/dev/null 2>&1 || true; }
 
 test_backend() {
   # The suite drops/recreates its disposable DB and resets that DB's app password. It runs only against a
   # throwaway container; bootstrap.assert_disposable_cluster refuses any cluster holding bn_sandbox_dev.
-  say "backend tests (throwaway Postgres :$CI_PG_PORT; Temporal :7233 for workflow tests)"
-  ci_pg_start; trap ci_pg_stop EXIT
-  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
+  say "backend tests (throwaway Postgres :$CI_PG_PORT and throwaway Temporal :$CI_TEMPORAL_PORT)"
+  trap 'ci_pg_stop; ci_temporal_stop' EXIT
+  ci_pg_start; ci_temporal_start
+  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_CONFIG_FILES=0 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
+    BN_TEMPORAL_TARGET="127.0.0.1:$CI_TEMPORAL_PORT" BN_TEMPORAL_NAMESPACE=brain-nexus-dev \
     "$(py)" -m pytest -q -p no:cacheprovider "$@")
 }
 test_contracts() {
@@ -277,11 +312,55 @@ test_integration() {
     BN_SANDBOX_APPROVER_TOKEN="${BN_SANDBOX_APPROVER_TOKEN:-}" \
     npx playwright test -c playwright.integration.config.ts)
 }
+test_migrations() {
+  say "migration validation on a throwaway Postgres :$CI_PG_PORT (single head; upgrade/downgrade/upgrade)"
+  ci_pg_start; trap ci_pg_stop EXIT
+  local pw; pw="$("$(py)" -I -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_ENV=test BN_TEST_PG_DISPOSABLE=1 BN_CONFIG_FILES=0 \
+    BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" BN_PROTO_APP_PASSWORD="$pw" PYTHONPATH="$BACKEND/src" \
+    "$(py)" scripts/validate_migrations.py)
+}
+test_security() {
+  say "secret scan of tracked files, ignore rules, image build context (no network)"
+  "$(py)" -I "$ROOT/tools/ci/secret_scan.py" "$ROOT"
+}
 cmd_test() {
   case "${1:-all}" in
     backend) shift; test_backend "$@" ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
-    all) test_contracts && test_backend && test_frontend ;;
-    *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|all]" ;;
+    security) test_security ;; migrations) test_migrations ;;
+    all) test_security && test_contracts && test_backend && test_frontend ;;
+    *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]" ;;
+  esac
+}
+
+# ---- configuration and deployment preparation ---------------------------------------------------
+cmd_config() {
+  case "${1:-check}" in
+    check)
+      # The same environment the backend gets from ./dev.sh, so the report matches what `up` would run.
+      local p; p="$(py)"
+      if [ -f "$SANDBOX_ENV" ]; then with_backend_env "$p" -m brain_nexus.config.check "${@:2}"
+      else (cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" -m brain_nexus.config.check "${@:2}"); fi ;;
+    *) die "usage: ./dev.sh config check [--require-provider-key]" ;;
+  esac
+}
+cmd_deploy() {
+  case "${1:-check}" in
+    check)
+      say "validating infra/deploy/compose.yml with the committed templates (placeholders; nothing is started)"
+      local tmp w; tmp="$(mktemp -d)"; w="$tmp"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$tmp")"
+      for f in app migration frontend db-server temporal; do : >"$tmp/$f.env"; done
+      sed "s#/etc/brain-nexus/secrets#$w#" "$ROOT/infra/deploy/deploy.env.example" >"$tmp/deploy.env"
+      docker compose -f "$ROOT/infra/deploy/compose.yml" --env-file "$tmp/deploy.env" \
+        --profile migrate --profile bundled-db --profile bundled-temporal config --quiet \
+        && say "deploy compose: valid (all profiles)"; local rc=$?; rm -rf "$tmp"; [ $rc -eq 0 ] || exit $rc
+      if [ "${2:-}" = "--build" ]; then
+        local sha; sha="$(git -C "$ROOT" rev-parse --short HEAD)"
+        say "building images from the repository root (allowlist .dockerignore; no push)"
+        docker build -f "$ROOT/apps/backend/Dockerfile" -t "brain-nexus-backend:$sha" "$ROOT"
+        docker build -f "$ROOT/apps/frontend/Dockerfile" -t "brain-nexus-frontend:$sha" "$ROOT"
+      fi ;;
+    *) die "usage: ./dev.sh deploy check [--build]" ;;
   esac
 }
 
@@ -365,10 +444,12 @@ case "${1:-help}" in
   build) cmd_build ;;
   watchdog) shift; cmd_watchdog "$@" ;;
   test) shift; cmd_test "$@" ;;
+  config) shift; cmd_config "$@" ;;
+  deploy) shift; cmd_deploy "$@" ;;
   health) cmd_health ;;
   status) cmd_health; sandbox_db status ;;
   sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
-  help|-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac

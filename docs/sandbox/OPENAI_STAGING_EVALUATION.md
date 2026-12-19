@@ -20,34 +20,40 @@ Supported operations (verified in the installed `openai==3.63.0`): text, structu
 (effort), embeddings, image generation (inline base64 only), speech, image input as content parts. **Video: not
 supported** (no contract operation, nothing approved).
 
-## Local files (git-ignored by `.local/`; verified with `git check-ignore`)
+## Local files (git-ignored; verified with `git check-ignore`)
+
+The central settings layer (`docs/operations/CONFIGURATION.md`) applies from Batch 6.
 
 | File | Content | Created from |
 |---|---|---|
-| `.local/provider.env` | `OPENAI_API_KEY=<key>`, `BN_PROVIDER_REAL_ENABLED=0`, `BN_PROVIDER_CONFIG=.local/providers.json` | `apps/backend/config/provider.env.example` |
+| `.env` (repository root) | `OPENAI_API_KEY=<key>`, `BN_PROVIDER_REAL_ENABLED=0`, `BN_PROVIDER_CONFIG=.local/providers.json` | `.env.example` |
 | `.local/providers.json` | owner-verified model ids per (operation, complexity), rate snapshots, `providers.openai.enabled` | `apps/backend/config/providers.example.json` |
+| `.local/provider.env` | **legacy** (Batch 5); still read at lower precedence than the root `.env`. Move its key to `.env`, then delete it. | n/a |
 
 ## Secure API key setup (owner, locally; never in chat, never on a command line)
 
-From the repository root (Git Bash):
+From the repository root (Git Bash; PowerShell: `.\dev.ps1` instead of `./dev.sh`, `Copy-Item` instead of `cp`):
 
 ```bash
-mkdir -p .local
-cp apps/backend/config/provider.env.example .local/provider.env
-cp apps/backend/config/providers.example.json .local/providers.json
-git check-ignore -v .local/provider.env .local/providers.json   # both must be reported as ignored
+cp .env.example .env
+mkdir -p .local && cp apps/backend/config/providers.example.json .local/providers.json
+git check-ignore -v .env .local/providers.json   # both must be reported as ignored
 ```
 
-Then open `.local/provider.env` **in an editor** and paste the key after `OPENAI_API_KEY=`. Do not use `echo`, `export`
-or `set` with the key (shell history), do not `cat` the file, do not commit it. Keep `BN_PROVIDER_REAL_ENABLED=0`.
-Recommended at the provider console (owner action): a project-scoped key, a project budget/usage limit at or below
-the approved cap, and key rotation after the evaluation.
+1. Open `.env` **in an editor** and paste the key after `OPENAI_API_KEY=`. Do not use `echo`, `export` or `set` with the key (shell history). Do not `cat` the file, and do not commit it. Keep `BN_PROVIDER_REAL_ENABLED=0`.
+2. Recommended at the provider console (owner action):
+   - a project-scoped key;
+   - a project budget or usage limit at or below the approved cap;
+   - key rotation after the evaluation.
 
-Check presence without printing the value (prints only `present`/`absent`):
+**Presence checks:** these print only `present` or `absent` and a source name, and make no network call:
 
 ```bash
+./dev.sh config check
 apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py --dry-run
 ```
+
+**Staging:** the key is injected into the backend's secrets file by the secret manager (`docs/operations/DEPLOYMENT.md`). It is never given to the frontend.
 
 ## Approval prerequisites before the FIRST real request (all required; none exists today)
 
@@ -68,9 +74,10 @@ apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py --d
    `.local/provider_gateway.json` for the registry decision). Still missing: a staged-usage mode that lifts W29 `REAL_SPEND_DENIED` only for this
    approved, capped run (designed and approved separately; today real non-zero usage is still refused).
 5. **Kill switches** reviewed: global/tenant/provider switches enabled for the run, and the operator knows the
-   emergency disable (set `BN_PROVIDER_REAL_ENABLED=0` and/or disable the `provider:openai` kill switch).
+   emergency disable (set `BN_PROVIDER_REAL_ENABLED=0` and restart, and/or disable the `provider:openai` kill switch).
 6. **Named human GO for staging** (T50-style, written, with date), naming the operator and the cap.
-7. `BN_PROVIDER_REAL_ENABLED=1` set in `.local/provider.env` by that operator only for the run, reset to 0 after.
+7. `BN_PROVIDER_REAL_ENABLED=1` set in the root `.env` (development) or in the injected environment (staging) by
+   that operator, only for the run; reset to 0 after. Production refuses it (HOLD).
 
 ## Proposed first evaluation (PROPOSAL — NOT AUTHORIZED)
 

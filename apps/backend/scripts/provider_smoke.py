@@ -4,7 +4,8 @@ A live run sends at most TWO minimal requests (one text, one structured) and onl
 ``ProviderGateway.execute`` (authorization, kill switches, approved cap, reservation, audit). It refuses unless ALL of:
 
 * ``--live`` and ``--confirm-spend`` are both given (``--dry-run`` is the default);
-* env ``BN_PROVIDER_REAL_ENABLED=1`` (from the environment or the git-ignored ``.local/provider.env``);
+* env ``BN_PROVIDER_REAL_ENABLED=1`` (runtime env, or in development the git-ignored root ``.env`` /
+  legacy ``.local/provider.env``, resolved by ``brain_nexus.config.environment``);
 * ``BN_ENV`` is not ``test``;
 * ``--max-microcredits N`` is given, N > 0, N covers the worst-case cost of both requests, and N is within the
   approved spend limit the gateway reads from the DB (independent ``billing_approver``, ``PRIVATE_ACTUAL``, unexpired);
@@ -34,6 +35,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from brain_nexus.config import environment as cfg_env  # noqa: E402
 from brain_nexus.connectors import model_routing  # noqa: E402
 from brain_nexus.connectors.adapters.openai_adapter import adapter_config_from  # noqa: E402
 from brain_nexus.connectors.provider_types import (  # noqa: E402
@@ -46,8 +48,6 @@ from brain_nexus.connectors.provider_types import (  # noqa: E402
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_ENV_FILE = REPO_ROOT / ".local" / "provider.env"
-DEFAULT_CONFIG = ".local/providers.json"
 PROVIDER = "openai"
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 2, 3
 
@@ -64,20 +64,26 @@ def emit(obj: dict[str, Any]) -> None:
 
 
 def load_env_file(path: Path) -> list[str]:
-    """Load NAME=value lines into os.environ (existing env wins). Returns the names loaded; never the values."""
+    """Load an explicitly named env file into os.environ (existing env wins). Returns the names loaded; never values.
+    Uses the central parser (``brain_nexus.config.environment.parse_env_file``)."""
     names: list[str] = []
-    if not path.is_file():
-        return names
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, value = line.split("=", 1)
-        name = name.strip()
-        if name and name not in os.environ:
-            os.environ[name] = value.strip()
+    for name, value in cfg_env.parse_env_file(path).items():
+        if value != "" and not os.environ.get(name):
+            os.environ[name] = value
             names.append(name)
     return names
+
+
+def load_configuration(env_file: str | None) -> tuple[list[str], dict[str, str | None]]:
+    """Explicit ``--env-file``: only that file. Otherwise the central layers (runtime > root .env > legacy
+    .local/provider.env; files only in development). Returns (names loaded, {name: source}) — never values."""
+    if env_file:
+        loaded = load_env_file(Path(env_file))
+        return loaded, {n: f"--env-file {Path(env_file).name}" for n in loaded}
+    before = set(k for k, v in os.environ.items() if v)
+    sources = cfg_env.bootstrap_environment()
+    loaded = sorted(k for k, v in os.environ.items() if v and k not in before)
+    return loaded, {n: sources.source(n) for n in loaded}
 
 
 def smoke_requests(tenant: str, run_id: str) -> list[ProviderRequest]:
@@ -138,21 +144,24 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
     ap.add_argument("--max-microcredits", type=int)
     ap.add_argument("--tenant", default="tenant-sandbox")
     ap.add_argument("--actor", default=None, help="operator actor id (live only)")
-    ap.add_argument("--env-file", default=str(DEFAULT_ENV_FILE))
+    ap.add_argument("--env-file", default=None,
+                    help="explicit env file (default: the central configuration layers, see docs/operations)")
     args = ap.parse_args(argv)
 
-    loaded = load_env_file(Path(args.env_file))
-    cfg_path = Path(os.environ.get("BN_PROVIDER_CONFIG") or DEFAULT_CONFIG)
-    if not cfg_path.is_absolute():
-        cfg_path = REPO_ROOT / cfg_path
+    loaded, loaded_sources = load_configuration(args.env_file)
+    from brain_nexus.connectors.provider_setup import provider_config_path  # noqa: PLC0415
+
+    cfg_path = provider_config_path(os.environ)
     run_id = uuid.uuid4().hex[:12]
     rows, refusals, total, data = plan(cfg_path, args.tenant, run_id)
     key_env = ((data or {}).get("providers", {}).get(PROVIDER, {}) or {}).get("api_key_env") or "OPENAI_API_KEY"
     key_present = bool(os.environ.get(key_env))
+    key_source = (loaded_sources.get(key_env) or "runtime") if key_present else None
     real_enabled = os.environ.get("BN_PROVIDER_REAL_ENABLED") == "1"
     emit({"event": "plan", "mode": "live" if args.live else "dry-run", "config_file": cfg_path.name,
           "env_names_loaded": sorted(loaded), "credential_env": key_env,
-          "credential": "present" if key_present else "absent", "real_enabled_flag": real_enabled,
+          "credential": "present" if key_present else "absent", "credential_source": key_source,
+          "real_enabled_flag": real_enabled,
           "requests": rows, "worst_case_total_microcredits": total, "refusals": refusals, "network_calls": 0})
 
     if not args.live:
@@ -166,7 +175,7 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
         gates.append("BN_PROVIDER_REAL_ENABLED is not 1")
     if not args.confirm_spend:
         gates.append("--confirm-spend not given")
-    if os.environ.get("BN_ENV", "dev") == "test":
+    if cfg_env.canonical_env(os.environ.get("BN_ENV")) == cfg_env.TEST:
         gates.append("BN_ENV=test refuses real provider calls")
     if args.max_microcredits is None or args.max_microcredits <= 0:
         gates.append("--max-microcredits N (>0) required")

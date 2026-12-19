@@ -3,14 +3,25 @@ import { NextRequest, NextResponse } from "next/server";
 /**
  * Same-origin BFF proxy for Connected Sandbox Mode.
  * The backend bearer token is read from a server-only env var (never NEXT_PUBLIC_*)
- * and is never sent to the browser. Only loopback backends are allowed.
+ * and is never sent to the browser. Only loopback backends are allowed, plus internal service host names listed
+ * explicitly in the server-only BN_SANDBOX_API_ALLOWED_HOSTS (e.g. "backend" on a private container network).
  */
-const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+const BASE = /^http:\/\/([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:\d{1,5})?$/;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const SEGMENT = /^[A-Za-z0-9_.-]+$/;
 
+function allowedHosts(): Set<string> {
+  const extra = (process.env.BN_SANDBOX_API_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(h));
+  return new Set([...LOOPBACK_HOSTS, ...extra]);
+}
+
 function backendBase(): string | null {
-  const base = (process.env.BN_SANDBOX_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
-  return LOOPBACK.test(base) ? base : null;
+  const base = (process.env.BN_SANDBOX_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "").toLowerCase();
+  const m = BASE.exec(base);
+  return m && allowedHosts().has(m[1]) ? base : null;
 }
 
 function unavailable(message: string, status: number, code: string): NextResponse {
@@ -33,7 +44,11 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   const base = backendBase();
   if (!base) {
-    return unavailable("BN_SANDBOX_API_BASE must be a loopback http URL.", 503, "CONFIG_ERROR");
+    return unavailable(
+      "BN_SANDBOX_API_BASE must be a loopback http URL or an internal host listed in BN_SANDBOX_API_ALLOWED_HOSTS.",
+      503,
+      "CONFIG_ERROR",
+    );
   }
   const token = process.env.BN_SANDBOX_API_TOKEN;
   if (!token) {

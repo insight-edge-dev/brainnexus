@@ -1,0 +1,14 @@
+{
+  "note": "T22 watchdog, DEPLOYMENT TEMPLATE (staging; production HOLD). Probes internal service names allow-listed by BN_WATCHDOG_PROBE_HOSTS. Mock sinks only (real channels HELD, B-13). Named owners PENDING H0. Changing a registered definition is refused: use a new state volume.",
+  "tick_s": 5,
+  "sinks": [{"kind": "mock", "name": "local"}],
+  "services": [
+    {"service_id": "backend-api", "target": "http://backend:8000/livez", "cadence_s": 15, "grace_s": 15,
+     "start_delay_s": 90, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",
+     "scope": "global", "escalation": ["L01 lane lead (PENDING)", "L00 engineering lead (PENDING)"],
+     "ack_timeout_s": 300},
+    {"service_id": "frontend-web", "target": "http://frontend:3000/", "cadence_s": 30, "grace_s": 30,
+     "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV3",
+     "scope": "global", "escalation": ["L01 lane lead (PENDING)"], "ack_timeout_s": 600}
+  ]
+}

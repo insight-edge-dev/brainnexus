@@ -45,7 +45,14 @@ Not created on purpose: `apps/watchdog` (T22 has no code yet; `proto/watchdog` h
 | `./dev.sh test backend` | pytest against a **throwaway** Postgres container (refused anywhere else) |
 | `./dev.sh test frontend` | tsc, eslint, production build into `.next-test`, offline Playwright (:3102) |
 | `./dev.sh test integration` | Connected Playwright tests against the running app on :3100 (adds synthetic Studio requests) |
-| `./dev.sh watchdog` | Reports that T22 is not implemented |
+| `./dev.sh watchdog` | T22 watchdog foundation: start / status / ack / reset (monitoring only) |
+| `./dev.sh test security` / `./dev.sh test migrations` | Secret and ignore-rule scan / migration round trip on a throwaway Postgres |
+| `./dev.sh config check` | Validate the resolved configuration; names, sources and credential presence only (never a value) |
+| `./dev.sh deploy check [--build]` | Validate the staging/production template `infra/deploy/compose.yml` (optionally build images; never pushes or deploys) |
+
+PowerShell: `.\dev.ps1 <command>` runs the same script through Git Bash. Configuration (root `.env`, environments,
+secrets): `docs/operations/CONFIGURATION.md`. Deployment preparation: `docs/operations/DEPLOYMENT.md`. Handover and
+CI: `docs/operations/DEVELOPER_HANDOVER.md`.
 
 On Windows, don't pipe `up`/`backend`/`frontend` into another command (`| tee`, `| grep`): the started servers
 inherit the pipe handle, so the pipeline waits until they stop. Redirect to a file instead.

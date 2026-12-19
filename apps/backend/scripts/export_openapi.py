@@ -21,6 +21,7 @@ OUT = REPO / "packages" / "contracts" / "openapi.json"
 def render() -> str:
     # create_app only builds route metadata here; it never opens a DB connection.
     os.environ.setdefault("BN_ENV", "dev")
+    os.environ["BN_CONFIG_FILES"] = "0"  # hermetic: never read a developer's root .env while exporting
     os.environ.setdefault("BN_PROTO_APP_PASSWORD", "export-only-placeholder-not-a-secret")
     os.environ.setdefault("BN_PROTO_DEV_TOKENS", "{}")
     from brain_nexus.app import create_app  # noqa: E402

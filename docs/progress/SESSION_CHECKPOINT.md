@@ -529,3 +529,82 @@ publishing OFF, paid provider execution OFF, real spend cap 0, **zero real provi
     - a FAILED_CHARGED state.
 - **Not done:** console pages for `/continuity` and `/lifecycle` (API only).
 - **Next task:** none. **Batch boundary: wait for the owner's instruction (Batch 6 not started).**
+
+## Checkpoint #29 (2026-12-19, laptop: infrastructure checkpoint, Batch 6 configuration and deployment architecture; resume here)
+
+Branch `development/batch4-laptop`, local only: **not pushed, not merged to main**. This was the owner's "additional requirement for Batch 6". The main Batch 6 prompt has not been received, so no Batch 6 lanes were running; it was done centrally on this branch. AI-run, **not gate evidence**. Production HOLD · live publishing OFF · paid execution OFF · real spend cap 0 · H0 pending · T00 unsigned.
+
+- **Centralized configuration (ADR-0027, PROPOSED):**
+  - `config/environment.py` is the single loader. Environments are `development` (alias `dev`), `staging`, `production` and `test`.
+  - Precedence: runtime env > root `.env` > legacy `.local/provider.env` / `infra/compose/.env` > safe defaults. Files are read **only in development**.
+  - `config/settings.py` validates at startup and fails closed. In staging/production:
+    - every address, DB identity and secret must be injected;
+    - dev tokens, the disposable-DB flag, compose files and the reset flag are refused;
+    - production also refuses loopback and `BN_PROVIDER_REAL_ENABLED` other than 0.
+  - Error messages name keys only.
+  - `RuntimeConfig` now drives the Temporal client and the health probes; there is no hardcoded loopback.
+  - `BN_CONFIG_FILES=0` (test harness, export script, CI) means tests can never read a developer's real credentials.
+- **Duplicate loaders removed:**
+  - `settings._read_env_file`;
+  - the smoke script's own parser (it now uses the central layer, and reports `credential_source` without the value);
+  - the provider-config path computation (`provider_setup.provider_config_path`).
+
+  The watchdog stays independent: invariant test T22 enforces no app imports, and it reads `BN_WATCHDOG_PROBE_HOSTS` itself.
+- **Secrets:**
+  - New root `.env.example` with placeholders; `OPENAI_API_KEY` is empty and `BN_PROVIDER_REAL_ENABLED=0`.
+  - The root `.env` is git-ignored (verified). `.local/provider.env` is still honoured as a legacy source.
+  - No root `.env` or `provider.env` exists on this laptop, so the OpenAI key is **absent**.
+  - Presence check: `./dev.sh config check` (names and sources only, no request).
+- **New commands:**
+  - `dev.ps1`: PowerShell wrapper around Git Bash.
+  - `./dev.sh config check`.
+  - `./dev.sh deploy check [--build]`.
+  - `./dev.sh test security`.
+  - `./dev.sh test migrations`.
+  - Ports are env-driven (`BN_BACKEND_PORT`, `BN_FRONTEND_PORT`, `BN_WATCHDOG_PORT`).
+  - **Reliability fix:** `./dev.sh test backend` now starts its own throwaway Temporal as well as the throwaway Postgres.
+    - **Problem:** test runs had filled the shared dev Temporal to its 1 GiB limit, which caused `RPCError`/`WORKFLOW_UNAVAILABLE` failures: 1 failure in the first run, 7 in a later one.
+    - **Fix:** the dev Temporal container was restarted non-destructively (its volume was kept); the tests no longer touch it.
+- **Deployment preparation (PREPARED, NOT DEPLOYED):**
+  - Multi-stage, non-root `apps/backend/Dockerfile` and `apps/frontend/Dockerfile` (Next `standalone` only when `BN_NEXT_OUTPUT=standalone`), with `HEALTHCHECK` and graceful shutdown.
+  - An allowlist root `.dockerignore`.
+  - `infra/deploy/compose.yml` and `deploy.env.example`:
+    - only the frontend is published, on loopback, behind the TLS proxy; the `data` network is internal;
+    - `read_only`, `cap_drop ALL`, resource limits, restart policies;
+    - secrets come only from `env_file` paths outside the repository;
+    - profiles `migrate`, `bundled-db`, `bundled-temporal`.
+  - `infra/watchdog/deploy.json`.
+  - Probes `/livez` (process) and `/readyz` (DB + Temporal; 503 until ready), outside the API contract.
+  - `scripts/deploy_db.py status|provision|migrate`: non-destructive; staging/production only.
+  - The BFF accepts internal backend hosts only when listed in `BN_SANDBOX_API_ALLOWED_HOSTS`.
+- **CI (`.github/workflows/ci.yml`; no deploy job, no secrets, disposable DBs only):**
+  - secret scan;
+  - backend with a migration round trip;
+  - frontend with contracts;
+  - dependency audit;
+  - container build verification.
+- **Docs:** `docs/operations/CONFIGURATION.md` (environment-variable reference and environment differences), `DEPLOYMENT.md` (staging, production preparation, migration, rollback, backup/restore, HTTPS) and `DEVELOPER_HANDOVER.md`. Also updated: `OPENAI_STAGING_EVALUATION.md` and the README.
+- **Verified (AI-run on the laptop):**
+  - `./dev.sh test backend` **1114 passed / 0 failed** (final run, throwaway Temporal).
+    - The first full run gave 1113/1 and a later one 1107/7; both failures came from the dev Temporal memory exhaustion and were resolved as above.
+  - New `test_config_environment.py`: 36 tests.
+  - `./dev.sh test migrations`: one head; upgrade → downgrade base → upgrade passed.
+  - `./dev.sh test security`: 0 findings. 3 synthetic fixtures are allow-listed by fingerprint with reasons.
+  - `./dev.sh test contracts` ok×3, unchanged (probes are excluded from the schema).
+  - `./dev.sh test frontend` **163/163**.
+  - `./dev.sh test integration` **43/43**.
+  - `./dev.sh deploy check`: valid with all profiles.
+  - Services 6/6 OK; `/livez` 200; `/readyz` ready.
+  - Provider dry-run: `network_calls 0`, key absent.
+  - DB `0010_provider_requests`, unchanged (no migration). Audit 947 rows, valid.
+  - All zero: `publish_records`, `provider_requests`, `spend_limits`, non-synthetic reservations and approvals.
+- **Not verified locally:** the Docker image builds. No base images were cached; the CI `containers` job and `./dev.sh deploy check --build` cover them.
+- **Remaining infrastructure blockers:**
+  1. A staging/production identity provider. The API refuses to start outside development/test, deliberately.
+  2. T01 digests for base images and action SHAs.
+  3. The T13 Temporal topology; object storage and the Garage licence.
+  4. A DBA review of managed-DB provisioning (roles, RLS).
+  5. Watchdog alert channel (B-13); backup storage, retention and a restore drill; `BN_BACKUP_DIR`.
+  6. The reverse proxy, domain and certificate (website scope pending).
+  7. Pinning the `pip-audit` version (`BN_PIP_AUDIT_VERSION`).
+- **Next task:** none. Waiting for the owner's Batch 6 instruction.

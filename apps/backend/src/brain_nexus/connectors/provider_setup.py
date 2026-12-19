@@ -19,11 +19,11 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
+from brain_nexus.config.environment import REPO_ROOT
 from brain_nexus.connectors import gateway_policy as gp
 from brain_nexus.connectors import model_routing
 from brain_nexus.connectors.provider_types import ProviderRequest
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
 PROVIDER_CONFIG_ENV = "BN_PROVIDER_CONFIG"
 DEFAULT_PROVIDER_CONFIG = ".local/providers.json"
 
@@ -33,13 +33,20 @@ def _resolve_path(raw: str) -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
+def provider_config_path(environ: Mapping[str, str] | None = None) -> Path:
+    """The provider routing/pricing file (non-secret): ``BN_PROVIDER_CONFIG``, default ``.local/providers.json``,
+    relative paths resolved against the repository root. The one place this path is computed."""
+    env = os.environ if environ is None else environ
+    return _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
+
+
 def configure_gateway(gw, environ: Mapping[str, str] | None = None):
     """Apply local settings, routes, rates and the OpenAI factory to ``gw``. Returns ``gw``. Never under BN_ENV=test."""
     env = os.environ if environ is None else environ
     if env.get("BN_ENV", "dev") == "test":
         return gw
     gw.gateway_settings = gp.load_gateway_settings(environ=env)
-    cfg = _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
+    cfg = provider_config_path(env)
     if not cfg.is_file():
         return gw  # no owner config: mock only (every real route PENDING_OWNER)
     data = model_routing.load_config(cfg)

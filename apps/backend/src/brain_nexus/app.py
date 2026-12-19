@@ -136,6 +136,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     def healthz() -> dict:
         return {"status": "ok", "prototype": True, "live_side_effects": False}
 
+    # Orchestrator probes (container HEALTHCHECK, reverse proxy, watchdog). Not part of the API contract.
+    @app.get("/livez", include_in_schema=False)
+    def livez() -> dict:
+        """Liveness: the process serves requests. Never touches dependencies (a DB outage must not restart it)."""
+        return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        """Readiness: configuration validated at startup, database reachable, Temporal reachable. Names only."""
+        h = sandbox.system_health()
+        ready = h["database"] == "ok" and h["temporal"] == "ok"
+        body = {"status": "ready" if ready else "not_ready", "environment": settings.env,
+                "database": h["database"], "temporal": h["temporal"], "objectstore": h["objectstore"]}
+        return JSONResponse(status_code=200 if ready else 503, content=body)
+
     @app.post("/v501/tasks", response_model=Ack, status_code=202)
     def submit_task(envelope: K01Envelope, authorization: str | None = Header(default=None)):
         trace = envelope.trace_id

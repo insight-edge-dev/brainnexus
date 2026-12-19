@@ -292,9 +292,14 @@ class SandboxService:
                 conn.execute(text("SELECT 1"))
         except Exception:  # noqa: BLE001 - health reports failure, never raises
             db_ok = "unavailable"
-        temporal_ok = _port_open("127.0.0.1", 7233)
-        objectstore_ok = _port_open("127.0.0.1", 3900)
-        watchdog_ok = _port_open("127.0.0.1", 8090)
+        rc = self.settings.runtime
+        if rc is None:  # settings built without the central loader (unit tests)
+            from brain_nexus.config.settings import load_runtime_config
+
+            rc = load_runtime_config()
+        temporal_ok = _port_open(*rc.temporal_host_port())
+        objectstore_ok = _port_open(*rc.objectstore_host_port())
+        watchdog_ok = _port_open(*rc.watchdog_host_port())
         status = "ok" if db_ok == "ok" and temporal_ok and objectstore_ok else "degraded"
         return {
             "status": status, "service": "backend-prototype", "synthetic": True,

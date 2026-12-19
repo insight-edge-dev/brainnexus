@@ -1,9 +1,14 @@
-"""Prototype settings. Secrets are never stored in the repo.
+"""Typed application settings: the single configuration layer for every BRAIN NEXUS process.
 
-Local Postgres admin credentials are read at runtime from the compose ``.env``
-(path from ``BN_COMPOSE_ENV_FILE``) or from the process environment. The
-application role password, the audit HMAC key and the dev bearer tokens are
-supplied via environment variables (tests generate ephemeral values in memory).
+Values are resolved by ``config.environment`` (one loader, deterministic precedence: runtime env > root ``.env``
+> legacy local files > safe defaults; files are read only in development). This module validates them at
+startup and fails closed. Secrets are never stored in the repo, never in ``repr`` and never in error messages.
+
+* development: local sandbox. Defaults point at loopback services; generated secrets come from ``./dev.sh``
+  (``.local/sandbox.env``) and provider credentials from the root ``.env``.
+* staging / production: every address, database identity and secret must be injected explicitly; production
+  additionally refuses loopback addresses and any enablement of paid execution (Production HOLD).
+* test: disposable database only.
 """
 
 from __future__ import annotations
@@ -11,11 +16,19 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 from urllib.parse import quote
 
-# Monorepo layout: apps/backend/src/brain_nexus/config/settings.py -> repo root is parents[5].
-REPO_ROOT = Path(__file__).resolve().parents[5]
+from brain_nexus.config.environment import (
+    DEPLOYED,
+    DEVELOPMENT,
+    PRODUCTION,
+    REPO_ROOT,
+    TEST,
+    ConfigError,
+    ConfigSources,
+    bootstrap_environment,
+)
+
 # Git-ignored, repo-relative. Override with BN_COMPOSE_ENV_FILE (e.g. a throwaway test Postgres).
 DEFAULT_COMPOSE_ENV = str(REPO_ROOT / "infra" / "compose" / ".env")
 
@@ -45,30 +58,94 @@ TEST_DB_NAME = TEST_DB.name
 OWNER_ROLE = TEST_DB.owner_role
 APP_ROLE = TEST_DB.app_role
 
-ALLOWED_ENVS = {"dev", "test"}
-DB_FOR_ENV = {"dev": SANDBOX_DB, "test": TEST_DB}
+# Environments in which the static dev-token authenticator may exist (canonical names; BN_ENV=dev is an alias).
+ALLOWED_ENVS = {DEVELOPMENT, TEST}
+DB_FOR_ENV = {DEVELOPMENT: SANDBOX_DB, TEST: TEST_DB}
+
+# Same class as config.environment.ConfigError, so callers catch one type.
+SettingsError = ConfigError
+
+LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
+TRUTHY = frozenset({"1", "true", "on", "yes"})
+# Present in a deployed environment => refuse to start (development/test-only mechanisms).
+FORBIDDEN_WHEN_DEPLOYED = ("BN_PROTO_DEV_TOKENS", "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE",
+                           "BN_SANDBOX_RESET_CONFIRMED")
+# Must be injected explicitly in staging and production (no defaults apply there).
+REQUIRED_WHEN_DEPLOYED = ("BN_PG_HOST", "BN_PG_PORT", "BN_DB_NAME", "BN_DB_OWNER_ROLE", "BN_DB_APP_ROLE",
+                          "BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_PROTO_AUDIT_KEY_ID",
+                          "BN_TEMPORAL_TARGET", "BN_TEMPORAL_NAMESPACE", "BN_OBJECTSTORE_ENDPOINT",
+                          "BN_WATCHDOG_URL")
 
 
-class SettingsError(RuntimeError):
-    pass
+def _host_port(value: str, key: str) -> tuple[str, int]:
+    host, sep, port = value.rpartition(":")
+    if not sep or not host or not port.isdigit() or not (1 <= int(port) <= 65535):
+        raise SettingsError(f"{key} must be host:port")
+    return host.strip("[]"), int(port)
 
 
-def _read_env_file(path: str) -> dict[str, str]:
-    p = Path(path)
-    if not p.is_file():
-        return {}
-    out: dict[str, str] = {}
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        out[k.strip()] = v.strip().strip('"').strip("'")
-    return out
+@dataclass(frozen=True)
+class RuntimeConfig:
+    """Non-secret service addressing shared by the API, workers and health checks."""
+
+    env: str
+    temporal_target: str
+    temporal_namespace: str
+    objectstore_endpoint: str
+    watchdog_url: str
+    sources_read: tuple[str, ...] = ()
+
+    def temporal_host_port(self) -> tuple[str, int]:
+        return _host_port(self.temporal_target, "BN_TEMPORAL_TARGET")
+
+    def objectstore_host_port(self) -> tuple[str, int]:
+        return _host_port(self.objectstore_endpoint, "BN_OBJECTSTORE_ENDPOINT")
+
+    def watchdog_host_port(self) -> tuple[str, int]:
+        from urllib.parse import urlparse
+
+        u = urlparse(self.watchdog_url)
+        if u.scheme not in {"http", "https"} or not u.hostname:
+            raise SettingsError("BN_WATCHDOG_URL must be an http(s) URL")
+        return u.hostname, u.port or (443 if u.scheme == "https" else 80)
 
 
-def _pg(key: str, file_env: dict[str, str]) -> str | None:
-    return os.environ.get(key) or file_env.get(key)
+def _deployed_checks(src: ConfigSources) -> None:
+    """Fail closed for staging/production: explicit values only, no dev mechanisms, no paid enablement."""
+    forbidden = [k for k in FORBIDDEN_WHEN_DEPLOYED if src.present(k)]
+    if forbidden:
+        raise SettingsError(f"{src.env} refuses development/test-only settings: {', '.join(forbidden)}")
+    missing = [k for k in REQUIRED_WHEN_DEPLOYED if not src.present(k)]
+    if missing:
+        raise SettingsError(f"{src.env} is missing required settings: {', '.join(missing)}")
+    if src.get("BN_PROTO_AUDIT_KEY_ID", "").startswith("dev-"):
+        raise SettingsError("BN_PROTO_AUDIT_KEY_ID must not be a development key id")
+    if src.env == PRODUCTION:
+        loopback = [k for k, v in (("BN_PG_HOST", src.get("BN_PG_HOST")),
+                                   ("BN_TEMPORAL_TARGET", src.get("BN_TEMPORAL_TARGET", "").rpartition(":")[0]),
+                                   ("BN_OBJECTSTORE_ENDPOINT",
+                                    src.get("BN_OBJECTSTORE_ENDPOINT", "").rpartition(":")[0]))
+                    if (v or "").strip("[]").lower() in LOOPBACK]
+        if loopback:
+            raise SettingsError(f"production refuses loopback addresses for: {', '.join(loopback)}")
+        if src.get("BN_PROVIDER_REAL_ENABLED", "0") != "0":
+            raise SettingsError("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
+
+
+def load_runtime_config(sources: ConfigSources | None = None) -> RuntimeConfig:
+    src = sources or bootstrap_environment()
+    if src.deployed:
+        _deployed_checks(src)
+    rc = RuntimeConfig(
+        env=src.env,
+        temporal_target=src.get("BN_TEMPORAL_TARGET", "127.0.0.1:7233"),
+        temporal_namespace=src.get("BN_TEMPORAL_NAMESPACE", "brain-nexus-dev"),
+        objectstore_endpoint=src.get("BN_OBJECTSTORE_ENDPOINT", "127.0.0.1:3900"),
+        watchdog_url=src.get("BN_WATCHDOG_URL", "http://127.0.0.1:8090/"),
+        sources_read=src.files_read,
+    )
+    rc.temporal_host_port(), rc.objectstore_host_port(), rc.watchdog_host_port()  # validate formats
+    return rc
 
 
 @dataclass(frozen=True)
@@ -103,6 +180,7 @@ class Settings:
     # JSON file for the sandbox API's process state (Studio requests, draft assets, receipts,
     # workflow records, idempotency). None = in memory only (tests). See sandbox.service.SandboxState.
     sandbox_state_file: str | None = None
+    runtime: RuntimeConfig | None = None
 
     def admin_dsn(self, db: str | None = None) -> str:
         if not self.pg_admin_user or not self.pg_admin_password:
@@ -114,7 +192,8 @@ class Settings:
 
     def app_dsn(self) -> str:
         if not self.app_role_password:
-            raise SettingsError("BN_PROTO_APP_PASSWORD not set (./dev.sh loads it from .local/sandbox.env)")
+            raise SettingsError("BN_PROTO_APP_PASSWORD not set (development: ./dev.sh loads it from "
+                                ".local/sandbox.env; staging/production: inject it from the secret manager)")
         return (
             f"postgresql+psycopg://{self.db.app_role}:{quote(self.app_role_password)}"
             f"@{self.pg_host}:{self.pg_port}/{self.db.name}"
@@ -122,39 +201,56 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    env = os.environ.get("BN_ENV", "dev")
-    if env not in ALLOWED_ENVS:
-        # Prototype is sandbox-only (T00 fallback: no live side effects).
-        raise SettingsError(f"prototype refuses BN_ENV={env!r}; allowed: {sorted(ALLOWED_ENVS)}")
-    if os.environ.get("BN_LIVE_PUBLISHING", "").lower() in {"1", "true", "on", "yes"}:
-        raise SettingsError("live publishing cannot be enabled in the prototype")
-    file_env = _read_env_file(os.environ.get("BN_COMPOSE_ENV_FILE", DEFAULT_COMPOSE_ENV))
-    key_hex = os.environ.get("BN_PROTO_AUDIT_HMAC_KEY")
-    key = bytes.fromhex(key_hex) if key_hex else None
+    """Resolve, validate and return the settings. Raises ``SettingsError`` (names only, never values)."""
+    src = bootstrap_environment()
+    env = src.env
+    if (src.get("BN_LIVE_PUBLISHING") or "").lower() in TRUTHY:
+        raise SettingsError("live publishing cannot be enabled (Production HOLD)")
+    runtime = load_runtime_config(src)
+    key_hex = src.get("BN_PROTO_AUDIT_HMAC_KEY")
+    try:
+        key = bytes.fromhex(key_hex) if key_hex else None
+    except ValueError:
+        raise SettingsError("BN_PROTO_AUDIT_HMAC_KEY must be hex") from None
     if key is not None and len(key) < 32:
         raise SettingsError("audit HMAC key must be >= 32 bytes")
-    regulated = os.environ.get("BN_PROTO_REGULATED_PROPERTIES")
+    regulated = src.get("BN_PROTO_REGULATED_PROPERTIES")
+    if env in DEPLOYED:
+        db = DbTarget(src.get("BN_DB_NAME"), src.get("BN_DB_OWNER_ROLE"), src.get("BN_DB_APP_ROLE"),
+                      persistent=True)
+        if db.name in {TEST_DB.name}:
+            raise SettingsError(f"{env} must not use the disposable test database")
+        pg_host = src.get("BN_PG_HOST")
+        if not (src.get("BN_PG_PORT") or "").isdigit():
+            raise SettingsError("BN_PG_PORT must be a port number")
+        pg_port = int(src.get("BN_PG_PORT"))
+    else:
+        db = DB_FOR_ENV[env]
+        pg_host = src.get("BN_PG_HOST", "127.0.0.1")
+        pg_port = int(src.get("BN_PG_PORT") or src.get("POSTGRES_PORT") or 5432)
     return Settings(
         env=env,
-        pg_host=os.environ.get("BN_PG_HOST", "127.0.0.1"),
-        pg_port=int(_pg("POSTGRES_PORT", file_env) or 5432),
-        pg_admin_user=_pg("POSTGRES_USER", file_env),
-        pg_admin_password=_pg("POSTGRES_PASSWORD", file_env),
-        pg_admin_db=_pg("POSTGRES_DB", file_env),
-        db=DB_FOR_ENV[env],
-        app_role_password=os.environ.get("BN_PROTO_APP_PASSWORD"),
+        pg_host=pg_host,
+        pg_port=pg_port,
+        pg_admin_user=src.get("POSTGRES_USER"),
+        pg_admin_password=src.get("POSTGRES_PASSWORD"),
+        pg_admin_db=src.get("POSTGRES_DB"),
+        db=db,
+        app_role_password=src.get("BN_PROTO_APP_PASSWORD"),
         audit_hmac_key=key,
-        audit_key_id=os.environ.get("BN_PROTO_AUDIT_KEY_ID", "dev-ephemeral"),
-        synthetic_cap_microcredits=int(os.environ.get("BN_PROTO_SYNTHETIC_CAP", "1000000")),
+        audit_key_id=src.get("BN_PROTO_AUDIT_KEY_ID", "dev-ephemeral"),
+        synthetic_cap_microcredits=int(src.get("BN_PROTO_SYNTHETIC_CAP", "1000000")),
         # ADR-0020 (PROPOSED): generic-trading, tradomo REGULATED; zeltafx fail-closed REGULATED.
         regulated_properties=frozenset(
             json.loads(regulated) if regulated else ["generic-trading", "tradomo", "zeltafx"]
         ),
         platforms=PlatformPolicy(),
-        sandbox_state_file=os.environ.get("BN_SANDBOX_STATE_FILE") or None,
+        sandbox_state_file=src.get("BN_SANDBOX_STATE_FILE") or None,
+        runtime=runtime,
     )
 
 
+# Back-compat module constants (read at import; processes should prefer load_runtime_config()).
 TEMPORAL_TARGET = os.environ.get("BN_TEMPORAL_TARGET", "127.0.0.1:7233")
 TEMPORAL_NAMESPACE = os.environ.get("BN_TEMPORAL_NAMESPACE", "brain-nexus-dev")
 TASK_QUEUE_PREFIX = "proto-"

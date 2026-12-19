@@ -1,0 +1,32 @@
+# Allowlist build context for apps/backend/Dockerfile and apps/frontend/Dockerfile (build from the repo root).
+# Everything is excluded unless re-included below, so secrets (.env, .local/, keys), the frozen reference
+# material, local virtualenvs, node_modules, builds, logs and backups can never enter an image layer.
+**
+
+!apps/backend/pyproject.toml
+!apps/backend/uv.lock
+!apps/backend/alembic.ini
+!apps/backend/migrations/**
+!apps/backend/src/**
+!apps/backend/scripts/**
+!infra/watchdog/**
+
+!apps/frontend/**
+
+# Re-exclude inside the allowed trees
+**/.env
+**/.env.*
+**/*.env
+**/.local
+**/__pycache__
+**/*.pyc
+apps/backend/src/brain_nexus/tests
+apps/frontend/node_modules
+apps/frontend/.next*
+apps/frontend/test-results
+apps/frontend/playwright-report
+apps/frontend/tsconfig.tsbuildinfo
+apps/frontend/TEST_RESULTS.txt
+**/*.pem
+**/*.key
+**/*.log

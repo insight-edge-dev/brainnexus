@@ -54,7 +54,19 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [x] **Parallel batch 3 (2026-12-19, checkpoint #26):** W16 (variants; pins), W17 (A36 C125/C126, A38 C127), W18 (A39 C049, A35 C044) on `/sandbox/v1/analytics`; W29 usage metering (A38 V4C10/11/13, A36 V4C12, A44 V4C14; migration 0008); W30 credit ledger (A01 V4C15, A45 V4C16/17, A44 V4C18; migration 0009); W24 recovery claims (migration 0007), cancellation fix, `/sandbox/v1/watchdog/state`; pages /onboarding /pipeline /articles /recovery + W21/W22/W23 forms. Executable **47 / 69**, 23 / 34 workflows; backend 763/0, frontend 108/108, integration 38/38
 - [x] **Parallel batch 4 (2026-12-19, laptop, checkpoint #27):** approval separation (all subjects, final decisions, audited refusals), `/analytics`, `/usage`, `/credits`, W06 YouTube (HELD at the creative profile), W02 + W03 (A05 C005/C001, A06 C002, A08 C008, A11 C015), cancel-during-finalize fix, API readiness matrix. Executable **51 / 74**, 25 / 34 workflows; backend 832/0, frontend 142/142, integration 39/39
 - [x] **Parallel batch 5 (2026-12-19, laptop, checkpoint #28):** hardened provider gateway; OpenAI adapter (disabled, routes `PENDING_OWNER`); migration 0010; typed model tasks and prompt assembly; media contracts; proposed YouTube profiles; `/research` + `/providers` + W16/W17/W29/W30 forms; W27/W28 (9 pairs); watchdog-gated resume; synthetic approver. Executable **51 / 83**, 27 / 34 workflows. Tests: backend 1078/0, frontend 163/163, integration 43/43
-- [ ] **Batch boundary (after batch 5): wait for the owner's instruction.** Candidates:
+- [x] **Infrastructure checkpoint (2026-12-19, checkpoint #29):** centralized configuration (ADR-0027 PROPOSED), root `.env`, secret hygiene and scan, Dockerfiles, deploy compose template, probes, CI (no deploy), operations docs, throwaway Temporal for backend tests. Backend 1114/0, frontend 163/163, integration 43/43
+- [ ] **INFRA follow-ups (from checkpoint #29):**
+  - staging/production identity provider (the API refuses to start there until one exists);
+  - T01 base-image digests and CI action SHAs;
+  - T13 Temporal topology;
+  - object storage and the Garage licence;
+  - DBA review of `deploy_db.py provision`;
+  - watchdog alert channel (B-13);
+  - backup storage and restore drill, `BN_BACKUP_DIR`;
+  - reverse proxy and TLS;
+  - pin `BN_PIP_AUDIT_VERSION`;
+  - first local `./dev.sh deploy check --build`.
+- [ ] ~~**Batch boundary (after batch 5): wait for the owner's instruction.**~~ superseded: waiting for the owner's main Batch 6 instruction. Candidates:
   - **OWNER, before any real call:** verified OpenAI model ids and rates; registry decision; independent staged spend limit; W29 staged-usage design; named human GO.
   - Console pages `/continuity` + `/lifecycle`.
   - Lane A follow-ups: ErrorKinds; `run_id`/`requested_by`; FAILED_CHARGED.

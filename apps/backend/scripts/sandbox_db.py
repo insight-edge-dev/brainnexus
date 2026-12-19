@@ -47,7 +47,7 @@ ORDER BY 1
 
 def _settings():
     s = load_settings()
-    if s.env != "dev" or not s.db.persistent:
+    if s.env != "development" or not s.db.persistent:
         raise SystemExit("sandbox_db.py only addresses the persistent sandbox (BN_ENV=dev)")
     return s
 

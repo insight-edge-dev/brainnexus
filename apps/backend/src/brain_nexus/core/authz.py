@@ -15,6 +15,7 @@ import json
 import os
 from dataclasses import dataclass
 
+from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import ALLOWED_ENVS
 from brain_nexus.core.contracts import ErrorCode, Scope
 
@@ -42,9 +43,10 @@ class DevTokenAuthenticator:
     """Static dev bearer tokens. Refuses to exist outside BN_ENV in {dev,test}."""
 
     def __init__(self, table: dict[str, dict]):
-        env = os.environ.get("BN_ENV", "dev")
+        env = canonical_env(os.environ.get("BN_ENV"))
         if env not in ALLOWED_ENVS:
-            raise RuntimeError("dev token authenticator is forbidden outside dev/test")
+            # Staging/production need a real identity provider (not specified yet): refuse, never fall back.
+            raise RuntimeError("dev token authenticator is forbidden outside development/test")
         self._entries: list[tuple[bytes, Principal]] = []
         for token, spec in table.items():
             if len(token) < 24:

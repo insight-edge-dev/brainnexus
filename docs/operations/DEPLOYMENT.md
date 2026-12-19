@@ -1,0 +1,108 @@
+# Deployment preparation: staging and production (PREPARED, NOT DEPLOYED)
+
+Status: sandbox, pre-T00. **Production is on HOLD**: T19 staging → T47 independent gate → T50 named human GO → T51 single exact canary. Nothing here authorizes a deployment, a purchase or real spend.
+
+## 1. Artifacts
+
+| Artifact | Purpose |
+|---|---|
+| `apps/backend/Dockerfile` | Multi-stage build: locked `uv sync --frozen --no-dev`. Non-root uid 10001, `HEALTHCHECK` on `/livez`, graceful shutdown (`--timeout-graceful-shutdown 20`), proxy headers. One image serves three roles: API, migration job (`scripts/deploy_db.py`) and the watchdog. |
+| `apps/frontend/Dockerfile` | Multi-stage `npm ci` and Next.js `standalone` build. Runs as non-root `node`, with a `HEALTHCHECK`. No secrets at build time. |
+| `.dockerignore` (root) | An **allowlist** build context, so `.env`, `.local/`, `reference/`, keys, logs and backups can never enter an image. |
+| `infra/deploy/compose.yml` | Single-host staging/production template. Profiles: `migrate`, `bundled-db`, `bundled-temporal`. |
+| `infra/deploy/deploy.env.example` | The non-secret deployment variables. Image digests and secret-file *paths* only. |
+| `infra/watchdog/deploy.json` | Watchdog targets on the private network (`backend`, `frontend`) |
+| `scripts/deploy_db.py` | Non-destructive `status`, `provision` and `migrate` for staging/production. Refuses development and test. |
+
+**Template properties (enforced by `test_config_environment.py`):**
+- **Exposure:** only the frontend is published, on `127.0.0.1` behind the reverse proxy. The `data` network (Postgres, Temporal) is `internal`.
+- **Container hardening:** `read_only`, `cap_drop: ALL` and `no-new-privileges`; resource limits; `restart: unless-stopped`; bounded logs; `stop_grace_period`.
+- **Secrets:** no secret appears in `environment:`. Secrets come only from `env_file` paths outside the repository.
+- **Provider controls:** `BN_PROVIDER_REAL_ENABLED` is pinned to `"0"`.
+
+**Health endpoints:**
+- `/livez` checks the process only, so a database outage never triggers a restart loop.
+- `/readyz` checks the DB and Temporal; it returns 503 until ready. The orchestrator routes traffic on it.
+- `/healthz` remains for backwards compatibility.
+- The probes are excluded from the API contract.
+
+## 2. Reverse proxy and HTTPS
+
+- **TLS:** terminate it at a reverse proxy (Caddy, nginx or the platform's load balancer) in front of `127.0.0.1:${BN_FRONTEND_HOST_PORT}`.
+- **Browser access:** the browser only ever talks to the frontend. The BFF calls the backend on the private network (`BN_SANDBOX_API_BASE=http://backend:8000`, with `BN_SANDBOX_API_ALLOWED_HOSTS=backend`).
+- **Backend headers:** the backend runs with `--proxy-headers`. It is never published.
+- **Proxy settings:** HSTS, HTTP→HTTPS redirect, request size limits and timeouts above the app's 30 s.
+
+The certificate, domain and proxy choice are owner decisions (website scope pending).
+
+## 3. Staging setup (when T19 is authorized)
+
+1. **Prerequisites:**
+   - an identity provider for staging (see blockers);
+   - managed PostgreSQL 16 with pgvector, or `--profile bundled-db`;
+   - the Temporal topology (T13);
+   - an S3-compatible endpoint;
+   - a secret manager.
+2. **Build:** CI builds the images from a reviewed commit. Record the image **digests**.
+3. **Variables:** write `/etc/brain-nexus/deploy.env` from `infra/deploy/deploy.env.example`, with digests and addresses.
+4. **Secret files:** the secret manager writes the env files named there, mode 0600, outside the repository. Names are in CONFIGURATION.md §3.
+   - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, and later `OPENAI_API_KEY`.
+   - `migration.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only).
+   - `frontend.env`: `BN_SANDBOX_API_TOKEN`.
+5. **Validate:**
+   ```bash
+   docker compose -f infra/deploy/compose.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+   ```
+6. **Database:**
+   ```bash
+   docker compose ... run --rm migrate python scripts/deploy_db.py provision
+   ```
+   Then **back up** (§5), and then run:
+   ```bash
+   docker compose ... --profile migrate run --rm migrate
+   ```
+7. **Start:**
+   ```bash
+   docker compose ... up -d --wait
+   ```
+   Check `/readyz` through the proxy and the watchdog status.
+
+Staging and production use the **same images**. Only `deploy.env` and the secret files differ.
+
+## 4. Migration strategy and rollback
+
+- **Validation:** migrations are forward-only, transactional and validated in CI on a disposable DB: one head, then upgrade → downgrade to base → upgrade (`./dev.sh test migrations`).
+- **Order:** back up → `deploy_db.py status` → `migrate` → `status` → start the new images.
+- **Compatibility:** new code must tolerate the previous schema during the rollout (expand/contract). Destructive schema changes need a separate, approved two-step migration.
+- **Application rollback:** redeploy the previous image **digests** (keep the last three). Compatible schema changes need no DB step.
+- **Schema rollback:** `alembic downgrade <revision>` only when the downgrade is lossless and approved. Otherwise **restore the pre-migration backup** (§5). Never improvise a downgrade on production data.
+
+## 5. Backup and recovery
+
+| Environment | Backup | Restore |
+|---|---|---|
+| development | `./dev.sh sandbox backup`: `pg_dump -Fc` plus state file, SHA256SUMS verified, `.local/backups/<UTC>/` | `pg_restore` into a **new** database, verify, then switch. `./dev.sh sandbox reset` only on explicit owner request. |
+| staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status` and an audit-chain check, then repoint `BN_PG_HOST` and restart. |
+
+Before relying on backups:
+- run a restore drill and record a W27 restore receipt;
+- set `BN_BACKUP_DIR` (an owner decision), so the Guardian can see backup freshness.
+
+Volumes are named `brain-nexus-<env>-*` and are never removed by any command here.
+
+## 6. Graceful shutdown
+
+- **Backend:** uvicorn drains in-flight requests for up to 20 s; the compose grace period is 30 s.
+- **Workers:** Temporal workflows are durable, and a shielded `cb_finalize` survives cancellation.
+- **Watchdog:** exits on SIGTERM.
+- **Frontend:** the Node server stops on SIGTERM.
+- **Postgres:** gets 60 s.
+
+## 7. Remaining infrastructure blockers (not done in this batch)
+
+1. **Identity provider for staging and production.** Static dev tokens are refused outside development and test, so the API refuses to start there until an authenticator is specified and implemented. This is deliberate and fail-closed.
+2. **Base-image digests and action SHAs** (T01 image lock). The Dockerfiles take digests as build arguments; CI references actions by tag.
+3. **Temporal production topology** (T13), and an object-storage provider plus the Garage licence review (T01).
+4. **First-time database provisioning on managed PostgreSQL.** This needs a DBA review of roles, forced RLS and grants. `deploy_db.py provision` mirrors the sandbox bootstrap.
+5. **Alerting channel for the watchdog** (B-13: mock sinks only); **backup storage and retention** policy; the reverse proxy, domain and certificate.
+6. **Container builds have not been run locally** in this batch, because no base images were cached and pulls were not needed for validation. CI builds them (`containers` job). `./dev.sh deploy check --build` builds locally.

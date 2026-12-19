@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+# BRAIN NEXUS backend image: API (+ in-process Temporal worker), migrations job and the independent watchdog
+# (same image, different command). Build from the REPOSITORY ROOT so the root .dockerignore (allowlist) applies:
+#   docker build -f apps/backend/Dockerfile -t brain-nexus-backend:<git-sha> .
+# No secret is ever copied or baked in: configuration is injected at runtime (docs/operations/CONFIGURATION.md).
+# Release builds pass digest-pinned base images (T01 image lock), e.g.
+#   --build-arg PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:<digest> --build-arg UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17@sha256:<digest>
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17
+
+FROM ${UV_IMAGE} AS uv
+
+# ---- build: resolve the locked dependency set into /app/.venv (no dev group) ---------------------------------
+FROM ${PYTHON_IMAGE} AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /app
+COPY apps/backend/pyproject.toml apps/backend/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+# ---- runtime: no build tools, no uv, non-root ----------------------------------------------------------------
+FROM ${PYTHON_IMAGE} AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src PATH=/app/.venv/bin:$PATH \
+    BN_ENV=production
+RUN groupadd --system --gid 10001 brainnexus \
+ && useradd --system --uid 10001 --gid brainnexus --home-dir /app --shell /usr/sbin/nologin brainnexus \
+ && mkdir -p /var/lib/brainnexus && chown brainnexus:brainnexus /var/lib/brainnexus
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY apps/backend/alembic.ini ./alembic.ini
+COPY apps/backend/migrations ./migrations
+COPY apps/backend/src ./src
+COPY apps/backend/scripts ./scripts
+COPY infra/watchdog ./infra/watchdog
+USER brainnexus:brainnexus
+EXPOSE 8000
+# Liveness only (never restarts on a dependency outage); orchestrators use /readyz for traffic.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=2).status == 200 else 1)"]
+# Graceful shutdown: SIGTERM -> uvicorn drains in-flight requests (bounded) before exit.
+# --proxy-headers/--forwarded-allow-ips: run behind the TLS-terminating reverse proxy on the private network.
+CMD ["uvicorn", "brain_nexus.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "20", "--no-server-header"]
