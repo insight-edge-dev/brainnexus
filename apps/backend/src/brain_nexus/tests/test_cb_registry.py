@@ -39,7 +39,7 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 47  # roles with >= 1 executable capability
+    assert c["implemented"] == c["tested"] == c["executable"] == 51  # roles with >= 1 executable capability
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -60,7 +60,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # W16: variants only (A42 C046, A45 C045, A38 C048, A09 C047, A48 C035, A37 C050; steps 1/3 pinned)
     # W17 3 new (A36 C125, A36 C126, A38 C127) + W17 variants of A45 C045 / A37 C050 (same pairs)
     # W18 2 new (A39 C049, A35 C044) + W18 variants of A38 C048 / A37 C050 / A04 O04 / A40 O40 / A48 C035
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 69
+    # Batch 4 lane E: W02 2 new (A05 C005, A05 C001; steps 2/6 pinned) + W02 variants of A46 O46 / A45 C045 /
+    # A09 C047 / A48 C035; W03 3 new (A06 C002, A08 C008, A11 C015; pinned) + W03 variants of A09 C047 / A03 O03
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 74
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -75,8 +77,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A02", "A01",  # W01 onboarding (proposals only; A46/A41/A45/A48 add W01 variants)
         "A37",  # W19 (A46/A38/A04/A45 add W19 variants)
         "A17", "A24", "A25",  # W11 (A15/A28/A41 add a W11 capability or variant)
-        "A36", "A39", "A35"}  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
-    assert reg.agent_status("A05") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
+        "A36", "A39", "A35",  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
+        "A05", "A06", "A08", "A11"}  # Batch 4 lane E: W02 historical backfill (A05), W03 live signals (A06/A08/A11)
+    assert reg.agent_status("A07") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
 

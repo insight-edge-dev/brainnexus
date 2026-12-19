@@ -195,6 +195,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.analytics_pipeline import analytics_context
 
         return analytics_context(brain, p, req), None
+    if req.research is not None:  # Batch 4 lane E: W02/W03
+        from brain_nexus.agents.central_brain.research_pipeline import research_context
+
+        return research_context(brain, p, req), None
     return (), None
 
 

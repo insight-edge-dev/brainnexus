@@ -45,6 +45,7 @@ from brain_nexus.agents.central_brain import standard_pipeline
 from brain_nexus.agents.central_brain import article_pipeline
 from brain_nexus.agents.central_brain import credit_pipeline
 from brain_nexus.agents.central_brain import analytics_pipeline
+from brain_nexus.agents.central_brain import research_pipeline  # Batch 4 lane E: W02/W03
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -221,6 +222,11 @@ class CentralBrain:
                 return analytics_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no analytics input builder") from e
+        if plan.workflow_id in ("W02", "W03"):  # Batch 4 lane E: by step (A05 owns W02 steps 2 and 6)
+            try:
+                return research_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no research input builder") from e
         if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
             try:
                 return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
@@ -575,6 +581,14 @@ class CentralBrain:
                                         fields=fields, detail=detail)
             return {"status": new["status"],
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id in ("W02", "W03"):  # Batch 4 lane E: research; outputs by step; nothing admissible -> HELD
+            st, fields, detail = research_pipeline.finalize_research(self, row, plan, outputs)
+            reason = research_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
+                (fields.get("failure") or {}).get("message", st)
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24", "W11"):
             if plan.workflow_id == "W01":  # W01 universe and brand onboarding
                 st, fields, detail = onboarding_pipeline.finalize_w01(self, row, plan, role_out)
@@ -826,6 +840,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "analytics": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") in ("W02", "W03"):  # Batch 4 lane E: recorded only
+            out = research_pipeline.on_research_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "research": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -1038,6 +1058,18 @@ class CentralBrain:
                                platform="analytics", channel_id="analytics", format=params.workflow.lower(),
                                analytics=params)
         return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
+
+    # Batch 4 lane E
+    def submit_research(self, p: Principal, brand_id: str, params: Any, idem: str,
+                        correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W02 historical backfill / W03 live signal queue, each pending a named human. Manual exports or synthetic
+        fixtures only, admitted through the source connector gateway (real connectors disabled); nothing published."""
+        what = {"W02": "Ingest historical sources and backfill demand", "W03": "Monitor and verify live signals"}[
+            params.workflow]
+        req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
+                               platform="research", channel_id="research", format=params.workflow.lower(),
+                               research=params)
+        return self.submit(p, req, f"research-{params.workflow.lower()}:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

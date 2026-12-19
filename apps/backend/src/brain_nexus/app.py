@@ -31,6 +31,7 @@ from brain_nexus.sandbox.recovery_router import build_recovery_router
 from brain_nexus.sandbox.usage_router import build_usage_router
 from brain_nexus.sandbox.credit_router import build_credit_router
 from brain_nexus.sandbox.analytics_router import build_analytics_router
+from brain_nexus.sandbox.research_router import build_research_router  # Batch 4 lane E
 from brain_nexus.sandbox.security_router import build_security_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
@@ -124,6 +125,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_article_router(sandbox))
     app.include_router(build_watchdog_router(sandbox))
     app.include_router(build_analytics_router(sandbox))
+    app.include_router(build_research_router(sandbox))  # Batch 4 lane E: W02/W03
 
     @app.get("/healthz")
     def healthz() -> dict:

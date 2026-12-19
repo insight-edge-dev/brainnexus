@@ -241,6 +241,28 @@ STEP_ACTIONS.update({
     ("W18", 6): "Experiment record: not run -> inconclusive; no untested rule promotion",
     ("W18", 7): "Procedural memory update proposal: this brand only; nothing written",
 })
+# Batch 4 lane E: W02 historical backfill and W03 live signal monitoring (platform/channel "research", shared
+# operations only). A05 owns W02 steps 2 and 6 (C005 builds the seasonal source/window backfill queue; C001 the
+# evergreen demand baseline); the other owners map several capabilities, so each step is pinned to the one that
+# produces its spec output (A06 C002 candidate trend signal, A08 C008 audience context, A11 C015 opportunity).
+PLATFORM_LABELS["research"] = set()
+WORKFLOW_FOR.update({(IntentKind.HISTORICAL_BACKFILL, "research"): "W02",
+                     (IntentKind.LIVE_SIGNAL_MONITORING, "research"): "W03"})
+STEP_CAPABILITY.update({("W02", 2): "C005", ("W02", 6): "C001", ("W03", 1): "C002", ("W03", 3): "C008",
+                        ("W03", 4): "C015"})
+STEP_ACTIONS.update({
+    ("W02", 1): "Source authorization record: no scraping, rank checks or assumed paid connector; gaps route to W04",
+    ("W02", 2): "Backfill queue by source/window: 12-24 months demand, 30-90 days content where available (no hard gate)",
+    ("W02", 3): "Raw manifests + fetch provenance: bounded retries; delayed/unavailable/failed never zero; no secrets",
+    ("W02", 4): "Validated records and coverage map: never infer history from today's counters; missing stays MISSING",
+    ("W02", 5): "Searchable approved evidence and exclusions registry: Telegram reporting-only; nothing written",
+    ("W02", 6): "Demand baseline and research brief: Day 1 is not held for missing backfill",
+    ("W03", 1): "Candidate trend signal: entitled polling targets only; duplicates and expired signals set aside",
+    ("W03", 2): "Verified trend dossier or pending evidence: no unverified claim as fact; conflicts held",
+    ("W03", 3): "Audience context: aggregate, consented signals only; no sensitive profiling",
+    ("W03", 4): "Opportunity with rationale and expiry: no auto-publish; no unsupported ranking claim",
+    ("W03", 5): "Queued opportunity with SLA and dependencies: risk overrides urgency; human approval",
+})
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
