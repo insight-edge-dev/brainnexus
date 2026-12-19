@@ -46,6 +46,7 @@ from brain_nexus.agents.central_brain import article_pipeline
 from brain_nexus.agents.central_brain import credit_pipeline
 from brain_nexus.agents.central_brain import analytics_pipeline
 from brain_nexus.agents.central_brain import research_pipeline  # Batch 4 lane E: W02/W03
+from brain_nexus.agents.central_brain import guardian_pipeline  # Batch 5 lane E: W27/W28
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -227,6 +228,11 @@ class CentralBrain:
                 return research_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no research input builder") from e
+        if plan.workflow_id in ("W27", "W28"):  # Batch 5 lane E: by step (A47/A45 own several steps)
+            try:
+                return guardian_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no Guardian input builder") from e
         if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
             try:
                 return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
@@ -581,6 +587,14 @@ class CentralBrain:
                                         fields=fields, detail=detail)
             return {"status": new["status"],
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id in ("W27", "W28"):  # Batch 5 lane E: Guardian; outputs by step; open P0 -> HELD
+            st, fields, detail = guardian_pipeline.finalize_guardian(self, row, plan, outputs)
+            reason = guardian_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
+                (fields.get("failure") or {}).get("message", st)
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id in ("W02", "W03"):  # Batch 4 lane E: research; outputs by step; nothing admissible -> HELD
             st, fields, detail = research_pipeline.finalize_research(self, row, plan, outputs)
             reason = research_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
@@ -840,6 +854,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "analytics": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") in ("W27", "W28"):  # Batch 5 lane E: recorded only
+            out = guardian_pipeline.on_guardian_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "guardian": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") in ("W02", "W03"):  # Batch 4 lane E: recorded only
             out = research_pipeline.on_research_decision(row, p.actor_id, decision)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -1070,6 +1090,18 @@ class CentralBrain:
                                platform="research", channel_id="research", format=params.workflow.lower(),
                                research=params)
         return self.submit(p, req, f"research-{params.workflow.lower()}:{idem}", correlation_id)
+
+    # Batch 5 lane E
+    def submit_guardian(self, p: Principal, brand_id: str, params: Any, idem: str,
+                        correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W27 continuity / W28 lifecycle evidence, each pending a named human or HELD. Manual or synthetic
+        observations and read-only local facts only; nothing probed, restored, recharged, switched or published."""
+        what = {"W27": "Check provider errors, billing runway, watchdog, failover and backups",
+                "W28": "Check digital assets, endpoints, credentials and capacity"}[params.workflow]
+        req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
+                               platform="guardian", channel_id="guardian", format=params.workflow.lower(),
+                               guardian=params)
+        return self.submit(p, req, f"guardian-{params.workflow.lower()}:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

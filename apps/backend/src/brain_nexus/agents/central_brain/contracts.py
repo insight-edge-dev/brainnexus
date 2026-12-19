@@ -821,6 +821,167 @@ class ResearchParams(BrainModel):
         return self
 
 
+# Batch 5 lane E: W27 NEXUS Guardian & business continuity / W28 digital asset & provider lifecycle (platform
+# "guardian"). Every observation is caller data: manual or explicitly synthetic. Nothing is probed, restored,
+# recharged, acknowledged or reset; unknown stays UNKNOWN (never green).
+GUARDIAN_TRIGGERS = ("scheduled_check", "usage_event", "lifecycle_event", "authorized_request")
+GUARDIAN_ID = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$"
+GUARDIAN_ERROR_KINDS = ("connect_timeout", "read_timeout", "rate_limited", "quota_exhausted", "authentication",
+                        "invalid_request", "content_policy", "server_error", "response_invalid", "unsupported",
+                        "cancelled", "circuit_open", "concurrency_limit", "budget_exceeded", "provider_disabled",
+                        "not_authorized")  # == connectors.provider_types.ErrorKind values (checked in tests)
+
+
+class ProviderEventIn(BrainModel):
+    """One observed provider failure (W27 s1), in the shared ``provider_types`` vocabulary."""
+
+    event_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    provider_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+    lane_id: Annotated[str, Field(pattern=GUARDIAN_ID)] | None = None
+    kind: Literal[GUARDIAN_ERROR_KINDS]  # type: ignore[valid-type]
+    charge: Literal["NONE", "POSSIBLE", "CONFIRMED", "UNKNOWN"] = "NONE"
+    http_status: Annotated[int, Field(ge=100, le=599)] | None = None
+    retry_after_s: Annotated[float, Field(ge=0, le=86400)] | None = None
+    idempotency_key: Annotated[str, Field(min_length=8, max_length=200)]
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    synthetic: bool = False
+
+
+class BillingObservationIn(BrainModel):
+    """Provider credit balance / billing health as observed by a human or a synthetic fixture (W27 s2)."""
+
+    provider_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+    balance_microcredits: Annotated[int, Field(ge=0, le=10**15)] | None = None
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    burn_microcredits_per_day: Annotated[int, Field(ge=0, le=10**15)] | None = None
+    payment_status: Literal["ok", "failed", "unknown"] = "unknown"
+    recharge_requested: bool = False
+    source: Literal["manual", "synthetic"]
+
+
+class ProviderLaneIn(BrainModel):
+    """A lane that depends on a provider (W27 s4). A fallback is a proposal, never switched automatically."""
+
+    lane_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    provider_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+    fallback_provider_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")] | None = None
+    fallback_same_account_group: bool = False  # another key/account of the same billing group
+    fallback_approval_ref: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+
+
+class RestoreReceiptIn(BrainModel):
+    """A manual restore-drill receipt (W27 s5). The sandbox never runs a restore; this is evidence a human ran one."""
+
+    backup_id: Annotated[str, Field(pattern=r"^[0-9]{8}T[0-9]{6}Z$")]
+    restored_into: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    row_counts_match: bool
+    audit_chain_valid: bool
+    receipt_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    verified_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    synthetic: bool = False
+
+
+class SecurityIncidentIn(BrainModel):
+    incident_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    kind: Literal["credential_leak", "unauthorized_access", "data_exposure", "host_loss", "other"]
+    severity: Literal["P0", "P1", "P2", "P3"]
+    contained: bool | None = None
+    synthetic: bool = False
+
+
+class AssetIn(BrainModel):
+    """A digital asset with a renewal date (W28 s1)."""
+
+    asset_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    kind: Literal["domain", "certificate", "subscription", "account", "api_access", "other"]
+    owner_role: Annotated[str, Field(min_length=2, max_length=60)] | None = None
+    expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    status_observed: Literal["active", "expired", "unknown"] = "unknown"
+    renewal_evidence_ref: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    synthetic: bool = False
+
+
+class EndpointObservationIn(BrainModel):
+    """A TLS/DNS/HTTP observation recorded by a human or a synthetic fixture (W28 s2). Never probed by the API."""
+
+    endpoint_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    check: Literal["tls", "dns", "http"]
+    result: Literal["ok", "expired_certificate", "invalid_certificate", "dns_failure", "unreachable", "unknown"]
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    certificate_expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    cta_destination: bool = False
+    method: Literal["manual", "synthetic"]
+
+
+class CredentialObservationIn(BrainModel):
+    """A credential/permission/subscription lifecycle record (W28 s3). ``secret_ref`` names a vault reference or
+    an environment variable; a value that looks like a secret is withheld and the record refused."""
+
+    credential_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    lane_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    secret_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    status: Literal["active", "revoked", "expired", "unknown"]
+    expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    granted_scopes: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.:-]{1,63}$")], ...],
+                              Field(max_length=20)] = ()
+    requested_scopes: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.:-]{1,63}$")], ...],
+                                Field(max_length=20)] = ()
+    subscription_status: Literal["active", "lapsed", "unknown"] = "unknown"
+    configured_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    observed_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    synthetic: bool = False
+
+
+class CapacityMetricIn(BrainModel):
+    """A capacity/health metric for one lane (W28 s4). ``value`` None = MISSING; an old observation = STALE."""
+
+    metric_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    lane_id: Annotated[str, Field(pattern=GUARDIAN_ID)]
+    value: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    max_age_minutes: Annotated[int, Field(ge=1, le=10080)]
+    queue_depth: Annotated[int, Field(ge=0, le=10**9)] | None = None
+    capacity_limit: Annotated[int, Field(ge=1, le=10**9)] | None = None
+    synthetic: bool = False
+
+
+class GuardianParams(BrainModel):
+    """W27 NEXUS Guardian & business continuity / W28 digital asset & provider lifecycle (platform and channel
+    "guardian"). Observations are manual or explicitly synthetic; nothing is probed, restored, recharged,
+    acknowledged, reset or switched. Every run ends pending an independent named human or HELD. ``note`` is data."""
+
+    workflow: Literal["W27", "W28"]
+    trigger: Literal[GUARDIAN_TRIGGERS]  # type: ignore[valid-type]
+    provider_events: Annotated[tuple[ProviderEventIn, ...], Field(max_length=100)] = ()
+    billing: Annotated[tuple[BillingObservationIn, ...], Field(max_length=10)] = ()
+    lanes: Annotated[tuple[ProviderLaneIn, ...], Field(max_length=30)] = ()
+    restore_receipt: RestoreReceiptIn | None = None
+    security_incidents: Annotated[tuple[SecurityIncidentIn, ...], Field(max_length=20)] = ()
+    assets: Annotated[tuple[AssetIn, ...], Field(max_length=100)] = ()
+    endpoints: Annotated[tuple[EndpointObservationIn, ...], Field(max_length=100)] = ()
+    credentials: Annotated[tuple[CredentialObservationIn, ...], Field(max_length=50)] = ()
+    capacity: Annotated[tuple[CapacityMetricIn, ...], Field(max_length=100)] = ()
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> "GuardianParams":
+        w27 = (self.provider_events, self.billing, self.lanes, self.security_incidents)
+        w28 = (self.assets, self.endpoints, self.credentials, self.capacity)
+        if self.workflow == "W27" and (any(w28)):
+            raise ValueError("W27 carries provider events, billing, lanes, restore and security evidence only")
+        if self.workflow == "W28" and (any(w27) or self.restore_receipt is not None):
+            raise ValueError("W28 carries assets, endpoints, credentials and capacity evidence only")
+        for name, items, key in (("provider_events", self.provider_events, "event_id"),
+                                 ("lanes", self.lanes, "lane_id"), ("assets", self.assets, "asset_id"),
+                                 ("endpoints", self.endpoints, "endpoint_id"),
+                                 ("credentials", self.credentials, "credential_id"),
+                                 ("capacity", self.capacity, "metric_id")):
+            ids = [getattr(i, key) for i in items]
+            if len(set(ids)) != len(ids):
+                raise ValueError(f"duplicate {key} in {name}")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -850,6 +1011,7 @@ class ObjectiveRequest(BrainModel):
     credit_ledger: CreditLedgerParams | None = None  # W30 (platform/channel "credits")
     analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
     research: ResearchParams | None = None  # Batch 4 lane E: W02/W03 (platform/channel "research")
+    guardian: GuardianParams | None = None  # Batch 5 lane E: W27/W28 (platform/channel "guardian")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -955,6 +1117,19 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("a research request (W02/W03) carries no other structured mode")
         return self
 
+    # Batch 5 lane E: W27/W28 Guardian requests carry no other structured mode
+    @model_validator(mode="after")
+    def _guardian_alone(self) -> "ObjectiveRequest":
+        if (self.guardian is not None) != (self.platform == "guardian"):
+            raise ValueError("platform 'guardian' is used exactly for Guardian (W27/W28) requests")
+        if self.guardian is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
+                self.article, self.usage_metering, self.credit_ledger, self.analytics, self.research)):
+            raise ValueError("a Guardian request (W27/W28) carries no other structured mode")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -979,6 +1154,8 @@ class IntentKind(str, Enum):
     PERFORMANCE_OPTIMIZATION = "PERFORMANCE_OPTIMIZATION"  # W18: structured request (proposal from approved runs)
     HISTORICAL_BACKFILL = "HISTORICAL_BACKFILL"  # Batch 4 lane E: W02 (historical source ingestion and backfill)
     LIVE_SIGNAL_MONITORING = "LIVE_SIGNAL_MONITORING"  # Batch 4 lane E: W03 (live signal monitoring, verification)
+    BUSINESS_CONTINUITY = "BUSINESS_CONTINUITY"  # Batch 5 lane E: W27 (NEXUS Guardian & business continuity)
+    ASSET_LIFECYCLE = "ASSET_LIFECYCLE"  # Batch 5 lane E: W28 (digital asset & provider lifecycle)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
