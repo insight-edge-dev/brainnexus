@@ -22,6 +22,7 @@ from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventSt
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
 from brain_nexus.sandbox.calendar_router import build_calendar_router
+from brain_nexus.sandbox.policy_router import build_policy_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 STATUS = {
@@ -92,6 +93,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
+    app.include_router(build_policy_router(sandbox))
 
     @app.get("/healthz")
     def healthz() -> dict:

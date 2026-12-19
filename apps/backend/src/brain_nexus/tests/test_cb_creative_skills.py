@@ -341,7 +341,7 @@ def test_w10_text_formats_keep_their_workflows(reg):
 def test_registry_variants_are_per_workflow(reg):
     w12, w10 = reg.implementation("A28", "C036", "W12"), reg.implementation("A28", "C036", "W10")
     assert w12 is not None and w10 is not None and w12.input_model is not w10.input_model
-    assert reg.declared_workflows("A43", "C034") == ("W10", "W12")
+    assert reg.declared_workflows("A43", "C034") == ("W10", "W12", "W26")
     assert reg.authorize_step("A28", "C036", "W10").decision is Decision.ALLOW
     assert reg.authorize_step("A20", "C024", "W09").policy_id == "registry.workflow_not_declared"
     dup = c.CREATIVE_IMPLEMENTATIONS[0]

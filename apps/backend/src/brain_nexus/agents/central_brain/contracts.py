@@ -57,6 +57,41 @@ class ScheduleParams(BrainModel):
     entry_id: NonEmpty
 
 
+class PolicyRule(BrainModel):
+    """One rule of a brand policy change (W26). ``value``: the phrase, the disclosure text, or the
+    expired licence / source reference; ``limit``: characters for ``format_limit``. ``platform_enabled``
+    and ``other`` are accepted as input but always held: an entitlement is never invented, and an
+    unknown rule needs a human."""
+
+    rule: Literal["prohibited_phrase", "required_disclosure", "format_limit", "license_expired",
+                  "platform_disabled", "platform_enabled", "other"]
+    platform: Literal["whatsapp", "youtube", "all"] = "all"
+    value: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    limit: Annotated[int, Field(ge=50, le=10_000)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> "PolicyRule":
+        if self.rule == "format_limit" and (self.limit is None or self.platform == "all"):
+            raise ValueError("format_limit needs a platform and a limit")
+        if self.rule != "format_limit" and self.limit is not None:
+            raise ValueError("limit is only used by format_limit")
+        if self.rule in ("prohibited_phrase", "required_disclosure", "license_expired", "other") and not self.value:
+            raise ValueError(f"{self.rule} needs a value")
+        if self.rule in ("platform_disabled", "platform_enabled") and self.platform == "all":
+            raise ValueError(f"{self.rule} needs a platform")
+        return self
+
+
+class PolicyChangeParams(BrainModel):
+    """W26 compliance, policy and rights change for one brand (platform/channel "policy")."""
+
+    kind: Literal["platform_rule", "license_expiry", "jurisdiction", "manual_review"]
+    summary: Annotated[str, Field(min_length=3, max_length=300)]
+    source_ref: Annotated[str, Field(min_length=1, max_length=200)]  # where the change came from
+    rules: Annotated[tuple[PolicyRule, ...], Field(min_length=1, max_length=20)]
+    override_veto: bool = False  # a request to keep affected assets anyway: always refused
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -70,13 +105,17 @@ class ObjectiveRequest(BrainModel):
     calendar_entry_id: NonEmpty | None = None  # W12/W09 drafting for a planned calendar entry
     portfolio: PortfolioParams | None = None  # W05 (platform/channel "portfolio")
     schedule: ScheduleParams | None = None  # W14
+    policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
-        if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule)) > 1:
-            raise ValueError("at most one of calendar_entry_id, portfolio, schedule")
+        if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
+                                       self.policy_change)) > 1:
+            raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
+        if (self.policy_change is not None) != (self.platform == "policy"):
+            raise ValueError("platform 'policy' is used exactly for policy change requests")
         return self
 
 
@@ -84,6 +123,7 @@ class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
     PORTFOLIO_PLANNING = "PORTFOLIO_PLANNING"  # W05: structured request, not free-text inference
     SCHEDULE_PREPARATION = "SCHEDULE_PREPARATION"  # W14: structured request; publishing stays blocked
+    POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

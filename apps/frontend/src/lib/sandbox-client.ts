@@ -31,6 +31,10 @@ import type {
   ContentRequestOut,
   ContextResponse,
   HealthResponse,
+  PolicyChangeCreate,
+  PolicyChangeResult,
+  PolicyImpactList,
+  PolicyState,
   ReceiptList,
   ScheduleIntentList,
   ScheduleIntentOut,
@@ -184,4 +188,10 @@ export const sandboxApi = {
     sandboxPost<CalendarEntryOut>(`calendar/entries/${idSegment(entryId)}/cancel`, body, idempotencyKey),
   cancelSchedule: (intentId: string, body: CalendarCancel, idempotencyKey: string) =>
     sandboxPost<ScheduleIntentOut>(`calendar/schedules/${idSegment(intentId)}/cancel`, body, idempotencyKey),
+  // W26 brand policy and rights changes (restricts only; a human confirms each version)
+  policy: (brandId: string) => sandboxGet<PolicyState>(`policy?${new URLSearchParams({ brand_id: brandId })}`),
+  policyImpacts: (brandId: string, policyId: string) =>
+    sandboxGet<PolicyImpactList>(`policy/impacts?${new URLSearchParams({ brand_id: brandId, policy_id: policyId })}`),
+  changePolicy: (body: PolicyChangeCreate, idempotencyKey: string) =>
+    sandboxPost<PolicyChangeResult>("policy/changes", body, idempotencyKey),
 };

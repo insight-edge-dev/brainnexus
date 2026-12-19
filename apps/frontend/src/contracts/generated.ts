@@ -54,13 +54,14 @@ export interface ApprovalItem {
   "approver_kind": string | null;
   "asset_hash": string | null;
   "brand_id": string | null;
-  "decision": "PENDING" | "GO" | "REJECTED";
+  "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
   "hold_reason": string | null;
   "kind": "content" | "regulated" | "signal";
   "note": string | null;
   "property_id": string | null;
   "regulated": boolean;
   "requested_at": UtcTimestamp;
+  "revoked_reason"?: string | null;
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
@@ -457,6 +458,93 @@ export interface MediaMetadata {
   "storage_key": string;
   "synthetic"?: true;
   "tenant_id": string;
+}
+
+export interface PolicyChangeCreate {
+  "brand_id": string;
+  "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
+  "override_veto"?: boolean;
+  "rules": PolicyRuleIn[];
+  "source_ref": string;
+  "summary": string;
+}
+
+export interface PolicyChangeResult {
+  "approval_id": string | null;
+  "cancelled_intent_ids"?: string[];
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "flagged_approval_ids"?: string[];
+  "held_entry_ids"?: string[];
+  "kept_count"?: number;
+  "override_refused"?: boolean;
+  "override_requested"?: boolean;
+  "policy_id"?: string | null;
+  "policy_sha256"?: string | null;
+  "published"?: false;
+  "retracted_item_ids"?: string[];
+  "revoked_approval_ids"?: string[];
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "version"?: number | null;
+}
+
+export interface PolicyImpactList {
+  "items": PolicyImpactOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface PolicyImpactOut {
+  "action": "REVOKED" | "HELD" | "CANCELLED" | "RETRACTED" | "FLAGGED";
+  "actor_id": string;
+  "asset_sha256": string | null;
+  "created_at": UtcTimestamp;
+  "impact_id": number;
+  "policy_id": string;
+  "reasons": string[];
+  "subject_id": string;
+  "subject_kind": "approval" | "calendar_entry" | "schedule_intent" | "memory_item" | "execution";
+}
+
+export interface PolicyRuleIn {
+  "limit"?: number | null;
+  "platform"?: "whatsapp" | "youtube" | "all";
+  "rule": "prohibited_phrase" | "required_disclosure" | "format_limit" | "license_expired" | "platform_disabled" | "platform_enabled" | "other";
+  "value"?: string | null;
+}
+
+export interface PolicyRuleOut {
+  "limit": number | null;
+  "platform": string;
+  "rule": string;
+  "rule_id": string;
+  "value": string | null;
+}
+
+export interface PolicyState {
+  "brand_id": string;
+  "current": PolicyVersionOut | null;
+  "disabled_platforms": string[];
+  "synthetic"?: true;
+  "versions": PolicyVersionOut[];
+}
+
+export interface PolicyVersionOut {
+  "change": Record<string, unknown>;
+  "change_kind": string;
+  "created_at": UtcTimestamp;
+  "created_by": string;
+  "execution_id": string | null;
+  "parent_sha256": string | null;
+  "policy_id": string;
+  "policy_sha256": string;
+  "rules": PolicyRuleOut[];
+  "summary": string;
+  "synthetic"?: true;
+  "version": number;
 }
 
 export interface Provenance {

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
 from typing import Any, Literal
 
@@ -36,6 +35,7 @@ from pydantic import Field
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
+    brand_policy_findings,
     claim_ledger,
     content_policy,
 )
@@ -863,6 +863,8 @@ class CreativeReviewInput(SkillModel):
     reviewer_role: str
     source_refs: dict[str, str]
     version_pins: dict[str, str]  # concept / copy / design / qa hashes
+    platform: str = ""
+    policy_rules: tuple[dict[str, Any], ...] = ()  # brand's current versioned policy (W26)
 
 
 class CreativeReviewOutput(SkillModel):
@@ -899,6 +901,11 @@ def creative_rights_review(rt: StepRuntime, inp: CreativeReviewInput) -> Handler
         d = f.as_dict()
         if d["rule"] != "content_policy" and d not in findings:
             findings.append({**d, "detail": "slides: " + d["detail"]})
+    licenses = tuple(sorted({str((a.rights.get("font") or {}).get("license") or "") for a in inp.assets} - {""}))
+    for f in brand_policy_findings(inp.caption + "\n" + slide_text, inp.policy_rules, inp.platform,
+                                   source_refs=tuple(sorted(set(inp.source_refs.values()))), licenses=licenses,
+                                   chars=len(inp.caption)):
+        findings.append(f.as_dict())
     for c in claims:
         if c.status == "PROHIBITED":
             findings.append({"rule": "claim_prohibited", "severity": "BLOCK", "detail": c.statement[:80]})

@@ -194,3 +194,17 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   ./dev.sh health && ./dev.sh status   # expect 6/6 OK, revision 0004, audit valid, publish_records 0
   ```
 - **Next task:** W10 static images and carousel specifications (see `TASK_QUEUE.md`), then W26 → W20/T03 → remaining agents/workflows → advanced Central Brain.
+
+## Checkpoint #22 (2026-12-19, day 2 on the desktop `D:/BRAIN NEXUS`, branch `development/dec19-workflows`; resume here)
+- **Environment:** Docker Desktop cannot start: AMD SVM virtualization is disabled in firmware (`HCS_E_HYPERV_NOT_INSTALLED`, B-08 regressed). A human must enable SVM in the BIOS and reboot. Python venv, Node deps and the frozen reference files are present. App startup, health, watchdog and DB status were **not** checked this session.
+- **Done (sandbox, pre-T00, local commits only, not pushed):**
+  - W10 static images and carousels (specifications only, nothing rendered), `19658c6`.
+  - W26 compliance, policy and rights changes (this commit). Six handlers (A42 C046, A43 C034 W26 variant, A41 O41, A46 O46, A29 C040 W26 queue update prepare-only, A48 C035), `core/policy.py` (append-only, hashed, per-brand policy versions; policy only gets stricter; revert = a new version), migration `0005_policy_changes`, approval decision `REVOKED`, calendar `APPROVED → REJECTED`, memory retraction, the `brand_policy` context item, planner `PLATFORM_DISABLED_BY_POLICY`, and brand-policy BLOCK findings in the W09/W10/W12 reviews.
+  - API `/sandbox/v1/policy` (state, impacts, POST changes) and the console page Policy & Rights.
+  - The requester cannot confirm their own policy version (`SELF_APPROVAL`).
+- **Counts:** executable 20 roles / 27 capabilities of 65 / 185.
+- **Verified (AI-run, not gate evidence):** 128 DB-free backend unit tests (8 `test_cb_*` modules via a scratch harness) · contracts ok×3 · frontend tsc + eslint + build + offline Playwright 40/40.
+- **NOT run (Docker down):** `./dev.sh test backend` (incl. the new `test_policy_changes.py`, the W10 calendar test, `test_rls`), `./dev.sh test integration` (incl. the new W26 HELD-path test), `./dev.sh up`/health.
+- **Database:** the persistent DB on this desktop was not touched or migrated.
+- **Resume:** after SVM is enabled: start Docker → `./dev.sh sandbox backup` → `./dev.sh sandbox migrate` (to 0005) → `./dev.sh up` → `./dev.sh health && ./dev.sh status` → `./dev.sh test backend` → `./dev.sh test integration`, then fix whatever fails.
+- **Next task:** W20 memory retrieval and context + T03 agent handoff alignment, then the remaining agents/workflows and advanced Central Brain.

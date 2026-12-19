@@ -39,13 +39,15 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 17  # roles with >= 1 executable capability
-    # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 23
+    assert c["implemented"] == c["tested"] == c["executable"] == 20  # roles with >= 1 executable capability
+    # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
+    # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 27
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
-        "A27", "A42", "A29"}  # W14 (A29 prepare-only: C040 intent and lock; publishing stays blocked)
+        "A27", "A42", "A29",  # W14 (A29 prepare-only: C040 intent and lock; publishing stays blocked)
+        "A41", "A46", "A48"}  # W26 (A42/A43/A29 add W26 variants or capabilities)
     assert reg.agent_status("A01") is AgentStatus.REGISTERED  # defined in the spec, never executable here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 

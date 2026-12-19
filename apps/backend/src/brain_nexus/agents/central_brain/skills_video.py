@@ -32,7 +32,12 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy
+from brain_nexus.agents.central_brain.compliance import (
+    FINANCE_DISCLAIMER,
+    brand_policy_findings,
+    claim_ledger,
+    content_policy,
+)
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, SIGNAL_PATTERNS
 from brain_nexus.agents.central_brain.registry import Implementation
@@ -559,6 +564,8 @@ class CreativeQAInput(SkillModel):
     upstream_checks: dict[str, dict[str, bool]]  # storyboard / render / captions / cover / metadata
     caption_cue_count: int
     source_refs: dict[str, str]
+    platform: str = ""
+    policy_rules: tuple[dict[str, Any], ...] = ()  # brand's current versioned policy (W26)
 
 
 class CreativeQAOutput(SkillModel):
@@ -590,6 +597,8 @@ def creative_final_inspection(rt: StepRuntime, inp: CreativeQAInput) -> HandlerR
     claims = [c for c in claims if not c.statement.startswith("#")]  # hashtag line is metadata, not a claim
     findings = [f.as_dict() for f in content_policy(narrative, financial=inp.financial,
                                                      max_chars=inp.format_limit_chars)]
+    findings += [f.as_dict() for f in brand_policy_findings(
+        narrative, inp.policy_rules, inp.platform, source_refs=tuple(sorted(set(inp.source_refs.values()))))]
     for c in claims:
         if c.status == "PROHIBITED":
             findings.append({"rule": "claim_prohibited", "severity": "BLOCK", "detail": c.statement[:80]})

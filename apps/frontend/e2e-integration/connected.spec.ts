@@ -77,7 +77,7 @@ test("sandbox approval needs explicit confirmation; cancel changes nothing", asy
 test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Spend & Usage", "System Health"]) {
+  for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
   for (const name of ["Brand Memory", "Analytics", "Settings"]) {
@@ -192,6 +192,27 @@ test("content studio plans a W10 WhatsApp carousel (specifications only) and sto
   await expect(page.getByTestId("creative-wireframe").first()).toBeVisible();
   await expect(page.getByTestId("studio-draft")).toContainText("Not financial advice");
   await expect(result).toContainText("Submitted to the approval queue");
+});
+
+test("policy page: an entitlement request is held and writes no policy version (W26)", async ({ page }) => {
+  // Runs against the persistent sandbox DB, where policy versions are append-only: this test only takes the
+  // HELD path (enabling a platform is never applied), so it never adds a version.
+  test.setTimeout(60_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/policy");
+  await expect(page.getByTestId("policy-current")).toBeVisible({ timeout: 15_000 });
+  const before = await page.getByTestId("kpi-policy-version").innerText();
+  await page.getByTestId("policy-summary").fill("Request to enable YouTube publishing");
+  await page.getByTestId("policy-source").fill("manual:e2e-entitlement-request");
+  await page.getByTestId("policy-rule-kind").first().selectOption("platform_enabled");
+  await page.getByTestId("policy-rule-platform").first().selectOption("youtube");
+  await page.getByTestId("policy-submit").click();
+  const result = page.getByTestId("policy-result");
+  await expect(result).toHaveAttribute("data-status", "HELD", { timeout: 45_000 });
+  await expect(result).toContainText("entitlement");
+  await expect(result).toContainText("No policy version was written");
+  await expect(page.getByTestId("kpi-policy-version")).toHaveText(before);
+  expect(external).toEqual([]);
 });
 
 test("connected spend page shows cap 0 and synthetic provider rows", async ({ page }) => {

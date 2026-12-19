@@ -47,12 +47,12 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 17 roles / 23 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 |
-| Tested | 17 / 23 | unit + integration tests per pair (every per-workflow variant declares its own tests) |
-| Executable | 17 / 23 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
+| Implemented | 20 roles / 27 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) |
+| Tested | 20 / 27 | unit tests per pair (every per-workflow variant declares its own tests); W10 and W26 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
+| Executable | 20 / 27 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
-A29 (publisher) is executable **only** for W14 step 3 (`C040`, tool `idempotency store`). The W14 publish
-step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 48 roles are
+A29 (publisher) is executable **only** for W14 step 3 and W26 step 5 (`C040`, tool `idempotency store`; prepare, hold and
+cancel only). The W14 publish step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 45 roles are
 `REGISTERED` and cannot run: the engine denies them (`registry.not_implemented`).
 No empty stubs were created to inflate the count.
 
@@ -112,6 +112,37 @@ real export. Calendar: `POST /calendar/entries` accepts an optional `format` (`t
 init` adds a synthetic "Visual style" guideline for `brand-synthetic-a` (sandbox colours, Inter under SIL OFL; not a real
 brand system). Console: Studio formats "Static image post" / "Carousel" (Central Brain engine), a creative-package panel
 with wireframe previews (Studio and Approvals), and "Add an entry" with a format selector on the Content Calendar page.
+
+## W26 compliance, policy and rights changes (2026-12-19, day 2)
+
+`agents/central_brain/skills_policy.py` (6 handlers, the spec's W26 order), `policy_pipeline.py` (context, inputs,
+finalize, approval hook), `core/policy.py` (store), migration `0005_policy_changes`, API `/sandbox/v1/policy`, console
+page **Policy & Rights**. A structured request (`policy_change`, platform/channel `policy`) records a platform rule, licence
+expiry, jurisdiction note or manual-review outcome as a new **append-only, hashed policy version** per brand, and takes
+what it invalidates out of the production path. Policy only gets stricter here.
+
+| Step | Pair | Output | Gate (spec) |
+|---|---|---|---|
+| 1 | A42 C046 Source permission registry | change impact record: merged rule set, version, parent hash → policy hash, receipt | no invented entitlement: `platform_enabled` → HELD; unknown rule (`other`) → HELD; instruction-like rule text → HELD; no new rule → HELD |
+| 2 | A43 C034 (W26 variant) | asset impact list over every PENDING/GO approval (exact approved text, sources, font licences) and the brand's knowledge: REVOKE / HOLD entry / CANCEL schedule / RETRACT memory / FLAG (not evaluable) | revoke stale approvals; IDs and hashes only, no content copied |
+| 3 | A41 O41 | versioned disposition `RESTRICT_NOW_HUMAN_CONFIRMS`; mandatory veto | `override_veto` is refused and recorded (Growth/CEO cannot override) |
+| 4 | A46 O46 | scoped access change: grants removed for disabled platforms; `added` is empty by model | restricted data not leaked; no secret resolved; a live channel → refused |
+| 5 | A29 C040 (W26 variant, prepare-only) | updated queue: approvals to revoke (with exact hashes), entries to hold, schedules to cancel; `NOT_PUBLISHED`, never submitted | exact asset and policy versions |
+| 6 | A48 C035 Asset naming and versioning | lineage (parent → version, queue hash) + retractions; HOLD_FOR_HUMAN_APPROVAL | no obsolete guidance retrieved as current |
+
+Finalize (deterministic): one transaction under a per-brand lock writes the version (refused with `POLICY_CONFLICT` if the
+policy changed since the run started), revokes the approvals that are still PENDING/GO **with the same hash** (`approvals.decision
+= REVOKED`, who/why/when/which policy), records each impact (`policy_impacts`) and an audit row; then the linked prepared
+schedules are cancelled, the linked calendar entries go to `REJECTED` (redraft possible), knowledge items whose source licence
+expired get an appended `retracted` version (never retrieved again), and one PENDING approval asks a human to confirm the
+version. Reject = append the parent's rules as a new version (revoked approvals stay revoked). A replay after a crash finds the
+version already written and only completes what is missing.
+
+Enforcement everywhere else: every execution's context carries `brand_policy` (current rules); the planner refuses a
+policy-disabled platform (`PLATFORM_DISABLED_BY_POLICY`) for every workflow except W26; the W12 A43, W09 A22 and W10 A43 reviews
+add `brand_policy.*` BLOCK findings (prohibited phrase, missing required disclosure, stricter character limit, expired source or
+font licence); a REVOKED approval cannot be decided (409 `APPROVAL_REVOKED`) and fails W14 preflight; the requester cannot
+confirm its own policy change (409 `SELF_APPROVAL`).
 
 ## W05 portfolio + content calendar + W14 scheduling preparation (2026-12-19)
 
@@ -197,7 +228,9 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
   planner runs out of topics and HOLDs instead of inventing them. No trend, competitor or market data exists.
 - The sandbox has one dev token that both requests and approves; approvals are recorded as
   `SANDBOX_SYNTHETIC` and W14 reports them as unattested. Separation of requester and approver is only
-  enforced against the agent author, not between two humans, until real identities exist.
+  enforced against the agent author, not between two humans, until real identities exist. Exception: a W26 policy
+  version cannot be confirmed by the actor who requested it (409 `SELF_APPROVAL`), so with the single dev token a policy
+  version stays pending confirmation (its restrictions are already in force; nothing is loosened by waiting).
   Long-form YouTube, other platforms and other intents are refused or held with a reason. W09 renders nothing.
 - Claim typing is conservative: every factual sentence needs brand-knowledge support or it is flagged.
   No external market research is fetched (MISSING by design).
@@ -206,7 +239,8 @@ No approval on the persistent sandbox was decided by the AI: the proposed portfo
   only partly covered. See the task packs in `docs/tasks/`.
 
 ## Remaining technical work (as of 2026-12-19)
-- W10 implemented (specs only; DB/Temporal-backed tests written, pending a run once Docker/virtualization is back), W26 compliance, W20/T03 handoff alignment, then the remaining 48 registered roles only with real handlers and tests.
+- W10 (specs only) and W26 (policy changes) implemented; their DB/Temporal-backed tests (`test_calendar_pipeline` W10 case, `test_policy_changes`) are written but **not run yet**: Docker/virtualization is unavailable on this host. Next: W20/T03 handoff alignment, then the remaining 45 registered roles only with real handlers and tests.
+- W26 limits: rules are deterministic text/metadata checks (phrase, disclosure, length, source/licence reference, platform); a jurisdiction change is recorded but needs concrete rules to have an effect; approvals without structured content (legacy sandbox requests) are only FLAGGED for a human; at most 200 candidate approvals per run (the rest are reported, not evaluated).
 - Watchdog freeze check not yet consulted by approvals/W14 (T22 consumer wiring).
 - Approvals by the single dev token are not human-attested; real identities and a requester ≠ approver rule between humans are needed before any real use.
 - W05 needs more approved brand knowledge to produce more than a few distinct topics; there is no research connector (by design).

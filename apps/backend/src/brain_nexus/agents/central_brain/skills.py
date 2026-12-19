@@ -1,7 +1,8 @@
 """Sandbox implementations for the first Central Brain workflow (W12 on WhatsApp).
 
 (W09 short-video skills live in ``skills_video``, W10 static/carousel skills in ``skills_creative``,
-W05 in ``skills_portfolio`` and W14 in ``skills_schedule``; ``IMPLEMENTATIONS`` below combines them.)
+W05 in ``skills_portfolio``, W14 in ``skills_schedule`` and W26 policy changes in ``skills_policy``;
+``IMPLEMENTATIONS`` below combines them.)
 
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
 the mock returns synthetic text, so substantive content comes **only** from approved brand knowledge
@@ -26,7 +27,13 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
-from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, split_sentences
+from brain_nexus.agents.central_brain.compliance import (
+    FINANCE_DISCLAIMER,
+    brand_policy_findings,
+    claim_ledger,
+    content_policy,
+    split_sentences,
+)
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exported
@@ -273,6 +280,8 @@ class ReviewInput(SkillModel):
     author_role: str
     reviewer_role: str
     source_refs: dict[str, str]  # knowledge item id -> provenance source_ref
+    platform: str = ""
+    policy_rules: tuple[dict[str, Any], ...] = ()  # brand's current versioned policy (W26)
 
 
 class ReviewOutput(SkillModel):
@@ -297,6 +306,8 @@ def review_provenance_and_claims(rt: StepRuntime, inp: ReviewInput) -> HandlerRe
     claims = claim_ledger(inp.payload.replace("*", "").replace("_", ""),
                           {k.strip("*_• "): v for k, v in support.items()})
     findings = content_policy(inp.payload, financial=inp.financial, max_chars=inp.format_limit_chars)
+    findings += brand_policy_findings(inp.payload, inp.policy_rules, inp.platform,
+                                      source_refs=tuple(sorted(set(inp.source_refs.values()))))
     for c in claims:
         if c.status == "PROHIBITED":
             findings.append(type(findings[0])("claim_prohibited", "BLOCK", c.statement[:80]))
@@ -345,12 +356,14 @@ W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
 from brain_nexus.agents.central_brain.skills_creative import CREATIVE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_policy import POLICY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
 
 IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
-                                               + SCHEDULE_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS)
+                                               + SCHEDULE_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS
+                                               + POLICY_IMPLEMENTATIONS)
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

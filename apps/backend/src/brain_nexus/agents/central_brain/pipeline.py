@@ -139,6 +139,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
                  "topic_key": keys.get(i["entry_id"], "")} for i in prepared]}, "db:schedule_intents"),
         )
         return items, None
+    if req.policy_change is not None:
+        from brain_nexus.agents.central_brain.policy_pipeline import change_context
+
+        return change_context(brain, p, req), None
     return (), None
 
 

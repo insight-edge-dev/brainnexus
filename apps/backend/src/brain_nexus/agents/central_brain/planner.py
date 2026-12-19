@@ -12,6 +12,9 @@ Rules (deterministic):
   W09 ("Shorts / Reels / native short-video production"): V1 produces vertical short explainers for the
   authorized YouTube channels (long-form video is not executable). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
+* Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy").
+* Brand policy (W26): a platform the brand's current policy version disables is refused for every
+  other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
   ``total_timeout_s``, every step's timeout is reduced to fit (never the total raised); below
   ``MIN_STEP_TIMEOUT_S`` the plan is HELD instead.
@@ -30,6 +33,7 @@ import json
 import uuid
 from dataclasses import dataclass
 
+from brain_nexus.agents.central_brain.compliance import disabled_platforms
 from brain_nexus.agents.central_brain.contracts import (
     ApprovalRequirement,
     ExecutionContext,
@@ -47,16 +51,20 @@ from brain_nexus.agents.central_brain.contracts import (
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
-PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set()}
+PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
+                   "policy": set()}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
                 (IntentKind.PORTFOLIO_PLANNING, "portfolio"): "W05",
                 (IntentKind.SCHEDULE_PREPARATION, "whatsapp"): "W14",
-                (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14"}
+                (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14",
+                (IntentKind.POLICY_CHANGE, "policy"): "W26"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
-PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"}))}
+# W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
+PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"})),
+                      ("W26", 5): ("C040", frozenset({"idempotency store"}))}
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -72,6 +80,12 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W10", 4): "Accessibility and creative QA record with layout previews",
     ("W10", 5): "Ready package with exact asset hashes and field availability",
     ("W10", 6): "Exact-version claims and rights review; held for independent human approval",
+    ("W26", 1): "Change impact record: new versioned rule set; no entitlement invented",
+    ("W26", 2): "Asset impact list: find and revoke approvals the new policy invalidates",
+    ("W26", 3): "Versioned policy disposition; the compliance veto cannot be overridden",
+    ("W26", 4): "Scoped access change: reductions only, no restricted data in the record",
+    ("W26", 5): "Updated queue: hold entries and cancel prepared schedules (prepare only)",
+    ("W26", 6): "Memory update and lineage: retract obsolete sources; held for human confirmation",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 
@@ -108,6 +122,11 @@ class Planner:
             raise PlanningRefused(Decision.HOLD, "MISSING_CONTEXT",
                                   "channel updates need verified event evidence; none is available in the sandbox")
         wf = WORKFLOW_FOR.get((intent.intent, obj.platform))
+        policy = ctx.get("brand_policy")
+        off = disabled_platforms((policy.value or {}).get("rules", [])) if policy is not None else frozenset()
+        if wf != "W26" and obj.platform in off:
+            raise PlanningRefused(Decision.DENY, "PLATFORM_DISABLED_BY_POLICY",
+                                  f"{obj.platform} is disabled by brand policy v{(policy.value or {}).get('version')}")
         if wf in ("W12", "W09") and obj.format in CREATIVE_FORMATS:
             wf = "W10"  # static image / carousel specification for the same authorized channel
         if wf is None:
@@ -224,7 +243,13 @@ class Planner:
         prop = ctx.get("property")
         if prop and prop.value and prop.value.get("risk_class") == "REGULATED":
             risk = RiskClass.REGULATED
-        if wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
+        if wf_id == "W26":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human confirms or reverts every new policy version",
+                         "restrictions apply at once (the safe direction); nothing is published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
             approval = ApprovalRequirement(
                 level="verified_prior_approval", approver_role="sandbox_approver", risk=risk,
                 reasons=("scheduling needs a prior human GO of the exact content hash (verified in step 2)",

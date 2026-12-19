@@ -113,3 +113,41 @@ def content_policy(text: str, *, financial: bool, max_chars: int) -> list[Policy
     if not f:
         f.append(PolicyFinding("content_policy", "INFO", "no deterministic policy violation found"))
     return f
+
+
+def _applies(rule: dict, platform: str) -> bool:
+    return rule.get("platform", "all") in ("all", platform)
+
+
+def brand_policy_findings(text: str, rules: list[dict] | tuple[dict, ...], platform: str, *,
+                          source_refs: tuple[str, ...] = (), licenses: tuple[str, ...] = (),
+                          chars: int | None = None) -> list[PolicyFinding]:
+    """The brand's current versioned policy (W26) applied to one asset. Rules come from
+    ``policy_versions`` (``rule_id``, ``rule``, ``platform``, ``value``, ``limit``); only ever stricter
+    than the built-in ``content_policy``. Every violation is BLOCK: the asset cannot go forward.
+    ``source_refs``: provenance of the knowledge the asset used; ``licenses``: font/media licences;
+    ``chars``: length of the platform text (caption / narrative) when ``text`` also holds slide text."""
+    low = text.lower()
+    out: list[PolicyFinding] = []
+    for r in rules:
+        if not _applies(r, platform):
+            continue
+        rid, kind, val = r.get("rule_id", "?"), r.get("rule"), str(r.get("value") or "")
+        if kind == "prohibited_phrase" and val and re.search(r"(?<!\w)" + re.escape(val.lower()) + r"(?!\w)", low):
+            out.append(PolicyFinding(f"brand_policy.{rid}", "BLOCK",
+                                     f"uses a phrase the brand policy prohibits: {val!r}"))
+        elif kind == "required_disclosure" and val and val.lower() not in low:
+            out.append(PolicyFinding(f"brand_policy.{rid}", "BLOCK", f"required disclosure missing: {val!r}"))
+        elif kind == "format_limit" and r.get("limit") and (len(text) if chars is None else chars) > int(r["limit"]):
+            out.append(PolicyFinding(f"brand_policy.{rid}", "BLOCK",
+                                     f"longer than the brand limit of {r['limit']} characters for {platform}"))
+        elif kind == "license_expired" and val and (val in source_refs or val in licenses):
+            out.append(PolicyFinding(f"brand_policy.{rid}", "BLOCK",
+                                     f"uses a source or licence that has expired: {val!r}"))
+        elif kind == "platform_disabled":
+            out.append(PolicyFinding(f"brand_policy.{rid}", "BLOCK", f"{platform} is disabled by the brand policy"))
+    return out
+
+
+def disabled_platforms(rules: list[dict] | tuple[dict, ...]) -> frozenset[str]:
+    return frozenset(str(r.get("platform")) for r in rules if r.get("rule") == "platform_disabled")

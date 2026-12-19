@@ -12,7 +12,7 @@ from brain_nexus.tests.conftest import B1, T1, T2
 
 TENANT_TABLES = ["tenants", "brands", "properties", "tasks", "idempotency_keys", "audit_log", "spend_limits",
                  "spend_accounts", "spend_reservations", "spend_ledger", "approvals", "publish_records",
-                 "memory_items"]
+                 "memory_items", "policy_versions", "policy_impacts"]  # + 0005 (W26)
 
 
 def test_force_rls_enabled_on_every_tenant_table(admin_engine):

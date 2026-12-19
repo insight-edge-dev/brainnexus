@@ -193,11 +193,12 @@ class ApprovalItem(ResponseModel):
     kind: Literal["content", "regulated", "signal"]
     regulated: bool
     hold_reason: str | None
-    decision: Literal["PENDING", "GO", "REJECTED"]
+    decision: Literal["PENDING", "GO", "REJECTED", "REVOKED"]  # REVOKED: by a policy change (W26)
     approver_id: str | None
     approver_kind: str | None
     note: str | None
     requested_at: UtcTimestamp
+    revoked_reason: str | None = None
     synthetic: Literal[True] = True
 
 
@@ -543,4 +544,95 @@ class CalendarExecutionSummary(ResponseModel):
 class CalendarActionResult(ResponseModel):
     entry: CalendarEntryOut
     execution: CalendarExecutionSummary | None = None
+    synthetic: Literal[True] = True
+
+
+# ---- W26 policy and rights changes ---------------------------------------------------------------
+class PolicyRuleIn(RequestModel):
+    rule: Literal["prohibited_phrase", "required_disclosure", "format_limit", "license_expired", "platform_disabled",
+                  "platform_enabled", "other"]
+    platform: Literal["whatsapp", "youtube", "all"] = "all"
+    value: str | None = Field(default=None, min_length=1, max_length=200)
+    limit: int | None = Field(default=None, ge=50, le=10_000)
+
+
+class PolicyChangeCreate(RequestModel):
+    """``platform_enabled`` and ``other`` are accepted but always held for a human (no entitlement is
+    invented; unknown rules are not guessed). ``override_veto`` is always refused and recorded."""
+    brand_id: str = Field(min_length=1)
+    kind: Literal["platform_rule", "license_expiry", "jurisdiction", "manual_review"]
+    summary: str = Field(min_length=3, max_length=300)
+    source_ref: str = Field(min_length=1, max_length=200)
+    rules: list[PolicyRuleIn] = Field(min_length=1, max_length=20)
+    override_veto: bool = False
+
+
+class PolicyRuleOut(ResponseModel):
+    rule_id: str
+    rule: str
+    platform: str
+    value: str | None
+    limit: int | None
+
+
+class PolicyVersionOut(ResponseModel):
+    policy_id: str
+    version: int
+    parent_sha256: str | None
+    policy_sha256: str
+    change_kind: str
+    summary: str
+    rules: list[PolicyRuleOut]
+    change: dict[str, Any]
+    execution_id: str | None
+    created_by: str
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
+class PolicyState(ResponseModel):
+    brand_id: str
+    current: PolicyVersionOut | None
+    versions: list[PolicyVersionOut]
+    disabled_platforms: list[str]
+    synthetic: Literal[True] = True
+
+
+class PolicyImpactOut(ResponseModel):
+    impact_id: int
+    policy_id: str
+    subject_kind: Literal["approval", "calendar_entry", "schedule_intent", "memory_item", "execution"]
+    subject_id: str
+    asset_sha256: str | None
+    action: Literal["REVOKED", "HELD", "CANCELLED", "RETRACTED", "FLAGGED"]
+    reasons: list[str]
+    actor_id: str
+    created_at: UtcTimestamp
+
+
+class PolicyImpactList(Page):
+    items: list[PolicyImpactOut]
+    synthetic: Literal[True] = True
+
+
+class PolicyChangeResult(ResponseModel):
+    """Compact W26 outcome (full view: GET /sandbox/v1/brain/executions/{id}). Never claims publication."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    policy_id: str | None = None
+    version: int | None = None
+    policy_sha256: str | None = None
+    revoked_approval_ids: list[str] = Field(default_factory=list)
+    held_entry_ids: list[str] = Field(default_factory=list)
+    cancelled_intent_ids: list[str] = Field(default_factory=list)
+    retracted_item_ids: list[str] = Field(default_factory=list)
+    flagged_approval_ids: list[str] = Field(default_factory=list)
+    kept_count: int = 0
+    override_requested: bool = False
+    override_refused: bool = False
+    published: Literal[False] = False
     synthetic: Literal[True] = True

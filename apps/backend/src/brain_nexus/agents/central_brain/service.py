@@ -32,7 +32,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
-from brain_nexus.agents.central_brain import pipeline
+from brain_nexus.agents.central_brain import pipeline, policy_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -41,11 +41,14 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
+from brain_nexus.core.policy import PolicyStore
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 from brain_nexus.publishing.calendar import CalendarError, CalendarStore
 
+# Review steps that also apply the brand's current versioned policy (W26) to the exact candidate.
+POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034")})
 DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
 HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
 DENIED_FAILURES = {FailureClass.SCOPE_DENIED, FailureClass.POLICY_BLOCKED, FailureClass.TOOL_DENIED,
@@ -88,6 +91,7 @@ class CentralBrain:
         self.engine = StepEngine(self.registry, self.gateway)
         self.memory = BrandMemory(self.db)
         self.calendar = CalendarStore(self.db, self.settings)
+        self.policy = PolicyStore(self.db, self.settings)
 
     # ---- helpers ----------------------------------------------------------------------------------
     def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
@@ -119,6 +123,7 @@ class CentralBrain:
             regulated = bool(rows["property"] and rows["property"]["risk_class"] == "REGULATED")
             obj = normalize(req, regulated)
             extra, knowledge = pipeline.extra_context(self, p, req, obj)
+            extra = tuple(extra) + (policy_pipeline.policy_context(self, tenant_id, brand_id),)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
                                                extra_items=extra, knowledge=knowledge)
             plan = self.planner.plan(obj, ctx)
@@ -163,6 +168,16 @@ class CentralBrain:
     # ---- activity: execute one step ---------------------------------------------------------------
     def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
                      prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        inputs = self._build_inputs(plan, step_id, ctx, obj, prior)
+        step = next(s for s in plan.steps if s.step_id == step_id)
+        if (plan.workflow_id, step.role_id, step.capability_id) in POLICY_REVIEW_STEPS:
+            policy = ctx.get("brand_policy")
+            inputs = {**inputs, "platform": obj.platform,
+                      "policy_rules": list(((policy.value or {}).get("rules") or []) if policy else [])}
+        return inputs
+
+    def _build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
+                      prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
         step = next(s for s in plan.steps if s.step_id == step_id)
         by_role = {s.role_id: prior.get(s.step_id) for s in plan.steps}
         knowledge = (ctx.get("topic_knowledge").value or []) if ctx.get("topic_knowledge") else []
@@ -173,6 +188,11 @@ class CentralBrain:
         key = (step.role_id, step.capability_id)
         if plan.workflow_id == "W10":  # before the W12 branches: A28 C036 / A43 C034 have W10 variants
             return self._w10_inputs(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+        if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
+            try:
+                return policy_pipeline.w26_inputs(plan, key, ctx, by_role, ctx.scope.tenant_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if key == ("A14", "C018"):
             return {"topic": obj.intent.topic, "keywords": list(obj.keywords), "financial": financial,
                     "platform": obj.platform, "history_titles": [h["title"] for h in history if h.get("title")],
@@ -377,10 +397,12 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14"):
-            fin = pipeline.finalize_w05 if plan.workflow_id == "W05" else pipeline.finalize_w14
+        if plan.workflow_id in ("W05", "W14", "W26"):
+            fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
+                   "W26": policy_pipeline.finalize_w26}[plan.workflow_id]
             st, fields, detail = fin(self, row, plan, role_out)
-            reason = {"AWAITING_APPROVAL": "portfolio proposed; pending human approval",
+            reason = {"AWAITING_APPROVAL": "policy version applied; pending human confirmation"
+                      if plan.workflow_id == "W26" else "portfolio proposed; pending human approval",
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
@@ -498,6 +520,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "calendar_entries": changed},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W26":
+            out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "policy": out},
+                              audit_type="brain.approval.recorded")
+            return
         pipeline.on_content_decision(self, p.actor_id, row, approval_id, decision)
         brand = row["brand_id"]
         reviewer = Principal(actor_id=p.actor_id, roles=p.roles,
@@ -571,6 +599,14 @@ class CentralBrain:
                                platform=entry["platform"], channel_id=entry["channel_id"], format=entry["format"],
                                schedule=ScheduleParams(entry_id=entry_id))
         return self.submit(p, req, f"calendar-schedule:{entry_id}:{idem}", correlation_id)
+
+    def submit_policy_change(self, p: Principal, brand_id: str, params: Any, idem: str,
+                             correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W26: version the brand policy and take what it invalidates out of the production path."""
+        req = ObjectiveRequest(objective=f"Apply a {params.kind} policy and rights change for brand {brand_id}",
+                               brand_id=brand_id, platform="policy", channel_id="policy", format="policy",
+                               policy_change=params)
+        return self.submit(p, req, f"policy-change:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

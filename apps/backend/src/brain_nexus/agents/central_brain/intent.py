@@ -145,10 +145,12 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
         raise ValueError("objective is empty after sanitization")
     intent = classify(text, property_regulated, hint)
     structured = (IntentKind.PORTFOLIO_PLANNING if req.portfolio is not None
-                  else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None else None)
+                  else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None
+                  else IntentKind.POLICY_CHANGE if req.policy_change is not None else None)
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
-        # structured W05/W14 requests are typed by their parameters, not inferred from free text;
-        # prohibited wording in the accompanying text still blocks (checked above)
+        # structured W05/W14/W26 requests are typed by their parameters, not inferred from free text;
+        # prohibited wording in the accompanying text still blocks (checked above). A W26 rule's own
+        # text (for example a newly prohibited phrase) is data in the request, not in this text.
         rules = intent.matched_rules + (f"structured_request:{structured.value}",)
         intent = intent.model_copy(update={"intent": structured, "matched_rules": rules})
     return NormalizedObjective(
