@@ -160,6 +160,7 @@ export function RunCard({
   approvalWhat,
   children,
   testId = "run-card",
+  stepsFallback,
 }: {
   run: RunLike;
   title: ReactNode;
@@ -167,6 +168,8 @@ export function RunCard({
   approvalWhat: string;
   children?: ReactNode;
   testId?: string;
+  /** Shown instead of the step trace when the summary carries no `steps` (the backend omits them). */
+  stepsFallback?: ReactNode;
 }) {
   const kinds = [...runKinds(run.status, run.approval_id, run.approval_decision), ...extraKinds];
   return (
@@ -201,7 +204,7 @@ export function RunCard({
         {children}
         <div className="stack">
           <h3>Workflow steps</h3>
-          <ExecutionSteps steps={run.steps ?? []} />
+          {run.steps === undefined && stepsFallback ? stepsFallback : <ExecutionSteps steps={run.steps ?? []} />}
         </div>
         <ApprovalLink approvalId={run.approval_id} decision={run.approval_decision} what={approvalWhat} />
       </div>

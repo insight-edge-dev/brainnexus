@@ -5,11 +5,17 @@
  * No mock fallback: any failure throws SandboxApiError and the UI shows an error + Retry.
  */
 import type {
+  AgentFactoryCreate,
   AgentFactoryList,
+  AgentFactoryResult,
   AgentList,
   ApprovalDecisionRequest,
   ApprovalDecisionResponse,
   ApprovalList,
+  ArticleCreate,
+  ArticleList,
+  ArticleResult,
+  ArticleRulesOut,
   AuditResponse,
   BrandList,
   CalendarActionResult,
@@ -45,15 +51,31 @@ import type {
   ManualEvidenceCreate,
   ManualEvidenceList,
   ManualEvidenceResult,
+  OnboardingCreate,
+  OnboardingGatesOut,
+  OnboardingList,
+  OnboardingResult,
+  PipelineRunCreate,
+  PipelineRunList,
+  PipelineRunOut,
+  PipelineRunResult,
+  PipelineScheduleResult,
   PolicyChangeCreate,
   PolicyChangeResult,
   PolicyImpactList,
   PolicyState,
+  PromptOptimizationCreate,
   PromptOptimizationList,
+  PromptOptimizationResult,
   PromptRegistryOut,
   PromptRollbackCreate,
   PromptRollbackResult,
   ReceiptList,
+  RecoveryControlsOut,
+  RecoveryEventCreate,
+  RecoveryEventList,
+  RecoveryEventResult,
+  RecoveryResumeResult,
   ScheduleIntentList,
   ScheduleIntentOut,
   SecurityControlsOut,
@@ -261,4 +283,33 @@ export const sandboxApi = {
   securityEvents: (brandId: string) => sandboxGet<CredentialEventList>(`security/events?${new URLSearchParams({ brand_id: brandId })}`),
   createCredentialEvent: (body: CredentialEventCreate, idempotencyKey: string) =>
     sandboxPost<CredentialEventResult>("security/credential-events", body, idempotencyKey),
+  // W21 / W22 submissions (each run ends pending a named human other than the requester)
+  createPromptOptimization: (body: PromptOptimizationCreate, idempotencyKey: string) =>
+    sandboxPost<PromptOptimizationResult>("prompts/optimizations", body, idempotencyKey),
+  createFactoryProposal: (body: AgentFactoryCreate, idempotencyKey: string) =>
+    sandboxPost<AgentFactoryResult>("factory/proposals", body, idempotencyKey),
+  // W01 universe and brand onboarding (proposals only: no memory write, policy version or activation)
+  onboardingGates: () => sandboxGet<OnboardingGatesOut>("onboarding/gates"),
+  onboardingRuns: (brandId: string) => sandboxGet<OnboardingList>(`onboarding/runs?${new URLSearchParams({ brand_id: brandId })}`),
+  createOnboardingRun: (body: OnboardingCreate, idempotencyKey: string) =>
+    sandboxPost<OnboardingResult>("onboarding/runs", body, idempotencyKey),
+  // W06 standard content pipeline (ends pending a human; step 8 is prepare-only scheduling after a human GO)
+  pipelineRuns: (brandId: string) => sandboxGet<PipelineRunList>(`pipeline/runs?${new URLSearchParams({ brand_id: brandId })}`),
+  pipelineRun: (brandId: string, executionId: string) =>
+    sandboxGet<PipelineRunOut>(`pipeline/runs/${idSegment(executionId)}?${new URLSearchParams({ brand_id: brandId })}`),
+  createPipelineRun: (body: PipelineRunCreate, idempotencyKey: string) =>
+    sandboxPost<PipelineRunResult>("pipeline/runs", body, idempotencyKey),
+  preparePipelineSchedule: (brandId: string, executionId: string, idempotencyKey: string) =>
+    sandboxPost<PipelineScheduleResult>(`pipeline/runs/${idSegment(executionId)}/schedule?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
+  // W11 native articles (specifications only; website publishing disabled)
+  articleRules: () => sandboxGet<ArticleRulesOut>("articles/rules"),
+  articles: (brandId: string) => sandboxGet<ArticleList>(`articles?${new URLSearchParams({ brand_id: brandId })}`),
+  createArticle: (body: ArticleCreate, idempotencyKey: string) => sandboxPost<ArticleResult>("articles", body, idempotencyKey),
+  // W24 failure recovery (proposals; a resume only after a human GO of a plan that allows it)
+  recoveryControls: () => sandboxGet<RecoveryControlsOut>("recovery/controls"),
+  recoveryEvents: (brandId: string) => sandboxGet<RecoveryEventList>(`recovery/events?${new URLSearchParams({ brand_id: brandId })}`),
+  createRecoveryEvent: (body: RecoveryEventCreate, idempotencyKey: string) =>
+    sandboxPost<RecoveryEventResult>("recovery/events", body, idempotencyKey),
+  resumeRecovery: (brandId: string, executionId: string, idempotencyKey: string) =>
+    sandboxPost<RecoveryResumeResult>(`recovery/events/${idSegment(executionId)}/resume?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
 };

@@ -30,6 +30,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/platforms", label: "Platforms & Channels", icon: "platforms" },
       { href: "/workflows", label: "Workflows", icon: "workflows" },
+      { href: "/onboarding", label: "Brand Onboarding", icon: "brand" },
+      { href: "/pipeline", label: "Content Pipeline", icon: "layers" },
+      { href: "/articles", label: "Articles & Knowledge", icon: "file" },
+      { href: "/recovery", label: "Failure Recovery", icon: "activity" },
       { href: "/approvals", label: "Approvals", icon: "approvals" },
       { href: "/policy", label: "Policy & Rights", icon: "shield" },
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
