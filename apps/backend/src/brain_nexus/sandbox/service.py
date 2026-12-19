@@ -67,6 +67,9 @@ AGENTS = [
 ]
 
 
+
+CLIENT_ROLES = frozenset({"client_viewer"})  # client audience: approved W19 subset only
+
 class SandboxError(Exception):
     def __init__(self, status: int, error_code: str, message: str, *, retryable: bool = False,
                  details: dict[str, Any] | None = None):
@@ -212,11 +215,17 @@ class SandboxService:
         return self._brain
 
     # ---- auth / errors -------------------------------------------------------------
-    def principal(self, authorization: str | None) -> Principal:
+    def principal(self, authorization: str | None, *, client_ok: bool = False) -> Principal:
+        """Authenticate. A client principal (``client_viewer``; the most restrictive role wins, as in W19) may
+        only use endpoints that opt in with ``client_ok`` (its context and the approved W19 cockpit view):
+        every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
         try:
-            return self.authn.authenticate(authorization)
+            p = self.authn.authenticate(authorization)
         except AuthError as e:
             raise SandboxError(401, e.code.value, e.message) from e
+        if not client_ok and p.roles & CLIENT_ROLES:
+            raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
+        return p
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:

@@ -104,7 +104,8 @@ def test_controls_list_the_classification_table(client):
 
 def test_transient_failure_retry_needs_an_independent_human_then_resumes_with_a_new_key(client, store):
     sid = _subject(store)
-    r = _post(client, subject_execution_id=sid, trigger="worker_failure", requested_action="resume")
+    # Submitted by an editor who is also an approver, so the self-approval refusal below is a real probe.
+    r = _post(client, headers=H_BOTH, subject_execution_id=sid, trigger="worker_failure", requested_action="resume")
     assert r.status_code == 202, r.text
     out = r.json()
     assert out["status"] == "AWAITING_APPROVAL" and out["spec_workflow_id"] == "W24", out

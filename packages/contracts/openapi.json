@@ -7497,6 +7497,828 @@
         "title": "MetricDefinitionOut",
         "type": "object"
       },
+      "OnboardingCheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "MISSING",
+              "HELD",
+              "BLOCKED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "label",
+          "status",
+          "detail"
+        ],
+        "title": "OnboardingCheckOut",
+        "type": "object"
+      },
+      "OnboardingCreate": {
+        "additionalProperties": false,
+        "description": "Onboard the brand in your scope (``existing_brand``) or propose a new brand (``new_brand_proposal``, L4\nhuman; nothing is created). Knowledge, preferences and policy rules are proposals for an independent human:\nnothing is written to brand memory or applied as a policy version. Credentials are vault references only.",
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Channel Ids",
+            "type": "array"
+          },
+          "commercial_destination": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commercial Destination"
+          },
+          "credential_refs": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCredentialRefIn"
+            },
+            "maxItems": 20,
+            "title": "Credential Refs",
+            "type": "array"
+          },
+          "description": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Description",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}(-[A-Z0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jurisdiction"
+          },
+          "knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingKnowledgeIn"
+            },
+            "maxItems": 30,
+            "title": "Knowledge",
+            "type": "array"
+          },
+          "mode": {
+            "default": "existing_brand",
+            "enum": [
+              "existing_brand",
+              "new_brand_proposal"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "niche": {
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Niche",
+            "type": "string"
+          },
+          "objectives": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingObjectiveIn"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Objectives",
+            "type": "array"
+          },
+          "policy_rules": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyRule"
+            },
+            "maxItems": 20,
+            "title": "Policy Rules",
+            "type": "array"
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingPreferencesIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposed_brand_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Brand Name"
+          }
+        },
+        "required": [
+          "brand_id",
+          "niche",
+          "description",
+          "objectives"
+        ],
+        "title": "OnboardingCreate",
+        "type": "object"
+      },
+      "OnboardingCredentialRefIn": {
+        "additionalProperties": false,
+        "description": "A vault *reference* for one of the brand's channels (W01 step 4). Never a secret value.",
+        "properties": {
+          "connector_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$",
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "credential_ref": {
+            "pattern": "^vault://sandbox/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,119}/[a-z0-9][a-z0-9._-]{0,63}$",
+            "title": "Credential Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "credential_ref"
+        ],
+        "title": "OnboardingCredentialRefIn",
+        "type": "object"
+      },
+      "OnboardingGatesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "string"
+          },
+          "mandatory_rules": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Mandatory Rules",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "planning_operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Planning Operations",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "steps",
+          "exceptions",
+          "mandatory_rules",
+          "planning_operations",
+          "note"
+        ],
+        "title": "OnboardingGatesOut",
+        "type": "object"
+      },
+      "OnboardingKnowledgeIn": {
+        "additionalProperties": false,
+        "description": "One caller-supplied brand knowledge, guideline, tone or audience item (W01). Untrusted data: proposed\nfor human approval, never written to brand memory by the run. ``rights`` unknown holds the item.",
+        "properties": {
+          "content": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Content",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "knowledge",
+              "guideline",
+              "tone",
+              "audience"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Ref"
+          },
+          "rights": {
+            "default": "unknown",
+            "enum": [
+              "owned",
+              "licensed",
+              "public_domain",
+              "unknown"
+            ],
+            "title": "Rights",
+            "type": "string"
+          },
+          "source_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "content",
+          "source_ref"
+        ],
+        "title": "OnboardingKnowledgeIn",
+        "type": "object"
+      },
+      "OnboardingList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OnboardingList",
+        "type": "object"
+      },
+      "OnboardingObjectiveIn": {
+        "additionalProperties": false,
+        "description": "One measurable W01 objective. ``baseline`` null: not known (reported MISSING, never zero).",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "horizon_days": {
+            "maximum": 365.0,
+            "minimum": 7.0,
+            "title": "Horizon Days",
+            "type": "integer"
+          },
+          "metric": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Metric",
+            "type": "string"
+          },
+          "target": {
+            "minimum": 0.0,
+            "title": "Target",
+            "type": "number"
+          },
+          "unit": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric",
+          "target",
+          "unit",
+          "horizon_days"
+        ],
+        "title": "OnboardingObjectiveIn",
+        "type": "object"
+      },
+      "OnboardingPreferencesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "avoid_topics": {
+            "default": [],
+            "items": {
+              "maxLength": 80,
+              "minLength": 2,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Avoid Topics",
+            "type": "array"
+          },
+          "cadence_per_week": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence Per Week"
+          },
+          "formats": {
+            "default": [],
+            "items": {
+              "enum": [
+                "text_post",
+                "short_video",
+                "long_video",
+                "static_post",
+                "carousel"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Formats",
+            "type": "array"
+          },
+          "languages": {
+            "default": [],
+            "items": {
+              "pattern": "^[a-z]{2}(-[A-Z]{2})?$",
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Languages",
+            "type": "array"
+          },
+          "tone_words": {
+            "default": [],
+            "items": {
+              "maxLength": 40,
+              "minLength": 2,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Tone Words",
+            "type": "array"
+          }
+        },
+        "title": "OnboardingPreferencesIn",
+        "type": "object"
+      },
+      "OnboardingResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W01 run: manifests and a readiness checklist pending an independent human, or why it was\nheld (for example a failed isolation test, which blocks all activation).",
+        "properties": {
+          "actions": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "activated": {
+            "const": false,
+            "default": false,
+            "title": "Activated",
+            "type": "boolean"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Level"
+          },
+          "approver_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Role"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "channels": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCheckOut"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "commercial_destination": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commercial Destination"
+          },
+          "connectors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "held_routes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Held Routes",
+            "type": "array"
+          },
+          "isolation_findings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Isolation Findings",
+            "type": "array"
+          },
+          "isolation_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isolation Verdict"
+          },
+          "memory_written": {
+            "const": false,
+            "default": false,
+            "title": "Memory Written",
+            "type": "boolean"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "namespace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namespace Id"
+          },
+          "namespaces": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Namespaces",
+            "type": "array"
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
+          },
+          "objectives": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Objectives",
+            "type": "array"
+          },
+          "policy_blocked": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Policy Blocked",
+            "type": "array"
+          },
+          "policy_mandatory": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Policy Mandatory",
+            "type": "array"
+          },
+          "policy_rules": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Policy Rules",
+            "type": "array"
+          },
+          "policy_version_created": {
+            "const": false,
+            "default": false,
+            "title": "Policy Version Created",
+            "type": "boolean"
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferences"
+          },
+          "proposed_brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Brand Name"
+          },
+          "proposed_knowledge": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Proposed Knowledge",
+            "type": "array"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "quarantined_knowledge": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Quarantined Knowledge",
+            "type": "array"
+          },
+          "readiness": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BLOCKED",
+                  "NOT_READY",
+                  "READY_FOR_HUMAN_REVIEW"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness"
+          },
+          "real_publish_ready": {
+            "const": false,
+            "default": false,
+            "title": "Real Publish Ready",
+            "type": "boolean"
+          },
+          "rejected_refs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rejected Refs",
+            "type": "array"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status"
+        ],
+        "title": "OnboardingResult",
+        "type": "object"
+      },
       "PipelineRedraftOut": {
         "additionalProperties": false,
         "properties": {
@@ -8445,6 +9267,66 @@
           "created_at"
         ],
         "title": "PolicyImpactOut",
+        "type": "object"
+      },
+      "PolicyRule": {
+        "additionalProperties": false,
+        "description": "One rule of a brand policy change (W26). ``value``: the phrase, the disclosure text, or the\nexpired licence / source reference; ``limit``: characters for ``format_limit``. ``platform_enabled``\nand ``other`` are accepted as input but always held: an entitlement is never invented, and an\nunknown rule needs a human.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 50.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "platform": {
+            "default": "all",
+            "enum": [
+              "whatsapp",
+              "youtube",
+              "all"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "rule": {
+            "enum": [
+              "prohibited_phrase",
+              "required_disclosure",
+              "format_limit",
+              "license_expired",
+              "platform_disabled",
+              "platform_enabled",
+              "other"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "PolicyRule",
         "type": "object"
       },
       "PolicyRuleIn": {
@@ -14986,6 +15868,178 @@
           }
         },
         "summary": "Media Content"
+      }
+    },
+    "/sandbox/v1/onboarding/gates": {
+      "get": {
+        "operationId": "get_gates_sandbox_v1_onboarding_gates_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingGatesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gates"
+      }
+    },
+    "/sandbox/v1/onboarding/runs": {
+      "get": {
+        "operationId": "list_runs_sandbox_v1_onboarding_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_onboarding_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
       }
     },
     "/sandbox/v1/pipeline/runs": {

@@ -639,7 +639,9 @@ class CentralBrain:
                       "reason": f"{wf} exception: {cls.lower()} -> escalate/hold; failed agent output is not "
                                 "silently ignored", "automatic_retry": False, "status": "PENDING_HUMAN_REVIEW"}
         failure = {**(failure or {}), "escalation": escalation}
-        self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "escalation", escalation,
+        # event kind "approval" (brain_execution_events allows a fixed set): the execution waits for a human
+        self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                          {"event": "escalation", **escalation},
                           step_id=escalation["step_id"], audit_type="brain.escalation.recorded")
         return ExecutionStatus.HELD, failure
 

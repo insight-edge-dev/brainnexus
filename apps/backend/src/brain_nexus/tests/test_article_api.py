@@ -155,7 +155,7 @@ def test_scope_roles_and_idempotency(client):
 
 
 @pytest.mark.parametrize("platform", ["article", "website"])
-def test_publish_gate_denies_article_and_website(db, settings, platform):
+def test_publish_gate_denies_article_and_website(db, settings, admin_engine, platform):
     gate = PublishGate(db, settings)
     req = PublishRequest(route=Route(scope=Scope(tenant_id=T1, brand_id="brand-a1", property_id="prop-a1-std"),
                                      platform=platform, account_id="acct-1", format="post"),
@@ -163,3 +163,10 @@ def test_publish_gate_denies_article_and_website(db, settings, platform):
                          mode="sandbox", author_id="author-1")
     out = gate.publish(principal(), req)
     assert (out.decision, out.reason) == (Decision.DENY, "PLATFORM_DISABLED")
+    # The gate records every decision. Remove this DENY row (no delivery) so later tests can still prove that
+    # nothing reached publish_records in the shared disposable test database.
+    with admin_engine.begin() as c:
+        row = c.execute(text("SELECT decision, delivery_ref FROM publish_records WHERE idempotency_key=:k"),
+                        {"k": req.idempotency_key}).one()
+        assert (row.decision, row.delivery_ref) == ("DENY", None)
+        c.execute(text("DELETE FROM publish_records WHERE idempotency_key=:k"), {"k": req.idempotency_key})

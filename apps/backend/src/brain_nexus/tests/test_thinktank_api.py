@@ -155,3 +155,32 @@ def test_refusals_scope_and_idempotency(client):
     prohibited = client.post(f"{TT}/sessions", headers={**H, **_idem()},
                              json=_body(question="Which buy signals should we send today?")).json()
     assert prohibited["status"] == "DENIED" and prohibited["approval_id"] is None
+
+
+def test_step_timeout_escalates_to_a_human_and_holds(client, db, settings, admin_engine):
+    """W07 exceptions: "Timeout ... -> escalate/hold; failed agent output not silently ignored". A step that
+    exceeds its timeout on every allowed attempt ends HELD (not FAILED) with an escalation recorded in the
+    database (an allowed event kind), and no approval is written."""
+    from brain_nexus.agents.central_brain.contracts import (ExecutionLimits, ObjectiveRequest, ThinkTankOptionIn,
+                                                             ThinkTankParams)
+    from brain_nexus.agents.central_brain.service import CentralBrain
+
+    body = _body()
+    params = ThinkTankParams(question=body["question"], trigger=body["trigger"],
+                             perspectives=tuple(body["perspectives"]),
+                             options=tuple(ThinkTankOptionIn(title=o["title"], summary=o["summary"])
+                                           for o in body["options"]),
+                             outcome_criteria=tuple(body["outcome_criteria"]),
+                             target_platform="youtube", target_format="short_video")
+    req = ObjectiveRequest(objective=f"Hold a think tank session for brand {BA}: {params.question}", brand_id=BA,
+                           platform="think_tank", channel_id="think_tank", format="decision", think_tank=params)
+    brain = CentralBrain(db, settings, limits=ExecutionLimits(step_timeout_s=1, max_attempts_per_step=1))
+    p = principal(actor="actor-tt-pub", roles=("publisher",), brand=BA, prop=None)
+    _, view = brain.submit(p, req, f"idem-{uuid.uuid4()}", "corr-tt-timeout", inject={"s1": {"sleep_s": 2.5}})
+    assert view["status"] == "HELD" and view["failure"]["failure_class"] == "TIMEOUT", view["failure"]
+    esc = view["failure"]["escalation"]
+    assert esc["escalated_to"] == "human" and esc["automatic_retry"] is False and view["approval_id"] is None
+    with admin_engine.connect() as c:
+        kinds = c.execute(text("SELECT kind FROM brain_execution_events WHERE execution_id=:e"
+                               " AND payload->>'event' = 'escalation'"), {"e": view["execution_id"]}).scalars().all()
+    assert kinds == ["approval"]

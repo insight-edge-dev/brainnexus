@@ -134,6 +134,107 @@ export interface ApprovalSummary {
   "status": string;
 }
 
+export interface ArticleCheckOut {
+  "capability_id": string;
+  "check": string;
+  "detail": string;
+  "status": string;
+}
+
+export interface ArticleCreate {
+  "audience": string;
+  "brand_id": string;
+  "distribution_platforms"?: ("whatsapp" | "youtube")[];
+  "knowledge_refs"?: string[];
+  "primary_keyword": string;
+  "purpose": string;
+  "research_notes"?: ArticleResearchNoteCreate[];
+  "resource_kind"?: "evergreen" | "current" | "original";
+  "secondary_keywords"?: string[];
+  "sections"?: string[];
+  "slug"?: string | null;
+  "structured_data_type"?: "Article" | "FAQPage" | "none";
+  "title": string;
+}
+
+export interface ArticleList {
+  "items": ArticleResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ArticleResearchNoteCreate {
+  "note_id": string;
+  "source_ref": string;
+  "synthetic"?: true;
+  "text": string;
+}
+
+export interface ArticleResult {
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "approver_role"?: string | null;
+  "article_sha256"?: string | null;
+  "canonical_path"?: string | null;
+  "claims"?: (Record<string, unknown>)[];
+  "created_at"?: string | null;
+  "distribution"?: (Record<string, unknown>)[];
+  "distribution_rejected"?: (Record<string, string>)[];
+  "evidence_gaps"?: string[];
+  "evidence_ids"?: string[];
+  "execution_id": string;
+  "factcheck_decision"?: string | null;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "findings"?: (Record<string, string>)[];
+  "hold_code"?: string | null;
+  "indexing"?: "NOT_ASSUMED";
+  "meta_description"?: string | null;
+  "meta_title"?: string | null;
+  "payload_sha256"?: string | null;
+  "published"?: false;
+  "purpose"?: string | null;
+  "quarantined_notes"?: string[];
+  "ranking"?: "NOT_ASSUMED";
+  "rejected_refs"?: (Record<string, string>)[];
+  "research_context"?: (Record<string, unknown>)[];
+  "sections"?: ArticleSectionOut[];
+  "slug"?: string | null;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "structured_data"?: Record<string, unknown> | null;
+  "synthetic"?: true;
+  "technical_checks"?: ArticleCheckOut[];
+  "title"?: string | null;
+  "uniqueness"?: Record<string, unknown>;
+  "website_publishing_enabled"?: false;
+}
+
+export interface ArticleRulesOut {
+  "duplicate_purpose_threshold": number;
+  "gates": string[];
+  "min_knowledge_items": number;
+  "min_sections": number;
+  "min_words": number;
+  "not_run_checks": ArticleCheckOut[];
+  "note": string;
+  "synthetic"?: true;
+  "website_publishing_enabled"?: false;
+  "website_scope": string;
+}
+
+export interface ArticleSectionOut {
+  "heading": string;
+  "section_id": string;
+  "sentences"?: ArticleSentenceOut[];
+}
+
+export interface ArticleSentenceOut {
+  "support": string[];
+  "text": string;
+}
+
 export interface AuditItem {
   "actor_id": string;
   "brand_id": string | null;
@@ -411,6 +512,185 @@ export interface ChannelItem {
 export interface ChannelList {
   "items": ChannelItem[];
   "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CockpitCardOut {
+  "authority": "human_decides";
+  "basis": string;
+  "card_id": string;
+  "console_path": string;
+  "detail": string;
+  "kind": "APPROVAL_PENDING" | "POLICY_HOLD" | "FAILURE" | "THIN_KNOWLEDGE" | "EVIDENCE_GAP" | "CONTENT_PRIORITY";
+  "performs_action": false;
+  "record": Record<string, unknown>;
+  "record_at": string | null;
+  "required_human_action": string;
+  "severity": "BLOCKING" | "ATTENTION" | "INFO";
+  "synthetic": boolean;
+  "title": string;
+}
+
+export interface CockpitCardsMetaOut {
+  "dropped_without_record": number;
+  "order_rule": string;
+  "truncated": number;
+}
+
+export interface CockpitClientMeasureOut {
+  "breakdown": (Record<string, unknown>)[];
+  "definition": string;
+  "label": string;
+  "last_seen_at": string | null;
+  "measure_id": string;
+  "missing_reason": string | null;
+  "status": "MEASURED" | "MISSING";
+  "unit": "count";
+  "value": number | null;
+}
+
+export interface CockpitClientViewOut {
+  "as_of": string | null;
+  "brand_id": string | null;
+  "data_last_seen_at": string | null;
+  "excluded": string[];
+  "measures": CockpitClientMeasureOut[];
+  "stream_status": string | null;
+  "synthetic"?: true;
+  "window_days": number | null;
+}
+
+export interface CockpitExceptionOut {
+  "card_id": string;
+  "kind": string;
+  "record": Record<string, unknown>;
+  "required_human_action": string;
+  "title": string;
+}
+
+export interface CockpitLastReportOut {
+  "approval_decision": string | null;
+  "approval_id": string | null;
+  "created_at": string | null;
+  "execution_id": string;
+  "status": string;
+}
+
+export interface CockpitMeasureOut {
+  "breakdown": (Record<string, unknown>)[];
+  "client_visible": boolean;
+  "definition": string;
+  "label": string;
+  "last_seen_at": string | null;
+  "measure_id": string;
+  "missing_reason": string | null;
+  "source": string;
+  "status": "MEASURED" | "MISSING";
+  "unit": "count";
+  "value": number | null;
+}
+
+export interface CockpitReportCreate {
+  "brand_id"?: string | null;
+  "trigger"?: "routine_reporting_window" | "approval_request" | "new_event_insight" | "user_review";
+  "window_days"?: number;
+}
+
+export interface CockpitReportList {
+  "items": CockpitReportResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CockpitReportResult {
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "audience": string | null;
+  "card_count": number | null;
+  "client_view": CockpitClientViewOut | null;
+  "client_view_sha256": string | null;
+  "created_at": string | null;
+  "exceptions"?: CockpitExceptionOut[];
+  "execution_id": string;
+  "failure_code": string | null;
+  "failure_message": string | null;
+  "measure_count": number | null;
+  "performs_actions"?: false;
+  "published"?: false;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "stream_status": string | null;
+  "synthetic"?: true;
+}
+
+export interface CockpitScopeOut {
+  "allowed_sections": string[];
+  "audience": "founder" | "team" | "client" | null;
+  "brand_id": string;
+  "browser_only_security"?: false;
+  "decision": "ALLOW" | "DENY";
+  "denied_sections": string[];
+  "enforced_by": string;
+  "foreign_brand_rows": number;
+  "reasons": string[];
+  "requester_roles": string[];
+  "scope_sha256": string;
+  "tenant_wide": boolean;
+}
+
+export interface CockpitSnapshotOut {
+  "activity_stream": CockpitStreamOut | null;
+  "as_of": string;
+  "audience": "founder" | "team" | "client" | null;
+  "brand_id": string;
+  "cards_meta": CockpitCardsMetaOut | null;
+  "client_view": CockpitClientViewOut | null;
+  "client_view_approval_id": string | null;
+  "client_view_status": "APPROVED" | "PREVIEW_NOT_APPROVED" | "NONE_APPROVED";
+  "decision_cards": CockpitCardOut[];
+  "exceptions": CockpitExceptionOut[];
+  "gates": string[];
+  "last_report": CockpitLastReportOut | null;
+  "measures": CockpitMeasureOut[];
+  "performs_actions"?: false;
+  "published"?: false;
+  "scope": CockpitScopeOut;
+  "synthetic"?: true;
+  "window_days": number;
+}
+
+export interface CockpitSourceOut {
+  "last_seen_at": string | null;
+  "readable": boolean;
+  "rows": number;
+  "source": string;
+}
+
+export interface CockpitStreamItemOut {
+  "capability_id": string | null;
+  "created_at": string;
+  "event_ref": string;
+  "execution_id": string;
+  "kind": string;
+  "recorded": true;
+  "role_id": string | null;
+  "source": string;
+  "step_id": string | null;
+  "to_status": string | null;
+  "workflow_id": string | null;
+}
+
+export interface CockpitStreamOut {
+  "items": CockpitStreamItemOut[];
+  "label": string;
+  "last_seen_at": string | null;
+  "live_nodes"?: string[];
+  "live_telemetry"?: false;
+  "sample"?: false;
+  "sources": CockpitSourceOut[];
+  "stale_after_s": number;
+  "stream_sha256": string;
+  "stream_status": "VERIFIED" | "STALE" | "EMPTY" | "DISCONNECTED" | "NOT_PERMITTED";
   "synthetic"?: true;
 }
 
@@ -863,6 +1143,203 @@ export interface MetricDefinitionOut {
   "unit": string;
 }
 
+export interface OnboardingCheckOut {
+  "check_id": string;
+  "detail": string;
+  "label": string;
+  "status": "PASS" | "MISSING" | "HELD" | "BLOCKED";
+}
+
+export interface OnboardingCreate {
+  "brand_id": string;
+  "channel_ids"?: string[];
+  "commercial_destination"?: string | null;
+  "credential_refs"?: OnboardingCredentialRefIn[];
+  "description": string;
+  "jurisdiction"?: string | null;
+  "knowledge"?: OnboardingKnowledgeIn[];
+  "mode"?: "existing_brand" | "new_brand_proposal";
+  "niche": string;
+  "objectives": OnboardingObjectiveIn[];
+  "policy_rules"?: PolicyRule[];
+  "preferences"?: OnboardingPreferencesIn | null;
+  "proposed_brand_name"?: string | null;
+}
+
+export interface OnboardingCredentialRefIn {
+  "connector_id": string;
+  "credential_ref": string;
+}
+
+export interface OnboardingGatesOut {
+  "exceptions": string;
+  "mandatory_rules": (Record<string, string>)[];
+  "note": string;
+  "planning_operations": string[];
+  "steps": (Record<string, string>)[];
+  "synthetic"?: true;
+}
+
+export interface OnboardingKnowledgeIn {
+  "content": string;
+  "kind": "knowledge" | "guideline" | "tone" | "audience";
+  "license_ref"?: string | null;
+  "rights"?: "owned" | "licensed" | "public_domain" | "unknown";
+  "source_ref": string;
+  "title": string;
+}
+
+export interface OnboardingList {
+  "items": OnboardingResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface OnboardingObjectiveIn {
+  "baseline"?: number | null;
+  "horizon_days": number;
+  "metric": string;
+  "target": number;
+  "unit": string;
+}
+
+export interface OnboardingPreferencesIn {
+  "avoid_topics"?: string[];
+  "cadence_per_week"?: number | null;
+  "formats"?: ("text_post" | "short_video" | "long_video" | "static_post" | "carousel")[];
+  "languages"?: string[];
+  "tone_words"?: string[];
+}
+
+export interface OnboardingResult {
+  "actions"?: (Record<string, string>)[];
+  "activated"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "approver_role"?: string | null;
+  "brand_id"?: string | null;
+  "channels"?: (Record<string, unknown>)[];
+  "checklist"?: OnboardingCheckOut[];
+  "commercial_destination"?: Record<string, unknown> | null;
+  "connectors"?: (Record<string, unknown>)[];
+  "created_at"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "held_routes"?: (Record<string, unknown>)[];
+  "isolation_findings"?: string[];
+  "isolation_verdict"?: string | null;
+  "memory_written"?: false;
+  "mode"?: string | null;
+  "namespace_id"?: string | null;
+  "namespaces"?: (Record<string, unknown>)[];
+  "niche"?: string | null;
+  "objectives"?: (Record<string, unknown>)[];
+  "policy_blocked"?: (Record<string, unknown>)[];
+  "policy_mandatory"?: (Record<string, string>)[];
+  "policy_rules"?: (Record<string, unknown>)[];
+  "policy_version_created"?: false;
+  "preferences"?: Record<string, unknown> | null;
+  "proposed_brand_name"?: string | null;
+  "proposed_knowledge"?: (Record<string, unknown>)[];
+  "published"?: false;
+  "quarantined_knowledge"?: (Record<string, unknown>)[];
+  "readiness"?: "BLOCKED" | "NOT_READY" | "READY_FOR_HUMAN_REVIEW" | null;
+  "real_publish_ready"?: false;
+  "rejected_refs"?: (Record<string, unknown>)[];
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "synthetic"?: true;
+}
+
+export interface PipelineRedraftOut {
+  "excluded_item_ids": string[];
+  "max_rounds": number;
+  "reason"?: string | null;
+  "rounds_used": number;
+}
+
+export interface PipelineRunCreate {
+  "brand_id"?: string | null;
+  "entry_id": string;
+}
+
+export interface PipelineRunList {
+  "items": PipelineRunOut[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface PipelineRunOut {
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "approver_role"?: string | null;
+  "asset_sha256"?: string | null;
+  "compliance_decision"?: string | null;
+  "created_at"?: string | null;
+  "entry_id"?: string | null;
+  "excluded_item_ids": string[];
+  "execution_id": string;
+  "fact_check_decision"?: string | null;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "findings": (Record<string, string>)[];
+  "hash_chain"?: Record<string, string> | null;
+  "held_at_step"?: string | null;
+  "learning_ticket"?: null;
+  "mandatory_reviews": (Record<string, string>)[];
+  "opportunity"?: Record<string, unknown> | null;
+  "passport"?: Record<string, unknown> | null;
+  "payload"?: string | null;
+  "performance_record"?: null;
+  "published"?: false;
+  "redraft_of"?: string | null;
+  "returned_claims": (Record<string, unknown>)[];
+  "revision": number;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "steps": PipelineStepOut[];
+  "synthetic"?: true;
+  "title"?: string | null;
+  "work_plan_checks"?: Record<string, boolean> | null;
+}
+
+export interface PipelineRunResult {
+  "entry_id": string;
+  "entry_status"?: string | null;
+  "executions": PipelineRunOut[];
+  "final": PipelineRunOut;
+  "published"?: false;
+  "redraft": PipelineRedraftOut;
+  "synthetic"?: true;
+}
+
+export interface PipelineScheduleResult {
+  "entry_id": string;
+  "entry_status"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "intent_id"?: string | null;
+  "publish_state"?: "NOT_PUBLISHED";
+  "published"?: false;
+  "schedule_execution_id": string;
+  "schedule_status": string;
+  "synthetic"?: true;
+}
+
+export interface PipelineStepOut {
+  "capability_id"?: string | null;
+  "gate": string;
+  "index": number;
+  "note"?: string | null;
+  "role_id": string;
+  "status": string;
+  "step_id": string;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -910,6 +1387,13 @@ export interface PolicyImpactOut {
   "reasons": string[];
   "subject_id": string;
   "subject_kind": "approval" | "calendar_entry" | "schedule_intent" | "memory_item" | "execution";
+}
+
+export interface PolicyRule {
+  "limit"?: number | null;
+  "platform"?: "whatsapp" | "youtube" | "all";
+  "rule": "prohibited_phrase" | "required_disclosure" | "format_limit" | "license_expired" | "platform_disabled" | "platform_enabled" | "other";
+  "value"?: string | null;
 }
 
 export interface PolicyRuleIn {
@@ -1101,6 +1585,92 @@ export interface ReceiptItem {
 export interface ReceiptList {
   "items": ReceiptItem[];
   "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface RecoveryControlsOut {
+  "backoff": Record<string, unknown>;
+  "dispositions": string[];
+  "escalate_on_timeout": string[];
+  "exceptions": string;
+  "gates": string[];
+  "note": string;
+  "reconcile_states": string[];
+  "synthetic"?: true;
+  "triggers": string[];
+}
+
+export interface RecoveryCorrectiveActionOut {
+  "action": string;
+  "applied"?: false;
+  "irreversible": boolean;
+  "owner_role": string;
+  "requires_human": boolean;
+  "status": string;
+}
+
+export interface RecoveryEventCreate {
+  "brand_id"?: string | null;
+  "event_ref"?: string | null;
+  "note"?: string | null;
+  "requested_action"?: "assess" | "resume" | "rollback";
+  "subject_execution_id": string;
+  "suspected_side_effect"?: boolean;
+  "trigger": "worker_failure" | "lost_heartbeat" | "timeout" | "connector_error" | "service_restart" | "corrupted_job" | "storage_failure";
+}
+
+export interface RecoveryEventList {
+  "items": RecoveryEventResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface RecoveryEventResult {
+  "applied"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "category"?: string | null;
+  "checkpoint_decision"?: string | null;
+  "checkpoint_problems"?: string[];
+  "claim_decision"?: string | null;
+  "corrective_actions"?: RecoveryCorrectiveActionOut[];
+  "created_at"?: string | null;
+  "disposition"?: string | null;
+  "duplicate_of"?: string | null;
+  "event_key"?: string | null;
+  "execution_id": string;
+  "failed_step"?: string | null;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "incident_id"?: string | null;
+  "plan_kind"?: string | null;
+  "published"?: false;
+  "reconcile_state"?: string | null;
+  "refusals"?: string[];
+  "resume_allowed"?: boolean | null;
+  "resumed_execution_id"?: string | null;
+  "retry_attempt"?: number | null;
+  "retry_schedule_s"?: number[];
+  "severity"?: string | null;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "subject_execution_id": string;
+  "subject_workflow_id"?: string | null;
+  "synthetic"?: true;
+  "trigger"?: string | null;
+  "watchdog_available"?: boolean | null;
+  "watchdog_frozen"?: boolean | null;
+}
+
+export interface RecoveryResumeResult {
+  "created": boolean;
+  "new_idempotency_key": string;
+  "published"?: false;
+  "recovery_execution_id": string;
+  "resumed_execution_id": string;
+  "resumed_status": string;
+  "subject_execution_id": string;
   "synthetic"?: true;
 }
 

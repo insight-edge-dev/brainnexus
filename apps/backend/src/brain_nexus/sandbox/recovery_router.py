@@ -181,8 +181,9 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
         new_key = plan["new_idempotency_key"]
         created, view = svc._brain_call(svc.brain.submit, p, req, new_key, corr(request))
         if created:
-            svc.brain.store.record(t, b, execution_id, "recovery_resume",
-                                   {"resumed_execution_id": view["execution_id"], "new_idempotency_key": new_key,
+            # event kind "handoff" (brain_execution_events allows a fixed set): the work moves to a new execution
+            svc.brain.store.record(t, b, execution_id, "handoff",
+                                   {"event": "recovery_resume", "resumed_execution_id": view["execution_id"], "new_idempotency_key": new_key,
                                     "subject_execution_id": res["subject_execution_id"], "actor_id": p.actor_id},
                                    audit_type="brain.recovery.resumed")
         out = {"recovery_execution_id": execution_id, "subject_execution_id": res["subject_execution_id"],

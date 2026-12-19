@@ -332,7 +332,9 @@ def test_w07_timeout_escalates_to_a_human():
     assert new is ExecutionStatus.HELD and esc["escalated_to"] == "human" and esc["approver_role"] == "release_human"
     assert esc["automatic_retry"] is False and esc["step_id"] == "s2" and "not silently ignored" in esc["reason"]
     kind, payload, kw = brain.store.records[0]
-    assert kind == "escalation" and kw["audit_type"] == "brain.escalation.recorded" and payload == esc
+    # an allowed brain_execution_events kind (CHECK constraint), the escalation named in the payload
+    assert kind == "approval" and kw["audit_type"] == "brain.escalation.recorded"
+    assert payload == {"event": "escalation", **esc}
     brain.store.row = {**brain.store.row, "spec_workflow_id": "W12"}  # other workflows keep FAILED
     brain.store.transitions.clear()
     assert brain.finalize(SELF, T, B, "FAILED", failure, {})["status"] == "FAILED"

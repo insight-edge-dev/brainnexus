@@ -78,7 +78,7 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
     @r.get("/snapshot", response_model=m.CockpitSnapshotOut)
     def get_snapshot(brand_id: str | None = None, window_days: int = Query(default=7, ge=1, le=90),
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = svc.principal(authorization, client_ok=True)
         a = audience(p)
         b = brand_of(p, brand_id)
         return cockpit_pipeline.snapshot(svc.db, p, a, b, window_days)
@@ -86,7 +86,7 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
     @r.get("/reports", response_model=m.CockpitReportList)
     def list_reports(brand_id: str | None = None, limit: int = 20,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = svc.principal(authorization, client_ok=True)
         if audience(p) == "client":
             raise SandboxError(403, "FORBIDDEN", "clients see the approved reporting view in the snapshot only")
         b = brand_of(p, brand_id)
@@ -104,7 +104,7 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
 
     @r.post("/reports", status_code=202, response_model=m.CockpitReportResult)
     def create(body: m.CockpitReportCreate, request: Request, authorization: str | None = Header(default=None)):
-        p = svc.principal(authorization)
+        p = svc.principal(authorization, client_ok=True)
         a = audience(p)
         if a == "client" or not (p.roles & RUN_ROLES):
             raise SandboxError(403, "FORBIDDEN", "a cockpit report run needs the founder, publisher or brand_editor role")

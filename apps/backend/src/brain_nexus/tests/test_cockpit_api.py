@@ -161,3 +161,16 @@ def test_refusals_scope_and_idempotency(client):
     b = client.post(f"{CK}/reports", headers={**H, **idem}, json={"window_days": 3})
     assert a.status_code == b.status_code == 202 and a.json()["execution_id"] == b.json()["execution_id"]
     assert client.post(f"{CK}/reports", headers={**H, **idem}, json={"window_days": 4}).status_code == 409
+
+
+def test_client_principal_cannot_read_internal_endpoints(client):
+    """A client_viewer token sees only its context and the approved cockpit view, never the internal records
+    (executions with step outputs, approvals, audit) that the generic endpoints serve."""
+    for path in ("/sandbox/v1/brain/executions", f"/sandbox/v1/brain/executions/{STATE['a_fail']}",
+                 "/sandbox/v1/approvals", "/sandbox/v1/audit", "/sandbox/v1/workflows/executions",
+                 "/sandbox/v1/think-tank/sessions", "/sandbox/v1/onboarding/runs"):
+        r = client.get(path, headers=H_CLIENT)
+        assert r.status_code == 403 and r.json()["error_code"] == "FORBIDDEN", path
+    assert client.get("/sandbox/v1/context", headers=H_CLIENT).status_code == 200
+    assert client.get(f"/sandbox/v1/cockpit/snapshot?brand_id={BA}", headers=H_CLIENT).status_code == 200
+    assert client.get("/sandbox/v1/brain/executions", headers=H).status_code == 200  # internal team still reads
