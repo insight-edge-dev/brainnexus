@@ -369,3 +369,75 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   - YouTube creative profile for W06.
   - Website scope (unlocks recorded first-party exports for W17).
 - **Next task:** none until the owner instructs (Batch 4 not started).
+
+## Checkpoint #27 (2026-12-19, laptop: sync to main + parallel batch 4; resume here)
+- **Sync:**
+  - Laptop `main` fast-forwarded `421558b` → `77296020` (PR #3, checkpoint #26); the working tree was clean, nothing to preserve.
+  - Branch `development/batch4-laptop` from `7729602`. Local commits only, not pushed, `main` untouched.
+- **Environment:**
+  - Docker Desktop started. Existing venv, node_modules and compose volumes reused (no dependency changes since `f6ac358`).
+  - Persistent DB was at `0004`. Backed up to `.local/backups/20261219T125734Z` (checksums OK), then migrated to **`0009_credit_ledger`**. Row counts unchanged and audit valid. The `approvals` checksum changed only because 0005+ add columns.
+  - Baseline on the laptop before lane code: backend **763/0**.
+  - The watchdog opened 2 STALE_HEARTBEAT incidents for the 17 h outage. They were left open: the reset needs a named human.
+- **Method:**
+  - Five lanes in worktrees `../bn-worktrees/lane-*`; venv and node_modules are junctions. A shared rules file was used, and each lane had its own throwaway-DB port.
+  - Merge order C → B → A → E → D. The planner and test-list conflicts were additive, so both sides were kept. Contracts were regenerated once.
+  - **Worktree note:** before removing a lane worktree, delete its `.venv` and `node_modules` junctions first (`rmdir`), so the main checkout's folders are never followed.
+- **Added (sandbox, pre-T00):**
+  - **Lane A (security):**
+    - `core/separation.py`: one deterministic separation-of-duties check, used by `decide_approval`, the publish gate and production authorization.
+    - SELF_APPROVAL (409) is refused for every subject kind (legacy content, `task:`, `brain:`), for both approve and reject. The refusal is audited (`approval.decision_refused`, R16-02) and the row is unchanged.
+    - A decided approval is final: 409 `ALREADY_DECIDED`. Before, a second decision re-decided and minted a second receipt.
+    - `ApprovalItem.separation_of_duties` (read-time `VIOLATED_LEGACY`) and `viewer_is_author`.
+    - The Approvals page disables decisions for the author and badges legacy self-approvals.
+    - The historical desktop row is not touched. On the laptop DB there is no GO row at all.
+    - Recovery claims and the watchdog router were reviewed: no defect.
+  - **Lane B:** `/analytics` (W16/W17/W18), read-only.
+    - MISSING is shown as Missing (never 0); conflicts are not averaged; confidence and evidence ids are shown.
+    - Proposals show status and are never applied. A W18 submission form was added.
+  - **Lane C:** `/usage` (W29) and `/credits` (W30), read-only.
+    - Unknown is shown as Unknown; discrepancies stay OPEN to the billing owner.
+    - Supplier cost appears only for the internal audience.
+    - Synthetic credits (µcr, not money); there are no billing controls.
+  - **Lane D:** W06 on YouTube.
+    - Platform/format-scoped pins (`PLATFORM_STEP_CAPABILITY`, `PLATFORM_SCOPED_VARIANTS`); WhatsApp plans are byte-identical.
+    - A W08/W09 script → W06 draft adapter (`w06_youtube.py`).
+    - The run HOLDs at s5 with `CREATIVE_PROFILE_PENDING`: `APPROVED_YOUTUBE_CREATIVE_PROFILES` is empty, and none was invented. Long-form holds at s4 (fact-check of a template count sentence).
+    - No new pairs (variants only).
+  - **Lane E:** W02 historical backfill and W03 live signal monitoring (`/sandbox/v1/research`).
+    - Typed `SourceConnectorPort` with manual and synthetic adapters; real stubs are disabled, `scrape`/`rank_check` are never admitted, retries are bounded, failed counts are null (never 0).
+    - New pairs: A05 C005, A05 C001, A06 C002, A08 C008, A11 C015.
+  - **Main session:**
+    - Fixed a cancel that lands during `cb_finalize`, which used to fail the workflow and leave the run RUNNING. `cb_finalize` is now shielded. The regression test fails on the old code and passes with the fix.
+    - Nav entries for Analytics, Usage Metering and Credit Ledger.
+    - Fixed a connected-test race in the W23 form.
+    - Wrote `docs/sandbox/API_INTEGRATION_READINESS.md` (16 services plus research connectors; no key needed now).
+- **Counts (live registry, verified):** executable **51 / 65 roles**, **74 / 185 capabilities**, workflows with executable steps **25 / 34** (adds W02, W03).
+- **Verified (AI-run on the laptop, not gate evidence):**
+  - `./dev.sh test backend` **832 passed / 0 failed**.
+  - `./dev.sh test contracts` ok×3.
+  - `./dev.sh test frontend` **142/142** (Turbopack, main checkout).
+  - `./dev.sh test integration` **39/39**. The first run was 37/39; the 2 test defects were fixed (Analytics no longer planned; W23 select race).
+  - Services 6/6 OK; HOLD, live false, paid false, cap 0.
+  - DB `0009_credit_ledger`; audit 521 rows valid; `publish_records` 0; non-synthetic spend reservations 0; non-synthetic approvals 0; no migration this batch.
+- **Pre-existing issue:** `test_policy_changes` fails only when run right after `test_publishing` (it asserts a global `publish_records` count). It passes in suite order and was not changed.
+- **Owner decisions open (new):**
+  - Approved YouTube creative profiles (short_video, long_video).
+  - Whether W08 template count/navigation sentences are claims for the W06 fact-check.
+  - Whether W06-YouTube attaches W08/W09 media packages.
+  - W03 sandbox thresholds chosen by lane E: cohort ≥ 50, baseline ≥ 3 periods, SLA 24/72/168 h, sensitive list, two-source verification.
+  - A05 pin split (C005 for s2, C001 for s6).
+  - Purge vs quarantine for revoked sources.
+  - Whether a resume must refuse when the watchdog state is MISSING or STALE (today it is allowed).
+  - Whether REJECTED is final (today: final).
+  - A second named approver identity for manual end-to-end approvals (the dev operator can no longer approve its own items).
+  - Offline analytics samples carry `synthetic: false` manual rows under the offline notice (UI fixture only): confirm, or relabel.
+- **Not done:**
+  - W16/W17 submission forms.
+  - Usage/credit submission forms.
+  - A `/research` console page.
+  - Approver name in analytics summaries.
+  - Response models for `/usage/controls` and ledger reservations.
+  - W27 (stretch).
+  - Watchdog-freeze wiring (no specified contract).
+- **Next task:** none until the owner instructs (Batch 5 not started).
