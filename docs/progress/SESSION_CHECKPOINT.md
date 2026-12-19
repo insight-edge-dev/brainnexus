@@ -303,3 +303,69 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   - No submit forms exist yet for W21/W22/W23 on the console. W01/W06/W11/W24 have API endpoints but no console pages.
   - DB-backed W01/W06/W11/W24 paths are exercised by backend tests on the throwaway DB, not by connected UI tests.
 - **Next task:** none until the owner instructs (Batch 3 not started).
+
+## Checkpoint #26 (2026-12-19, day 2 desktop: parallel development batch 3; resume here)
+- **Method:**
+  - The main session first committed step-level capability pins (`STEP_CAPABILITY`, `67eadca`).
+  - Five background lanes then branched from it in isolated worktrees. They shared one rules file and ran DB-free tests only.
+  - The main session merged them in finish order (B → E → C → D → A) and resolved the additive conflicts in the shared orchestration files. `sandbox/models.py` was rebuilt as HEAD + the lane tail after a garbled merge.
+  - It chained the migrations 0007 → 0008 → 0009 and backed up the persistent DB before migrating.
+  - It regenerated the contracts, rebuilt the frontend, restarted only the backend and frontend, and ran every suite. No new dependencies.
+- **Added (sandbox, pre-T00, local commits only):** every run ends PENDING an independent named human or HELD, self-approval is refused, `synthetic: true`, and nothing is published, applied, billed or paid.
+  - **W16** native metrics collection: W16 variants of A42 C046, A45 C045, A38 C048, A09 C047, A48 C035, A37 C050. Steps 1 and 3 are pinned.
+    - Only recorded exports, manual evidence or explicitly synthetic observations are accepted, each with an evidence reference.
+    - MISSING stays null with a reason, never 0 or interpolated. Conflicts are annotated, not averaged.
+    - Telegram is reporting-only. With no usable observation the run is HELD (`INSUFFICIENT_EVIDENCE`).
+  - **W17** first-party attribution: A36 C125, A36 C126, A38 C127 + variants.
+    - The website scope is PENDING, so first-party events may only be manual evidence or synthetic.
+    - Consent is required and there is no identity inference.
+    - Every claim carries a confidence and evidence ids. Comparisons are like-for-like periods only, and there are no financial metrics.
+  - **W18** controlled optimization proposals: A39 C049, A35 C044 + variants of A38 C048, A37 C050, A04 O04, A40 O40, A48 C035.
+    - Inputs are only W16/W17 runs that an independent human approved (GO on the same hash, not synthetic-only).
+    - Hypotheses are UNTESTED, there is one change per experiment, and variants are specifications only.
+    - After GO the proposal is recorded, never applied.
+  - The analytics API is `/sandbox/v1/analytics`. No migration.
+  - **W29** usage metering and cost DNA: A38 V4C10/V4C11/V4C13 (pinned), A36 V4C12, A44 V4C14. API `/sandbox/v1/usage`. Migration **0008** adds 5 append-only tables (`forbid_mutation` triggers, forced RLS, SELECT+INSERT only).
+    - Request and meter lines are deduplicated. A rate change never rewrites history.
+    - An unknown quantity, rate or FX stays UNKNOWN. Allocation shares sum exactly to the source total.
+    - Invoice discrepancies are routed to a billing owner (OPEN escalation, never auto-resolved).
+    - Non-synthetic usage with a non-zero quantity is refused (`REAL_SPEND_DENIED`, plus a DB CHECK).
+  - **W30** credit ledger (synthetic test credits only): A01 V4C15, A45 V4C16/V4C17, A44 V4C18 (all pinned). API `/sandbox/v1/credits`. Migration **0009**: wallets, reservations, append-only ledger entries and append-only price book, all forced RLS.
+    - The wallet balance identity is enforced by a CHECK. Overspend is prevented by a row lock plus a conditional UPDATE.
+    - Reserve and settle are idempotent, and a settle never exceeds its reservation. A declined charge is not counted.
+    - The price book holds SYNTHETIC rates or PENDING_OWNER rates (null); `commercial` is always false and changes are prospective only.
+    - A client sees no supplier cost.
+    - Shared key with W29: `spend_reservations.reservation_id` (FK) and `usage_record_id` (text, no FK).
+  - **Registry:** a capability record's `owner_id` now counts as ownership. The V4C01–V4C30 owners appear only there, not in any agent's `owned_capabilities`.
+  - **Reliability:**
+    - Migration **0007** `recovery_claims`: a UNIQUE claim per (tenant, failed execution, generation), inserted in the run-creation transaction. A concurrent or duplicate W24 event gets 409 `RECOVERY_ALREADY_CLAIMED` and is audited.
+    - A CANCELLED subject is never retried or resumed (defect fixed in A47 classification and in the resume endpoint).
+    - `GET /sandbox/v1/watchdog/state`: read-only SQLite (`mode=ro`, `query_only`), path from env only, bounded size, allowlisted fields, MISSING/STALE/INVALID reported honestly, client principals refused. The watchdog is untouched and stays independent.
+    - Tests added for bounded retries, cancellation and escalation.
+  - **Console (lane D):**
+    - Pages `/onboarding`, `/pipeline`, `/articles`, `/recovery`.
+    - Submission forms for W21 (`/prompts`), W22 (`/factory`) and W23 (`/security`), all through the BFF, with client validation mirroring the backend and fresh Idempotency-Keys.
+    - No approve, publish or activate control anywhere; the requester notice states that SELF_APPROVAL is refused.
+- **Not done / blocked:**
+  - **W06 YouTube variant:** not implemented. The W08 script output has no `body`, A18 C023 has no YouTube creative profile (owner decision), and A28 C027 would also win for WhatsApp (pins are per step, not per platform).
+  - **W15 BLOCKED:** no published placement (live publishing OFF; A29 has no W15 prepare-only step), no destination/CTA implementations (A33–A36 caps), website scope PENDING, no regulated-CTA policy or allowlist.
+  - **Analytics and usage console pages:** not built this batch.
+- **Counts:** executable **47 / 65 roles** (+A35, A36, A39), **69 / 185 capabilities** (+14). Workflows with executable steps: **23 / 34** (adds W16 W17 W18 W29 W30).
+- **Verified (AI-run, not gate evidence):**
+  - `./dev.sh test backend` **763 passed / 0 failed / 0 skipped**, including the 32 new DB-backed tests (concurrent claims, ledger concurrency, append-only grants, forced RLS).
+  - Contracts ok×3.
+  - `./dev.sh test frontend` **108/108**.
+  - `./dev.sh test integration` **38/38**.
+  - Live read-only wire check of 16 GET endpoints through the BFF: 0 errors.
+  - Services 6/6 OK; HOLD; live false; paid false; real spend cap 0.
+  - Persistent DB **`0009_credit_ledger`** (head). Backed up first to `.local/backups/20261219T111500Z` (checksums OK); existing table checksums unchanged by the migration.
+  - Audit 698 rows valid=True. `publish_records` 0. Non-synthetic spend reservations 0. Non-synthetic approvals 0. All 10 new tables have RLS enabled and forced.
+- **Finding (pre-existing, not changed):** one GO approval (2026-12-18, legacy sandbox content flow, `SANDBOX_SYNTHETIC`) has approver = author `sandbox-operator`. It is synthetic and cannot satisfy a gate. The legacy (non-Central-Brain) sandbox approval path should refuse self-approval like the Central Brain does.
+- **Owner decisions open:**
+  - W29: refuse vs store-and-hold for real non-zero usage; invoice tolerance (0 now) and who is the billing owner.
+  - W30: synthetic ledger operations apply at finalize, before the pricing-review GO (only price versions wait for GO).
+  - Whether a REJECTED recovery approval releases the claim.
+  - Set `BN_WATCHDOG_STATE` for the dev API (the endpoint reads MISSING now).
+  - YouTube creative profile for W06.
+  - Website scope (unlocks recorded first-party exports for W17).
+- **Next task:** none until the owner instructs (Batch 4 not started).
