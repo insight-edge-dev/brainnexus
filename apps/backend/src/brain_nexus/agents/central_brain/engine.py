@@ -24,7 +24,8 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -38,6 +39,8 @@ from brain_nexus.agents.central_brain.contracts import (
     RETRYABLE_FAILURES,
     StepDisposition,
 )
+from brain_nexus.agents.central_brain.media_contracts import InlineMediaRefused, assert_no_inline_media
+from brain_nexus.agents.central_brain.model_tasks import ModelTask, ModelTaskResult, TaskBinding, run_model_task
 from brain_nexus.agents.central_brain.planner import validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skill_base import HandlerResult
@@ -60,8 +63,9 @@ class ToolDenied(PermissionError):
 
 
 class _Runtime:
-    def __init__(self, step: PlanStep, handle: BudgetedHandle | None):
+    def __init__(self, step: PlanStep, handle: BudgetedHandle | None, binding: TaskBinding | None = None):
         self.step, self.handle, self.tools_used = step, handle, []
+        self.binding = binding  # Batch 5 lane C: run context for typed model tasks (bound by the engine)
 
     def use_tool(self, name: str) -> None:
         if name not in self.step.allowed_tools:
@@ -72,6 +76,10 @@ class _Runtime:
         if self.handle is None:
             raise PermissionError("step has no provider reservation")
         return self.handle.generate(prompt)
+
+    # Batch 5 lane C: typed model tasks (schema-validated, provenance-checked, bounded repair, deterministic fallback)
+    def model_task(self, task: ModelTask, fallback: Callable[[], BaseModel]) -> ModelTaskResult:
+        return run_model_task(self, task, fallback=fallback)
 
 
 @dataclass
@@ -104,6 +112,9 @@ def _digest(obj: Any) -> str:
 class StepEngine:
     registry: CentralRegistry
     gateway: ProviderGateway
+    # Batch 5 lane C: "deterministic" (default: no provider request from typed model tasks; mock runs unchanged) or
+    # "provider" (typed tasks call ``BudgetedHandle.execute``; only for an authorized staging evaluation).
+    model_task_mode: Literal["deterministic", "provider"] = "deterministic"
 
     def _inject(self, req: StepRequest) -> None:
         if not req.inject or os.environ.get("BN_ENV") != "test":
@@ -128,6 +139,10 @@ class StepEngine:
         assert impl is not None  # authorize_step guarantees it
         if not set(impl.tools) <= set(step.allowed_tools):
             raise StepFailure(FailureClass.TOOL_DENIED, sid, "implementation tools exceed the step allowlist")
+        try:  # Batch 5 lane C: media travels as MediaAssetRef only, never inline bytes/base64
+            assert_no_inline_media(req.inputs, "$.inputs")
+        except InlineMediaRefused as e:
+            raise StepFailure(FailureClass.MISSING_CONTEXT, sid, str(e)) from e
         try:
             inp = impl.input_model.model_validate(req.inputs)
         except ValidationError as e:
@@ -146,7 +161,10 @@ class StepEngine:
                 raise StepFailure(FailureClass.SPEND_DENIED, sid, out.reason)
             reservation_id = str(out.reservation_id)
             handle = BudgetedHandle(self.gateway, principal, out.reservation_id, step.max_units)
-        rt = _Runtime(step, handle)
+        rt = _Runtime(step, handle, TaskBinding(  # Batch 5 lane C
+            tenant_id=req.scope.tenant_id, brand_id=req.scope.brand_id, workflow_id=plan.workflow_id, step_id=sid,
+            run_id=req.execution_id, correlation_id=req.correlation_id, provider_id=PROVIDER,
+            mode=self.model_task_mode if handle is not None else "deterministic"))
         started = time.monotonic()
         try:
             hr = impl.handler(rt, inp)
@@ -168,6 +186,10 @@ class StepEngine:
         except ValidationError as e:
             raise StepFailure(FailureClass.OUTPUT_INVALID, sid, f"output schema invalid: {e.error_count()} errors") \
                 from e
+        try:  # Batch 5 lane C: no raw bytes/base64 media blobs in a step output
+            assert_no_inline_media(payload, "$.output")
+        except InlineMediaRefused as e:
+            raise StepFailure(FailureClass.OUTPUT_INVALID, sid, str(e)) from e
         now = utc_now_ms()
         receipt = EvidenceReceipt(receipt_id=f"ev-{uuid.uuid4()}", kind=f"agent_result:{step.role_id}/{impl.capability_id}",
                                   source=EvidenceSource.SYNTHETIC, synthetic=True, observed_at=now,

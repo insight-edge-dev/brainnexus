@@ -491,6 +491,9 @@ class MetadataInput(SkillModel):
     max_rounds: int = Field(ge=0, le=3)
     long_form: bool = False  # W08: a learning video with a chapter list in the description
     chapters: tuple[dict[str, Any], ...] = ()  # W08: {title, start_s}; navigation metadata, not claims
+    # Batch 5 lane C: the W08/W09 media package specification the candidate's assets must satisfy (W06 YouTube
+    # attaches it; informational: the handler's asset checks are unchanged and no hash is ever filled in from it)
+    media_spec: dict[str, Any] | None = None
 
 
 class MetadataOutput(SkillModel):

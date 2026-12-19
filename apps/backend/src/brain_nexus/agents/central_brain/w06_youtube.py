@@ -153,8 +153,17 @@ def youtube_inputs(key: tuple[str, str | None], fmt: str | None, title: str, top
                 "beats": [b.model_dump(mode="json") for b in draft.beats], "financial": financial,
                 "format_limit_chars": max(200, min(5000, limit)), "max_rounds": max_rounds,
                 "assets": {"storyboard": "", "render_manifest": "", "captions": "", "cover": ""},
-                "long_form": fmt == "long_video", "chapters": list(draft.chapters)}
+                "long_form": fmt == "long_video", "chapters": list(draft.chapters),
+                "media_spec": _media_spec(fmt)}  # Batch 5 lane C: W09 (short) / W08 (long) package spec, no hashes
     raise KeyError(key)
+
+
+# Batch 5 lane C: the W09 / W08 media package specification for the W06 YouTube candidate (spec only, no hashes)
+def _media_spec(fmt: str | None) -> dict[str, Any] | None:
+    from brain_nexus.agents.central_brain.media_contracts import package_spec_for
+
+    spec = package_spec_for(fmt)
+    return spec.model_dump(mode="json") if spec is not None else None
 
 
 # ---- W06 YouTube variants (handlers untouched) ----------------------------------------------------
