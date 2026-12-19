@@ -406,3 +406,8 @@ SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 
 __all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "split_sentences"]
+# Batch 4 lane D: W06 on YouTube -- W06 variants of the W09/W08 A15 C021, A15 C058 and A28 C027 handlers (unchanged),
+# scoped to YouTube by the planner (PLATFORM_SCOPED_VARIANTS). No new (role, capability) pair.
+from brain_nexus.agents.central_brain.w06_youtube import w06_youtube_variants  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + w06_youtube_variants(VIDEO_IMPLEMENTATIONS + LONGFORM_IMPLEMENTATIONS)

@@ -16,8 +16,10 @@ to an implementation declared for that workflow). No new (role, capability) pair
 | 8 Verified placement | A29 | C040 | not a W06 step: blocked until a human approves; then W14 prepares it |
 | 9 / 10 Performance / learning | A38 / A40 | - | not reached: they need a real publication, which cannot happen |
 
-YouTube drafting (A15 C021 / C057 / C058) has no W06 variant: a W06 plan for a YouTube entry is HELD
-(``NO_EXECUTABLE_AGENT``) instead of improvising an owner. C065 (Google / Search article) belongs to W11.
+YouTube (Batch 4 lane D, ``w06_youtube``): ``short_video`` / ``long_video`` entries use YouTube-scoped W06 variants
+of A15 C021 / C058 and A28 C027 and hold at the creative step until an owner-approved YouTube creative profile
+exists; any other YouTube format is HELD (``NO_EXECUTABLE_AGENT``). C057 has no implementation. C065 (Google /
+Search article) belongs to W11.
 
 Deterministic code only; no provider call in the new handlers. The compliance record never approves: the best
 outcome is HOLD_FOR_HUMAN_APPROVAL of the exact candidate hash by an independent named human.

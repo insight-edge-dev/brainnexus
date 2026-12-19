@@ -124,7 +124,12 @@ def test_w06_variants_reuse_existing_handlers_and_add_no_pair(reg):
 
     v = {(i.role_id, i.capability_id): i for i in sk.IMPLEMENTATIONS if "W06" in i.workflows}
     assert set(v) == {("A03", "O03"), ("A14", "C018"), ("A15", "C096"), ("A16", "C038"), ("A18", "C023"),
-                      ("A28", "C036"), ("A41", "O41")}
+                      ("A28", "C036"), ("A41", "O41"),
+                      ("A15", "C021"), ("A15", "C058"), ("A28", "C027")}  # Batch 4 lane D: YouTube-scoped variants
+    from brain_nexus.agents.central_brain import skills_longform as lf, skills_video as vd  # Batch 4 lane D
+
+    assert v[("A15", "C021")].handler is vd.short_script and v[("A15", "C058")].handler is lf.longform_script
+    assert v[("A28", "C027")].handler is vd.youtube_metadata  # Batch 4 lane D
     assert v[("A14", "C018")].handler is sk.editorial_brief and v[("A15", "C096")].handler is sk.draft_copy
     assert v[("A28", "C036")].handler is sk.adapt_for_channel and v[("A18", "C023")].handler is cr.visual_concept
     assert all(i.tests for i in v.values()) and reg.implementation("A29", "C040", "W06") is None
