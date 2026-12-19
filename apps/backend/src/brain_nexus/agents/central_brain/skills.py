@@ -3,7 +3,8 @@
 (W09 short-video skills live in ``skills_video``, W08 long-form video in ``skills_longform``, W10
 static/carousel skills in ``skills_creative``, W05 in ``skills_portfolio``, W14 in ``skills_schedule``,
 W26 policy changes in ``skills_policy``, W20 context handoffs in ``skills_handoff``, W04 manual
-evidence in ``skills_evidence`` and W21 prompt optimization in ``skills_prompt``;
+evidence in ``skills_evidence``, W21 prompt optimization in ``skills_prompt`` and W23 security isolation
+and credentials in ``skills_security``;
 ``IMPLEMENTATIONS`` below combines them.)
 
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
@@ -364,6 +365,7 @@ from brain_nexus.agents.central_brain.skills_longform import LONGFORM_IMPLEMENTA
 from brain_nexus.agents.central_brain.skills_policy import POLICY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_prompt import PROMPT_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_security import SECURITY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
 
@@ -371,7 +373,7 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + SCHEDULE_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS
                                                + POLICY_IMPLEMENTATIONS + HANDOFF_IMPLEMENTATIONS
                                                + LONGFORM_IMPLEMENTATIONS + EVIDENCE_IMPLEMENTATIONS
-                                               + PROMPT_IMPLEMENTATIONS)
+                                               + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS)
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

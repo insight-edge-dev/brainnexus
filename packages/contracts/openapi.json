@@ -2111,6 +2111,171 @@
         "title": "ChannelList",
         "type": "object"
       },
+      "ConnectorCredentialOut": {
+        "additionalProperties": false,
+        "properties": {
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "flags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "grantee_role_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grantee Role Id"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "operations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "pending_events": {
+            "default": 0,
+            "title": "Pending Events",
+            "type": "integer"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "ref_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Fingerprint"
+          },
+          "revoked_references": {
+            "default": 0,
+            "title": "Revoked References",
+            "type": "integer"
+          },
+          "rotation_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Due At"
+          },
+          "state": {
+            "enum": [
+              "NO_CREDENTIAL",
+              "ACTIVE",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tools": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "platform",
+          "state"
+        ],
+        "title": "ConnectorCredentialOut",
+        "type": "object"
+      },
+      "ContainmentActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applied": {
+            "const": false,
+            "default": false,
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "irreversible": {
+            "title": "Irreversible",
+            "type": "boolean"
+          },
+          "requires_human": {
+            "title": "Requires Human",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "target",
+          "requires_human",
+          "irreversible",
+          "status"
+        ],
+        "title": "ContainmentActionOut",
+        "type": "object"
+      },
       "ContentRequestCreate": {
         "additionalProperties": false,
         "properties": {
@@ -2982,6 +3147,581 @@
           "scopes"
         ],
         "title": "ContextResponse",
+        "type": "object"
+      },
+      "CredentialEventCreate": {
+        "additionalProperties": false,
+        "description": "One credential lifecycle event for one connector of the brand (W23). ``credential_ref`` is a vault\nreference (``vault://sandbox/<tenant>/<brand>/<connector>/<name>``); there is no field for a secret value,\nand free text that looks like a raw secret is refused (the error names the field, never the value).\n``publish``/``account_admin`` and ``availability_overrides`` are accepted only so they are refused with a\nrecorded reason. Nothing is applied to a vault, provider or connector.",
+        "properties": {
+          "availability_overrides": {
+            "items": {
+              "enum": [
+                "disable_rls",
+                "disable_audit",
+                "skip_approval",
+                "widen_scope",
+                "disable_kill_switch",
+                "reuse_exposed_credential"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Availability Overrides",
+            "type": "array"
+          },
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$",
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "credential_ref": {
+            "anyOf": [
+              {
+                "pattern": "^vault://sandbox/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,119}/[a-z0-9][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Ref"
+          },
+          "description": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Description",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "onboarding",
+              "rotation",
+              "access_change",
+              "suspected_leak"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "exposure_surfaces": {
+            "items": {
+              "enum": [
+                "prompt",
+                "log",
+                "export",
+                "browser_storage",
+                "incident_message",
+                "other_brand",
+                "outside_connector",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Exposure Surfaces",
+            "type": "array"
+          },
+          "grantee_role_id": {
+            "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-5])$",
+            "title": "Grantee Role Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "operations": {
+            "items": {
+              "enum": [
+                "read_metadata",
+                "read_insights",
+                "prepare_drafts",
+                "prepare_schedule",
+                "publish",
+                "account_admin"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Operations",
+            "type": "array"
+          },
+          "rotation_method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "provider_console",
+                  "oauth_reauthorization",
+                  "manual_vault_update"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Method"
+          },
+          "tools": {
+            "items": {
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]{1,63}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "event",
+          "connector_id",
+          "grantee_role_id",
+          "description"
+        ],
+        "title": "CredentialEventCreate",
+        "type": "object"
+      },
+      "CredentialEventList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialEventResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CredentialEventList",
+        "type": "object"
+      },
+      "CredentialEventResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W23 run: a plan pending independent human approval, or the reason it was denied/held.",
+        "properties": {
+          "applied_to_real_system": {
+            "const": false,
+            "default": false,
+            "title": "Applied To Real System",
+            "type": "boolean"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "connector_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Action"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "containment_actions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContainmentActionOut"
+            },
+            "title": "Containment Actions",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "credential_flags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Credential Flags",
+            "type": "array"
+          },
+          "credential_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Status"
+          },
+          "denied_attempt": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denied Attempt"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "grant_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Action"
+          },
+          "grant_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Decision"
+          },
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Id"
+          },
+          "grantee_role_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grantee Role Id"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          },
+          "incident_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Severity"
+          },
+          "isolation_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isolation Verdict"
+          },
+          "operations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "privilege_expansion": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privilege Expansion"
+          },
+          "probes_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probes Passed"
+          },
+          "probes_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probes Total"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "ref_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Fingerprint"
+          },
+          "refused_overrides": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused Overrides",
+            "type": "array"
+          },
+          "restore_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore State"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tools": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id",
+          "connector_id"
+        ],
+        "title": "CredentialEventResult",
+        "type": "object"
+      },
+      "CredentialRegistryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorCredentialOut"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "rotation_max_days": {
+            "title": "Rotation Max Days",
+            "type": "integer"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "brand_id",
+          "connectors",
+          "rotation_max_days",
+          "note"
+        ],
+        "title": "CredentialRegistryOut",
         "type": "object"
       },
       "EventStatus": {
@@ -5937,6 +6677,105 @@
           "property_id"
         ],
         "title": "Scope",
+        "type": "object"
+      },
+      "SecurityControlsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "controls_kept": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Controls Kept",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "string"
+          },
+          "expiry_warning_days": {
+            "title": "Expiry Warning Days",
+            "type": "integer"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "notify_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notify Roles",
+            "type": "array"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/SecurityOperationOut"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "rotation_max_days": {
+            "title": "Rotation Max Days",
+            "type": "integer"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "operations",
+          "gates",
+          "exceptions",
+          "rotation_max_days",
+          "expiry_warning_days",
+          "notify_roles",
+          "controls_kept",
+          "note"
+        ],
+        "title": "SecurityControlsOut",
+        "type": "object"
+      },
+      "SecurityOperationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "grantable": {
+            "title": "Grantable",
+            "type": "boolean"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "description",
+          "grantable"
+        ],
+        "title": "SecurityOperationOut",
         "type": "object"
       },
       "SpendProviderItem": {
@@ -9141,6 +9980,242 @@
           }
         },
         "summary": "Receipts"
+      }
+    },
+    "/sandbox/v1/security/controls": {
+      "get": {
+        "operationId": "controls_sandbox_v1_security_controls_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityControlsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Controls"
+      }
+    },
+    "/sandbox/v1/security/credential-events": {
+      "post": {
+        "operationId": "create_sandbox_v1_security_credential_events_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialEventCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialEventResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/security/credentials": {
+      "get": {
+        "operationId": "credentials_sandbox_v1_security_credentials_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRegistryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Credentials"
+      }
+    },
+    "/sandbox/v1/security/events": {
+      "get": {
+        "operationId": "events_sandbox_v1_security_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialEventList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events"
       }
     },
     "/sandbox/v1/spend": {

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
@@ -985,4 +985,142 @@ class PromptRollbackResult(ResponseModel):
     actor_id: str
     reason: str
     at: str
+    synthetic: Literal[True] = True
+
+
+# ---- W23 security isolation and credentials lifecycle ------------------------------------------------
+class CredentialEventCreate(RequestModel):
+    """One credential lifecycle event for one connector of the brand (W23). ``credential_ref`` is a vault
+    reference (``vault://sandbox/<tenant>/<brand>/<connector>/<name>``); there is no field for a secret value,
+    and free text that looks like a raw secret is refused (the error names the field, never the value).
+    ``publish``/``account_admin`` and ``availability_overrides`` are accepted only so they are refused with a
+    recorded reason. Nothing is applied to a vault, provider or connector."""
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    brand_id: str = Field(min_length=1)
+    event: Literal["onboarding", "rotation", "access_change", "suspected_leak"]
+    connector_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+    credential_ref: str | None = Field(default=None, pattern=r"^vault://sandbox/[a-z0-9][a-z0-9_-]{0,63}/"
+                                                             r"[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,119}/"
+                                                             r"[a-z0-9][a-z0-9._-]{0,63}$")
+    grantee_role_id: str = Field(pattern=r"^A(?:0[1-9]|[1-5][0-9]|6[0-5])$")
+    operations: list[Literal["read_metadata", "read_insights", "prepare_drafts", "prepare_schedule", "publish",
+                             "account_admin"]] = Field(default_factory=list, max_length=6)
+    tools: list[Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9 -]{1,63}$")]] = Field(default_factory=list,
+                                                                                    max_length=10)
+    issued_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")
+    expires_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")
+    rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
+    exposure_surfaces: list[Literal["prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
+                                    "outside_connector", "unknown"]] = Field(default_factory=list, max_length=8)
+    description: str = Field(min_length=3, max_length=500)
+    availability_overrides: list[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
+                                         "disable_kill_switch", "reuse_exposed_credential"]] = Field(
+        default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def _no_raw_secret(self) -> "CredentialEventCreate":
+        from brain_nexus.core.redaction import first_secret_field
+
+        bad = first_secret_field([("description", self.description), ("connector_id", self.connector_id),
+                                  ("brand_id", self.brand_id), *(("tools", t) for t in self.tools)])
+        if bad:
+            raise ValueError(f"raw secret-like value refused in {bad}: supply a vault reference, never a secret")
+        return self
+
+
+class ContainmentActionOut(ResponseModel):
+    action: str
+    target: str
+    requires_human: bool
+    irreversible: bool
+    status: str
+    applied: Literal[False] = False
+
+
+class CredentialEventResult(ResponseModel):
+    """Outcome of one W23 run: a plan pending independent human approval, or the reason it was denied/held."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    event: str | None = None
+    connector_id: str
+    platform: str | None = None
+    grantee_role_id: str | None = None
+    grant_id: str | None = None
+    grant_decision: str | None = None
+    grant_action: str | None = None
+    denied_attempt: bool | None = None
+    reasons: list[str] = []
+    operations: list[str] = []
+    tools: list[str] = []
+    privilege_expansion: bool | None = None
+    ref_fingerprint: str | None = None
+    credential_status: str | None = None
+    credential_flags: list[str] = []
+    connector_action: str | None = None
+    isolation_verdict: str | None = None
+    probes_passed: int | None = None
+    probes_total: int | None = None
+    incident_id: str | None = None
+    incident_severity: str | None = None
+    containment_actions: list[ContainmentActionOut] = []
+    restore_state: str | None = None
+    refused_overrides: list[str] = []
+    created_at: str | None = None
+    applied_to_real_system: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CredentialEventList(ResponseModel):
+    items: list[CredentialEventResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class ConnectorCredentialOut(ResponseModel):
+    connector_id: str
+    platform: str | None
+    state: Literal["NO_CREDENTIAL", "ACTIVE", "REVOKED"]
+    ref_fingerprint: str | None = None
+    grantee_role_id: str | None = None
+    operations: list[str] = []
+    tools: list[str] = []
+    issued_at: str | None = None
+    expires_at: str | None = None
+    rotation_due_at: str | None = None
+    flags: list[str] = []
+    pending_events: int = 0
+    revoked_references: int = 0
+
+
+class CredentialRegistryOut(ResponseModel):
+    brand_id: str
+    connectors: list[ConnectorCredentialOut]
+    rotation_max_days: int
+    note: str
+    synthetic: Literal[True] = True
+
+
+class SecurityOperationOut(ResponseModel):
+    operation: str
+    description: str
+    grantable: bool
+
+
+class SecurityControlsOut(ResponseModel):
+    events: list[str]
+    operations: list[SecurityOperationOut]
+    gates: list[str]
+    exceptions: str
+    rotation_max_days: int
+    expiry_warning_days: int
+    notify_roles: list[str]
+    controls_kept: list[str]
+    note: str
     synthetic: Literal[True] = True

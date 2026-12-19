@@ -34,6 +34,7 @@ from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, Ste
 from brain_nexus.agents.central_brain.intent import normalize
 from brain_nexus.agents.central_brain import evidence_pipeline, handoff_pipeline, pipeline, policy_pipeline
 from brain_nexus.agents.central_brain import prompt_pipeline
+from brain_nexus.agents.central_brain import security_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -178,6 +179,11 @@ class CentralBrain:
                 return handoff_pipeline.w20_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W20 input builder") from e
+        if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
+            try:
+                return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W23 input builder") from e
         inputs = self._build_inputs(plan, step_id, ctx, obj, prior)
         if (plan.workflow_id, step.role_id, step.capability_id) in POLICY_REVIEW_STEPS:
             policy = ctx.get("brand_policy")
@@ -470,9 +476,11 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21"):
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23"):
             if plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
                 st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
+            elif plan.workflow_id == "W23":  # outputs by step: A46 owns steps 1 and 5
+                st, fields, detail = security_pipeline.finalize_w23(self, row, plan, outputs)
             else:
                 fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
                        "W26": policy_pipeline.finalize_w26, "W04": evidence_pipeline.finalize_w04,
@@ -481,7 +489,8 @@ class CentralBrain:
             pending = {"W26": "policy version applied; pending human confirmation",
                        "W20": "context handoff recorded; pending human acceptance",
                        "W04": "manual evidence snapshot recorded; pending human approval",
-                       "W21": "prompt release recorded; pending human approval (never promoted automatically)"}
+                       "W21": "prompt release recorded; pending human approval (never promoted automatically)",
+                       "W23": "credential lifecycle plan recorded; pending independent human approval"}
             reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
@@ -628,6 +637,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "prompt_release": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W23":
+            out = security_pipeline.on_security_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "credential": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -745,6 +760,15 @@ class CentralBrain:
     def rollback_prompt_release(self, p: Principal, brand_id: str, execution_id: str, reason: str) -> dict[str, Any]:
         """W21 rollback by a human: quarantine an approved release; the pointer returns to its rollback target."""
         return prompt_pipeline.rollback_release(self, p, brand_id, execution_id, reason)
+
+    def submit_credential_lifecycle(self, p: Principal, brand_id: str, params: Any, idem: str,
+                                    correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W23: one credential lifecycle event for one connector (references only; held for a human)."""
+        req = ObjectiveRequest(objective=f"Credential lifecycle {params.event} for connector {params.connector_id} "
+                                         f"of brand {brand_id}",
+                               brand_id=brand_id, platform="security", channel_id="security", format="security",
+                               credential_lifecycle=params)
+        return self.submit(p, req, f"credential-lifecycle:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

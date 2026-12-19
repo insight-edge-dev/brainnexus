@@ -348,6 +348,31 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface ConnectorCredentialOut {
+  "connector_id": string;
+  "expires_at"?: string | null;
+  "flags"?: string[];
+  "grantee_role_id"?: string | null;
+  "issued_at"?: string | null;
+  "operations"?: string[];
+  "pending_events"?: number;
+  "platform": string | null;
+  "ref_fingerprint"?: string | null;
+  "revoked_references"?: number;
+  "rotation_due_at"?: string | null;
+  "state": "NO_CREDENTIAL" | "ACTIVE" | "REVOKED";
+  "tools"?: string[];
+}
+
+export interface ContainmentActionOut {
+  "action": string;
+  "applied"?: false;
+  "irreversible": boolean;
+  "requires_human": boolean;
+  "status": string;
+  "target": string;
+}
+
 export interface ContentRequestCreate {
   "brand_id": string;
   "brief": string;
@@ -476,6 +501,74 @@ export interface ContextResponse {
   "actor_id": string;
   "roles": string[];
   "scopes": Scope[];
+  "synthetic"?: true;
+}
+
+export interface CredentialEventCreate {
+  "availability_overrides"?: ("disable_rls" | "disable_audit" | "skip_approval" | "widen_scope" | "disable_kill_switch" | "reuse_exposed_credential")[];
+  "brand_id": string;
+  "connector_id": string;
+  "credential_ref"?: string | null;
+  "description": string;
+  "event": "onboarding" | "rotation" | "access_change" | "suspected_leak";
+  "expires_at"?: string | null;
+  "exposure_surfaces"?: ("prompt" | "log" | "export" | "browser_storage" | "incident_message" | "other_brand" | "outside_connector" | "unknown")[];
+  "grantee_role_id": string;
+  "issued_at"?: string | null;
+  "operations"?: ("read_metadata" | "read_insights" | "prepare_drafts" | "prepare_schedule" | "publish" | "account_admin")[];
+  "rotation_method"?: "provider_console" | "oauth_reauthorization" | "manual_vault_update" | null;
+  "tools"?: string[];
+}
+
+export interface CredentialEventList {
+  "items": CredentialEventResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface CredentialEventResult {
+  "applied_to_real_system"?: false;
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "connector_action"?: string | null;
+  "connector_id": string;
+  "containment_actions"?: ContainmentActionOut[];
+  "created_at"?: string | null;
+  "credential_flags"?: string[];
+  "credential_status"?: string | null;
+  "denied_attempt"?: boolean | null;
+  "event"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "grant_action"?: string | null;
+  "grant_decision"?: string | null;
+  "grant_id"?: string | null;
+  "grantee_role_id"?: string | null;
+  "incident_id"?: string | null;
+  "incident_severity"?: string | null;
+  "isolation_verdict"?: string | null;
+  "operations"?: string[];
+  "platform"?: string | null;
+  "privilege_expansion"?: boolean | null;
+  "probes_passed"?: number | null;
+  "probes_total"?: number | null;
+  "published"?: false;
+  "reasons"?: string[];
+  "ref_fingerprint"?: string | null;
+  "refused_overrides"?: string[];
+  "restore_state"?: string | null;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "tools"?: string[];
+}
+
+export interface CredentialRegistryOut {
+  "brand_id": string;
+  "connectors": ConnectorCredentialOut[];
+  "note": string;
+  "rotation_max_days": number;
   "synthetic"?: true;
 }
 
@@ -745,6 +838,136 @@ export interface PolicyVersionOut {
   "version": number;
 }
 
+export interface PromptChangeCreate {
+  "defect_id": string;
+  "operation": "add" | "replace" | "remove";
+  "rationale": string;
+  "section": "identity" | "authority" | "scope" | "tool_allowlist" | "policy" | "task_guidance" | "output_format" | "examples" | "tone";
+  "text": string;
+}
+
+export interface PromptDefectCreate {
+  "category": "prompt" | "data" | "model" | "tool" | "workflow";
+  "defect_id": string;
+  "description": string;
+  "evidence_ref": string;
+}
+
+export interface PromptEvalCaseCreate {
+  "baseline_pass": boolean;
+  "baseline_score": number;
+  "case_id": string;
+  "category": "task" | "schema" | "permission" | "injection" | "edge" | "compliance" | "failure";
+  "challenger_pass": boolean;
+  "challenger_score": number;
+  "critical"?: boolean;
+  "input_ref": string;
+  "split": "train" | "held_out";
+}
+
+export interface PromptOptimizationCreate {
+  "brand_id": string;
+  "changes": PromptChangeCreate[];
+  "data_source": "evaluation_fixture" | "approved_examples" | "production_user_data" | "unknown";
+  "defects": PromptDefectCreate[];
+  "evaluated_by": string;
+  "evaluation": PromptEvalCaseCreate[];
+  "evaluation_round"?: number;
+  "hypothesis": string;
+  "min_held_out"?: number;
+  "target_capability_id": string;
+  "target_role_id": string;
+  "trigger": "quality_regression" | "new_task_capability" | "drift" | "scheduled_review";
+}
+
+export interface PromptOptimizationList {
+  "items": PromptOptimizationResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface PromptOptimizationResult {
+  "active_pointer_moved"?: false;
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "approval_level"?: string | null;
+  "candidate_version_id"?: string | null;
+  "created_at"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "governance_decision"?: string | null;
+  "incumbent_version_id"?: string | null;
+  "prompt_sha256"?: string | null;
+  "published"?: false;
+  "recommendation"?: "PROMOTE" | "RETEST" | "REJECT" | null;
+  "regressions"?: string[];
+  "release_id"?: string | null;
+  "research_decision"?: string | null;
+  "retest"?: Record<string, number> | null;
+  "risk_class"?: string | null;
+  "rollback_target_version_id"?: string | null;
+  "scorecard"?: Record<string, unknown> | null;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "target_capability_id": string;
+  "target_role_id": string;
+  "version_id"?: string | null;
+}
+
+export interface PromptRegistryOut {
+  "active": PromptVersionOut;
+  "baseline": PromptVersionOut;
+  "capability_id": string;
+  "gates": string[];
+  "implemented": boolean;
+  "note": string;
+  "registry_sha256": string;
+  "releases": PromptReleaseOut[];
+  "role_id": string;
+  "synthetic"?: true;
+}
+
+export interface PromptReleaseOut {
+  "approval_id"?: string | null;
+  "created_at"?: string | null;
+  "execution_id": string;
+  "parent_version_id"?: string | null;
+  "prompt_sha256"?: string | null;
+  "reason"?: string | null;
+  "release_id"?: string | null;
+  "risk_class"?: string | null;
+  "rollback_target_version_id"?: string | null;
+  "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
+  "status": string;
+  "version_id"?: string | null;
+}
+
+export interface PromptRollbackCreate {
+  "reason": string;
+}
+
+export interface PromptRollbackResult {
+  "actor_id": string;
+  "at": string;
+  "execution_id": string;
+  "quarantined_version_id": string;
+  "reason": string;
+  "release_id": string;
+  "rolled_back_to": string;
+  "rolled_back_to_sha256": string;
+  "synthetic"?: true;
+}
+
+export interface PromptVersionOut {
+  "parent_version_id"?: string | null;
+  "prompt_sha256": string;
+  "sections": Record<string, string>;
+  "source": "registry" | "release";
+  "version_id": string;
+}
+
 export interface Provenance {
   "permission_ref": string;
   "source_id": string;
@@ -810,6 +1033,25 @@ export interface Scope {
   "brand_id": string | null;
   "property_id": string | null;
   "tenant_id": string;
+}
+
+export interface SecurityControlsOut {
+  "controls_kept": string[];
+  "events": string[];
+  "exceptions": string;
+  "expiry_warning_days": number;
+  "gates": string[];
+  "note": string;
+  "notify_roles": string[];
+  "operations": SecurityOperationOut[];
+  "rotation_max_days": number;
+  "synthetic"?: true;
+}
+
+export interface SecurityOperationOut {
+  "description": string;
+  "grantable": boolean;
+  "operation": string;
 }
 
 export interface SpendProviderItem {
