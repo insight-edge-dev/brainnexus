@@ -145,7 +145,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             return {str(a): d for a, d in conn.execute(
                 text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
 
-    @r.get("/controls")
+    @r.get("/controls", response_model=m.UsageControlsOut)  # Batch 5 lane D: typed
     def controls(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         return {"outcomes": list(um.OUTCOMES), "sources": list(um.SOURCES), "rate_sources": list(um.RATE_SOURCES),

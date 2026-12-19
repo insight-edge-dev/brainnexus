@@ -39,7 +39,8 @@ REPORT_KEYS = {
 }
 
 
-def analytics_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, Any]:
+def analytics_summary(view: dict[str, Any], decision: str | None = None,
+                      approver: dict[str, Any] | None = None) -> dict[str, Any]:
     res, fail = view.get("result") or {}, view.get("failure") or {}
     a = (view.get("objective") or {}).get("analytics") or {}
     wf = view.get("spec_workflow_id") or a.get("workflow")
@@ -54,7 +55,14 @@ def analytics_summary(view: dict[str, Any], decision: str | None = None) -> dict
             "source_execution_ids": list(res.get("source_execution_ids") or a.get("source_execution_ids") or []),
             "approval_level": res.get("approval_level"), "payload": res.get("payload"),
             "report": {k: res.get(k) for k in REPORT_KEYS.get(wf or "", ())} if res else None,
-            "created_at": view.get("created_at"), "applied": False, "published": False, "synthetic": True}
+            "created_at": view.get("created_at"),
+            # Batch 5 lane D: the deciding approver, only once the approval is decided (never the requester)
+            "approver_id": (approver or {}).get("approver_id") if decision in DECIDED else None,
+            "approver_kind": (approver or {}).get("approver_kind") if decision in DECIDED else None,
+            "applied": False, "published": False, "synthetic": True}
+
+
+DECIDED = frozenset({"GO", "REJECTED"})  # Batch 5 lane D
 
 
 def build_analytics_router(svc: SandboxService) -> APIRouter:
@@ -75,12 +83,14 @@ def build_analytics_router(svc: SandboxService) -> APIRouter:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return b
 
-    def decisions(tenant: str, brand: str, ids: list[Any]) -> dict[str, str]:
+    def decisions(tenant: str, brand: str, ids: list[Any]) -> dict[str, dict[str, Any]]:
+        # Batch 5 lane D: decision plus the deciding approver's identity (approvals table, RLS-scoped)
         if not ids:
             return {}
         with svc.db.scoped(tenant, brand) as conn:
-            return {str(a): d for a, d in conn.execute(
-                text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
+            return {str(r["approval_id"]): dict(r) for r in conn.execute(
+                text("SELECT approval_id, decision, approver_id, approver_kind FROM approvals"
+                     " WHERE approval_id = ANY(:ids)"), {"ids": ids}).mappings()}
 
     def key_of(request: Request) -> str:
         key = request.headers.get("Idempotency-Key")
@@ -134,7 +144,8 @@ def build_analytics_router(svc: SandboxService) -> APIRouter:
         items = []
         for x in rows:
             v = svc.brain.view(x, include_events=False)
-            items.append(analytics_summary(v, dec.get(v["approval_id"] or "")))
+            a = dec.get(v["approval_id"] or "")
+            items.append(analytics_summary(v, a["decision"] if a else None, a))
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     @r.get("/runs", response_model=m.AnalyticsRunList)
