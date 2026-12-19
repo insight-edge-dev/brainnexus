@@ -936,7 +936,8 @@ class CentralBrain:
                                          f"for brand {brand_id}",
                                brand_id=brand_id, platform="recovery", channel_id="recovery", format="recovery",
                                failure_recovery=params)
-        return self.submit(p, req, f"failure-recovery:{idem}", correlation_id)
+        # The run is created together with its DB-enforced failure claim (recovery_claims, one transaction).
+        return recovery_pipeline.submit_claimed(self, p, req, f"failure-recovery:{idem}", correlation_id)
 
     def submit_article(self, p: Principal, brand_id: str, params: Any, idem: str,
                        correlation_id: str) -> tuple[bool, dict[str, Any]]:

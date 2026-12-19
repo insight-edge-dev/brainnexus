@@ -1,7 +1,9 @@
 """/sandbox/v1/recovery: W24 durable event processing and failure recovery (PROTOTYPE, sandbox).
 
-``POST /events`` runs W24 through the Central Brain for one failed/held execution of the brand: A45 claims the
-failure event idempotently (a duplicate is a no-op, recorded in the audit log), A03 checkpoints the subject
+``POST /events`` runs W24 through the Central Brain for one failed/held execution of the brand. The failure is
+first claimed in ``recovery_claims`` (unique per failure, in the transaction that creates the run): a second or
+concurrent event for the same failure gets 409 ``RECOVERY_ALREADY_CLAIMED`` naming the existing claim, creates
+nothing and is recorded in the audit log. A45 then records the processing claim (defence in depth), A03 checkpoints the subject
 (out-of-order recovery refused), A47 classifies it (bounded backoff with jitter for transient failures only,
 dead-letter when repeated, block when permanent/unauthorized, reconcile when a side effect is possible, hold
 on a watchdog freeze), A29 reconciles receipts (C041; never a re-publish), A47 plans the resume or rollback and
@@ -25,7 +27,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import RECOVERY_TRIGGERS, FailureRecoveryParams, ObjectiveRequest
-from brain_nexus.agents.central_brain.recovery_pipeline import watchdog_fact
+from brain_nexus.agents.central_brain.recovery_pipeline import CLAIM_CONFLICT, RecoveryClaimConflict, watchdog_fact
 from brain_nexus.agents.central_brain.skills_recovery import (
     BACKOFF,
     DISPOSITIONS,
@@ -101,6 +103,14 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
             return {str(a): d for a, d in conn.execute(
                 text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
 
+    def submit(*args: Any) -> tuple[bool, dict[str, Any]]:
+        """A concurrent or repeated event for an already claimed failure: 409 naming the existing claim (the
+        DB constraint decided; nothing was created; the refusal is in the audit log)."""
+        try:
+            return svc.brain.submit_failure_recovery(*args)
+        except RecoveryClaimConflict as e:
+            raise SandboxError(409, CLAIM_CONFLICT, str(e), details=e.details) from e
+
     def key_of(request: Request) -> str:
         key = request.headers.get("Idempotency-Key")
         if not key or not key.strip():
@@ -143,7 +153,7 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
             prior = svc._check_idem(p, op, key, h)
             if prior is not None:
                 return JSONResponse(status_code=prior[0], content=prior[1])
-            _, view = svc._brain_call(svc.brain.submit_failure_recovery, p, b, params, key, corr(request))
+            _, view = svc._brain_call(submit, p, b, params, key, corr(request))
             result = recovery_summary(view)
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)

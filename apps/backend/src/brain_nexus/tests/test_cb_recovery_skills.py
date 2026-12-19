@@ -591,3 +591,42 @@ def test_recovery_summary_matches_the_api_model(reg):
     out2 = m.RecoveryEventResult.model_validate(recovery_summary(view2))
     assert out2.checkpoint_decision == "OUT_OF_ORDER" and out2.subject_execution_id == SUBJ
     assert out2.checkpoint_problems
+
+
+# ---- DB-enforced claim: the parts that need no Postgres ---------------------------------------------------------
+def test_claim_conflict_names_the_existing_claim_and_is_wire_valid():
+    from datetime import datetime, timezone
+
+    from brain_nexus.tests.wire_rules import wire_errors
+
+    cid = rp.claim_id_for(T, SUBJ, 1)
+    assert cid == rp.claim_id_for(T, SUBJ, 1) != rp.claim_id_for(T, SUBJ, 2) != rp.claim_id_for("tenant-b", SUBJ, 1)
+    e = rp.RecoveryClaimConflict({"claim_id": cid, "recovery_execution_id": SELF, "failed_execution_id": SUBJ,
+                                  "generation": 1, "status": "AWAITING_APPROVAL",
+                                  "claimed_at": datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)})
+    assert str(cid) in str(e) and SELF in str(e) and SUBJ in str(e)
+    assert e.details["claimed_at"] == "2026-12-19T12:00:00.000Z" and not wire_errors({"details": e.details})
+    assert rp.CLAIM_CONFLICT == "RECOVERY_ALREADY_CLAIMED"
+    assert rp.RELEASED_CLAIM == frozenset({"FAILED", "CANCELLED", "DENIED"})  # same as the A45 "not live" set
+    assert rp.CLAIMABLE_SUBJECT == sr.RECOVERABLE_SUBJECT
+
+
+def test_service_submits_w24_through_the_db_claim(monkeypatch):
+    """CentralBrain.submit_failure_recovery never bypasses the claim (no plain submit for W24)."""
+    from brain_nexus.agents.central_brain.service import CentralBrain
+    from brain_nexus.core.authz import Principal
+
+    seen = {}
+
+    def fake(brain, p, req, key, corr):
+        seen.update(key=key, wf=req.failure_recovery.subject_execution_id, corr=corr)
+        return True, {"execution_id": SELF}
+
+    monkeypatch.setattr(rp, "submit_claimed", fake)
+    brain = object.__new__(CentralBrain)
+    brain.submit = lambda *a, **k: pytest.fail("W24 must not use the unclaimed submit")  # type: ignore[method-assign]
+    p = Principal(actor_id="user:ops-editor", roles=frozenset({"brand_editor"}),
+                  scope=Scope(tenant_id=T, brand_id=B, property_id=None))
+    assert CentralBrain.submit_failure_recovery(brain, p, B, _params(), "k1", "corr-1") == (True,
+                                                                                           {"execution_id": SELF})
+    assert seen == {"key": "failure-recovery:k1", "wf": SUBJ, "corr": "corr-1"}

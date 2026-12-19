@@ -7,7 +7,9 @@ Context (prepare), all read in the requester's tenant/brand scope (forced RLS):
   with their side-effect class, step views, transition history (real timestamps), approval decision. The
   subject's own idempotency key is traced only as a digest and never re-used.
 * ``recovery_history``: this subject's earlier W24 executions (event keys, dispositions, decisions) - the
-  claim's idempotency and the retry bound come from these rows. No new table.
+  claim's idempotency and the retry bound come from these rows.
+* The failure itself is claimed in ``recovery_claims`` (migration 0007) in the same transaction that creates
+  the W24 run (``create_claimed_run``): concurrent events for one failure cannot both claim it (409).
 * ``recovery_ledger``: ``publish_records`` for the subject's asset and its ``schedule_intents`` (receipts).
 * ``watchdog_state``: the independent T22 watchdog's open freezes/incidents for this scope, read through a
   read-only SQLite connection (``BN_WATCHDOG_STATE``) with ``analytics.watchdog.freeze``; never written.
@@ -22,6 +24,7 @@ re-submits the subject's objective under a NEW derived idempotency key (``sandbo
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import uuid
@@ -356,6 +359,147 @@ def finalize_w24(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
         "incident_id": inc["incident_id"], "disposition": d["disposition"]}
 
 
+# ---- DB-enforced failure claim (migration 0007 recovery_claims) --------------------------------------
+# A claim is released (a next generation may claim the same failure) only when the claiming run ended in one
+# of these states; the same set the A45 claim treats as not live (``skills_recovery.processing_claim``).
+RELEASED_CLAIM = frozenset({"FAILED", "CANCELLED", "DENIED"})
+CLAIMABLE_SUBJECT = frozenset({"FAILED", "HELD", "DENIED", "CANCELLED"})
+CLAIM_CONFLICT = "RECOVERY_ALREADY_CLAIMED"
+
+
+class RecoveryClaimConflict(Exception):
+    """Another live W24 run already holds the claim on this failure (nothing was created)."""
+
+    def __init__(self, claim: dict[str, Any]):
+        self.details = {"claim_id": str(claim["claim_id"]), "recovery_execution_id": str(claim["recovery_execution_id"]),
+                        "failed_execution_id": str(claim["failed_execution_id"]),
+                        "generation": int(claim["generation"]), "claimed_at": _ts(claim.get("claimed_at")),
+                        "claim_status": claim.get("status")}
+        super().__init__(f"the failure of execution {self.details['failed_execution_id']} is already claimed by "
+                         f"recovery {self.details['recovery_execution_id']} (claim {self.details['claim_id']})")
+
+
+def claim_id_for(tenant: str, failed_execution_id: str, generation: int) -> uuid.UUID:
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"bn-w24-failure-claim:{tenant}:{failed_execution_id}:{generation}")
+
+
+_CLAIM_COLS = ("c.claim_id, c.failed_execution_id, c.generation, c.recovery_execution_id, c.claimed_at,"
+               " e.status")
+
+
+def _latest_claim(conn: Any, tenant: str, subject: str, generation: int | None = None) -> dict[str, Any] | None:
+    q = (f"SELECT {_CLAIM_COLS} FROM recovery_claims c JOIN brain_executions e"
+         " ON e.execution_id = c.recovery_execution_id WHERE c.tenant_id=:t AND c.failed_execution_id=:s")
+    params: dict[str, Any] = {"t": tenant, "s": uuid.UUID(subject)}
+    if generation is not None:
+        q += " AND c.generation=:g"
+        params["g"] = generation
+    r = conn.execute(text(q + " ORDER BY c.generation DESC LIMIT 1"), params).mappings().first()
+    return dict(r) if r else None
+
+
+def create_claimed_run(brain: CentralBrain, p: Any, req: ObjectiveRequest, idempotency_key: str,
+                       correlation_id: str) -> tuple[dict[str, Any], bool]:
+    """``BrainStore.create`` for a W24 run, plus the failure claim INSERT in the same transaction.
+
+    Same idempotency semantics as ``BrainStore.create`` (same key + same request -> the stored run). When the
+    subject is a recoverable failure in this brand (not itself a W24 run), the claim row is inserted with
+    ``ON CONFLICT DO NOTHING`` on ``(tenant_id, failed_execution_id, generation)``: of several concurrent
+    events exactly one commits; every other one raises ``RecoveryClaimConflict`` and its run is rolled back.
+    A subject that is missing, running or a recovery run gets no claim: the pipeline refuses it as before."""
+    from brain_nexus.agents.central_brain.service import request_sha256
+    from brain_nexus.agents.central_brain.store import COLUMNS, IdempotencyConflict
+    from brain_nexus.core.contracts import EventStatus
+
+    fr = req.failure_recovery
+    assert fr is not None
+    store, tenant, brand = brain.store, p.scope.tenant_id, req.brand_id
+    rsha = request_sha256(p.actor_id, req)
+    with brain.db.scoped(tenant, brand) as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('brain:' || :t || ':' || :k))"),
+                     {"t": tenant, "k": idempotency_key})
+        prior = conn.execute(text(f"SELECT {COLUMNS} FROM brain_executions WHERE tenant_id=:t AND"
+                                  " idempotency_key=:k"), {"t": tenant, "k": idempotency_key}).mappings().first()
+        if prior is not None:
+            if prior["request_sha256"] != rsha:
+                raise IdempotencyConflict("idempotency key reused with a different request")
+            return dict(prior), False
+        sub = conn.execute(text(
+            "SELECT execution_id, status, spec_workflow_id, failure FROM brain_executions"
+            " WHERE execution_id=:s AND tenant_id=:t AND brand_id=:b"),
+            {"s": uuid.UUID(fr.subject_execution_id), "t": tenant, "b": brand}).mappings().first()
+        claimable = (sub is not None and sub["spec_workflow_id"] != "W24" and sub["status"] in CLAIMABLE_SUBJECT)
+        generation = 1
+        if claimable:
+            latest = _latest_claim(conn, tenant, fr.subject_execution_id)
+            if latest is not None and latest["status"] not in RELEASED_CLAIM:
+                raise RecoveryClaimConflict(latest)
+            generation = int(latest["generation"]) + 1 if latest else 1
+        eid = uuid.uuid4()
+        conn.execute(text(
+            "INSERT INTO brain_executions (execution_id, tenant_id, brand_id, property_id, actor_id, correlation_id,"
+            " idempotency_key, request_sha256, temporal_workflow_id, status, objective)"
+            " VALUES (:e, :t, :b, :p, :a, :c, :k, :h, :w, 'RECEIVED', CAST(:o AS jsonb))"),
+            {"e": eid, "t": tenant, "b": brand, "p": req.property_id, "a": p.actor_id, "c": correlation_id,
+             "k": idempotency_key, "h": rsha, "w": f"central-brain-{eid}",
+             "o": json.dumps(req.model_dump(mode="json"))})
+        claim: dict[str, Any] | None = None
+        if claimable:
+            assert sub is not None
+            fail = sub["failure"] or {}
+            cid = claim_id_for(tenant, fr.subject_execution_id, generation)
+            won = conn.execute(text(
+                "INSERT INTO recovery_claims (claim_id, tenant_id, brand_id, failed_execution_id, failed_step_id,"
+                " failure_class, failed_status, generation, recovery_execution_id, trigger, event_ref, claimed_by)"
+                " VALUES (:c, :t, :b, :s, :fs, :fc, :st, :g, :e, :tr, :er, :a)"
+                " ON CONFLICT DO NOTHING RETURNING claim_id"),
+                {"c": cid, "t": tenant, "b": brand, "s": sub["execution_id"], "fs": fail.get("step_id"),
+                 "fc": fail.get("failure_class"), "st": sub["status"], "g": generation, "e": eid,
+                 "tr": fr.trigger, "er": fr.event_ref, "a": p.actor_id}).first()
+            if won is None:  # a concurrent event committed this generation first: roll this run back
+                winner = _latest_claim(conn, tenant, fr.subject_execution_id, generation)
+                raise RecoveryClaimConflict(winner or {"claim_id": cid, "recovery_execution_id": "unknown",
+                                                       "failed_execution_id": fr.subject_execution_id,
+                                                       "generation": generation})
+            claim = {"claim_id": str(cid), "generation": generation, "failed_execution_id": fr.subject_execution_id,
+                     "failed_step_id": fail.get("step_id")}
+        row = store._locked(conn, str(eid))
+        store._event(conn, row, "transition", {"reason": "objective received", "failure_claim": claim},
+                     to_status="RECEIVED")
+        store._audit(conn, row, "brain.execution.received", EventStatus.accepted,
+                     {"request_sha256": rsha, "failure_claim": claim})
+        return row, True
+
+
+def audit_claim_conflict(brain: CentralBrain, p: Any, req: ObjectiveRequest, correlation_id: str,
+                         err: RecoveryClaimConflict) -> None:
+    """The refused duplicate is a no-op, recorded in the audit log (its own transaction: the run was rolled
+    back). Best effort is not enough here: an audit failure propagates (fail closed)."""
+    from brain_nexus.core.contracts import EventStatus
+
+    d = err.details
+    pseudo = {"tenant_id": p.scope.tenant_id, "brand_id": req.brand_id, "property_id": req.property_id,
+              "actor_id": p.actor_id, "execution_id": d["recovery_execution_id"], "correlation_id": correlation_id}
+    with brain.db.scoped(p.scope.tenant_id, req.brand_id) as conn:
+        brain.store._audit(conn, pseudo, "brain.recovery.claim_conflict", EventStatus.duplicate,
+                           {**d, "error_code": CLAIM_CONFLICT, "reason": str(err)})
+
+
+def submit_claimed(brain: CentralBrain, p: Any, req: ObjectiveRequest, idempotency_key: str,
+                   correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    """``CentralBrain.submit`` for W24 with the DB-enforced claim (scope is checked before anything is stored)."""
+    brain.context_engine.resolve_scope(p, req)
+    try:
+        row, created = create_claimed_run(brain, p, req, idempotency_key, correlation_id)
+    except RecoveryClaimConflict as e:
+        audit_claim_conflict(brain, p, req, correlation_id, e)
+        raise
+    eid = str(row["execution_id"])
+    if created:
+        brain.run(eid, p.scope.tenant_id, req.brand_id, correlation_id)
+    return created, brain.view(brain.store.get(p.scope.tenant_id, req.brand_id, eid) or row)
+
+
 # ---- approval hook ----------------------------------------------------------------------------------
 def on_recovery_decision(row: dict[str, Any], actor: str, decision: str) -> dict[str, Any]:
     """Recorded on the execution. An approval authorizes, it does not act: a resume is a separate explicit
@@ -368,5 +512,6 @@ def on_recovery_decision(row: dict[str, Any], actor: str, decision: str) -> dict
             "resume_authorized": bool(approved and pl.get("resume_allowed")), "applied": False}
 
 
-__all__ = ["recovery_context", "w24_inputs", "finalize_w24", "on_recovery_decision", "subject_fact",
+__all__ = ["RecoveryClaimConflict", "create_claimed_run", "submit_claimed", "claim_id_for", "CLAIM_CONFLICT",
+           "recovery_context", "w24_inputs", "finalize_w24", "on_recovery_decision", "subject_fact",
            "history_from_rows", "recovery_rows", "watchdog_fact", "request_fact", "side_effect_of", "chain_ok"]
