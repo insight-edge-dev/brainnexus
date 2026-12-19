@@ -55,6 +55,7 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # A44 C042 (same pairs); no new role (A29 was already executable through prepare-only C040)
     # W06: variants only (A03 O03, A41 O41 new W06 handlers; A14 C018 / A15 C096 / A18 C023 / A28 C036 reused)
     # W11 4 new (A17 C014, A15 C065, A25 C066, A24 C067) + W11 variants of A28 C036 / A41 O41 (same pairs)
+    # W16: variants only (A42 C046, A45 C045, A38 C048, A09 C047, A48 C035, A37 C050; steps 1/3 pinned)
     assert c["implemented_capabilities"] == c["executable_capabilities"] == 55
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
