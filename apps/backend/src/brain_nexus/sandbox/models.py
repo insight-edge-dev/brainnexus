@@ -1984,3 +1984,75 @@ class ArticleRulesOut(ResponseModel):
     website_publishing_enabled: Literal[False] = False
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W16/W17/W18 analytics and controlled optimization (sandbox/analytics_router) ----------------------
+class AnalyticsMetricsCreate(RequestModel):
+    """W16: recorded (export / manual evidence) or explicitly synthetic observations for one reporting window.
+    Nothing is fetched; missing values stay MISSING with a reason. Ends pending an independent human."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_cadence", "first_party_event", "manual_import"] = "manual_import"
+    window_start_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class AnalyticsAttributionCreate(RequestModel):
+    """W17: first-party events (manual evidence or synthetic only; website scope PENDING), optional native
+    observations kept separate and an optional like comparison window."""
+
+    brand_id: str | None = None
+    trigger: Literal["authorized_click", "journey_event", "qualified_visit", "verified_outcome"] = "verified_outcome"
+    window_start_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    comparison_window_start_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    comparison_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class AnalyticsOptimizationCreate(RequestModel):
+    """W18: diagnostics and a controlled optimization proposal built ONLY from W16/W17 runs a human approved.
+    Ends with a PENDING proposal; even after GO it is recorded, never applied."""
+
+    brand_id: str | None = None
+    trigger: Literal["metric_anomaly", "cohort_review", "missed_objective", "trend_opportunity",
+                     "completed_content_cycle"] = "completed_content_cycle"
+    source_execution_ids: list[str] = Field(min_length=1, max_length=4)
+    objective_metric: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,47}$")
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class AnalyticsRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    workflow: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    kind: str | None = None
+    verdict: str | None = None
+    insufficient_evidence: bool | None = None
+    evidence_synthetic_only: bool | None = None
+    data_status: str | None = None
+    proposal_id: str | None = None
+    proposal_status: str | None = None
+    source_execution_ids: list[str] = []
+    approval_level: str | None = None
+    payload: str | None = None
+    report: dict[str, Any] | None = None
+    created_at: str | None = None
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class AnalyticsRunList(ResponseModel):
+    items: list[AnalyticsRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True

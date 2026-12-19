@@ -646,3 +646,25 @@ def test_w18_from_an_approved_w17_report(reg):
     sig = _signal([src])
     assert sig.status is ResultStatus.COMPLETED and sig.output.data_status == "SINGLE_WINDOW"
     assert all(s["segment"] for s in sig.output.signals)
+
+
+def test_api_summaries_follow_the_wire_contract(reg):
+    from brain_nexus.sandbox.analytics_router import analytics_summary
+    from brain_nexus.tests.wire_rules import wire_errors
+
+    reqs = [_req(observations=[obs("a"), obs("m", metric="likes", value=None)]),
+            _req("W17", events=[ev("c1"), ev("o1", "verified_outcome", at="2026-12-02T12:00:00.000Z")]),
+            _req("W18", source_execution_ids=[S1, S2])]
+    for req in reqs:
+        srcs = [_source(S1, facts=[_fact("c", 150, W0, W1)]), _source(S2, facts=[_fact("p", 200, C0, C1)])]
+        plan, prior, _ = _chain(reg, req, sources=srcs if req.analytics.workflow == "W18" else None)
+        st, fields, _ = ap.finalize_analytics(FakeBrain(), _row(req), plan, prior)
+        view = {"execution_id": SELF, "status": st, "spec_workflow_id": plan.workflow_id, "approval_id": None,
+                "objective": req.model_dump(mode="json"), "result": fields["result"], "failure": None,
+                "created_at": AS_OF}
+        s = analytics_summary(view)
+        assert wire_errors(s) == [], (plan.workflow_id, wire_errors(s)[:5])
+        assert s["report"] and s["applied"] is False and s["published"] is False
+    from brain_nexus.sandbox.models import AnalyticsRunResult
+
+    AnalyticsRunResult.model_validate(s)
