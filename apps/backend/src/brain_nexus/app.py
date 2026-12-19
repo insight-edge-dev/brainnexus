@@ -28,6 +28,7 @@ from brain_nexus.sandbox.factory_router import build_factory_router
 from brain_nexus.sandbox.policy_router import build_policy_router
 from brain_nexus.sandbox.prompt_router import build_prompt_router
 from brain_nexus.sandbox.recovery_router import build_recovery_router
+from brain_nexus.sandbox.credit_router import build_credit_router
 from brain_nexus.sandbox.security_router import build_security_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
@@ -114,6 +115,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_onboarding_router(sandbox))
     app.include_router(build_cockpit_router(sandbox))
     app.include_router(build_recovery_router(sandbox))
+    app.include_router(build_credit_router(sandbox))
     app.include_router(build_pipeline_router(sandbox))
     app.include_router(build_article_router(sandbox))
 

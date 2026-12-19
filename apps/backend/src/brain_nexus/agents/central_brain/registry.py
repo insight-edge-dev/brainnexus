@@ -175,7 +175,10 @@ class CentralRegistry:
             return [f"implementation for unknown role {impl.role_id}"]
         if impl.capability_id not in self.capabilities:
             return [f"implementation for unknown capability {impl.capability_id}"]
-        if impl.capability_id not in a.owned_capabilities:
+        # The 30 V4C capabilities (W29-W34) name their owner in the capability record only; the agent manifests
+        # predate them and do not list them. Ownership is either source, never neither (still exact per role).
+        if impl.capability_id not in a.owned_capabilities and \
+                self.capabilities[impl.capability_id].owner_id != impl.role_id:
             out.append(f"{impl.role_id} does not own {impl.capability_id}")
         extra = set(impl.tools) - set(a.allowed_tools)
         if extra:
