@@ -40,6 +40,7 @@ from brain_nexus.sandbox.cockpit_router import build_cockpit_router
 from brain_nexus.sandbox.pipeline_router import build_pipeline_router
 from brain_nexus.sandbox.article_router import build_article_router
 from brain_nexus.sandbox.watchdog_router import build_watchdog_router
+from brain_nexus.sandbox.providers_router import build_providers_router  # Batch 5 lane A
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -126,6 +127,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_watchdog_router(sandbox))
     app.include_router(build_analytics_router(sandbox))
     app.include_router(build_research_router(sandbox))  # Batch 4 lane E: W02/W03
+    app.include_router(build_providers_router(sandbox))  # Batch 5 lane A: provider gateway health
 
     @app.get("/healthz")
     def healthz() -> dict:

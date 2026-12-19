@@ -9,22 +9,58 @@ Deterministic order, first failure wins, every outcome audited with a K01 envelo
 Then pre-start revalidation, invoke, settle once.
 
 Real adapters exist only as disabled stubs that raise. No network code exists here.
+
+Batch 5 (lane A) adds ``execute`` (typed ``ProviderRequest`` -> ``ProviderResponse``) on the same order, hardened:
+routing, request/response validation, cost estimation from a ``RateSnapshot`` (unknown => DENY ``COST_UNKNOWN``),
+per-request/per-run/daily/total budgets (real: staged limits on the approved row, fail closed), bounded retries
+with full-jitter backoff and Retry-After, a per-provider circuit breaker and concurrency limit, cancellation,
+idempotency over ``provider_requests``, UNCERTAIN charges (never retried; reconciled with evidence), secret
+redaction and a health report. A real adapter factory is invoked only when every real-mode gate passes
+(registry APPROVED, ``BN_PROVIDER_REAL_ENABLED=1`` outside tests, approved cap > 0 with staged limits and purpose
+``staging_evaluation``, owner-verified rate, routed model id). Today no real cap exists, so no real call happens.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import math
+import os
+import random
+import threading
+import time
 import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
 from brain_nexus.infra.db import Database
+
+# Batch 5 lane A: hardened execute path (typed provider contract).
+from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors.circuit_breaker import CircuitBreaker, ConcurrencyLimiter
+from brain_nexus.connectors.mock_adapter import MockAdapter, mock_model_for, synthetic_rates
+from brain_nexus.connectors.provider_types import (
+    CancelToken,
+    ChargeStatus,
+    ErrorKind,
+    Operation,
+    ProviderAdapter,
+    ProviderError,
+    ProviderRequest,
+    ProviderResponse,
+    RateSnapshot,
+    Usage,
+)
+from brain_nexus.core.redaction import redact, secret_kinds
+from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
 
 
 class RealProviderDisabled(RuntimeError):
@@ -91,6 +127,10 @@ class GatewayOutcome:
     reservation_id: uuid.UUID | None = None
     result: ProviderResult | None = None
     duplicate: bool = False
+    # Batch 5 lane A (execute): typed response or structured error; provider_requests row id.
+    response: ProviderResponse | None = None
+    error: ProviderError | None = None
+    request_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -101,6 +141,22 @@ class ProviderGateway:
     worker_id: str = "proto-worker"
     mock: MockProvider = field(default_factory=MockProvider)
     real_adapter_constructions: int = 0  # must stay 0
+    # ---- Batch 5 lane A -------------------------------------------------------------------------------------
+    gateway_settings: gp.GatewaySettings = field(default_factory=gp.GatewaySettings)
+    rates: dict[tuple[str, str], RateSnapshot] = field(default_factory=synthetic_rates)
+    route_resolver: Callable[[ProviderRequest], ProviderRequest] | None = None
+    mock_adapter: MockAdapter = field(default_factory=MockAdapter)
+    environ: Mapping[str, str] | None = None  # None = os.environ (injectable for gate tests)
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+    rand: Callable[[], float] = random.random
+    real_calls: dict[str, int] = field(default_factory=dict)
+    _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
+    _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
+    _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)
+    _breakers: dict[str, CircuitBreaker] = field(default_factory=dict, repr=False)
+    _limiters: dict[str, ConcurrencyLimiter] = field(default_factory=dict, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # ---- helpers -------------------------------------------------------------------
     def _audit(self, conn: Connection, p: Principal, event_type: str, key: str, status: EventStatus, detail: dict):
@@ -301,6 +357,680 @@ class ProviderGateway:
         out.result = result
         return out
 
+    # =================================================================================================================
+    # Batch 5 lane A: hardened typed execute path
+    # =================================================================================================================
+    def register_adapter_factory(self, provider_id: str, factory: Callable[[], ProviderAdapter], *,
+                                 supported_operations: frozenset[Operation] | None = None) -> None:
+        """Register a real adapter factory. It is invoked only when every real-mode gate passes (``_real_gate``)."""
+        with self._lock:
+            self._factories[provider_id] = factory
+            self._factory_ops[provider_id] = frozenset(supported_operations or ())
+            self._real_adapters.pop(provider_id, None)
+
+    def _env(self) -> Mapping[str, str]:
+        return os.environ if self.environ is None else self.environ
+
+    def real_execution_enabled(self) -> bool:
+        return gp.real_execution_enabled(self._env())
+
+    def _decision(self, spec: ProviderSpec) -> str:
+        """Registry decision; an override may only come from the ignored local settings file (never a default)."""
+        return self.gateway_settings.registry_decision_overrides.get(spec.provider_id, spec.decision)
+
+    def breaker(self, provider_id: str) -> CircuitBreaker:
+        with self._lock:
+            b = self._breakers.get(provider_id)
+            if b is None:
+                s = self.gateway_settings
+                b = self._breakers[provider_id] = CircuitBreaker(s.circuit_failure_threshold, s.circuit_cooldown_s,
+                                                                 clock=self.clock)
+            return b
+
+    def limiter(self, provider_id: str) -> ConcurrencyLimiter:
+        with self._lock:
+            lim = self._limiters.get(provider_id)
+            if lim is None:
+                lim = self._limiters[provider_id] = ConcurrencyLimiter(self.gateway_settings.concurrency_for(provider_id))
+            return lim
+
+    def _rate(self, request: ProviderRequest) -> RateSnapshot | None:
+        return self.rates.get((request.provider_id, request.model_id or ""))
+
+    @staticmethod
+    def _reservation_key(request: ProviderRequest) -> str:
+        run = hashlib.sha256(request.run_id.encode()).hexdigest()[:16] if request.run_id else "-"
+        return f"pr:{run}:{request.idempotency_key}"
+
+    def _audit_req(self, conn: Connection, p: Principal, request: ProviderRequest, event_type: str,
+                   status: EventStatus, detail: dict) -> None:
+        base = {"provider_id": request.provider_id, "operation": request.operation.value,
+                "model_id": request.model_id, "correlation_id": request.correlation_id,
+                "task_id": request.run_id or "n/a"}
+        clean = {k: (gp.safe_text(v) if isinstance(v, str) and k in ("message", "evidence_ref") else v)
+                 for k, v in detail.items()}
+        self._audit(conn, p, event_type, request.idempotency_key, status, {**base, **clean})
+
+    def _refuse(self, p: Principal, request: ProviderRequest, reason: str, kind: ErrorKind, message: str,
+                conn: Connection | None = None, decision: Decision = Decision.DENY,
+                **detail: Any) -> GatewayOutcome:
+        msg = gp.safe_text(message)
+        if conn is None:
+            with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as c:
+                self._audit_req(c, p, request, "provider.denied", EventStatus.rejected,
+                                {"reason": reason, "message": msg, **detail})
+        else:
+            self._audit_req(conn, p, request, "provider.denied", EventStatus.rejected,
+                            {"reason": reason, "message": msg, **detail})
+        return GatewayOutcome(decision, reason, error=ProviderError(kind, f"{reason}: {msg}"))
+
+    # ---- budgets ---------------------------------------------------------------------------------------------
+    _SPENT_SQL = (
+        "SELECT COALESCE(SUM(CASE WHEN r.state IN ('RESERVED','UNCERTAIN') THEN r.amount_microcredits"
+        " WHEN r.state = 'SETTLED' THEN COALESCE((SELECT l.amount_microcredits FROM spend_ledger l"
+        "  WHERE l.reservation_id = r.reservation_id AND l.kind IN ('settle','reconcile')"
+        "  ORDER BY l.entry_id DESC LIMIT 1), r.amount_microcredits) ELSE 0 END), 0)"
+        " FROM spend_reservations r WHERE r.tenant_id = :t AND r.provider_id = :p AND r.synthetic = :s"
+    )
+
+    def _spent_run(self, conn: Connection, tenant_id: str, request: ProviderRequest, synthetic: bool) -> int:
+        if request.run_id is None:
+            return 0
+        prefix = f"pr:{hashlib.sha256(request.run_id.encode()).hexdigest()[:16]}:"
+        return int(conn.execute(text(self._SPENT_SQL + " AND r.idempotency_key LIKE :k"),
+                                {"t": tenant_id, "p": request.provider_id, "s": synthetic,
+                                 "k": prefix + "%"}).scalar_one())
+
+    def _spent_today(self, conn: Connection, tenant_id: str, provider_id: str, synthetic: bool) -> int:
+        return int(conn.execute(text(self._SPENT_SQL + " AND r.created_at >= date_trunc('day', now())"),
+                                {"t": tenant_id, "p": provider_id, "s": synthetic}).scalar_one())
+
+    def _approved_limit(self, conn: Connection, tenant_id: str, provider_id: str) -> dict | None:
+        row = conn.execute(
+            text(
+                "SELECT max_microcredits, per_request_max_microcredits, per_run_max_microcredits,"
+                " daily_max_microcredits, purpose FROM spend_limits WHERE tenant_id=:t AND provider_id=:p"
+                " AND decision='APPROVED' AND max_microcredits > 0 AND expires_at > now()"
+                " AND source='PRIVATE_ACTUAL' AND synthetic = false AND approved_by IS NOT NULL"
+                " AND approved_by <> requested_by AND approver_role='billing_approver'"
+                " ORDER BY max_microcredits DESC LIMIT 1"
+            ),
+            {"t": tenant_id, "p": provider_id},
+        ).mappings().first()
+        return dict(row) if row else None
+
+    def _budget_problem(self, conn: Connection, tenant_id: str, request: ProviderRequest, estimate: int,
+                        limits: gp.StagedLimits, synthetic: bool) -> str | None:
+        if limits.per_request_max_microcredits is not None and estimate > limits.per_request_max_microcredits:
+            return "BUDGET_REQUEST_EXCEEDED"
+        if limits.per_run_max_microcredits is not None:
+            if request.run_id is None:
+                return "RUN_ID_REQUIRED" if not synthetic else None
+            if self._spent_run(conn, tenant_id, request, synthetic) + estimate > limits.per_run_max_microcredits:
+                return "BUDGET_RUN_EXCEEDED"
+        if limits.daily_max_microcredits is not None and \
+                self._spent_today(conn, tenant_id, request.provider_id, synthetic) + estimate > \
+                limits.daily_max_microcredits:
+            return "BUDGET_DAILY_EXCEEDED"
+        return None
+
+    # ---- real-mode gate ----------------------------------------------------------------------------------------
+    def _real_gate(self, spec: ProviderSpec, request: ProviderRequest, rate: RateSnapshot | None,
+                   limit: dict | None) -> str | None:
+        """None only when EVERY real-mode condition holds; else the first failing reason (fail closed)."""
+        if self._decision(spec) not in APPROVED_DECISIONS:
+            return "PROVIDER_NOT_APPROVED"
+        if not request.model_id:
+            return "MODEL_NOT_ROUTED"
+        if not gp.rate_admissible(rate, real=True):
+            return "COST_UNKNOWN"
+        if limit is None or int(limit["max_microcredits"]) <= 0:
+            return "NO_APPROVED_SPEND_CAP"
+        if limit.get("purpose") != "staging_evaluation" or any(
+                limit.get(k) is None for k in ("per_request_max_microcredits", "per_run_max_microcredits",
+                                               "daily_max_microcredits")):
+            return "STAGED_LIMITS_MISSING"
+        if not self.real_execution_enabled():
+            return "REAL_EXECUTION_DISABLED"
+        if spec.provider_id not in self._factories:
+            return "ADAPTER_NOT_REGISTERED"
+        return None
+
+    def _real_adapter(self, provider_id: str) -> ProviderAdapter:
+        with self._lock:
+            a = self._real_adapters.get(provider_id)
+            if a is None:
+                self.real_adapter_constructions += 1
+                a = self._real_adapters[provider_id] = self._factories[provider_id]()
+            return a
+
+    # ---- provider_requests -------------------------------------------------------------------------------------
+    def _existing_request(self, conn: Connection, tenant_id: str, key: str) -> dict | None:
+        row = conn.execute(
+            text("SELECT request_id, state, error_kind, charge_status, reservation_id, cost_microcredits,"
+                 " provider_id, synthetic FROM provider_requests WHERE tenant_id=:t AND idempotency_key=:k"),
+            {"t": tenant_id, "k": key}).mappings().first()
+        return dict(row) if row else None
+
+    @staticmethod
+    def _pr_update(conn: Connection, request_id: uuid.UUID, **cols: Any) -> None:
+        sets = ", ".join(f"{k} = :{k}" for k in cols)
+        conn.execute(text(f"UPDATE provider_requests SET {sets} WHERE request_id = :rid"), {"rid": request_id, **cols})
+
+    def _stored_response(self, conn: Connection, key: str) -> ProviderResponse | None:
+        row = conn.execute(
+            text("SELECT event->'detail'->'response' FROM audit_log WHERE"
+                 " event->'envelope'->>'event_type' = 'provider.succeeded'"
+                 " AND event->'envelope'->>'idempotency_key' = :k ORDER BY seq DESC LIMIT 1"), {"k": key}).first()
+        if not row or not row[0] or row[0].get("truncated"):
+            return None
+        try:
+            return ProviderResponse.model_validate(row[0]["body"])
+        except Exception:  # noqa: BLE001 - a summary that no longer validates is simply not replayed
+            return None
+
+    @staticmethod
+    def _response_summary(resp: ProviderResponse) -> dict:
+        """Bounded, redacted copy kept in the audit record (replayed for duplicates). Never holds a secret."""
+        body = resp.model_dump(mode="json")
+        if body.get("output_text"):
+            body["output_text"] = redact(body["output_text"])
+        size = len(json.dumps(body, default=str))
+        if size > 32_000 or (body.get("embeddings") and sum(len(v) for v in body["embeddings"]) > 4096):
+            return {"truncated": True, "size": size}
+        return {"truncated": False, "body": body}
+
+    # ---- reservation primitives (own transaction of the caller) ------------------------------------------------
+    def _reserve_amount(self, conn: Connection, scope: Scope, provider_id: str, key: str, amount: int,
+                        synthetic: bool, cap: int) -> uuid.UUID | None:
+        conn.execute(
+            text("INSERT INTO spend_accounts (tenant_id, provider_id, synthetic, cap_microcredits)"
+                 " VALUES (:t, :p, :s, :c) ON CONFLICT DO NOTHING"),
+            {"t": scope.tenant_id, "p": provider_id, "s": synthetic, "c": cap})
+        acct = conn.execute(
+            text("SELECT cap_microcredits, reserved_microcredits, consumed_microcredits FROM spend_accounts"
+                 " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s FOR UPDATE"),
+            {"t": scope.tenant_id, "p": provider_id, "s": synthetic}).one()
+        if acct[1] + acct[2] + amount > min(acct[0], cap):
+            return None
+        rid = uuid.uuid4()
+        conn.execute(
+            text("INSERT INTO spend_reservations (reservation_id, tenant_id, brand_id, provider_id, idempotency_key,"
+                 " amount_microcredits, synthetic, state) VALUES (:r, :t, :b, :p, :k, :a, :s, 'RESERVED')"),
+            {"r": rid, "t": scope.tenant_id, "b": scope.brand_id, "p": provider_id, "k": key, "a": amount,
+             "s": synthetic})
+        conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
+                          " VALUES (:t, :r, 'reserve', :a, :s)"),
+                     {"t": scope.tenant_id, "r": rid, "a": amount, "s": synthetic})
+        conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits + :a"
+                          " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                     {"a": amount, "t": scope.tenant_id, "p": provider_id, "s": synthetic})
+        return rid
+
+    @staticmethod
+    def _lock_reservation(conn: Connection, rid: uuid.UUID) -> dict:
+        return dict(conn.execute(
+            text("SELECT tenant_id, provider_id, amount_microcredits, synthetic, state FROM spend_reservations"
+                 " WHERE reservation_id=:r FOR UPDATE"), {"r": rid}).mappings().one())
+
+    def _release(self, conn: Connection, rid: uuid.UUID) -> bool:
+        r = self._lock_reservation(conn, rid)
+        if r["state"] != "RESERVED":
+            return False
+        conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"), {"r": rid})
+        conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
+                          " VALUES (:t, :r, 'release', :a, :s)"),
+                     {"t": r["tenant_id"], "r": rid, "a": r["amount_microcredits"], "s": r["synthetic"]})
+        conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
+                          " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                     {"a": r["amount_microcredits"], "t": r["tenant_id"], "p": r["provider_id"], "s": r["synthetic"]})
+        return True
+
+    def _settle_cost(self, conn: Connection, rid: uuid.UUID, cost: int, kind: str = "settle",
+                     expect_state: str = "RESERVED") -> str:
+        """Settle ``cost`` against the reservation. Returns SETTLED, or OVER_CAP when it cannot fit the cap."""
+        r = self._lock_reservation(conn, rid)
+        if r["state"] != expect_state:
+            return "NOT_" + expect_state
+        acct = conn.execute(
+            text("SELECT cap_microcredits, reserved_microcredits, consumed_microcredits FROM spend_accounts"
+                 " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s FOR UPDATE"),
+            {"t": r["tenant_id"], "p": r["provider_id"], "s": r["synthetic"]}).one()
+        if acct[1] - r["amount_microcredits"] + acct[2] + cost > acct[0]:
+            return "OVER_CAP"
+        conn.execute(text("UPDATE spend_reservations SET state='SETTLED' WHERE reservation_id=:r"), {"r": rid})
+        conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
+                          " VALUES (:t, :r, :kind, :a, :s)"),
+                     {"t": r["tenant_id"], "r": rid, "kind": kind, "a": cost, "s": r["synthetic"]})
+        conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :amt,"
+                          " consumed_microcredits = consumed_microcredits + :c"
+                          " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                     {"amt": r["amount_microcredits"], "c": cost, "t": r["tenant_id"], "p": r["provider_id"],
+                      "s": r["synthetic"]})
+        return "SETTLED"
+
+    @staticmethod
+    def _mark_uncertain(conn: Connection, rid: uuid.UUID) -> None:
+        conn.execute(text("UPDATE spend_reservations SET state='UNCERTAIN' WHERE reservation_id=:r"
+                          " AND state='RESERVED'"), {"r": rid})
+
+    # ---- execute -----------------------------------------------------------------------------------------------
+    def execute(self, p: Principal, claim: Scope, request: ProviderRequest, *,
+                cancel: CancelToken | None = None) -> GatewayOutcome:
+        """One logical provider request with its own reservation (deterministic order; first failure wins)."""
+        return self._execute_guarded(p, claim, request, cancel or CancelToken(), handle=None)
+
+    def _execute_guarded(self, p: Principal, claim: Scope, request: ProviderRequest, cancel: CancelToken,
+                         handle: "BudgetedHandle | None") -> GatewayOutcome:
+        try:
+            return self._execute(p, claim, request, cancel, handle)
+        except IntegrityError:
+            # A concurrent request with the same idempotency key won the UNIQUE race (its tx rolled ours back).
+            return self._refuse(p, request, "DUPLICATE_IN_FLIGHT", ErrorKind.INVALID_REQUEST,
+                                "a concurrent request with this idempotency key exists")
+
+    def _execute(self, p: Principal, claim: Scope, request: ProviderRequest, cancel: CancelToken,
+                 handle: "BudgetedHandle | None") -> GatewayOutcome:
+        # 1. scope (authority = principal); the request's own tenant/brand must match it too
+        try:
+            scope = authorize_scope(p, claim)
+        except AuthError as e:
+            return self._refuse(p, request, e.code.value, ErrorKind.NOT_AUTHORIZED, e.message)
+        if (request.tenant_id, request.brand_id) != (scope.tenant_id, scope.brand_id):
+            return self._refuse(p, request, "SCOPE_MISMATCH", ErrorKind.NOT_AUTHORIZED,
+                                "request tenant/brand does not match the authenticated scope")
+        spec = self.registry.get(request.provider_id)
+        mock = spec is not None and spec.kind == "mock"
+        # routing (deterministic; a route that is not configured is refused by the resolver)
+        if self.route_resolver is not None and request.model_id is None:
+            try:
+                request = self.route_resolver(request)
+            except ProviderError as e:
+                return self._refuse(p, request, "ROUTE_REFUSED", e.kind, e.message)
+        if mock and request.model_id is None:
+            request = request.model_copy(update={"model_id": mock_model_for(request.operation)})
+        if (prob := gp.request_problem(request)) is not None:
+            return self._refuse(p, request, prob[0], ErrorKind.INVALID_REQUEST, prob[1])
+
+        limiter: ConcurrencyLimiter | None = None
+        breaker: CircuitBreaker | None = None
+        probe_taken = False
+        try:
+            with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+                # 2. kill switches
+                if k := self._killed(conn, scope.tenant_id, request.provider_id):
+                    return self._refuse(p, request, "KILL_SWITCH", ErrorKind.PROVIDER_DISABLED,
+                                        "a kill switch is active", conn, switch=k)
+                # idempotency: a repeat never makes a second call (replay, or a structured refusal)
+                prior = self._existing_request(conn, scope.tenant_id, request.idempotency_key)
+                if prior is not None:
+                    return self._duplicate(conn, p, request, prior)
+                # 3. provider approved + routed model + known rate
+                if spec is None or not (mock or self._decision(spec) in APPROVED_DECISIONS):
+                    return self._refuse(p, request, "PROVIDER_NOT_APPROVED", ErrorKind.NOT_AUTHORIZED,
+                                        "provider is not approved", conn)
+                if not mock and not request.model_id:
+                    return self._refuse(p, request, "MODEL_NOT_ROUTED", ErrorKind.NOT_AUTHORIZED,
+                                        "no configured model route (PENDING_OWNER)", conn)
+                rate = self._rate(request)
+                if not gp.rate_admissible(rate, real=not mock):
+                    return self._refuse(p, request, "COST_UNKNOWN", ErrorKind.NOT_AUTHORIZED,
+                                        "no admissible rate for this provider/model", conn)
+                estimate = gp.estimate_cost(request, rate)
+                if estimate is None:
+                    return self._refuse(p, request, "COST_UNKNOWN", ErrorKind.NOT_AUTHORIZED,
+                                        "cost cannot be estimated for this request", conn)
+                estimate = max(1, estimate)
+                # 4. approved cap (+ staged limits for real) and budgets
+                if mock:
+                    cap, limits = self.settings.synthetic_cap_microcredits, self.gateway_settings.mock_limits
+                    if cap <= 0:
+                        return self._refuse(p, request, "NO_APPROVED_SPEND_CAP", ErrorKind.BUDGET_EXCEEDED,
+                                            "synthetic cap is zero", conn)
+                else:
+                    limit = self._approved_limit(conn, scope.tenant_id, request.provider_id)
+                    if (why := self._real_gate(spec, request, rate, limit)) is not None:
+                        kind = ErrorKind.PROVIDER_DISABLED if why == "REAL_EXECUTION_DISABLED" \
+                            else ErrorKind.NOT_AUTHORIZED
+                        return self._refuse(p, request, why, kind, "real-mode gate closed", conn)
+                    assert limit is not None
+                    cap = int(limit["max_microcredits"])
+                    limits = gp.StagedLimits(int(limit["per_request_max_microcredits"]),
+                                             int(limit["per_run_max_microcredits"]),
+                                             int(limit["daily_max_microcredits"]))
+                if handle is not None:
+                    remaining = handle.remaining_microcredits()
+                    if estimate > remaining:
+                        return self._refuse(p, request, "BUDGET_RUN_EXCEEDED", ErrorKind.BUDGET_EXCEEDED,
+                                            "the step reservation cannot cover this request", conn)
+                    if limits.per_request_max_microcredits is not None and \
+                            estimate > limits.per_request_max_microcredits:
+                        return self._refuse(p, request, "BUDGET_REQUEST_EXCEEDED", ErrorKind.BUDGET_EXCEEDED,
+                                            "request exceeds the per-request limit", conn)
+                elif (why := self._budget_problem(conn, scope.tenant_id, request, estimate, limits, mock)):
+                    return self._refuse(p, request, why, ErrorKind.BUDGET_EXCEEDED, "budget limit reached", conn,
+                                        estimate_microcredits=estimate)
+                # circuit breaker + concurrency (refusals leak no reservation)
+                breaker = self.breaker(request.provider_id)
+                if not breaker.allow():
+                    return self._refuse(p, request, "CIRCUIT_OPEN", ErrorKind.CIRCUIT_OPEN,
+                                        "provider circuit is open", conn, circuit_state=breaker.state)
+                probe_taken = True
+                lim = self.limiter(request.provider_id)
+                if not lim.try_acquire():
+                    breaker.release_probe()
+                    probe_taken = False
+                    return self._refuse(p, request, "CONCURRENCY_LIMIT", ErrorKind.CONCURRENCY_LIMIT,
+                                        "provider concurrency limit reached", conn)
+                limiter = lim
+                adapter: ProviderAdapter = self.mock_adapter if mock else self._real_adapter(request.provider_id)
+                if (prob := gp.request_problem(request, adapter.supported_operations)) is not None:
+                    return self._refuse(p, request, prob[0], ErrorKind.UNSUPPORTED, prob[1], conn)
+                # 5. atomic reservation (own) or the step's reservation (handle), then the request row
+                if handle is None:
+                    rid = self._reserve_amount(conn, scope, request.provider_id, self._reservation_key(request),
+                                               estimate, mock, cap)
+                    if rid is None:
+                        return self._refuse(p, request, "CAP_EXCEEDED", ErrorKind.BUDGET_EXCEEDED,
+                                            "total cap exceeded", conn, estimate_microcredits=estimate)
+                else:
+                    rid = handle.reservation_id
+                    st = conn.execute(text("SELECT provider_id, state FROM spend_reservations"
+                                           " WHERE reservation_id=:r"), {"r": rid}).first()
+                    if st is None or st[1] != "RESERVED" or st[0] != request.provider_id:
+                        return self._refuse(p, request, "RESERVATION_INVALID", ErrorKind.NOT_AUTHORIZED,
+                                            "step reservation missing, not RESERVED or for another provider", conn)
+                req_id = conn.execute(
+                    text("INSERT INTO provider_requests (tenant_id, brand_id, provider_id, operation, model_id,"
+                         " idempotency_key, correlation_id, reservation_id, state, synthetic)"
+                         " VALUES (:t, :b, :p, :o, :m, :k, :c, :r, 'PENDING', :s) RETURNING request_id"),
+                    {"t": scope.tenant_id, "b": scope.brand_id, "p": request.provider_id,
+                     "o": request.operation.value, "m": request.model_id, "k": request.idempotency_key,
+                     "c": request.correlation_id, "r": rid, "s": mock}).scalar_one()
+                self._audit_req(conn, p, request, "provider.requested", EventStatus.accepted,
+                                {"request_id": str(req_id), "reservation_id": str(rid),
+                                 "estimate_microcredits": estimate, "own_reservation": handle is None,
+                                 "requester_id": p.actor_id, "requester_human": bool(p.human), "synthetic": mock})
+            out = self._attempts(p, scope, request, adapter, rate, cancel, req_id, rid, estimate, own=handle is None,
+                                 breaker=breaker)
+            probe_taken = False  # the attempt loop recorded a verdict (or released the probe)
+            if handle is not None and out.response is not None:
+                handle.charge(out.response.usage.cost_microcredits or estimate)
+            return out
+        finally:
+            if limiter is not None:
+                limiter.release()
+            if probe_taken and breaker is not None:
+                breaker.release_probe()
+
+    def _duplicate(self, conn: Connection, p: Principal, request: ProviderRequest, prior: dict) -> GatewayOutcome:
+        state = prior["state"]
+        detail = {"request_id": str(prior["request_id"]), "prior_state": state}
+        if state == "SUCCEEDED":
+            stored = self._stored_response(conn, request.idempotency_key)
+            self._audit_req(conn, p, request, "provider.duplicate", EventStatus.accepted, detail)
+            return GatewayOutcome(Decision.ALLOW, "DUPLICATE_SUCCEEDED", prior["reservation_id"], duplicate=True,
+                                  response=stored, request_id=prior["request_id"])
+        reason, decision = {
+            "PENDING": ("DUPLICATE_IN_FLIGHT", Decision.DENY), "SENT": ("DUPLICATE_IN_FLIGHT", Decision.DENY),
+            "UNCERTAIN": ("UNCERTAIN", Decision.HOLD), "RECONCILED": ("DUPLICATE_RECONCILED", Decision.DENY),
+        }.get(state, ("DUPLICATE_FAILED", Decision.DENY))
+        self._audit_req(conn, p, request, "provider.duplicate", EventStatus.rejected, {**detail, "reason": reason})
+        kind = ErrorKind(prior["error_kind"]) if prior.get("error_kind") in {e.value for e in ErrorKind} \
+            else ErrorKind.INVALID_REQUEST
+        charge = ChargeStatus(prior["charge_status"]) if state == "UNCERTAIN" else ChargeStatus.NONE
+        return GatewayOutcome(decision, reason, prior["reservation_id"], duplicate=True, request_id=prior["request_id"],
+                              error=ProviderError(kind, f"{reason}: a request with this idempotency key exists",
+                                                  charge=charge))
+
+    def _attempts(self, p: Principal, scope: Scope, request: ProviderRequest, adapter: ProviderAdapter,
+                  rate: RateSnapshot | None, cancel: CancelToken, req_id: uuid.UUID, rid: uuid.UUID, estimate: int,
+                  *, own: bool, breaker: CircuitBreaker) -> GatewayOutcome:
+        s = self.gateway_settings
+        to = s.timeouts_for(request.provider_id)
+        started = self.clock()
+        attempts = 0
+        sent = False
+        last: ProviderError | None = None
+        while True:
+            # cancellation / kill switch / deadline before every attempt (and therefore between backoffs)
+            stop: tuple[str, ErrorKind, str] | None = None
+            if cancel.cancelled:
+                stop = ("CANCELLED", ErrorKind.CANCELLED, "request cancelled")
+            else:
+                with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+                    if k := self._killed(conn, scope.tenant_id, request.provider_id):
+                        stop = ("KILL_SWITCH", ErrorKind.PROVIDER_DISABLED, f"kill switch {k} active")
+            remaining = s.total_deadline_s - (self.clock() - started)
+            if stop is None and remaining <= 0:
+                stop = ("DEADLINE_EXCEEDED", last.kind if last else ErrorKind.CONNECT_TIMEOUT, "total deadline reached")
+            if stop is not None:
+                if attempts == 0:
+                    breaker.release_probe()
+                return self._finish_not_charged(p, scope, request, req_id, rid, own, stop[0], stop[1], stop[2],
+                                                attempts, sent_before=sent)
+            attempts += 1
+            with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+                self._pr_update(conn, req_id, state="SENT", attempts=attempts)
+                self._audit_req(conn, p, request, "provider.attempt_started", EventStatus.accepted,
+                                {"request_id": str(req_id), "attempt": attempts})
+            sent = True
+            timeout = min(request.timeout_s or to.request_timeout_s, max(0.001, remaining))
+            t0 = self.clock()
+            try:
+                resp = adapter.execute(request, timeout_s=timeout, cancel=cancel)
+            except ProviderError as e:
+                err = ProviderError(e.kind, gp.safe_text(e.message), charge=e.charge, retry_after_s=e.retry_after_s,
+                                    http_status=e.http_status, provider_request_ref=e.provider_request_ref)
+            except Exception as e:  # noqa: BLE001 - an unclassified failure after send is an uncertain charge
+                err = ProviderError(ErrorKind.SERVER_ERROR, f"unclassified adapter failure ({type(e).__name__})",
+                                    charge=ChargeStatus.UNKNOWN)
+            else:
+                if not adapter.synthetic:
+                    with self._lock:
+                        self.real_calls[request.provider_id] = self.real_calls.get(request.provider_id, 0) + 1
+                problem = gp.response_problem(request, resp, synthetic=adapter.synthetic)
+                if problem is not None:
+                    breaker.record_success()  # the provider answered; the output is the problem
+                    return self._finish_uncertain(
+                        p, scope, request, req_id, rid, attempts,
+                        ProviderError(ErrorKind.RESPONSE_INVALID, gp.safe_text(problem), charge=ChargeStatus.CONFIRMED,
+                                      provider_request_ref=resp.provider_request_ref))
+                breaker.record_success()
+                return self._finish_success(p, scope, request, req_id, rid, own, attempts, resp, rate, estimate,
+                                            int((self.clock() - t0) * 1000))
+            if not adapter.synthetic:
+                with self._lock:
+                    self.real_calls[request.provider_id] = self.real_calls.get(request.provider_id, 0) + 1
+            breaker.record_failure(err.kind)
+            last = err
+            uncertain = err.kind is ErrorKind.READ_TIMEOUT or err.charge is not ChargeStatus.NONE
+            if uncertain:
+                return self._finish_uncertain(p, scope, request, req_id, rid, attempts, err)
+            with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+                self._pr_update(conn, req_id, error_kind=err.kind.value)
+                self._audit_req(conn, p, request, "provider.attempt_failed", EventStatus.rejected,
+                                {"request_id": str(req_id), "attempt": attempts, "error_kind": err.kind.value,
+                                 "retryable": err.retryable, "message": err.message})
+            if not err.retryable or attempts >= s.max_attempts:
+                reason = "PROVIDER_FAILED" if not err.retryable else "RETRIES_EXHAUSTED"
+                return self._finish_not_charged(p, scope, request, req_id, rid, own, reason, err.kind, err.message,
+                                                attempts, sent_before=True, error=err)
+            delay = gp.backoff_delay(attempts, s, self.rand(), err.retry_after_s)
+            if self.clock() - started + delay >= s.total_deadline_s:
+                return self._finish_not_charged(p, scope, request, req_id, rid, own, "DEADLINE_EXCEEDED", err.kind,
+                                                "no time left for another attempt", attempts, sent_before=True,
+                                                error=err)
+            if not breaker.allow():
+                return self._finish_not_charged(p, scope, request, req_id, rid, own, "CIRCUIT_OPEN",
+                                                ErrorKind.CIRCUIT_OPEN, "provider circuit opened", attempts,
+                                                sent_before=True, error=err)
+            self.sleep(delay)
+
+    def _finish_not_charged(self, p: Principal, scope: Scope, request: ProviderRequest, req_id: uuid.UUID,
+                            rid: uuid.UUID, own: bool, reason: str, kind: ErrorKind, message: str, attempts: int, *,
+                            sent_before: bool, error: ProviderError | None = None) -> GatewayOutcome:
+        """Every attempt failed without a possible charge (or nothing was sent): release, record, refuse."""
+        with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            self._pr_update(conn, req_id, state="FAILED_NOT_CHARGED", error_kind=kind.value, charge_status="NONE",
+                            attempts=attempts)
+            released = self._release(conn, rid) if own else False
+            self._audit_req(conn, p, request, "provider.cancelled" if reason == "CANCELLED" else "provider.failed",
+                            EventStatus.rejected,
+                            {"request_id": str(req_id), "reason": reason, "error_kind": kind.value,
+                             "attempts": attempts, "sent": sent_before, "released": released,
+                             "message": gp.safe_text(message)})
+        err = error or ProviderError(kind, f"{reason}: {gp.safe_text(message)}")
+        return GatewayOutcome(Decision.DENY, reason, rid, error=err, request_id=req_id)
+
+    def _finish_uncertain(self, p: Principal, scope: Scope, request: ProviderRequest, req_id: uuid.UUID,
+                          rid: uuid.UUID, attempts: int, err: ProviderError) -> GatewayOutcome:
+        """The provider may have charged: stop, never retry, keep the amount reserved, require reconciliation."""
+        charge = err.charge if err.charge is not ChargeStatus.NONE else ChargeStatus.UNKNOWN
+        with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            self._pr_update(conn, req_id, state="UNCERTAIN", error_kind=err.kind.value, charge_status=charge.value,
+                            attempts=attempts, provider_request_ref=err.provider_request_ref)
+            self._mark_uncertain(conn, rid)
+            self._audit_req(conn, p, request, "provider.uncertain", EventStatus.rejected,
+                            {"request_id": str(req_id), "reservation_id": str(rid), "error_kind": err.kind.value,
+                             "charge_status": charge.value, "attempts": attempts, "message": err.message})
+        return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id,
+                              error=ProviderError(err.kind, err.message, charge=charge,
+                                                  provider_request_ref=err.provider_request_ref))
+
+    def _finish_success(self, p: Principal, scope: Scope, request: ProviderRequest, req_id: uuid.UUID,
+                        rid: uuid.UUID, own: bool, attempts: int, resp: ProviderResponse, rate: RateSnapshot | None,
+                        estimate: int, latency_ms: int) -> GatewayOutcome:
+        cost = gp.actual_cost(resp.usage, rate)
+        status = "KNOWN" if cost is not None else "ESTIMATED"
+        if cost is None:
+            cost = estimate  # usage missing: keep the reserved amount (never assume 0)
+        usage = Usage(input_units=resp.usage.input_units, output_units=resp.usage.output_units,
+                      cost_microcredits=cost, cost_status=status)
+        resp = resp.model_copy(update={"usage": usage, "latency_ms": resp.latency_ms if resp.latency_ms is not None
+                                       else latency_ms})
+        with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            if own:
+                settled = self._settle_cost(conn, rid, cost)
+                if settled != "SETTLED":
+                    # actual cost does not fit the cap: keep everything reserved for human reconciliation
+                    self._pr_update(conn, req_id, state="UNCERTAIN", charge_status="CONFIRMED", attempts=attempts,
+                                    error_kind=ErrorKind.BUDGET_EXCEEDED.value,
+                                    provider_request_ref=resp.provider_request_ref, input_units=usage.input_units,
+                                    output_units=usage.output_units, cost_microcredits=cost)
+                    self._mark_uncertain(conn, rid)
+                    self._audit_req(conn, p, request, "provider.uncertain", EventStatus.rejected,
+                                    {"request_id": str(req_id), "reason": "ACTUAL_COST_OVER_CAP",
+                                     "cost_microcredits": cost, "estimate_microcredits": estimate})
+                    return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id,
+                                          error=ProviderError(ErrorKind.BUDGET_EXCEEDED, "actual cost exceeds the cap",
+                                                              charge=ChargeStatus.CONFIRMED))
+            self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
+                            attempts=attempts, provider_request_ref=resp.provider_request_ref,
+                            input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost)
+            self._audit_req(conn, p, request, "provider.succeeded", EventStatus.accepted,
+                            {"request_id": str(req_id), "reservation_id": str(rid), "attempts": attempts,
+                             "cost_microcredits": cost, "cost_status": status, "estimate_microcredits": estimate,
+                             "synthetic": resp.synthetic, "response": self._response_summary(resp)})
+        return GatewayOutcome(Decision.ALLOW, "SUCCEEDED", rid, response=resp, request_id=req_id)
+
+    # ---- reconciliation ----------------------------------------------------------------------------------------
+    def reconcile(self, p: Principal, request_idempotency_key: str, *, actual_cost_microcredits: int | None,
+                  evidence_ref: str, actor: Principal | None = None) -> GatewayOutcome:
+        """Resolve an UNCERTAIN request with evidence: settle the actual cost, or release (evidence of no charge).
+
+        Deterministic authorization: the actor needs ``billing_approver``; a human requester can never reconcile
+        its own request (R16-02); evidence is mandatory. ``p`` gives the tenant scope; ``actor`` defaults to ``p``.
+        """
+        actor = actor or p
+        s = p.scope
+        key = request_idempotency_key
+
+        def deny(reason: str, msg: str, conn: Connection) -> GatewayOutcome:
+            self._audit(conn, actor if actor.scope.tenant_id == s.tenant_id else p, "provider.reconcile_denied", key,
+                        EventStatus.rejected, {"reason": reason, "message": gp.safe_text(msg)})
+            return GatewayOutcome(Decision.DENY, reason, error=ProviderError(ErrorKind.NOT_AUTHORIZED, msg))
+
+        with self.db.scoped(s.tenant_id, s.brand_id) as conn:
+            if actor.scope.tenant_id != s.tenant_id:
+                return deny("SCOPE_MISMATCH", "actor is outside the request tenant", conn)
+            if "billing_approver" not in actor.roles:
+                return deny("NOT_AUTHORIZED", "reconciliation requires the billing_approver role", conn)
+            if not evidence_ref or not evidence_ref.strip() or secret_kinds(evidence_ref):
+                return deny("EVIDENCE_REQUIRED", "a non-secret evidence reference is required", conn)
+            if actual_cost_microcredits is not None and actual_cost_microcredits < 0:
+                return deny("INVALID_COST", "actual cost cannot be negative", conn)
+            row = conn.execute(
+                text("SELECT request_id, state, reservation_id, provider_id, correlation_id, operation"
+                     " FROM provider_requests WHERE tenant_id=:t AND idempotency_key=:k FOR UPDATE"),
+                {"t": s.tenant_id, "k": key}).mappings().first()
+            if row is None:
+                return deny("NOT_FOUND", "no provider request with this key", conn)
+            if row["state"] != "UNCERTAIN":
+                return deny("NOT_UNCERTAIN", f"request is {row['state']}, not UNCERTAIN", conn)
+            req = conn.execute(
+                text("SELECT event->'detail' FROM audit_log WHERE event->'envelope'->>'event_type'='provider.requested'"
+                     " AND event->'envelope'->>'idempotency_key' = :k ORDER BY seq LIMIT 1"), {"k": key}).first()
+            requester = (req[0] or {}) if req else {}
+            if requester.get("requester_human") and is_self_decision(requester.get("requester_id"), actor.actor_id):
+                return deny(SELF_APPROVAL, "the requester cannot reconcile its own request (R16-02)", conn)
+            rid = row["reservation_id"]
+            if actual_cost_microcredits is None:
+                r = self._lock_reservation(conn, rid)
+                if r["state"] != "UNCERTAIN":
+                    return deny("RESERVATION_STATE", "reservation is not UNCERTAIN", conn)
+                conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"),
+                             {"r": rid})
+                conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits,"
+                                  " synthetic) VALUES (:t, :r, 'reconcile', 0, :s)"),
+                             {"t": s.tenant_id, "r": rid, "s": r["synthetic"]})
+                conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
+                                  " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                             {"a": r["amount_microcredits"], "t": s.tenant_id, "p": r["provider_id"],
+                              "s": r["synthetic"]})
+                charge, cost = "NONE", 0
+            else:
+                st = self._settle_cost(conn, rid, actual_cost_microcredits, kind="reconcile", expect_state="UNCERTAIN")
+                if st != "SETTLED":
+                    return deny("RECONCILE_EXCEEDS_CAP" if st == "OVER_CAP" else "RESERVATION_STATE",
+                                "the actual cost cannot be settled within the cap; owner decision required"
+                                if st == "OVER_CAP" else "reservation is not UNCERTAIN", conn)
+                charge, cost = "CONFIRMED", actual_cost_microcredits
+            self._pr_update(conn, row["request_id"], state="RECONCILED", charge_status=charge, cost_microcredits=cost)
+            self._audit(conn, actor, "provider.reconciled", key, EventStatus.accepted,
+                        {"request_id": str(row["request_id"]), "reservation_id": str(rid),
+                         "provider_id": row["provider_id"], "correlation_id": row["correlation_id"],
+                         "actual_cost_microcredits": actual_cost_microcredits, "charge_status": charge,
+                         "evidence_ref": gp.safe_text(evidence_ref), "reconciled_by": actor.actor_id})
+        return GatewayOutcome(Decision.ALLOW, "RECONCILED", rid, request_id=row["request_id"])
+
+    # ---- health ------------------------------------------------------------------------------------------------
+    def health_report(self, tenant_id: str | None = None) -> list[dict]:
+        """Static state only (never calls a provider). ``configured`` = a credential *reference* exists."""
+        caps: dict[str, int] = {}
+        if tenant_id:
+            with self.db.scoped(tenant_id) as conn:
+                for pid, spec in self.registry.items():
+                    caps[pid] = self.settings.synthetic_cap_microcredits if spec.kind == "mock" \
+                        else self._approved_cap(conn, tenant_id, pid)
+        items = []
+        for pid, spec in sorted(self.registry.items()):
+            mock = spec.kind == "mock"
+            decision = self._decision(spec)
+            b = self.breaker(pid)
+            ops = self.mock_adapter.supported_operations if mock else self._factory_ops.get(pid, frozenset())
+            items.append({
+                "provider_id": pid, "kind": "mock" if mock else "real", "decision": decision,
+                "enabled": True if mock else (decision in APPROVED_DECISIONS and self.real_execution_enabled()
+                                              and pid in self._factories and caps.get(pid, 0) > 0),
+                "configured": True if mock else pid in self.gateway_settings.credential_refs,
+                "circuit_state": b.state, "last_error_kind": b.last_error_kind,
+                "supported_operations": sorted(o.value for o in ops),
+                "approved_cap_microcredits": int(caps.get(pid, 0)),
+                "real_calls_total": int(self.real_calls.get(pid, 0)), "synthetic": mock,
+            })
+        return items
+
 
 @dataclass
 class BudgetedHandle:
@@ -319,3 +1049,28 @@ class BudgetedHandle:
         res = self.gateway.call_reserved(self.principal, self.reservation_id, prompt, remaining)
         self.used_units += res.units
         return res
+
+    # ---- Batch 5 lane A: typed execute bound to this step's reservation -----------------------------------------
+    def _unit_rate(self) -> int:
+        with self.gateway.db.scoped(self.principal.scope.tenant_id, self.principal.scope.brand_id) as conn:
+            pid = conn.execute(text("SELECT provider_id FROM spend_reservations WHERE reservation_id=:r"),
+                               {"r": self.reservation_id}).scalar_one_or_none()
+        spec = self.gateway.registry.get(pid or "")
+        return max(1, int(spec.rate_microcredits_per_unit or 1)) if spec else 1
+
+    def remaining_microcredits(self) -> int:
+        return max(0, self.budget_units - self.used_units) * self._unit_rate()
+
+    def charge(self, cost_microcredits: int) -> None:
+        """Count a typed request's cost against this handle (the engine settles ``used_units`` once)."""
+        self.used_units += math.ceil(max(0, cost_microcredits) / self._unit_rate())
+
+    def execute(self, request: ProviderRequest, *, cancel: CancelToken | None = None) -> ProviderResponse:
+        """One typed provider request under this step's reservation. Raises ``ProviderError`` on any refusal."""
+        out = self.gateway._execute_guarded(self.principal, self.principal.scope, request, cancel or CancelToken(),
+                                            handle=self)
+        if out.decision is Decision.ALLOW and out.response is not None:
+            return out.response
+        if out.error is not None:
+            raise out.error
+        raise ProviderError(ErrorKind.INVALID_REQUEST, f"{out.reason}: no replayable response")
