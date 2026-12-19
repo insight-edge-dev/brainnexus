@@ -1496,3 +1496,183 @@ class OnboardingGatesOut(ResponseModel):
     planning_operations: list[str]
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W19 decision cockpit and scoped reporting (sandbox) ----------------------------------------------
+class CockpitScopeOut(ResponseModel):
+    audience: Literal["founder", "team", "client"] | None
+    brand_id: str
+    decision: Literal["ALLOW", "DENY"]
+    allowed_sections: list[str]
+    denied_sections: list[str]
+    reasons: list[str]
+    requester_roles: list[str]
+    tenant_wide: bool
+    foreign_brand_rows: int
+    enforced_by: str
+    browser_only_security: Literal[False] = False
+    scope_sha256: str
+
+
+class CockpitMeasureOut(ResponseModel):
+    measure_id: str
+    label: str
+    definition: str
+    unit: Literal["count"]
+    value: int | None  # None: MISSING (never shown as zero)
+    status: Literal["MEASURED", "MISSING"]
+    missing_reason: str | None
+    source: str
+    last_seen_at: str | None
+    breakdown: list[dict[str, Any]]
+    client_visible: bool
+
+
+class CockpitCardOut(ResponseModel):
+    card_id: str
+    kind: Literal["APPROVAL_PENDING", "POLICY_HOLD", "FAILURE", "THIN_KNOWLEDGE", "EVIDENCE_GAP", "CONTENT_PRIORITY"]
+    severity: Literal["BLOCKING", "ATTENTION", "INFO"]
+    title: str
+    detail: str
+    record: dict[str, Any]
+    basis: str
+    required_human_action: str
+    console_path: str
+    authority: Literal["human_decides"]
+    performs_action: Literal[False]
+    record_at: str | None
+    synthetic: bool
+
+
+class CockpitCardsMetaOut(ResponseModel):
+    dropped_without_record: int
+    truncated: int
+    order_rule: str
+
+
+class CockpitStreamItemOut(ResponseModel):
+    event_ref: str
+    execution_id: str
+    workflow_id: str | None
+    kind: str
+    to_status: str | None
+    step_id: str | None
+    role_id: str | None
+    capability_id: str | None
+    created_at: str
+    recorded: Literal[True]
+    source: str
+
+
+class CockpitSourceOut(ResponseModel):
+    source: str
+    readable: bool
+    rows: int
+    last_seen_at: str | None
+
+
+class CockpitStreamOut(ResponseModel):
+    stream_status: Literal["VERIFIED", "STALE", "EMPTY", "DISCONNECTED", "NOT_PERMITTED"]
+    label: str
+    last_seen_at: str | None
+    stale_after_s: int
+    items: list[CockpitStreamItemOut]
+    live_nodes: list[str] = []
+    live_telemetry: Literal[False] = False
+    sample: Literal[False] = False
+    synthetic: Literal[True] = True
+    sources: list[CockpitSourceOut]
+    stream_sha256: str
+
+
+class CockpitClientMeasureOut(ResponseModel):
+    measure_id: str
+    label: str
+    definition: str
+    unit: Literal["count"]
+    value: int | None
+    status: Literal["MEASURED", "MISSING"]
+    missing_reason: str | None
+    last_seen_at: str | None
+    breakdown: list[dict[str, Any]]
+
+
+class CockpitClientViewOut(ResponseModel):
+    brand_id: str | None
+    window_days: int | None
+    as_of: str | None
+    measures: list[CockpitClientMeasureOut]
+    stream_status: str | None
+    data_last_seen_at: str | None
+    excluded: list[str]
+    synthetic: Literal[True] = True
+
+
+class CockpitExceptionOut(ResponseModel):
+    card_id: str
+    kind: str
+    title: str
+    record: dict[str, Any]
+    required_human_action: str
+
+
+class CockpitLastReportOut(ResponseModel):
+    execution_id: str
+    status: str
+    approval_id: str | None
+    approval_decision: str | None
+    created_at: str | None
+
+
+class CockpitSnapshotOut(ResponseModel):
+    brand_id: str
+    audience: Literal["founder", "team", "client"] | None
+    window_days: int
+    as_of: str
+    gates: list[str]
+    scope: CockpitScopeOut
+    measures: list[CockpitMeasureOut]
+    decision_cards: list[CockpitCardOut]
+    cards_meta: CockpitCardsMetaOut | None
+    activity_stream: CockpitStreamOut | None
+    exceptions: list[CockpitExceptionOut]
+    client_view: CockpitClientViewOut | None
+    client_view_status: Literal["APPROVED", "PREVIEW_NOT_APPROVED", "NONE_APPROVED"]
+    client_view_approval_id: str | None
+    last_report: CockpitLastReportOut | None
+    performs_actions: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CockpitReportCreate(RequestModel):
+    brand_id: str | None = None
+    trigger: Literal["routine_reporting_window", "approval_request", "new_event_insight", "user_review"] = "user_review"
+    window_days: int = Field(default=7, ge=1, le=90)
+
+
+class CockpitReportResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None
+    failure_message: str | None
+    audience: str | None
+    stream_status: str | None
+    card_count: int | None
+    measure_count: int | None
+    exceptions: list[CockpitExceptionOut] = []
+    client_view: CockpitClientViewOut | None
+    client_view_sha256: str | None
+    created_at: str | None
+    performs_actions: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CockpitReportList(ResponseModel):
+    items: list[CockpitReportResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True

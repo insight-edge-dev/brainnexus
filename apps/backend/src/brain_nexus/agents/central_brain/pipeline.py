@@ -175,6 +175,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.onboarding_pipeline import onboarding_context
 
         return onboarding_context(brain, p, req), None
+    if req.cockpit is not None:
+        from brain_nexus.agents.central_brain.cockpit_pipeline import cockpit_context
+
+        return cockpit_context(brain, p, req), None
     return (), None
 
 

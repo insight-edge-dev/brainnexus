@@ -2620,6 +2620,1228 @@
         "title": "ChannelList",
         "type": "object"
       },
+      "CockpitCardOut": {
+        "additionalProperties": false,
+        "properties": {
+          "authority": {
+            "const": "human_decides",
+            "title": "Authority",
+            "type": "string"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "console_path": {
+            "title": "Console Path",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "APPROVAL_PENDING",
+              "POLICY_HOLD",
+              "FAILURE",
+              "THIN_KNOWLEDGE",
+              "EVIDENCE_GAP",
+              "CONTENT_PRIORITY"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "performs_action": {
+            "const": false,
+            "title": "Performs Action",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "record_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record At"
+          },
+          "required_human_action": {
+            "title": "Required Human Action",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKING",
+              "ATTENTION",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "kind",
+          "severity",
+          "title",
+          "detail",
+          "record",
+          "basis",
+          "required_human_action",
+          "console_path",
+          "authority",
+          "performs_action",
+          "record_at",
+          "synthetic"
+        ],
+        "title": "CockpitCardOut",
+        "type": "object"
+      },
+      "CockpitCardsMetaOut": {
+        "additionalProperties": false,
+        "properties": {
+          "dropped_without_record": {
+            "title": "Dropped Without Record",
+            "type": "integer"
+          },
+          "order_rule": {
+            "title": "Order Rule",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dropped_without_record",
+          "truncated",
+          "order_rule"
+        ],
+        "title": "CockpitCardsMetaOut",
+        "type": "object"
+      },
+      "CockpitClientMeasureOut": {
+        "additionalProperties": false,
+        "properties": {
+          "breakdown": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "status": {
+            "enum": [
+              "MEASURED",
+              "MISSING"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "const": "count",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "measure_id",
+          "label",
+          "definition",
+          "unit",
+          "value",
+          "status",
+          "missing_reason",
+          "last_seen_at",
+          "breakdown"
+        ],
+        "title": "CockpitClientMeasureOut",
+        "type": "object"
+      },
+      "CockpitClientViewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "data_last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Last Seen At"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitClientMeasureOut"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "stream_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Status"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "window_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Days"
+          }
+        },
+        "required": [
+          "brand_id",
+          "window_days",
+          "as_of",
+          "measures",
+          "stream_status",
+          "data_last_seen_at",
+          "excluded"
+        ],
+        "title": "CockpitClientViewOut",
+        "type": "object"
+      },
+      "CockpitExceptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "required_human_action": {
+            "title": "Required Human Action",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "kind",
+          "title",
+          "record",
+          "required_human_action"
+        ],
+        "title": "CockpitExceptionOut",
+        "type": "object"
+      },
+      "CockpitLastReportOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "approval_id",
+          "approval_decision",
+          "created_at"
+        ],
+        "title": "CockpitLastReportOut",
+        "type": "object"
+      },
+      "CockpitMeasureOut": {
+        "additionalProperties": false,
+        "properties": {
+          "breakdown": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
+          "client_visible": {
+            "title": "Client Visible",
+            "type": "boolean"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "MEASURED",
+              "MISSING"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "const": "count",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "measure_id",
+          "label",
+          "definition",
+          "unit",
+          "value",
+          "status",
+          "missing_reason",
+          "source",
+          "last_seen_at",
+          "breakdown",
+          "client_visible"
+        ],
+        "title": "CockpitMeasureOut",
+        "type": "object"
+      },
+      "CockpitReportCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "trigger": {
+            "default": "user_review",
+            "enum": [
+              "routine_reporting_window",
+              "approval_request",
+              "new_event_insight",
+              "user_review"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "window_days": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "title": "CockpitReportCreate",
+        "type": "object"
+      },
+      "CockpitReportList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitReportResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CockpitReportList",
+        "type": "object"
+      },
+      "CockpitReportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "card_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Count"
+          },
+          "client_view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CockpitClientViewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_view_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client View Sha256"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "exceptions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CockpitExceptionOut"
+            },
+            "title": "Exceptions",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "measure_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measure Count"
+          },
+          "performs_actions": {
+            "const": false,
+            "default": false,
+            "title": "Performs Actions",
+            "type": "boolean"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "stream_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Status"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id",
+          "failure_code",
+          "failure_message",
+          "audience",
+          "stream_status",
+          "card_count",
+          "measure_count",
+          "client_view",
+          "client_view_sha256",
+          "created_at"
+        ],
+        "title": "CockpitReportResult",
+        "type": "object"
+      },
+      "CockpitScopeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Sections",
+            "type": "array"
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "enum": [
+                  "founder",
+                  "team",
+                  "client"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "browser_only_security": {
+            "const": false,
+            "default": false,
+            "title": "Browser Only Security",
+            "type": "boolean"
+          },
+          "decision": {
+            "enum": [
+              "ALLOW",
+              "DENY"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "denied_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Denied Sections",
+            "type": "array"
+          },
+          "enforced_by": {
+            "title": "Enforced By",
+            "type": "string"
+          },
+          "foreign_brand_rows": {
+            "title": "Foreign Brand Rows",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "requester_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requester Roles",
+            "type": "array"
+          },
+          "scope_sha256": {
+            "title": "Scope Sha256",
+            "type": "string"
+          },
+          "tenant_wide": {
+            "title": "Tenant Wide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audience",
+          "brand_id",
+          "decision",
+          "allowed_sections",
+          "denied_sections",
+          "reasons",
+          "requester_roles",
+          "tenant_wide",
+          "foreign_brand_rows",
+          "enforced_by",
+          "scope_sha256"
+        ],
+        "title": "CockpitScopeOut",
+        "type": "object"
+      },
+      "CockpitSnapshotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "activity_stream": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CockpitStreamOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "enum": [
+                  "founder",
+                  "team",
+                  "client"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "cards_meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CockpitCardsMetaOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CockpitClientViewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_view_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client View Approval Id"
+          },
+          "client_view_status": {
+            "enum": [
+              "APPROVED",
+              "PREVIEW_NOT_APPROVED",
+              "NONE_APPROVED"
+            ],
+            "title": "Client View Status",
+            "type": "string"
+          },
+          "decision_cards": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitCardOut"
+            },
+            "title": "Decision Cards",
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitExceptionOut"
+            },
+            "title": "Exceptions",
+            "type": "array"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "last_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CockpitLastReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitMeasureOut"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "performs_actions": {
+            "const": false,
+            "default": false,
+            "title": "Performs Actions",
+            "type": "boolean"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CockpitScopeOut"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand_id",
+          "audience",
+          "window_days",
+          "as_of",
+          "gates",
+          "scope",
+          "measures",
+          "decision_cards",
+          "cards_meta",
+          "activity_stream",
+          "exceptions",
+          "client_view",
+          "client_view_status",
+          "client_view_approval_id",
+          "last_report"
+        ],
+        "title": "CockpitSnapshotOut",
+        "type": "object"
+      },
+      "CockpitSourceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "readable",
+          "rows",
+          "last_seen_at"
+        ],
+        "title": "CockpitSourceOut",
+        "type": "object"
+      },
+      "CockpitStreamItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_ref": {
+            "title": "Event Ref",
+            "type": "string"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "recorded": {
+            "const": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "role_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Id"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "to_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Status"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "event_ref",
+          "execution_id",
+          "workflow_id",
+          "kind",
+          "to_status",
+          "step_id",
+          "role_id",
+          "capability_id",
+          "created_at",
+          "recorded",
+          "source"
+        ],
+        "title": "CockpitStreamItemOut",
+        "type": "object"
+      },
+      "CockpitStreamOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitStreamItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "live_nodes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Live Nodes",
+            "type": "array"
+          },
+          "live_telemetry": {
+            "const": false,
+            "default": false,
+            "title": "Live Telemetry",
+            "type": "boolean"
+          },
+          "sample": {
+            "const": false,
+            "default": false,
+            "title": "Sample",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CockpitSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stale_after_s": {
+            "title": "Stale After S",
+            "type": "integer"
+          },
+          "stream_sha256": {
+            "title": "Stream Sha256",
+            "type": "string"
+          },
+          "stream_status": {
+            "enum": [
+              "VERIFIED",
+              "STALE",
+              "EMPTY",
+              "DISCONNECTED",
+              "NOT_PERMITTED"
+            ],
+            "title": "Stream Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stream_status",
+          "label",
+          "last_seen_at",
+          "stale_after_s",
+          "items",
+          "sources",
+          "stream_sha256"
+        ],
+        "title": "CockpitStreamOut",
+        "type": "object"
+      },
       "ConnectorCredentialOut": {
         "additionalProperties": false,
         "properties": {
@@ -10442,6 +11664,206 @@
           }
         },
         "summary": "Channels"
+      }
+    },
+    "/sandbox/v1/cockpit/reports": {
+      "get": {
+        "operationId": "list_reports_sandbox_v1_cockpit_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CockpitReportList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reports"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_cockpit_reports_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CockpitReportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CockpitReportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/cockpit/snapshot": {
+      "get": {
+        "operationId": "get_snapshot_sandbox_v1_cockpit_snapshot_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CockpitSnapshotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Snapshot"
       }
     },
     "/sandbox/v1/content-requests": {

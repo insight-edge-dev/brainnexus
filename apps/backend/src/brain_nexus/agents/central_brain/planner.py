@@ -20,6 +20,7 @@ Rules (deterministic):
   agent factory -> W22 (platform "factory"; a proposal pending a human, nothing becomes executable).
   think tank -> W07 (platform "think_tank").
   brand onboarding -> W01 (platform "onboarding"; proposals only, an independent human approves, L4 for a new brand).
+  decision cockpit -> W19 (platform "cockpit"; read-only reporting, the client view held for a human).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -60,7 +61,7 @@ from brain_nexus.core.contracts import Decision
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
                    "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
-                   "think_tank": set()}
+                   "think_tank": set(), "cockpit": set()}
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
@@ -74,7 +75,8 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.PROMPT_OPTIMIZATION, "prompt"): "W21",
                 (IntentKind.CREDENTIAL_LIFECYCLE, "security"): "W23",
                 (IntentKind.AGENT_FACTORY, "factory"): "W22",
-                (IntentKind.THINK_TANK, "think_tank"): "W07"}
+                (IntentKind.THINK_TANK, "think_tank"): "W07",
+                (IntentKind.COCKPIT, "cockpit"): "W19"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -133,6 +135,11 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W07", 4): "One proposed plan with alternatives and dissent: trade-offs, uncertainty, required validation",
     ("W07", 5): "Independent review and disposition: not the proposer; compliance re-checked; human approves",
     ("W07", 6): "Session record and Context Passport update: bounded summaries only, no chain-of-thought",
+    ("W19", 1): "Allowed query scope: audience and brand from the authenticated principal; deny by default",
+    ("W19", 2): "Scoped measure view: counts of recorded rows; missing stays MISSING, never zero; no ranking",
+    ("W19", 3): "Decision cards: each links a real approval, policy hold or escalation; a human decides",
+    ("W19", 4): "Verified activity stream: recorded events only, stale or disconnected labelled; no live nodes",
+    ("W19", 5): "Approved reporting view: client subset without confidential rationale; held for a human",
 }
 PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
 WORKFLOW_FOR[(IntentKind.BRAND_ONBOARDING, "onboarding")] = "W01"
@@ -358,6 +365,12 @@ class Planner:
                     "regulated brand or topic: qualified human approval (L4)" if risk is RiskClass.REGULATED else None,
                     "knowledge and policy stay proposals: no memory write or policy version without approval",
                     "creator cannot approve itself (R16-02)") if r))
+        elif wf_id == "W19":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human approves the reporting view before any client can see it",
+                         "decision cards recommend only; nothing is approved, released, retried or published",
+                         "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
