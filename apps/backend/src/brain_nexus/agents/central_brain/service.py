@@ -43,6 +43,7 @@ from brain_nexus.agents.central_brain import recovery_pipeline
 from brain_nexus.agents.central_brain import usage_pipeline  # W29
 from brain_nexus.agents.central_brain import standard_pipeline
 from brain_nexus.agents.central_brain import article_pipeline
+from brain_nexus.agents.central_brain import credit_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -209,6 +210,11 @@ class CentralBrain:
                 return usage_pipeline.w29_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W29 input builder") from e
+        if plan.workflow_id == "W30":  # by step, not by role: A45 owns steps 2 and 3
+            try:
+                return credit_pipeline.w30_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W30 input builder") from e
         if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
             try:
                 return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
@@ -546,6 +552,15 @@ class CentralBrain:
                                         fields=fields, detail=detail)
             return {"status": new["status"],
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id == "W30":  # outputs by step: A45 owns steps 2 and 3
+            st, fields, detail = credit_pipeline.finalize_w30(self, row, plan, outputs)
+            reason = ("credit ledger run recorded; pricing review pending independent human approval (no price "
+                      "activated, nothing billed)") if st == "AWAITING_APPROVAL" else (
+                (fields.get("failure") or {}).get("message", st))
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24", "W11"):
             if plan.workflow_id == "W01":  # W01 universe and brand onboarding
                 st, fields, detail = onboarding_pipeline.finalize_w01(self, row, plan, role_out)
@@ -779,6 +794,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "usage": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W30":
+            out = credit_pipeline.on_credit_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "credit": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W24":
             out = recovery_pipeline.on_recovery_decision(row, p.actor_id, decision)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -968,6 +989,15 @@ class CentralBrain:
                                brand_id=brand_id, platform="usage", channel_id="usage", format="usage",
                                usage_metering=params)
         return self.submit(p, req, f"usage-metering:{idem}", correlation_id)
+
+    def submit_credit_ledger(self, p: Principal, brand_id: str, params: Any, idem: str,
+                             correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W30: price book -> wallet/reservations -> settlement -> privacy and pricing review, pending a named
+        human. SYNTHETIC TEST CREDITS ONLY: nothing is billed, collected, invoiced, bought or activated."""
+        req = ObjectiveRequest(objective=f"Run the NEXUS credit ledger for brand {brand_id} ({params.trigger})",
+                               brand_id=brand_id, platform="credits", channel_id="credits", format="credits",
+                               credit_ledger=params)
+        return self.submit(p, req, f"credit-ledger:{idem}", correlation_id)
 
     def submit_article(self, p: Principal, brand_id: str, params: Any, idem: str,
                        correlation_id: str) -> tuple[bool, dict[str, Any]]:

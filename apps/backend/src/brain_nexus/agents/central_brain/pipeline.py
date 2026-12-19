@@ -187,6 +187,10 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.usage_pipeline import usage_context
 
         return usage_context(brain, p, req), None
+    if req.credit_ledger is not None:  # W30
+        from brain_nexus.agents.central_brain.credit_pipeline import credit_context
+
+        return credit_context(brain, p, req), None
     return (), None
 
 

@@ -544,6 +544,40 @@ class UsageMeteringParams(BrainModel):
         if self.period_end <= self.period_start:
             raise ValueError("period_end must be after period_start")
         return self
+class CreditPriceChangeIn(BrainModel):
+    """One proposed price-book entry (W30 step 1). SYNTHETIC: a labelled synthetic test rate (positive integer
+    microcredits per unit), never commercial; PENDING_OWNER: the rate is left to the owner (null)."""
+
+    unit_key: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{1,63}$")]
+    rate_status: Literal["SYNTHETIC", "PENDING_OWNER"]
+    rate_microcredits: int | None = None
+    supplier_cost_microcredits: int | None = None  # synthetic supplier cost; never shown to a client
+    effective_from: UtcTimestamp
+    rollback_to_version: Annotated[int, Field(ge=1)] | None = None
+
+
+class CreditOperationIn(BrainModel):
+    """One synthetic test-credit operation (W30 steps 2-3). ``op_key`` is the caller's idempotency key for the
+    operation; ``reservation_op_key`` names the reservation a settle/release closes."""
+
+    op: Literal["grant", "reserve", "settle", "release"]
+    op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")]
+    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None
+    reservation_op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
+    outcome: Literal["accepted", "declined", "cancelled"] | None = None
+    spend_reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")] | None = None
+    usage_record_id: Annotated[str, Field(min_length=1, max_length=200)] | None = None  # W29 reference (no FK)
+
+
+class CreditLedgerParams(BrainModel):
+    """W30 NEXUS credit ledger and pricing engine (platform/channel "credits"). SYNTHETIC TEST CREDITS ONLY: no
+    billing, payment, invoice, top-up purchase or commercial price. Every run ends pending a named human."""
+
+    trigger: Literal["scheduled_reconciliation", "usage_event", "price_change_request", "authorized_request"] = \
+        "authorized_request"
+    price_changes: Annotated[tuple[CreditPriceChangeIn, ...], Field(max_length=10)] = ()
+    operations: Annotated[tuple[CreditOperationIn, ...], Field(max_length=20)] = ()
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
 
 
 class ObjectiveRequest(BrainModel):
@@ -572,6 +606,7 @@ class ObjectiveRequest(BrainModel):
     standard_pipeline: StandardPipelineParams | None = None  # W06 (the calendar entry's own platform/channel)
     article: ArticleParams | None = None  # W11 (platform/channel "article")
     usage_metering: UsageMeteringParams | None = None  # W29 (platform/channel "usage")
+    credit_ledger: CreditLedgerParams | None = None  # W30 (platform/channel "credits")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -636,8 +671,20 @@ class ObjectiveRequest(BrainModel):
                 self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
                 self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
                 self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
-                self.article)):
+                self.article, self.credit_ledger)):
             raise ValueError("usage_metering (W29) cannot be combined with another structured mode")
+        return self
+
+    @model_validator(mode="after")
+    def _w30_alone(self) -> "ObjectiveRequest":
+        if (self.credit_ledger is not None) != (self.platform == "credits"):
+            raise ValueError("platform 'credits' is used exactly for credit ledger requests")
+        if self.credit_ledger is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
+                self.article, self.usage_metering)):
+            raise ValueError("a credit ledger request (W30) carries no other structured mode")
         return self
 
 
@@ -658,6 +705,7 @@ class IntentKind(str, Enum):
     STANDARD_CONTENT = "STANDARD_CONTENT"  # W06: structured request (standard content pipeline for one entry)
     ARTICLE = "ARTICLE"  # W11: structured request (native article specification; website publishing disabled)
     USAGE_METERING = "USAGE_METERING"  # W29: structured request (usage metering and cost DNA)
+    CREDIT_LEDGER = "CREDIT_LEDGER"  # W30: structured request (synthetic credit ledger and price book)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

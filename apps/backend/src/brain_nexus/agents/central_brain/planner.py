@@ -108,6 +108,10 @@ _STEP_ACTIONS_W29 = {
     ("W29", 4): "Shared-resource allocation: shares sum to the source; no double charge across brands",
     ("W29", 5): "Provider invoice reconciliation: duplicates ignored; corrections kept; discrepancy to billing owner",
 }
+# W30 NEXUS credit ledger (platform "credits", shared operations only): A45 owns steps 2 and 3.
+PLATFORM_LABELS["credits"] = set()
+WORKFLOW_FOR[(IntentKind.CREDIT_LEDGER, "credits")] = "W30"
+STEP_CAPABILITY.update({("W30", 1): "V4C15", ("W30", 2): "V4C16", ("W30", 3): "V4C17", ("W30", 4): "V4C18"})
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -201,6 +205,12 @@ STEP_ACTIONS.update({
     ("W06", 10): "Learning and feedback ticket: needs a performance record; not reached",
 })
 STEP_ACTIONS.update(_STEP_ACTIONS_W29)  # W29 usage metering (defined with its pins above)
+STEP_ACTIONS.update({
+    ("W30", 1): "Credit definition and price book: synthetic or PENDING owner rate; prospective only; spread != profit",
+    ("W30", 2): "Atomic wallet and reservations: no overspend; cross-tenant denied; duplicate reserve idempotent",
+    ("W30", 3): "Settlement, cancellation, adjustment: no second debit; over-reservation held; declined not counted",
+    ("W30", 4): "Commercial privacy and pricing review: no supplier cost to clients; price audit and rollback",
+})
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -440,6 +450,12 @@ class Planner:
                 reasons=("a named human approves every retry, resume, rollback and corrective action; none runs "
                          "automatically", "high-impact or systemic recovery: qualified human approval (L4)",
                          "nothing is published or re-published", "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W30":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named independent human reviews every price change; no price activates automatically",
+                         "synthetic test credits only: no billing, payment, invoice, top-up or commercial price",
+                         "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,

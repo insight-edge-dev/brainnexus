@@ -2217,3 +2217,136 @@ class UsageRunList(ResponseModel):
     items: list[UsageRunResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True
+# ---- W30 NEXUS credit ledger and pricing engine (sandbox/credit_router; SYNTHETIC TEST CREDITS ONLY) ----------
+class CreditPriceChangeCreate(RequestModel):
+    unit_key: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{1,63}$")]
+    rate_status: Literal["SYNTHETIC", "PENDING_OWNER"]
+    rate_microcredits: int | None = None
+    supplier_cost_microcredits: int | None = None
+    effective_from: UtcTimestamp
+    rollback_to_version: Annotated[int, Field(ge=1)] | None = None
+
+
+class CreditOperationCreate(RequestModel):
+    op: Literal["grant", "reserve", "settle", "release"]
+    op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")]
+    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None
+    reservation_op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
+    outcome: Literal["accepted", "declined", "cancelled"] | None = None
+    spend_reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")] | None = None
+    usage_record_id: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+
+
+class CreditRunCreate(RequestModel):
+    """One W30 run (synthetic test credits only). Every run ends pending a named independent human (pricing
+    review); no price activates automatically and nothing is billed, collected, invoiced or bought."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_reconciliation", "usage_event", "price_change_request", "authorized_request"] = \
+        "authorized_request"
+    price_changes: Annotated[list[CreditPriceChangeCreate], Field(max_length=10)] = []
+    operations: Annotated[list[CreditOperationCreate], Field(max_length=20)] = []
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+
+class CreditRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    price_book_decision: str | None = None
+    proposed_versions: list[dict[str, Any]] = []
+    price_errors: list[str] = []
+    ledger_results: list[dict[str, Any]] = []
+    held: list[str] = []
+    review_decision: str | None = None
+    findings: list[dict[str, str]] = []
+    reconciliation_state: str | None = None
+    created_at: str | None = None
+    activated: Literal[False] = False
+    billed: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CreditRunList(ResponseModel):
+    items: list[CreditRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class CreditWalletOut(ResponseModel):
+    brand_id: str
+    wallet_exists: bool
+    granted_microcredits: int | None = None
+    available_microcredits: int | None = None
+    reserved_microcredits: int | None = None
+    consumed_microcredits: int | None = None
+    open_reservations: int = 0
+    created_at: str | None = None
+    billed: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CreditLedgerEntryOut(ResponseModel):
+    transaction_id: str
+    kind: str
+    reservation_id: str | None = None
+    idempotency_key: str
+    granted_delta: int
+    available_delta: int
+    reserved_delta: int
+    consumed_delta: int
+    reason: str
+    actor_id: str
+    execution_id: str | None = None
+    created_at: str | None = None
+    synthetic: Literal[True] = True
+
+
+class CreditLedgerOut(ResponseModel):
+    brand_id: str
+    items: list[CreditLedgerEntryOut]
+    reservations: list[dict[str, Any]] = []
+    synthetic: Literal[True] = True
+
+
+class CreditDiscrepancyOut(ResponseModel):
+    field: str
+    ledger_sum: int | None = None
+    balance: int | None = None
+
+
+class CreditReconciliationOut(ResponseModel):
+    brand_id: str
+    state: str
+    entry_count: int
+    sums: dict[str, int]
+    discrepancies: list[CreditDiscrepancyOut]
+    auto_fixed: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CreditPriceEntryOut(ResponseModel):
+    entry_id: str | None = None
+    unit_key: str
+    version: int
+    rate_status: str
+    rate_microcredits: int | None = None
+    supplier_cost_microcredits: int | None = None
+    supplier_cost_visibility: str = "INTERNAL"
+    gross_spread: dict[str, Any] | None = None
+    effective_from: str | None = None
+    approval_decision: str | None = None
+    commercial: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class CreditPriceBookOut(ResponseModel):
+    brand_id: str
+    audience: Literal["internal", "client"]
+    credit_definition: dict[str, Any]
+    items: list[CreditPriceEntryOut]
+    synthetic: Literal[True] = True
