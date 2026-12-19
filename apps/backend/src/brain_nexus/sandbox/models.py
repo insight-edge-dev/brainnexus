@@ -2425,3 +2425,78 @@ class AnalyticsRunList(ResponseModel):
     items: list[AnalyticsRunResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True
+
+
+# ---- Batch 4 lane E: W02 historical backfill / W03 live signal monitoring (sandbox/research_router) -----------
+class ResearchBackfillCreate(RequestModel):
+    """W02: sources (manual export or synthetic fixture; real connectors are disabled) and historical records for a
+    demand window (target 12-24 months) and an optional content window (target 30-90 days). Nothing is fetched."""
+
+    brand_id: str | None = None
+    trigger: Literal["new_universe", "missing_coverage", "scheduled_refresh"] = "missing_coverage"
+    sources: list[dict[str, Any]] = Field(min_length=1, max_length=20)
+    demand_window_start_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    demand_window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    content_window_start_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    content_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    records: list[dict[str, Any]] = Field(default_factory=list, max_length=300)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class ResearchSignalsCreate(RequestModel):
+    """W03: entitled polling sources, observed candidate signals and aggregate/consented audience context. Ends with
+    a queue pending an independent human; nothing is published or dispatched."""
+
+    brand_id: str | None = None
+    trigger: Literal["poll", "webhook", "scheduled_release", "manual_observation"] = "manual_observation"
+    sources: list[dict[str, Any]] = Field(min_length=1, max_length=20)
+    signals: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    audience: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class ResearchRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    workflow: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    route_to: str | None = None
+    kind: str | None = None
+    evidence_status: str | None = None
+    evidence_synthetic_only: bool | None = None
+    queued: int | None = None
+    route_to_w04: list[str] = []
+    approval_level: str | None = None
+    payload: str | None = None
+    report: dict[str, Any] | None = None
+    created_at: str | None = None
+    day1_hold: Literal[False] = False
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class ResearchRunList(ResponseModel):
+    items: list[ResearchRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class ResearchConnectorRow(ResponseModel):
+    connector_id: str
+    kind: str
+    provider_category: str
+    entitlement: str
+    paid: bool | None = None
+    env_var_names: list[str] = []
+    admitted_now: bool
+
+
+class ResearchConnectorList(ResponseModel):
+    items: list[ResearchConnectorRow]
+    real_adapters_enabled: Literal[False] = False
+    synthetic: Literal[True] = True

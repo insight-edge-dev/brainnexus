@@ -687,6 +687,140 @@ class AnalyticsParams(BrainModel):
         return self
 
 
+# Batch 4 lane E: W02 historical source ingestion/backfill and W03 live signal monitoring (platform "research").
+RESEARCH_TRIGGERS = {"W02": ("new_universe", "missing_coverage", "scheduled_refresh"),
+                     "W03": ("poll", "webhook", "scheduled_release", "manual_observation")}
+
+
+class ResearchSourceIn(BrainModel):
+    """One research source and the authorization basis the caller claims for it. The claim is data: the A46/A06
+    steps decide (deterministically) whether it is admitted. ``paid`` true is never assumed approved."""
+
+    source_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    category: Literal["search_demand", "platform_history", "news", "community", "telegram", "manual_research"]
+    connector_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{2,47}$")]
+    method: Literal["export", "manual_upload", "api", "webhook", "scrape", "rank_check"]
+    authorization: Literal["owner_export", "synthetic_fixture", "platform_entitlement", "none"]
+    authorization_ref: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    permission_revoked: bool = False
+    paid: bool = False
+    simulate: Literal["ok", "delayed", "unavailable", "failed", "rate_limited", "transient"] = "ok"
+    poll_interval_minutes: Annotated[int, Field(ge=15, le=1440)] | None = None
+
+
+class HistoricalRecordIn(BrainModel):
+    """One historical demand/content record from a manual export or an explicitly synthetic fixture. A missing
+    value is MISSING with a reason (never 0). ``basis`` 'current_counter' marks a value read from today's counter:
+    it is never accepted as a historical metric."""
+
+    record_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    source_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    kind: Literal["demand", "content"]
+    metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")]
+    value: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    unit: Literal["index", "count", "percent"]
+    period_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    period_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    basis: Literal["period_native", "current_counter"] = "period_native"
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    synthetic: bool = False
+    missing_reason: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def _honest(self) -> "HistoricalRecordIn":
+        if (self.value is None) != (self.missing_reason is not None):
+            raise ValueError("a missing value needs missing_reason (and only a missing value has one)")
+        if self.period_end_at <= self.period_start_at:
+            raise ValueError("period_end_at must be after period_start_at")
+        return self
+
+
+class SignalEvidenceIn(BrainModel):
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    source_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    stance: Literal["supports", "contradicts"]
+    synthetic: bool = False
+
+
+class TrendSignalIn(BrainModel):
+    """One observed candidate trend signal (W03). The claim is untrusted data until A09 verifies it."""
+
+    signal_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    source_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    kind: Literal["search_spike", "news_event", "community_question", "platform_trend", "scheduled_release"]
+    topic: Annotated[str, Field(min_length=3, max_length=160)]
+    claim: Annotated[str, Field(min_length=3, max_length=300)]
+    observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
+    evidence: Annotated[tuple[SignalEvidenceIn, ...], Field(max_length=10)] = ()
+    risk: Literal["low", "medium", "high"] = "low"
+    urgency: Literal["low", "medium", "high"] = "low"
+    synthetic: bool = False
+
+    @model_validator(mode="after")
+    def _window(self) -> "TrendSignalIn":
+        if self.expires_at <= self.observed_at:
+            raise ValueError("expires_at must be after observed_at")
+        return self
+
+
+class AudienceSignalIn(BrainModel):
+    """An audience context item. Only aggregate, consented signals are admissible (checked by A08)."""
+
+    audience_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    signal_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
+    segment: Annotated[str, Field(min_length=2, max_length=80)]
+    aggregate: bool
+    consented: bool
+    cohort_size: Annotated[int, Field(ge=0, le=10**9)] | None = None
+    attributes: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}$")], ...],
+                          Field(max_length=10)] = ()
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
+    synthetic: bool = False
+
+
+class ResearchParams(BrainModel):
+    """W02 historical source ingestion and backfill / W03 live signal monitoring and verification (platform and
+    channel "research"). Nothing is fetched from the network: records and signals are manual exports or explicitly
+    synthetic fixtures carried by the request, admitted through the source connector gateway (real connectors are
+    disabled). Every run ends pending an independent named human or HELD; nothing is published. ``note`` is data."""
+
+    workflow: Literal["W02", "W03"]
+    trigger: Annotated[str, Field(min_length=3, max_length=40)]
+    sources: Annotated[tuple[ResearchSourceIn, ...], Field(min_length=1, max_length=20)]
+    demand_window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    demand_window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    content_window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    content_window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
+    records: Annotated[tuple[HistoricalRecordIn, ...], Field(max_length=300)] = ()
+    signals: Annotated[tuple[TrendSignalIn, ...], Field(max_length=50)] = ()
+    audience: Annotated[tuple[AudienceSignalIn, ...], Field(max_length=50)] = ()
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> "ResearchParams":
+        if self.trigger not in RESEARCH_TRIGGERS[self.workflow]:
+            raise ValueError(f"trigger must be one of {list(RESEARCH_TRIGGERS[self.workflow])} for {self.workflow}")
+        ids = [s.source_id for s in self.sources]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate source_id")
+        if self.workflow == "W02":
+            if self.signals or self.audience:
+                raise ValueError("W02 carries historical records only (signals and audience context go to W03)")
+            if (self.demand_window_start_at is None or self.demand_window_end_at is None
+                    or self.demand_window_end_at <= self.demand_window_start_at):
+                raise ValueError("W02 needs a demand window (demand_window_end_at after demand_window_start_at)")
+            if (self.content_window_start_at is None) != (self.content_window_end_at is None):
+                raise ValueError("a content window needs both bounds")
+            if self.content_window_start_at is not None and self.content_window_end_at <= self.content_window_start_at:
+                raise ValueError("content_window_end_at must be after content_window_start_at")
+            return self
+        if self.records or self.demand_window_start_at or self.content_window_start_at:
+            raise ValueError("W03 carries signals and audience context only (historical records go to W02)")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -715,6 +849,7 @@ class ObjectiveRequest(BrainModel):
     usage_metering: UsageMeteringParams | None = None  # W29 (platform/channel "usage")
     credit_ledger: CreditLedgerParams | None = None  # W30 (platform/channel "credits")
     analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
+    research: ResearchParams | None = None  # Batch 4 lane E: W02/W03 (platform/channel "research")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -807,6 +942,19 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("a credit ledger request (W30) carries no other structured mode")
         return self
 
+    # Batch 4 lane E: W02/W03 research requests carry no other structured mode
+    @model_validator(mode="after")
+    def _research_alone(self) -> "ObjectiveRequest":
+        if (self.research is not None) != (self.platform == "research"):
+            raise ValueError("platform 'research' is used exactly for research (W02/W03) requests")
+        if self.research is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank, self.onboarding, self.cockpit, self.failure_recovery, self.standard_pipeline,
+                self.article, self.usage_metering, self.credit_ledger, self.analytics)):
+            raise ValueError("a research request (W02/W03) carries no other structured mode")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -829,6 +977,8 @@ class IntentKind(str, Enum):
     METRICS_COLLECTION = "METRICS_COLLECTION"  # W16: structured request (recorded/synthetic observations only)
     ATTRIBUTION_REPORTING = "ATTRIBUTION_REPORTING"  # W17: structured request (first-party events, scope PENDING)
     PERFORMANCE_OPTIMIZATION = "PERFORMANCE_OPTIMIZATION"  # W18: structured request (proposal from approved runs)
+    HISTORICAL_BACKFILL = "HISTORICAL_BACKFILL"  # Batch 4 lane E: W02 (historical source ingestion and backfill)
+    LIVE_SIGNAL_MONITORING = "LIVE_SIGNAL_MONITORING"  # Batch 4 lane E: W03 (live signal monitoring, verification)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
