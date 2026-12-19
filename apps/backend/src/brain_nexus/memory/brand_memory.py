@@ -104,6 +104,26 @@ class BrandMemory:
                             source_ref=source_ref, trusted=False, status=decision, tags=(decision,),
                             supersedes=content_item)
 
+    def retract_knowledge(self, p: Principal, brand_id: str, *, item_id: uuid.UUID, reason: str,
+                          source_ref: str) -> uuid.UUID | None:
+        """W26: appends a same-kind version with status ``retracted`` that supersedes the item, so the
+        item is never retrieved as current again. Nothing is edited or deleted. Only knowledge kinds; an
+        already superseded item returns None (its latest version decides). Needs ``brand_editor`` or the
+        deterministic policy finalizer (``agent`` role); agent output never adds knowledge this way."""
+        if not (p.roles & {"brand_editor", "agent"}):
+            raise AuthError(ErrorCode.FORBIDDEN, "retraction needs the brand_editor role or the policy finalizer")
+        authorize_brand(p, p.scope.tenant_id, brand_id)
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            row = conn.execute(text(
+                "SELECT m.kind, m.title, m.tags, m.status FROM memory_items m WHERE m.item_id=:i AND m.brand_id=:b"
+                " AND NOT EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)"),
+                {"i": item_id, "b": brand_id}).mappings().first()
+        if row is None or row["kind"] not in KNOWLEDGE_KINDS or row["status"] == "retracted":
+            return None
+        return self._insert(p, brand_id, kind=row["kind"], title=row["title"], content=f"RETRACTED: {reason}"[:1000],
+                            source_ref=source_ref, trusted=True, status="retracted",
+                            tags=tuple(row["tags"] or ()), supersedes=item_id)
+
     # ---- reads ------------------------------------------------------------------------------------
     def _rows(self, p: Principal, brand_id: str, where: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         authorize_brand(p, p.scope.tenant_id, brand_id)

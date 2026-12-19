@@ -67,6 +67,9 @@ AGENTS = [
 ]
 
 
+
+CLIENT_ROLES = frozenset({"client_viewer"})  # client audience: approved W19 subset only
+
 class SandboxError(Exception):
     def __init__(self, status: int, error_code: str, message: str, *, retryable: bool = False,
                  details: dict[str, Any] | None = None):
@@ -212,11 +215,17 @@ class SandboxService:
         return self._brain
 
     # ---- auth / errors -------------------------------------------------------------
-    def principal(self, authorization: str | None) -> Principal:
+    def principal(self, authorization: str | None, *, client_ok: bool = False) -> Principal:
+        """Authenticate. A client principal (``client_viewer``; the most restrictive role wins, as in W19) may
+        only use endpoints that opt in with ``client_ok`` (its context and the approved W19 cockpit view):
+        every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
         try:
-            return self.authn.authenticate(authorization)
+            p = self.authn.authenticate(authorization)
         except AuthError as e:
             raise SandboxError(401, e.code.value, e.message) from e
+        if not client_ok and p.roles & CLIENT_ROLES:
+            raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
+        return p
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:
@@ -346,7 +355,7 @@ class SandboxService:
         signal = "signal" in subject.lower()
         regulated = signal or row["risk_class"] == "regulated" or self._regulated(conn, row["property_id"])
         kind = "signal" if signal else ("regulated" if regulated else "content")
-        hold_reason = "SIGNAL_HOLD" if signal else (
+        hold_reason = "SIGNAL_HOLD" if signal else "REVOKED_BY_POLICY" if row["decision"] == "REVOKED" else (
             "REGULATED_APPROVAL_REQUIRED" if (regulated and row["decision"] == "PENDING") else None)
         return {
             "approval_id": str(row["approval_id"]), "brand_id": row["brand_id"],
@@ -355,7 +364,7 @@ class SandboxService:
             "hold_reason": hold_reason, "decision": row["decision"],
             "approver_id": row["approver_id"], "approver_kind": row.get("approver_kind"),
             "note": row.get("decision_note"), "requested_at": format_utc(row["created_at"]),
-            "synthetic": True,
+            "revoked_reason": row.get("revoked_reason"), "synthetic": True,
         }
 
     def list_approvals(self, p: Principal) -> list[dict[str, Any]]:
@@ -364,7 +373,8 @@ class SandboxService:
             rows = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
                 " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
-                " expires_at, created_at, approver_kind, decision_note FROM approvals ORDER BY created_at, approval_id"
+                " expires_at, created_at, approver_kind, decision_note, revoked_reason FROM approvals"
+                " ORDER BY created_at, approval_id"
             )).mappings().all()
             for r in rows:
                 if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
@@ -389,6 +399,11 @@ class SandboxService:
                 raise SandboxError(404, "NOT_FOUND", "approval not found")
             self._require_scope(p, row["tenant_id"], row["brand_id"], row["property_id"])
             subject = row["subject_ref"] or ""
+            if row["decision"] == "REVOKED":
+                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
+                                                          "the content needs a new draft and review")
+            if subject.startswith("brain:") and row["author_id"] == p.actor_id:
+                raise SandboxError(409, "SELF_APPROVAL", "the requester cannot approve its own submission (R16-02)")
             if "signal" in subject.lower():
                 raise SandboxError(409, "SIGNAL_HOLD", "buy/sell signal content stays HOLD and cannot be approved")
             if row["asset_sha256"] != body.asset_hash:
@@ -665,8 +680,13 @@ class SandboxService:
                          # W09 short video (YouTube): specs and manifests only, nothing is rendered
                          "C021": "short_script", "C022": "storyboard", "C051": "shorts_cut",
                          "C031": "captions_qa", "C056": "cover_variants", "C027": "metadata_candidate",
-                         "C039": "creative_qa"}
-    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12 provenance review / W09 creative QA)
+                         "C039": "creative_qa",
+                         # W08 long-form video (YouTube): shares C022 C031 C056 C027 C039 with W09
+                         "C058": "chapter_script", "C052": "longform_cut",
+                         # W10 static image / carousel: specifications only, nothing is rendered
+                         "C023": "visual_concept", "C026": "copy_deck", "C024": "design_spec",
+                         "C033": "accessibility_qa"}
+    REVIEW_CAPS = ("C034", "C039")  # final verdict step (W12/W10 provenance+rights review / W09/W08 creative QA)
     ADAPT_CAPS = ("C036", "C027")
 
     def _brain_call(self, fn, *args):

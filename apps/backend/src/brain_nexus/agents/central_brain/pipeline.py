@@ -139,6 +139,62 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
                  "topic_key": keys.get(i["entry_id"], "")} for i in prepared]}, "db:schedule_intents"),
         )
         return items, None
+    if req.policy_change is not None:
+        from brain_nexus.agents.central_brain.policy_pipeline import change_context
+
+        return change_context(brain, p, req), None
+    if req.context_handoff is not None:
+        from brain_nexus.agents.central_brain.handoff_pipeline import handoff_context
+
+        return handoff_context(brain, p, req), None
+    if req.manual_evidence is not None:
+        from brain_nexus.agents.central_brain.evidence_pipeline import evidence_context
+
+        return evidence_context(brain, p, req), None
+    if req.prompt_optimization is not None:
+        from brain_nexus.agents.central_brain.prompt_pipeline import prompt_context
+
+        return prompt_context(brain, p, req), None
+
+    if req.credential_lifecycle is not None:
+        from brain_nexus.agents.central_brain.security_pipeline import security_context
+
+        return security_context(brain, p, req), None
+
+    if req.agent_factory is not None:
+        from brain_nexus.agents.central_brain.factory_pipeline import factory_context
+
+        return factory_context(brain, p, req), None
+
+    if req.think_tank is not None:
+        from brain_nexus.agents.central_brain.thinktank_pipeline import thinktank_context
+
+        return thinktank_context(brain, p, req), None
+
+    if req.onboarding is not None:
+        from brain_nexus.agents.central_brain.onboarding_pipeline import onboarding_context
+
+        return onboarding_context(brain, p, req), None
+    if req.cockpit is not None:
+        from brain_nexus.agents.central_brain.cockpit_pipeline import cockpit_context
+
+        return cockpit_context(brain, p, req), None
+    if req.failure_recovery is not None:
+        from brain_nexus.agents.central_brain.recovery_pipeline import recovery_context
+
+        return recovery_context(brain, p, req), None
+    if req.usage_metering is not None:  # W29
+        from brain_nexus.agents.central_brain.usage_pipeline import usage_context
+
+        return usage_context(brain, p, req), None
+    if req.credit_ledger is not None:  # W30
+        from brain_nexus.agents.central_brain.credit_pipeline import credit_context
+
+        return credit_context(brain, p, req), None
+    if req.analytics is not None:  # W16/W17/W18
+        from brain_nexus.agents.central_brain.analytics_pipeline import analytics_context
+
+        return analytics_context(brain, p, req), None
     return (), None
 
 

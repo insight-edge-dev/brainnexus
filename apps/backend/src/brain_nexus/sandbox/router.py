@@ -52,7 +52,7 @@ def build_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/context", response_model=m.ContextResponse)
     def context(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = svc.principal(authorization, client_ok=True)
         return svc.context(p)
 
     @r.get("/brands", response_model=m.BrandList)

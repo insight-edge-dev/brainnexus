@@ -209,3 +209,11 @@ Migration `0004_calendar_scheduling` only **adds** four tables and widens one st
    Never run `./dev.sh sandbox reset` for this. `./dev.sh up` also runs `migrate` and never resets data.
 4. Restart only the apps: `./dev.sh stop` then `./dev.sh up`, or restart just the backend and frontend (`./dev.sh build` first for the frontend).
 5. Verify: `./dev.sh test backend` (throwaway DB, expect 382 passed), `./dev.sh test contracts` (ok×3), `./dev.sh test frontend` (40/40), `./dev.sh test integration` (15/15, needs the running apps). Open http://127.0.0.1:3100/calendar.
+
+### 14a. Migration 0005 (W26 policy changes, 2026-12-19 day 2)
+
+`0005_policy_changes` is also additive: two new append-only tables (`policy_versions`, `policy_impacts`), four nullable columns on `approvals` (`revoked_by`, `revoked_reason`, `revoked_at`, `revoked_by_policy`) and a wider `approvals.decision` check (adds `REVOKED`). It drops nothing. Same procedure: `./dev.sh sandbox backup`, then `./dev.sh sandbox migrate` (→ `0005_policy_changes`), then `./dev.sh status` (expect revision 0005, head 0005, audit valid, publish_records 0). From a database still at 0003, one `migrate` applies 0004 and 0005 in order. The backend needs 0005: without it every Central Brain run fails while reading the brand policy, so migrate before restarting the backend. Test counts after W10/W26/W20 are not yet verified (the suites have not run since; see `docs/progress/SESSION_CHECKPOINT.md`).
+
+### 14b. Migration 0006 (W20 context handoffs, 2026-12-19 day 2)
+
+`0006_context_handoffs` is additive: one new table (`context_handoffs`, forced RLS, a guard trigger that allows only the single human decision `PENDING_ACCEPTANCE` → `ACCEPTED`/`REJECTED`) and one trigger function. It drops nothing and changes no existing table. Same procedure: `./dev.sh sandbox backup`, `./dev.sh sandbox migrate` (→ `0006_context_handoffs`; from 0003 one run applies 0004, 0005 and 0006 in order), then `./dev.sh status` (expect revision 0006 = head, audit valid, publish_records 0). Migrate before restarting the backend: the Context Handoffs page and W20 runs need the table (other workflows do not read it).

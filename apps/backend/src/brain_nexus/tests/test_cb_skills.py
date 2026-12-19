@@ -183,5 +183,12 @@ def test_declared_acceptance_tests_exist():
     for impl in sk.IMPLEMENTATIONS:
         for t in impl.tests:
             mod, fn = t.split("::")
-            assert mod in {"test_cb_skills", "test_cb_video_skills", "test_cb_portfolio_skills", "test_cb_schedule_skills"}, t
+            assert mod in {"test_cb_skills", "test_cb_video_skills", "test_cb_portfolio_skills", "test_cb_schedule_skills",
+                           "test_cb_creative_skills", "test_cb_policy_skills", "test_cb_handoff_skills",
+                           "test_cb_longform_skills", "test_cb_evidence_skills", "test_cb_prompt_skills",
+                           "test_cb_security_skills", "test_cb_factory_skills", "test_cb_thinktank_skills",
+                           "test_cb_factcheck_skills", "test_cb_onboarding_skills",
+                           "test_cb_cockpit_skills", "test_cb_recovery_skills",
+                           "test_cb_standard_skills", "test_cb_article_skills",
+                           "test_cb_usage_skills", "test_cb_credit_skills", "test_cb_analytics_skills"}, t
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t

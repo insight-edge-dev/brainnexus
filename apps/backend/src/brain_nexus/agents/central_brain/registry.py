@@ -97,7 +97,8 @@ class CentralRegistry:
     capabilities: dict[str, CapabilityDef] = field(init=False)
     workflows: dict[str, WorkflowDef] = field(init=False)
     mappings: frozenset[tuple[str, str, str]] = field(init=False)
-    impls: dict[tuple[str, str], Implementation] = field(init=False)
+    impls: dict[tuple[str, str], Implementation] = field(init=False)  # first declared variant per pair
+    variants: dict[tuple[str, str, str], Implementation] = field(init=False)  # (role, capability, workflow)
 
     def __post_init__(self) -> None:
         s = self.snapshot
@@ -145,19 +146,25 @@ class CentralRegistry:
             if r not in self.agents or c not in self.capabilities or w not in self.workflows:
                 problems.append(f"mapping ({r},{c},{w}) references an unknown id")
 
+        # One (role, capability) pair may have several implementations, one per workflow, when the
+        # spec maps the same capability into workflows with different inputs (e.g. A28 C036 adapts a
+        # W12 text message and a W10 static/carousel package). A workflow is never served by two.
         self.impls = {}
+        self.variants = {}
         for impl in self.implementations:
             problems.extend(self._check_impl(impl))
             key = (impl.role_id, impl.capability_id)
-            if key in self.impls:
-                problems.append(f"duplicate implementation {key}")
-            self.impls[key] = impl
+            for w in sorted(impl.workflows):
+                if (*key, w) in self.variants:
+                    problems.append(f"duplicate implementation {key} for workflow {w}")
+                self.variants[(*key, w)] = impl
+            self.impls.setdefault(key, impl)
         for key in self.authorized:
-            impl = self.impls.get(key)
-            if impl is None:
+            group = self._group(key)
+            if not group:
                 problems.append(f"policy authorizes {key} but no implementation exists")
-            elif not impl.tests:
-                problems.append(f"policy authorizes {key} but the implementation declares no tests")
+            elif not all(i.tests for i in group):
+                problems.append(f"policy authorizes {key} but an implementation declares no tests")
         if problems:
             raise RegistryValidationError(problems)
 
@@ -168,7 +175,10 @@ class CentralRegistry:
             return [f"implementation for unknown role {impl.role_id}"]
         if impl.capability_id not in self.capabilities:
             return [f"implementation for unknown capability {impl.capability_id}"]
-        if impl.capability_id not in a.owned_capabilities:
+        # The V4 extension capabilities (V4C01-V4C30) name their owner only in the capability record
+        # (``owner_id``); no agent's ``owned_capabilities`` lists them. Ownership is either, never neither.
+        if (impl.capability_id not in a.owned_capabilities
+                and self.capabilities[impl.capability_id].owner_id != impl.role_id):
             out.append(f"{impl.role_id} does not own {impl.capability_id}")
         extra = set(impl.tools) - set(a.allowed_tools)
         if extra:
@@ -191,12 +201,25 @@ class CentralRegistry:
     def mapped_capabilities(self, role_id: str, workflow_id: str) -> list[str]:
         return sorted(c for r, c, w in self.mappings if r == role_id and w == workflow_id)
 
-    def implementation(self, role_id: str, capability_id: str) -> Implementation | None:
+    def _group(self, key: tuple[str, str]) -> list[Implementation]:
+        seen: list[Implementation] = []
+        for (r, c, _w), impl in sorted(self.variants.items()):
+            if (r, c) == key and all(impl is not x for x in seen):
+                seen.append(impl)
+        return seen
+
+    def implementation(self, role_id: str, capability_id: str, workflow_id: str | None = None) -> Implementation | None:
+        """The implementation declared for ``workflow_id``; without a workflow, the first declared one."""
+        if workflow_id is not None:
+            return self.variants.get((role_id, capability_id, workflow_id))
         return self.impls.get((role_id, capability_id))
 
+    def declared_workflows(self, role_id: str, capability_id: str) -> tuple[str, ...]:
+        return tuple(sorted(w for r, c, w in self.variants if (r, c) == (role_id, capability_id)))
+
     def _tested(self, key: tuple[str, str]) -> bool:
-        impl = self.impls.get(key)
-        return impl is not None and bool(impl.tests)
+        group = self._group(key)
+        return bool(group) and all(i.tests for i in group)
 
     def executable_pair(self, role_id: str, capability_id: str) -> bool:
         key = (role_id, capability_id)
@@ -259,10 +282,9 @@ class CentralRegistry:
             return deny("registry.unmapped", "no exact role-capability-workflow mapping in the spec registry")
         if role_id in self.disabled_roles:
             return deny("policy.role_disabled", "role disabled by kill switch")
-        impl = self.implementation(role_id, capability_id)
-        if impl is None:
+        if self.implementation(role_id, capability_id) is None:
             return deny("registry.not_implemented", "capability has no sandbox implementation")
-        if workflow_id not in impl.workflows:
+        if self.implementation(role_id, capability_id, workflow_id) is None:
             return deny("registry.workflow_not_declared", "implementation is not declared for this workflow")
         if not self.executable_pair(role_id, capability_id):
             return deny("policy.not_authorized", "role/capability not authorized by the sandbox execution policy")

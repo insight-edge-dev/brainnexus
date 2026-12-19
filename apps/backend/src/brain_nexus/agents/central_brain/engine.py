@@ -124,7 +124,7 @@ class StepEngine:
         d = reg.authorize_step(step.role_id, step.capability_id, plan.workflow_id)
         if d.decision is not Decision.ALLOW:
             raise StepFailure(FailureClass.AGENT_NOT_EXECUTABLE, sid, d.reason)
-        impl = reg.implementation(step.role_id, step.capability_id or "")
+        impl = reg.implementation(step.role_id, step.capability_id or "", plan.workflow_id)
         assert impl is not None  # authorize_step guarantees it
         if not set(impl.tools) <= set(step.allowed_tools):
             raise StepFailure(FailureClass.TOOL_DENIED, sid, "implementation tools exceed the step allowlist")
@@ -195,6 +195,7 @@ class StepEngine:
                           reservation_id=reservation_id)
 
 
-def output_model_for(registry: CentralRegistry, role_id: str, capability_id: str) -> type[BaseModel] | None:
-    impl = registry.implementation(role_id, capability_id)
+def output_model_for(registry: CentralRegistry, role_id: str, capability_id: str,
+                     workflow_id: str | None = None) -> type[BaseModel] | None:
+    impl = registry.implementation(role_id, capability_id, workflow_id)
     return impl.output_model if impl else None

@@ -145,13 +145,17 @@ class BrainStore:
         out["events"] = [dict(e) for e in events]
         return out
 
-    def list(self, tenant_id: str, brand_id: str | None, limit: int = 100) -> list[dict[str, Any]]:
+    def list(self, tenant_id: str, brand_id: str | None, limit: int = 100,
+             workflow_id: str | None = None) -> list[dict[str, Any]]:
         with self.db.scoped(tenant_id, brand_id) as conn:
             q = f"SELECT {COLUMNS} FROM brain_executions WHERE tenant_id=:t"
             params: dict[str, Any] = {"t": tenant_id, "n": limit}
             if brand_id is not None:
                 q += " AND brand_id=:b"
                 params["b"] = brand_id
+            if workflow_id is not None:
+                q += " AND spec_workflow_id=:w"
+                params["w"] = workflow_id
             rows = conn.execute(text(q + " ORDER BY created_at DESC LIMIT :n"), params).mappings().all()
         return [dict(r) for r in rows]
 

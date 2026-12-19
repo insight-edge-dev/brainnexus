@@ -28,3 +28,12 @@ ITEMS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
      "A written trading plan and a trade journal help you review decisions and avoid emotional, unplanned trades.",
      FOREX_TAGS),
 )
+
+# Synthetic brand style (W10 visual identity). Seeded into the persistent sandbox only, so the test packs
+# above keep their item counts. Colours and the font licence are sandbox values, not a real brand system.
+VISUAL_ITEMS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("guideline", "Visual style",
+     "Visual style: primary #0B3C5D, secondary #328CC1, background #F7F9FB, text #1D2731, accent #D9B310. "
+     "Typeface: Inter (SIL Open Font License 1.1). Imagery: flat, calm, abstract shapes; no people, money or "
+     "price charts.", ("visual", "brand-style")),
+)

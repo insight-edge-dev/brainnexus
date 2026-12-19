@@ -5,14 +5,22 @@
  * No mock fallback: any failure throws SandboxApiError and the UI shows an error + Retry.
  */
 import type {
+  AgentFactoryCreate,
+  AgentFactoryList,
+  AgentFactoryResult,
   AgentList,
   ApprovalDecisionRequest,
   ApprovalDecisionResponse,
   ApprovalList,
+  ArticleCreate,
+  ArticleList,
+  ArticleResult,
+  ArticleRulesOut,
   AuditResponse,
   BrandList,
   CalendarActionResult,
   CalendarCancel,
+  CalendarEntryCreate,
   CalendarEntryDetail,
   CalendarEntryList,
   CalendarEntryOut,
@@ -28,12 +36,54 @@ import type {
   ContentRequestCreated,
   ContentRequestList,
   ContentRequestOut,
+  ContextHandoffCreate,
+  ContextHandoffList,
+  ContextHandoffOut,
+  ContextHandoffResult,
   ContextResponse,
+  CredentialEventCreate,
+  CredentialEventList,
+  CredentialEventResult,
+  CredentialRegistryOut,
+  EvidenceDefinitionsOut,
+  FactoryRolesOut,
   HealthResponse,
+  ManualEvidenceCreate,
+  ManualEvidenceList,
+  ManualEvidenceResult,
+  OnboardingCreate,
+  OnboardingGatesOut,
+  OnboardingList,
+  OnboardingResult,
+  PipelineRunCreate,
+  PipelineRunList,
+  PipelineRunOut,
+  PipelineRunResult,
+  PipelineScheduleResult,
+  PolicyChangeCreate,
+  PolicyChangeResult,
+  PolicyImpactList,
+  PolicyState,
+  PromptOptimizationCreate,
+  PromptOptimizationList,
+  PromptOptimizationResult,
+  PromptRegistryOut,
+  PromptRollbackCreate,
+  PromptRollbackResult,
   ReceiptList,
+  RecoveryControlsOut,
+  RecoveryEventCreate,
+  RecoveryEventList,
+  RecoveryEventResult,
+  RecoveryResumeResult,
   ScheduleIntentList,
   ScheduleIntentOut,
+  SecurityControlsOut,
   SpendResponse,
+  ThinkTankCreate,
+  ThinkTankList,
+  ThinkTankPoolOut,
+  ThinkTankResult,
   WorkflowExecutionList,
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
@@ -136,6 +186,18 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
   return json as T;
 }
 
+/**
+ * Offline Demo Mode: bundled synthetic sample data passes the same wire check as a backend response,
+ * so a sample that drifts from the contract fails loudly instead of rendering.
+ */
+export function offlineSample<T>(data: T): Promise<T> {
+  const v = validateWire(data);
+  if (!v.ok) {
+    return Promise.reject(new SandboxApiError(`Offline sample violates the snake_case/UTC wire contract: ${v.errors[0]}`, 0, "WIRE_CONTRACT", null, false));
+  }
+  return Promise.resolve(data);
+}
+
 const SAFE_ID = /^[A-Za-z0-9_.-]+$/;
 function idSegment(id: string): string {
   if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
@@ -169,6 +231,8 @@ export const sandboxApi = {
   calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),
   updateCalendarConfig: (brandId: string, channelId: string, body: ChannelConfigUpdate) =>
     sandboxPut<ChannelConfigItem>(`calendar/config/${idSegment(channelId)}?${new URLSearchParams({ brand_id: brandId })}`, body),
+  createCalendarEntry: (body: CalendarEntryCreate, idempotencyKey: string) =>
+    sandboxPost<CalendarEntryOut>("calendar/entries", body, idempotencyKey),
   planCalendar: (body: CalendarPlanCreate, idempotencyKey: string) =>
     sandboxPost<CalendarExecutionSummary>("calendar/plan", body, idempotencyKey),
   generateEntry: (entryId: string, idempotencyKey: string) =>
@@ -181,4 +245,71 @@ export const sandboxApi = {
     sandboxPost<CalendarEntryOut>(`calendar/entries/${idSegment(entryId)}/cancel`, body, idempotencyKey),
   cancelSchedule: (intentId: string, body: CalendarCancel, idempotencyKey: string) =>
     sandboxPost<ScheduleIntentOut>(`calendar/schedules/${idSegment(intentId)}/cancel`, body, idempotencyKey),
+  // W26 brand policy and rights changes (restricts only; a human confirms each version)
+  policy: (brandId: string) => sandboxGet<PolicyState>(`policy?${new URLSearchParams({ brand_id: brandId })}`),
+  policyImpacts: (brandId: string, policyId: string) =>
+    sandboxGet<PolicyImpactList>(`policy/impacts?${new URLSearchParams({ brand_id: brandId, policy_id: policyId })}`),
+  changePolicy: (body: PolicyChangeCreate, idempotencyKey: string) =>
+    sandboxPost<PolicyChangeResult>("policy/changes", body, idempotencyKey),
+  // W20 context handoffs (Context Passport + durable task record; a human accepts each handoff)
+  contextHandoffs: (brandId: string) => sandboxGet<ContextHandoffList>(`context/handoffs?${new URLSearchParams({ brand_id: brandId })}`),
+  contextHandoff: (taskId: string) => sandboxGet<ContextHandoffOut>(`context/handoffs/${idSegment(taskId)}`),
+  createContextHandoff: (body: ContextHandoffCreate, idempotencyKey: string) =>
+    sandboxPost<ContextHandoffResult>("context/handoffs", body, idempotencyKey),
+  // W04 permitted manual data fallback (labelled manual observations; a human approves each snapshot)
+  evidenceDefinitions: (platform: "whatsapp" | "youtube") =>
+    sandboxGet<EvidenceDefinitionsOut>(`evidence/definitions?${new URLSearchParams({ platform })}`),
+  evidenceSnapshots: (brandId: string) => sandboxGet<ManualEvidenceList>(`evidence/snapshots?${new URLSearchParams({ brand_id: brandId })}`),
+  fileManualEvidence: (body: ManualEvidenceCreate, idempotencyKey: string) =>
+    sandboxPost<ManualEvidenceResult>("evidence/manual", body, idempotencyKey),
+  // W07 Creative Think Tank (a recommendation pending a named human; nothing is produced or published)
+  thinkTankPool: () => sandboxGet<ThinkTankPoolOut>("think-tank/pool"),
+  thinkTankSessions: (brandId: string) => sandboxGet<ThinkTankList>(`think-tank/sessions?${new URLSearchParams({ brand_id: brandId })}`),
+  createThinkTankSession: (body: ThinkTankCreate, idempotencyKey: string) =>
+    sandboxPost<ThinkTankResult>("think-tank/sessions", body, idempotencyKey),
+  // W21 prompt optimization (a release pending a human; never promoted automatically)
+  promptOptimizations: (brandId: string) =>
+    sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
+    sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
+  rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>
+    sandboxPost<PromptRollbackResult>(`prompts/releases/${idSegment(executionId)}/rollback?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  // W22 Agent Factory (proposals only: nothing becomes executable, the registry never changes)
+  factoryRoles: () => sandboxGet<FactoryRolesOut>("factory/roles"),
+  factoryProposals: (brandId: string) => sandboxGet<AgentFactoryList>(`factory/proposals?${new URLSearchParams({ brand_id: brandId })}`),
+  // W23 security and credentials (vault references only; nothing is applied to a vault, provider or connector)
+  securityControls: () => sandboxGet<SecurityControlsOut>("security/controls"),
+  securityCredentials: (brandId: string) => sandboxGet<CredentialRegistryOut>(`security/credentials?${new URLSearchParams({ brand_id: brandId })}`),
+  securityEvents: (brandId: string) => sandboxGet<CredentialEventList>(`security/events?${new URLSearchParams({ brand_id: brandId })}`),
+  createCredentialEvent: (body: CredentialEventCreate, idempotencyKey: string) =>
+    sandboxPost<CredentialEventResult>("security/credential-events", body, idempotencyKey),
+  // W21 / W22 submissions (each run ends pending a named human other than the requester)
+  createPromptOptimization: (body: PromptOptimizationCreate, idempotencyKey: string) =>
+    sandboxPost<PromptOptimizationResult>("prompts/optimizations", body, idempotencyKey),
+  createFactoryProposal: (body: AgentFactoryCreate, idempotencyKey: string) =>
+    sandboxPost<AgentFactoryResult>("factory/proposals", body, idempotencyKey),
+  // W01 universe and brand onboarding (proposals only: no memory write, policy version or activation)
+  onboardingGates: () => sandboxGet<OnboardingGatesOut>("onboarding/gates"),
+  onboardingRuns: (brandId: string) => sandboxGet<OnboardingList>(`onboarding/runs?${new URLSearchParams({ brand_id: brandId })}`),
+  createOnboardingRun: (body: OnboardingCreate, idempotencyKey: string) =>
+    sandboxPost<OnboardingResult>("onboarding/runs", body, idempotencyKey),
+  // W06 standard content pipeline (ends pending a human; step 8 is prepare-only scheduling after a human GO)
+  pipelineRuns: (brandId: string) => sandboxGet<PipelineRunList>(`pipeline/runs?${new URLSearchParams({ brand_id: brandId })}`),
+  pipelineRun: (brandId: string, executionId: string) =>
+    sandboxGet<PipelineRunOut>(`pipeline/runs/${idSegment(executionId)}?${new URLSearchParams({ brand_id: brandId })}`),
+  createPipelineRun: (body: PipelineRunCreate, idempotencyKey: string) =>
+    sandboxPost<PipelineRunResult>("pipeline/runs", body, idempotencyKey),
+  preparePipelineSchedule: (brandId: string, executionId: string, idempotencyKey: string) =>
+    sandboxPost<PipelineScheduleResult>(`pipeline/runs/${idSegment(executionId)}/schedule?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
+  // W11 native articles (specifications only; website publishing disabled)
+  articleRules: () => sandboxGet<ArticleRulesOut>("articles/rules"),
+  articles: (brandId: string) => sandboxGet<ArticleList>(`articles?${new URLSearchParams({ brand_id: brandId })}`),
+  createArticle: (body: ArticleCreate, idempotencyKey: string) => sandboxPost<ArticleResult>("articles", body, idempotencyKey),
+  // W24 failure recovery (proposals; a resume only after a human GO of a plan that allows it)
+  recoveryControls: () => sandboxGet<RecoveryControlsOut>("recovery/controls"),
+  recoveryEvents: (brandId: string) => sandboxGet<RecoveryEventList>(`recovery/events?${new URLSearchParams({ brand_id: brandId })}`),
+  createRecoveryEvent: (body: RecoveryEventCreate, idempotencyKey: string) =>
+    sandboxPost<RecoveryEventResult>("recovery/events", body, idempotencyKey),
+  resumeRecovery: (brandId: string, executionId: string, idempotencyKey: string) =>
+    sandboxPost<RecoveryResumeResult>(`recovery/events/${idSegment(executionId)}/resume?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
 };

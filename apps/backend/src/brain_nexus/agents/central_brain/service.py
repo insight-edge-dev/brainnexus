@@ -32,20 +32,37 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
-from brain_nexus.agents.central_brain import pipeline
+from brain_nexus.agents.central_brain import evidence_pipeline, handoff_pipeline, pipeline, policy_pipeline
+from brain_nexus.agents.central_brain import prompt_pipeline
+from brain_nexus.agents.central_brain import security_pipeline
+from brain_nexus.agents.central_brain import factory_pipeline
+from brain_nexus.agents.central_brain import thinktank_pipeline
+from brain_nexus.agents.central_brain import onboarding_pipeline
+from brain_nexus.agents.central_brain import cockpit_pipeline
+from brain_nexus.agents.central_brain import recovery_pipeline
+from brain_nexus.agents.central_brain import usage_pipeline  # W29
+from brain_nexus.agents.central_brain import standard_pipeline
+from brain_nexus.agents.central_brain import article_pipeline
+from brain_nexus.agents.central_brain import credit_pipeline
+from brain_nexus.agents.central_brain import analytics_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
 from brain_nexus.agents.central_brain.store import BrainStore
+from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
+from brain_nexus.core.policy import PolicyStore
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 from brain_nexus.publishing.calendar import CalendarError, CalendarStore
 
+# Review steps that also apply the brand's current versioned policy (W26) to the exact candidate.
+POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034"),
+                                 ("W08", "A22", "C039")})
 DUPLICATE_THRESHOLD = 0.8  # Jaccard over normalized tokens (memory.brand_memory.similarity); advisory only
 HELD_FAILURES = {FailureClass.POLICY_HOLD, FailureClass.MISSING_CONTEXT, FailureClass.SPEND_DENIED}
 DENIED_FAILURES = {FailureClass.SCOPE_DENIED, FailureClass.POLICY_BLOCKED, FailureClass.TOOL_DENIED,
@@ -57,7 +74,15 @@ def default_registry() -> CentralRegistry:
     return CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY)
 
 
-def status_for_failure(cls: FailureClass) -> ExecutionStatus:
+# Workflows whose spec exceptions turn a step TIMEOUT into an escalation to a human (HELD), never FAILED
+# (W07: "Timeout ... -> escalate/hold; failed agent output not silently ignored"). Single source: skills_recovery.
+from brain_nexus.agents.central_brain.skills_recovery import ESCALATE_ON_TIMEOUT  # noqa: E402
+
+
+def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> ExecutionStatus:
+    """Terminal status for a failure class; workflow-aware where the spec's exceptions say so."""
+    if cls is FailureClass.TIMEOUT and workflow_id in ESCALATE_ON_TIMEOUT:
+        return ExecutionStatus.HELD
     if cls in HELD_FAILURES:
         return ExecutionStatus.HELD
     if cls in DENIED_FAILURES:
@@ -88,6 +113,8 @@ class CentralBrain:
         self.engine = StepEngine(self.registry, self.gateway)
         self.memory = BrandMemory(self.db)
         self.calendar = CalendarStore(self.db, self.settings)
+        self.policy = PolicyStore(self.db, self.settings)
+        self.handoffs = HandoffStore(self.db, self.settings)
 
     # ---- helpers ----------------------------------------------------------------------------------
     def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
@@ -98,10 +125,11 @@ class CentralBrain:
 
     def workflow_capabilities(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
         out = []
-        for (r, c), impl in sorted(self.registry.impls.items()):
-            if (workflow_id is None or workflow_id in impl.workflows) and self.registry.executable_pair(r, c):
+        for r, c in sorted(self.registry.impls):
+            wfs = self.registry.declared_workflows(r, c)
+            if (workflow_id is None or workflow_id in wfs) and self.registry.executable_pair(r, c):
                 out.append({"role_id": r, "capability_id": c, "name": self.registry.capabilities[c].name,
-                            "workflows": sorted(impl.workflows)})
+                            "workflows": list(wfs)})
         return out
 
     # ---- activity: prepare ------------------------------------------------------------------------
@@ -118,6 +146,11 @@ class CentralBrain:
             regulated = bool(rows["property"] and rows["property"]["risk_class"] == "REGULATED")
             obj = normalize(req, regulated)
             extra, knowledge = pipeline.extra_context(self, p, req, obj)
+            if req.standard_pipeline is not None:  # W06: the entry, its opportunity and passport, the directive
+                extra, knowledge = standard_pipeline.w06_context(self, p, req)
+            extra = tuple(extra) + (policy_pipeline.policy_context(self, tenant_id, brand_id),)
+            if req.article is not None:  # W11: approved knowledge, existing content, the request
+                extra = extra + article_pipeline.article_context(self, p, req)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
                                                extra_items=extra, knowledge=knowledge)
             plan = self.planner.plan(obj, ctx)
@@ -161,7 +194,47 @@ class CentralBrain:
 
     # ---- activity: execute one step ---------------------------------------------------------------
     def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
-                     prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+                     prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+        step = next(s for s in plan.steps if s.step_id == step_id)
+        if plan.workflow_id == "W20":  # by step, not by role: A48 and A03 each own two W20 steps
+            try:
+                return handoff_pipeline.w20_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W20 input builder") from e
+        if plan.workflow_id == "W24":  # by step, not by role: A47 owns steps 3 and 5
+            try:
+                return recovery_pipeline.w24_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W24 input builder") from e
+        if plan.workflow_id == "W29":  # by step, not by role: A38 owns steps 1, 2 and 4
+            try:
+                return usage_pipeline.w29_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W29 input builder") from e
+        if plan.workflow_id == "W30":  # by step, not by role: A45 owns steps 2 and 3
+            try:
+                return credit_pipeline.w30_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W30 input builder") from e
+        if plan.workflow_id in ("W16", "W17", "W18"):  # by step: A38/A37/A36/A45 own steps in several of them
+            try:
+                return analytics_pipeline.step_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no analytics input builder") from e
+        if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
+            try:
+                return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W23 input builder") from e
+        inputs = self._build_inputs(plan, step_id, ctx, obj, prior)
+        if (plan.workflow_id, step.role_id, step.capability_id) in POLICY_REVIEW_STEPS:
+            policy = ctx.get("brand_policy")
+            inputs = {**inputs, "platform": obj.platform,
+                      "policy_rules": list(((policy.value or {}).get("rules") or []) if policy else [])}
+        return inputs
+
+    def _build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
+                      prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
         step = next(s for s in plan.steps if s.step_id == step_id)
         by_role = {s.role_id: prior.get(s.step_id) for s in plan.steps}
         knowledge = (ctx.get("topic_knowledge").value or []) if ctx.get("topic_knowledge") else []
@@ -170,6 +243,55 @@ class CentralBrain:
         limit = (ctx.get("execution_constraints").value or {}).get("format_limit_chars", 1000)
         financial = obj.intent.domain.startswith("finance.")
         key = (step.role_id, step.capability_id)
+        if plan.workflow_id == "W08":  # long-form video: W08 variants of the W09 roles
+            return self._w08_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
+        if plan.workflow_id == "W10":  # before the W12 branches: A28 C036 / A43 C034 have W10 variants
+            return self._w10_inputs(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+        if plan.workflow_id == "W04":  # A42 C046 / A48 C035 also have W26 / W20 variants
+            try:
+                return evidence_pipeline.w04_inputs(plan, key, ctx, by_role, ctx.scope.brand_id or "")
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W21":  # A40 O40 also has W06 / W18 mappings
+            try:
+                return prompt_pipeline.w21_inputs(plan, key, ctx, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W22":  # A45 C045 has W22 as one of its workflows; read-only registry view
+            try:
+                return factory_pipeline.w22_inputs(plan, key, ctx, by_role, self.registry)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W07":  # A03 O03 / A04 O04 / A18 C022 / A48 C035 have other variants
+            try:
+                return thinktank_pipeline.w07_inputs(plan, step, ctx, obj, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W01":  # A46 O46 / A41 O41 / A45 C045 / A48 C035 have other variants
+            try:
+                return onboarding_pipeline.w01_inputs(plan, step, ctx, obj, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W19":  # A46 O46 / A38 C048 / A04 O04 / A45 C045 have other variants
+            try:
+                return cockpit_pipeline.w19_inputs(plan, step, ctx, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W06":  # before the W12 branches: A14 C018 / A15 C096 / A28 C036 have W06 variants
+            try:
+                return standard_pipeline.w06_inputs(plan, step, ctx, obj, prior, self.registry.sha256)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W11":  # A15 / A16 / A28 / A41 have other workflow variants
+            try:
+                return article_pipeline.w11_inputs(plan, step, ctx, obj, by_role)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
+            try:
+                return policy_pipeline.w26_inputs(plan, key, ctx, by_role, ctx.scope.tenant_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if key == ("A14", "C018"):
             return {"topic": obj.intent.topic, "keywords": list(obj.keywords), "financial": financial,
                     "platform": obj.platform, "history_titles": [h["title"] for h in history if h.get("title")],
@@ -251,6 +373,119 @@ class CentralBrain:
                     "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
+    @staticmethod
+    def _w08_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], obj: NormalizedObjective,
+                    by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W08 long-form inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_longform import CHAPTER_RULES, LONGFORM_PROFILE, THUMBNAIL_PROFILE
+        from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES
+
+        script, board = by_role.get("A15") or {}, by_role.get("A18") or {}
+        cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
+        meta = by_role.get("A28") or {}
+        style = [g["content"] for g in guidelines]
+        topic = obj.intent.topic
+        title = script.get("title") or (topic[:1].upper() + topic[1:] + ": explained")
+        if key == ("A15", "C058"):
+            return {"title": title, "topic": topic, "financial": financial, "platform": obj.platform,
+                    "points": [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120],
+                                "text": k["content"]} for k in knowledge[:10]],
+                    "profile": LONGFORM_PROFILE, "chapter_rules": CHAPTER_RULES}
+        if key == ("A18", "C022"):
+            return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": LONGFORM_PROFILE}
+        if key == ("A19", "C052"):
+            return {"title": title, "shots": board.get("shots", []),
+                    "storyboard_sha256": board.get("storyboard_sha256", ""),
+                    "chapters": script.get("chapters", []), "profile": LONGFORM_PROFILE}
+        if key == ("A21", "C031"):
+            return {"beats": script.get("beats", []), "shots": board.get("shots", []), "rules": CAPTION_RULES}
+        if key == ("A20", "C056"):
+            return {"title": title, "topic": topic, "keywords": list(obj.keywords), "brand_style": style,
+                    "profile": THUMBNAIL_PROFILE}
+        if key == ("A28", "C027"):
+            return {"title": title, "topic": topic, "keywords": list(obj.keywords), "beats": script.get("beats", []),
+                    "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds,
+                    "long_form": True, "chapters": [{"title": c["title"], "start_s": c["start_s"]}
+                                                    for c in script.get("chapters", [])],
+                    "assets": {"storyboard": board.get("storyboard_sha256", ""),
+                               "render_manifest": cut.get("manifest_sha256", ""),
+                               "captions": caps.get("captions_sha256", ""), "cover": cover.get("cover_sha256", "")}}
+        if key == ("A22", "C039"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C058")
+            return {"payload": meta.get("payload", ""), "payload_sha256": meta.get("payload_sha256", ""),
+                    "sentences": meta.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "upstream_checks": {name: out["checks"] for name, out in (
+                        ("storyboard", board), ("render", cut), ("captions", caps), ("cover", cover),
+                        ("metadata", meta)) if out.get("checks") is not None},
+                    "caption_cue_count": len(caps.get("cues", [])),
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
+
+    @staticmethod
+    def _w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                    obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+        """W10 static image / carousel inputs: every value comes from the plan, the context or an earlier step."""
+        from brain_nexus.agents.central_brain.skills_creative import profile_for
+
+        profile = profile_for(obj.platform, obj.format)
+        if profile is None:
+            raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id,
+                              f"no creative profile for {obj.platform}/{obj.format}")
+        concept, deck = by_role.get("A18") or {}, by_role.get("A15") or {}
+        design, qa, pkg = by_role.get("A20") or {}, by_role.get("A22") or {}, by_role.get("A28") or {}
+        topic = obj.intent.topic
+        title = concept.get("title") or (topic[:1].upper() + topic[1:] + (
+            ": a visual guide" if obj.format == "carousel" else ": the basics"))
+        points = [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120], "text": k["content"]}
+                  for k in knowledge[:5]]
+        aud = ctx.get("audience")
+        if key == ("A18", "C023"):
+            return {"title": title, "topic": topic, "platform": obj.platform, "format": obj.format,
+                    "profile": profile, "brand_style": [g["content"] for g in guidelines],
+                    "point_ids": [p["item_id"] for p in points], "financial": financial,
+                    "audience_available": aud is not None and aud.value is not None}
+        if key == ("A15", "C026"):
+            return {"title": title, "topic": topic, "platform": obj.platform, "format": obj.format,
+                    "slide_plan": concept.get("slide_plan", []), "points": points, "financial": financial,
+                    "caption_limit_chars": limit}
+        if key == ("A20", "C024"):
+            return {"title": title, "format": obj.format, "profile": profile, "palette": concept.get("palette", {}),
+                    "typography": concept.get("typography", {}), "mood": concept.get("mood", []),
+                    "imagery": concept.get("imagery", {}), "slides": deck.get("slides", []),
+                    "concept_sha256": concept.get("concept_sha256", ""), "copy_sha256": deck.get("copy_sha256", "")}
+        if key == ("A22", "C033"):
+            designer = next(s.role_id for s in plan.steps if s.capability_id == "C024")
+            return {"profile": profile, "layouts": design.get("layouts", []), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "image_prompts": design.get("image_prompts", []),
+                    "design_sha256": design.get("design_sha256", ""), "financial": financial,
+                    "author_role": designer, "reviewer_role": step.role_id}
+        if key == ("A28", "C036"):
+            return {"title": title, "platform": obj.platform, "format": obj.format, "profile": profile,
+                    "caption": deck.get("caption", ""), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "selected_version_id": design.get("selected_version_id", ""),
+                    "design_sha256": design.get("design_sha256", ""), "qa_decision": qa.get("decision", "HOLD"),
+                    "qa_sha256": qa.get("qa_sha256", ""), "financial": financial, "format_limit_chars": limit,
+                    "max_rounds": plan.limits.max_optimization_rounds, "sentences": deck.get("sentences", [])}
+        if key == ("A43", "C034"):
+            author = next(s.role_id for s in plan.steps if s.capability_id == "C026")
+            return {"payload": pkg.get("payload", ""), "payload_sha256": pkg.get("payload_sha256", ""),
+                    "caption": pkg.get("caption", ""), "slides": deck.get("slides", []),
+                    "assets": design.get("assets", []), "image_prompts": design.get("image_prompts", []),
+                    "sentences": pkg.get("sentences", []), "financial": financial,
+                    "regulated": plan.approval.level == "L4_qualified_human", "format_limit_chars": limit,
+                    "author_role": author, "reviewer_role": step.role_id,
+                    "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge},
+                    "version_pins": {"concept_sha256": concept.get("concept_sha256", ""),
+                                     "copy_sha256": deck.get("copy_sha256", ""),
+                                     "design_sha256": design.get("design_sha256", ""),
+                                     "qa_sha256": qa.get("qa_sha256", "")}}
+        raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
+
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
@@ -268,7 +503,7 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
-        inputs = self.build_inputs(plan, step_id, ctx, obj, prior)
+        inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
         try:
             out = self.engine.execute(StepRequest(
@@ -307,16 +542,69 @@ class CentralBrain:
                        ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.PREPARED}:
             return {"status": current.value, "approval_id": str(row["approval_id"]) if row["approval_id"] else None}
         target = ExecutionStatus(status)
+        if target is ExecutionStatus.FAILED:
+            target, failure = self._failure_disposition(row, target, failure)
         if target is not ExecutionStatus.AWAITING_APPROVAL:
             new = self.store.transition(tenant_id, brand_id, execution_id, target,
                                         reason=(failure or {}).get("message", target.value), fields={"failure": failure})
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14"):
-            fin = pipeline.finalize_w05 if plan.workflow_id == "W05" else pipeline.finalize_w14
-            st, fields, detail = fin(self, row, plan, role_out)
-            reason = {"AWAITING_APPROVAL": "portfolio proposed; pending human approval",
+        if plan.workflow_id == "W29":  # outputs by step: A38 owns steps 1, 2 and 4
+            st, fields, detail = usage_pipeline.finalize_w29(self, row, plan, outputs)
+            reason = ("usage and cost DNA evidence recorded; pending human approval (no spend committed)"
+                      if st == "AWAITING_APPROVAL" else (fields.get("failure") or {}).get("message", st))
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id == "W30":  # outputs by step: A45 owns steps 2 and 3
+            st, fields, detail = credit_pipeline.finalize_w30(self, row, plan, outputs)
+            reason = ("credit ledger run recorded; pricing review pending independent human approval (no price "
+                      "activated, nothing billed)") if st == "AWAITING_APPROVAL" else (
+                (fields.get("failure") or {}).get("message", st))
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id in ("W16", "W17", "W18"):  # analytics: outputs by step; insufficient evidence -> HELD
+            st, fields, detail = analytics_pipeline.finalize_analytics(self, row, plan, outputs)
+            reason = analytics_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
+                (fields.get("failure") or {}).get("message", st)
+            new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
+                                        fields=fields, detail=detail)
+            return {"status": new["status"],
+                    "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W01", "W19", "W24", "W11"):
+            if plan.workflow_id == "W01":  # W01 universe and brand onboarding
+                st, fields, detail = onboarding_pipeline.finalize_w01(self, row, plan, role_out)
+            elif plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
+                st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
+            elif plan.workflow_id == "W24":  # outputs by step: A47 owns steps 3 and 5
+                st, fields, detail = recovery_pipeline.finalize_w24(self, row, plan, outputs)
+            elif plan.workflow_id == "W23":  # outputs by step: A46 owns steps 1 and 5
+                st, fields, detail = security_pipeline.finalize_w23(self, row, plan, outputs)
+            else:
+                fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
+                       "W26": policy_pipeline.finalize_w26, "W04": evidence_pipeline.finalize_w04,
+                       "W21": prompt_pipeline.finalize_w21,
+                       "W22": factory_pipeline.finalize_w22,
+                       "W07": thinktank_pipeline.finalize_w07,
+                       "W19": cockpit_pipeline.finalize_w19,
+                       "W11": article_pipeline.finalize_w11}[plan.workflow_id]
+                st, fields, detail = fin(self, row, plan, role_out)
+            pending = {"W26": "policy version applied; pending human confirmation",
+                       "W20": "context handoff recorded; pending human acceptance",
+                       "W04": "manual evidence snapshot recorded; pending human approval",
+                       "W21": "prompt release recorded; pending human approval (never promoted automatically)",
+                       "W23": "credential lifecycle plan recorded; pending independent human approval",
+                       "W22": "agent factory proposal recorded; pending human approval (nothing activated)",
+                       "W07": "think tank decision recorded; pending human approval",
+                       "W19": "cockpit reporting view recorded; pending human approval before any client sees it",
+                       "W24": "recovery plan and incident report recorded; pending human approval (nothing retried)",
+                       "W11": "article specification recorded; pending human approval (website publishing disabled)"}
+            pending["W01"] = "onboarding manifests recorded; pending independent human approval (nothing activated)"
+            reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
@@ -378,20 +666,82 @@ class CentralBrain:
                                     detail={"approval_id": str(approval_id), "asset_sha256": sha})
         return {"status": new["status"], "approval_id": str(approval_id)}
 
+    def _failure_disposition(self, row: dict[str, Any], target: ExecutionStatus,
+                             failure: dict | None) -> tuple[ExecutionStatus, dict | None]:
+        """Workflow-aware failure disposition (``status_for_failure``): a W07 step TIMEOUT ends HELD with an
+        explicit escalation to a human recorded on the execution, instead of FAILED."""
+        cls = (failure or {}).get("failure_class")
+        wf = row.get("spec_workflow_id")
+        if cls not in FailureClass._value2member_map_:
+            return target, failure
+        held = status_for_failure(FailureClass(cls), wf)
+        if held is not ExecutionStatus.HELD:
+            return target, failure
+        approver = ((row.get("plan") or {}).get("approval") or {}).get("approver_role") or "sandbox_approver"
+        escalation = {"escalated_to": "human", "approver_role": approver, "step_id": (failure or {}).get("step_id"),
+                      "reason": f"{wf} exception: {cls.lower()} -> escalate/hold; failed agent output is not "
+                                "silently ignored", "automatic_retry": False, "status": "PENDING_HUMAN_REVIEW"}
+        failure = {**(failure or {}), "escalation": escalation}
+        # event kind "approval" (brain_execution_events allows a fixed set): the execution waits for a human
+        self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                          {"event": "escalation", **escalation},
+                          step_id=escalation["step_id"], audit_type="brain.escalation.recorded")
+        return ExecutionStatus.HELD, failure
+
     @staticmethod
     def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
-        """W09 only: what the human reviewer approves besides the text (specs, not rendered media)."""
-        if plan.workflow_id != "W09":
+        """W08 / W09 / W10: what the human reviewer approves besides the text (specs, not rendered media)."""
+        if plan.workflow_id == "W10":
+            return CentralBrain._creative_summary(role_out)
+        if plan.workflow_id not in ("W09", "W08"):
             return None
         board, cut = role_out.get("A18") or {}, role_out.get("A19") or {}
         caps, cover, meta = role_out.get("A21") or {}, role_out.get("A20") or {}, role_out.get("A28") or {}
         selected = next((v for v in cover.get("variants", []) if v["variant_id"] == cover.get("selected_variant_id")),
                         None)
+        if plan.workflow_id == "W08":
+            script = role_out.get("A15") or {}
+            return {"format": "long-form video 16:9 (manifest only, not rendered)",
+                    "profile": board.get("destination_profile"), "duration_s": cut.get("duration_s"),
+                    "shots": len(board.get("shots", [])), "render_id": cut.get("render_id"), "rendered": False,
+                    "version": cut.get("version"), "chapters": list(cut.get("chapter_markers", [])),
+                    "merged_chapters": list(script.get("merged_chapters", [])),
+                    "caption_cues": len(caps.get("cues", [])), "srt": caps.get("srt"),
+                    "cover_headline": (selected or {}).get("headline"), "hashtags": meta.get("hashtags", []),
+                    "assets": meta.get("assets", {}), "synthetic": True}
         return {"format": "vertical short (manifest only, not rendered)", "profile": board.get("destination_profile"),
                 "duration_s": cut.get("duration_s"), "shots": len(board.get("shots", [])),
                 "render_id": cut.get("render_id"), "rendered": False, "caption_cues": len(caps.get("cues", [])),
                 "srt": caps.get("srt"), "cover_headline": (selected or {}).get("headline"),
                 "hashtags": meta.get("hashtags", []), "assets": meta.get("assets", {}), "synthetic": True}
+
+    @staticmethod
+    def _creative_summary(role_out: dict[str, Any]) -> dict[str, Any]:
+        concept, deck = role_out.get("A18") or {}, role_out.get("A15") or {}
+        design, qa, pkg = role_out.get("A20") or {}, role_out.get("A22") or {}, role_out.get("A28") or {}
+        manifest = pkg.get("manifest") or {}
+        typo = concept.get("typography") or {}
+        return {"kind": "static_creative", "format": manifest.get("format"),
+                "format_note": "specifications only: no image was rendered, generated or exported",
+                "profile": manifest.get("profile_id"), "delivery": manifest.get("delivery"),
+                "canvas": manifest.get("canvas"), "concept_id": concept.get("concept_id"),
+                "palette": concept.get("palette", {}),
+                "palette_from_brand": bool((concept.get("brand_consistency") or {}).get("palette_from_brand")),
+                "brand_notes": (concept.get("brand_consistency") or {}).get("notes", []),
+                "typeface": typo.get("family"), "typeface_license": typo.get("license"),
+                "imagery_prohibited": (concept.get("imagery") or {}).get("prohibited", []),
+                "slides": [{k: s.get(k) for k in ("slide_no", "role", "index_label", "headline", "body", "footer",
+                                                   "alt_text")} for s in deck.get("slides", [])],
+                "selected_version": design.get("selected_version_id"),
+                "versions": [{k: v.get(k) for k in ("version_id", "label", "background", "min_contrast",
+                                                     "contrast_ok")} for v in design.get("versions", [])],
+                "image_prompts": [{k: p.get(k) for k in ("prompt_id", "slide_no", "prompt", "status", "executed")}
+                                  for p in design.get("image_prompts", [])],
+                "assets": [{k: a.get(k) for k in ("slide_no", "file_name", "mime", "width", "height", "spec_sha256",
+                                                   "status")} for a in design.get("assets", [])],
+                "previews": qa.get("previews", []), "qa_decision": qa.get("decision"),
+                "qa_checks": qa.get("checks", {}), "field_availability": pkg.get("field_availability", {}),
+                "design_sha256": design.get("design_sha256"), "rendered": False, "synthetic": True}
 
     # ---- approval feedback (brand memory) ---------------------------------------------------------
     def on_approval_decision(self, p: Principal, approval_id: str, decision: str, note: str | None) -> None:
@@ -402,6 +752,84 @@ class CentralBrain:
             changed = pipeline.on_portfolio_decision(self, p.actor_id, row, approval_id, decision)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "calendar_entries": changed},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W20":
+            out = handoff_pipeline.on_handoff_decision(self, p.actor_id, row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "handoff": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W04":
+            out = evidence_pipeline.on_evidence_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "evidence": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W21":
+            out = prompt_pipeline.on_prompt_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "prompt_release": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W23":
+            out = security_pipeline.on_security_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "credential": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W22":
+            out = factory_pipeline.on_factory_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "factory": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W07":
+            out = thinktank_pipeline.on_think_tank_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "think_tank": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W01":
+            out = onboarding_pipeline.on_onboarding_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "onboarding": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W19":
+            out = cockpit_pipeline.on_cockpit_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "cockpit": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W29":
+            out = usage_pipeline.on_usage_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "usage": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W30":
+            out = credit_pipeline.on_credit_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "credit": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W24":
+            out = recovery_pipeline.on_recovery_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "recovery": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") in ("W16", "W17", "W18"):
+            out = analytics_pipeline.on_analytics_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "analytics": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W26":
+            out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "policy": out},
                               audit_type="brain.approval.recorded")
             return
         pipeline.on_content_decision(self, p.actor_id, row, approval_id, decision)
@@ -463,6 +891,10 @@ class CentralBrain:
                                      correlation_id=correlation_id)
         return view
 
+    def run_standard_pipeline(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
+        """W06 for one approved calendar entry (at most one bounded redraft); ends pending a human, never published."""
+        return standard_pipeline.run_for_entry(self, p, entry_id, idem, correlation_id)
+
     def schedule_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
         """W14 scheduling preparation for an APPROVED entry. Never publishes."""
         entry = self.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
@@ -477,6 +909,135 @@ class CentralBrain:
                                platform=entry["platform"], channel_id=entry["channel_id"], format=entry["format"],
                                schedule=ScheduleParams(entry_id=entry_id))
         return self.submit(p, req, f"calendar-schedule:{entry_id}:{idem}", correlation_id)
+
+    def submit_policy_change(self, p: Principal, brand_id: str, params: Any, idem: str,
+                             correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W26: version the brand policy and take what it invalidates out of the production path."""
+        req = ObjectiveRequest(objective=f"Apply a {params.kind} policy and rights change for brand {brand_id}",
+                               brand_id=brand_id, platform="policy", channel_id="policy", format="policy",
+                               policy_change=params)
+        return self.submit(p, req, f"policy-change:{idem}", correlation_id)
+
+    def submit_context_handoff(self, p: Principal, brand_id: str, params: Any, idem: str,
+                               correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W20: Context Passport + authorized envelope + durable task record + receipt for one subject."""
+        req = ObjectiveRequest(objective=f"Hand off the context of {params.subject_kind} {params.subject_id} to "
+                                         f"{params.target_workflow_id} for brand {brand_id}",
+                               brand_id=brand_id, platform="context", channel_id="context", format="context",
+                               context_handoff=params)
+        return self.submit(p, req, f"context-handoff:{idem}", correlation_id)
+
+    def submit_manual_evidence(self, p: Principal, brand_id: str, platform: str, channel_id: str, params: Any,
+                               idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W04: permitted manual data fallback for one authorized channel (labelled manual, held for a human)."""
+        req = ObjectiveRequest(objective=f"File permitted manual evidence for channel {channel_id} of brand {brand_id}",
+                               brand_id=brand_id, platform=platform, channel_id=channel_id, format="evidence",
+                               manual_evidence=params)
+        return self.submit(p, req, f"manual-evidence:{idem}", correlation_id)
+
+    def submit_prompt_optimization(self, p: Principal, brand_id: str, params: Any, idem: str,
+                                   correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W21: challenger -> independent evaluation -> governance -> versioned release, held for a human."""
+        req = ObjectiveRequest(objective=f"Optimize the prompt of {params.target_role_id}/{params.target_capability_id}"
+                                         f" for brand {brand_id} ({params.trigger})",
+                               brand_id=brand_id, platform="prompt", channel_id="prompt", format="prompt",
+                               prompt_optimization=params)
+        return self.submit(p, req, f"prompt-optimization:{idem}", correlation_id)
+
+    def rollback_prompt_release(self, p: Principal, brand_id: str, execution_id: str, reason: str) -> dict[str, Any]:
+        """W21 rollback by a human: quarantine an approved release; the pointer returns to its rollback target."""
+        return prompt_pipeline.rollback_release(self, p, brand_id, execution_id, reason)
+
+    def submit_credential_lifecycle(self, p: Principal, brand_id: str, params: Any, idem: str,
+                                    correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W23: one credential lifecycle event for one connector (references only; held for a human)."""
+        req = ObjectiveRequest(objective=f"Credential lifecycle {params.event} for connector {params.connector_id} "
+                                         f"of brand {brand_id}",
+                               brand_id=brand_id, platform="security", channel_id="security", format="security",
+                               credential_lifecycle=params)
+        return self.submit(p, req, f"credential-lifecycle:{idem}", correlation_id)
+
+    def submit_agent_factory(self, p: Principal, brand_id: str, params: Any, idem: str,
+                             correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W22: capacity diagnosis + expansion proposal for one role; a proposal pending a human, never activated."""
+        req = ObjectiveRequest(objective=f"Assess {params.trigger} for role {params.target_role_id} of brand {brand_id}",
+                               brand_id=brand_id, platform="factory", channel_id="factory", format="factory",
+                               agent_factory=params)
+        return self.submit(p, req, f"agent-factory:{idem}", correlation_id)
+
+    def submit_think_tank(self, p: Principal, brand_id: str, params: Any, idem: str,
+                          correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W07: bounded multidisciplinary deliberation -> one proposed decision pending a named human."""
+        req = ObjectiveRequest(objective=f"Hold a think tank session for brand {brand_id}: {params.question}"[:2000],
+                               brand_id=brand_id, platform="think_tank", channel_id="think_tank", format="decision",
+                               think_tank=params)
+        return self.submit(p, req, f"think-tank:{idem}", correlation_id)
+
+    def submit_onboarding(self, p: Principal, brand_id: str, params: Any, idem: str,
+                          correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W01: universe proposal -> namespace -> policy -> environment -> memory -> launch plan, held for a human."""
+        req = ObjectiveRequest(objective=f"Onboard brand {brand_id} into the universe: {params.niche}"[:2000],
+                               brand_id=brand_id, platform="onboarding", channel_id="onboarding", format="onboarding",
+                               onboarding=params)
+        return self.submit(p, req, f"onboarding:{idem}", correlation_id)
+
+    def submit_cockpit_report(self, p: Principal, brand_id: str, params: Any, idem: str,
+                              correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W19: scoped measures, decision cards, activity stream and a client reporting view pending a human."""
+        req = ObjectiveRequest(objective=f"Prepare the decision cockpit report for brand {brand_id} ({params.trigger})",
+                               brand_id=brand_id, platform="cockpit", channel_id="cockpit", format="report",
+                               cockpit=params)
+        return self.submit(p, req, f"cockpit-report:{idem}", correlation_id)
+
+    def submit_failure_recovery(self, p: Principal, brand_id: str, params: Any, idem: str,
+                                correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W24: claim -> checkpoint -> disposition -> reconcile -> resume/rollback plan -> incident, pending a
+        named human. Nothing is retried, resumed or published by the run itself."""
+        req = ObjectiveRequest(objective=f"Recover from {params.trigger} of execution {params.subject_execution_id} "
+                                         f"for brand {brand_id}",
+                               brand_id=brand_id, platform="recovery", channel_id="recovery", format="recovery",
+                               failure_recovery=params)
+        # The run is created together with its DB-enforced failure claim (recovery_claims, one transaction).
+        return recovery_pipeline.submit_claimed(self, p, req, f"failure-recovery:{idem}", correlation_id)
+
+    def submit_usage_metering(self, p: Principal, brand_id: str, params: Any, idem: str,
+                              correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W29: capture -> versioned rates/INR -> cost DNA -> shared allocation -> invoice reconciliation, pending a
+        named human. Nothing is reserved, paid or committed; discrepancies are escalated to the billing owner."""
+        req = ObjectiveRequest(objective=f"Meter usage and cost DNA for brand {brand_id} "
+                                         f"({params.period_start} to {params.period_end})",
+                               brand_id=brand_id, platform="usage", channel_id="usage", format="usage",
+                               usage_metering=params)
+        return self.submit(p, req, f"usage-metering:{idem}", correlation_id)
+
+    def submit_credit_ledger(self, p: Principal, brand_id: str, params: Any, idem: str,
+                             correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W30: price book -> wallet/reservations -> settlement -> privacy and pricing review, pending a named
+        human. SYNTHETIC TEST CREDITS ONLY: nothing is billed, collected, invoiced, bought or activated."""
+        req = ObjectiveRequest(objective=f"Run the NEXUS credit ledger for brand {brand_id} ({params.trigger})",
+                               brand_id=brand_id, platform="credits", channel_id="credits", format="credits",
+                               credit_ledger=params)
+        return self.submit(p, req, f"credit-ledger:{idem}", correlation_id)
+
+    def submit_article(self, p: Principal, brand_id: str, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W11: native article specification -> one package pending a named human; never published."""
+        req = ObjectiveRequest(objective=f"Write a native article for brand {brand_id}: {params.title}. "
+                                         f"Purpose: {params.purpose}"[:2000],
+                               brand_id=brand_id, platform="article", channel_id="article", format="article",
+                               article=params)
+        return self.submit(p, req, f"article:{idem}", correlation_id)
+
+    def submit_analytics(self, p: Principal, brand_id: str, params: Any, idem: str,
+                         correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W16 metric report / W17 attribution report / W18 optimization proposal, each pending a named human.
+        Recorded or synthetic evidence only; nothing is fetched, applied or published."""
+        what = {"W16": "Collect and verify recorded metrics", "W17": "Report first-party attribution",
+                "W18": "Diagnose performance and propose a controlled optimization"}[params.workflow]
+        req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
+                               platform="analytics", channel_id="analytics", format=params.workflow.lower(),
+                               analytics=params)
+        return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

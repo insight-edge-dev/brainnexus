@@ -145,10 +145,34 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
         raise ValueError("objective is empty after sanitization")
     intent = classify(text, property_regulated, hint)
     structured = (IntentKind.PORTFOLIO_PLANNING if req.portfolio is not None
-                  else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None else None)
+                  else IntentKind.SCHEDULE_PREPARATION if req.schedule is not None
+                  else IntentKind.POLICY_CHANGE if req.policy_change is not None
+                  else IntentKind.CONTEXT_HANDOFF if req.context_handoff is not None
+                  else IntentKind.MANUAL_EVIDENCE if req.manual_evidence is not None
+                  else IntentKind.PROMPT_OPTIMIZATION if req.prompt_optimization is not None
+                  else IntentKind.CREDENTIAL_LIFECYCLE if req.credential_lifecycle is not None
+                  else IntentKind.AGENT_FACTORY if req.agent_factory is not None
+                  else IntentKind.THINK_TANK if req.think_tank is not None
+                  else IntentKind.COCKPIT if req.cockpit is not None
+                  else IntentKind.ARTICLE if req.article is not None else None)
+    if structured is None and req.onboarding is not None:  # W01 (universe and brand onboarding)
+        structured = IntentKind.BRAND_ONBOARDING
+    if structured is None and req.failure_recovery is not None:  # W24
+        structured = IntentKind.FAILURE_RECOVERY
+    if structured is None and req.usage_metering is not None:  # W29
+        structured = IntentKind.USAGE_METERING
+    if structured is None and req.standard_pipeline is not None:  # W06: typed by its parameters
+        structured = IntentKind.STANDARD_CONTENT
+    if structured is None and req.credit_ledger is not None:  # W30
+        structured = IntentKind.CREDIT_LEDGER
+    if structured is None and req.analytics is not None:  # W16/W17/W18: typed by the requested workflow
+        structured = {"W16": IntentKind.METRICS_COLLECTION, "W17": IntentKind.ATTRIBUTION_REPORTING,
+                      "W18": IntentKind.PERFORMANCE_OPTIMIZATION}[req.analytics.workflow]
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
-        # structured W05/W14 requests are typed by their parameters, not inferred from free text;
-        # prohibited wording in the accompanying text still blocks (checked above)
+        # structured W05/W14/W26/W20/W04/W21/W23/W22/W07 requests are typed by their parameters, not inferred
+        # from free text;
+        # prohibited wording in the accompanying text still blocks (checked above). A W26 rule's own
+        # text (for example a newly prohibited phrase) is data in the request, not in this text.
         rules = intent.matched_rules + (f"structured_request:{structured.value}",)
         intent = intent.model_copy(update={"intent": structured, "matched_rules": rules})
     return NormalizedObjective(

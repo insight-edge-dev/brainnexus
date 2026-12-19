@@ -194,3 +194,178 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   ./dev.sh health && ./dev.sh status   # expect 6/6 OK, revision 0004, audit valid, publish_records 0
   ```
 - **Next task:** W10 static images and carousel specifications (see `TASK_QUEUE.md`), then W26 → W20/T03 → remaining agents/workflows → advanced Central Brain.
+
+## Checkpoint #22 (2026-12-19, day 2 on the desktop `D:/BRAIN NEXUS`, branch `development/dec19-workflows`; resume here)
+- **Environment:** Docker Desktop cannot start: AMD SVM virtualization is disabled in firmware (`HCS_E_HYPERV_NOT_INSTALLED`, B-08 regressed). A human must enable SVM in the BIOS and reboot. Python venv, Node deps and the frozen reference files are present. App startup, health, watchdog and DB status were **not** checked this session.
+- **Done (sandbox, pre-T00, local commits only, not pushed):**
+  - W10 static images and carousels (specifications only, nothing rendered), `19658c6`.
+  - W26 compliance, policy and rights changes, `7e4d02c`. Six handlers (A42 C046, A43 C034 W26 variant, A41 O41, A46 O46, A29 C040 W26 queue update prepare-only, A48 C035), `core/policy.py` (append-only, hashed, per-brand policy versions; policy only gets stricter; revert = a new version), migration `0005_policy_changes`, approval decision `REVOKED`, calendar `APPROVED → REJECTED`, memory retraction, the `brand_policy` context item, planner `PLATFORM_DISABLED_BY_POLICY`, and brand-policy BLOCK findings in the W09/W10/W12 reviews.
+  - API `/sandbox/v1/policy` (state, impacts, POST changes) and the console page Policy & Rights.
+  - The requester cannot confirm their own policy version (`SELF_APPROVAL`).
+  - W20 memory retrieval and context handoff + T03 alignment, `bf3dc3b`: W20 variants of A48 C035 (Context Passport, then memory feedback), A46 O46 (deny-by-default envelope), A03 O03 (durable task record, then receipt with a SHA-256 seal, not a signature); migration `0006_context_handoffs` (task ID = primary key, five-part scope, only the human decision may change); finalize re-checks policy, subject, decisions and sources (`STALE_CONTEXT`); `validate_plan` refuses a non-registry-owner step (unknown receiver); API `/sandbox/v1/context/handoffs`; console page Context Handoffs. No new capability pairs.
+  - W08 long-form YouTube video, specifications only, `f4562af`: A15 C058 chaptered script (holds when approved knowledge is too thin for 3 chapters; nothing invented), A19 C052 versioned manifest with chapter markers, W08 variants of A18 C022 (16:9), A21 C031, A20 C056, A28 C027 (chapter list), A22 C039; planner `long_video` → W08; context takes up to 10 knowledge items for long form; Studio/calendar format `long_video`; shared `caption_qa` fix (minimum cue time for split beats).
+  - W04 permitted manual data fallback, backend + API (next commit): A42 C046 W04 variant (method registry, separate purposes; scrape/API claims blocked, independent source held), new A09 C047 (labelled manual evidence, stale → refresh ticket, conflicts), new A38 C048 (coverage; missing stays null, never zero), A48 C035 W04 variant (snapshot, AI-index exclusion, human approval); `/sandbox/v1/evidence`; no migration. Console page NOT started.
+- **PAUSED** on the owner's instruction (2026-12-19). Do not continue development until instructed.
+- **Counts:** executable 22 roles / 31 capabilities of 65 / 185.
+- **Verified (AI-run, not gate evidence):** 157 DB-free backend unit tests (11 `test_cb_*` modules via a scratch harness) · contracts ok×3 · frontend tsc + eslint + build + offline Playwright 40/40.
+- **NOT run (Docker down):** `./dev.sh test backend` (incl. the new `test_policy_changes.py`, `test_context_handoffs.py`, `test_cb_longform_api.py`, `test_evidence_api.py`, the W10 calendar test, `test_rls`), `./dev.sh test integration` (incl. the new W26 and W20 HELD-path tests and the W08 Studio test), migrations 0005/0006, `./dev.sh up`/health.
+- **Database:** the persistent DB on this desktop was not touched or migrated.
+- **Resume:** after SVM is enabled: start Docker → `./dev.sh sandbox backup` → `./dev.sh sandbox migrate` (to 0006) → `./dev.sh up` → `./dev.sh health && ./dev.sh status` → `./dev.sh test backend` → `./dev.sh test integration`, then fix whatever fails.
+- **Next task:** none until the owner instructs. Candidates then: the W04 console page, then the remaining workflows in dependency order.
+
+## Checkpoint #23 (2026-12-19, day 2 desktop: verification only, no new features; resume here)
+- **Environment restored:** `VirtualizationFirmwareEnabled=True` (B-08 resolved again), WSL default version 2, `docker-desktop` running, Docker Engine 29.10.2. Infra healthy: PostgreSQL 16 + pgvector 0.8.7, Temporal (UI :8233), Garage.
+- **Persistent DB `bn_sandbox_dev`:** it was at **0002_sandbox_approvals**, not 0003 as recorded earlier. Backed up first to `.local/backups/20261219T082338Z` (dump + state + SHA256SUMS; `sha256sum -c` OK). Then `./dev.sh sandbox migrate` applied 0003…0006 and it is now at **0006_context_handoffs (head)**. Row counts from before the migration were unchanged and the audit chain stayed valid. The `LATEST` backup pointer still names 20261218T113059Z (minor).
+- **Seed:** `memory_items` was 0, because the synthetic brand-knowledge pack had never been seeded on this desktop. `./dev.sh sandbox init` ran the idempotent seed (`ON CONFLICT DO NOTHING`; created nothing else; secrets file kept) and `memory_items` is now 8. After the verification runs: audit 100 rows valid=True, approvals 16, publish_records 0.
+- **Services (`./dev.sh up`/`status`):** backend, system health, frontend, BFF, Temporal UI and watchdog all OK. Production HOLD; live_publishing false; paid_usage false; spend cap 0. Watchdog is monitoring-only with 0 incidents; its notification receipt is HELD (B-13).
+- **Tests (AI-run, not gate evidence):** `./dev.sh test backend` **462 passed / 0 failed** (102.6 s). That includes W10 calendar 12, cb_api 9, W08 long-form 3, W20 handoffs 4, W04 evidence 4, W26 policy 4 and test_rls 14. `./dev.sh test integration` **19/19 passed**, after the two fixes below. Live W04 probe: no token or a bad token → 401; definitions served for whatsapp; other platforms refused.
+- **Findings fixed:**
+  - (1) The served frontend `.next` was a stale build from 2026-12-18. It had no /calendar, /policy or /handoffs pages, and caused 9 integration failures. Fixed by `./dev.sh build`. This is operational, not a code defect: rebuild after frontend changes, because test builds go to `.next-test`.
+  - (2) Missing knowledge seed (above). It caused 4 Studio Central Brain tests to fail with `MISSING_CONTEXT`.
+  - (3) A test bug in `apps/frontend/e2e-integration/connected.spec.ts` (W26/W20 tests). They read the KPI with `innerText` but asserted with `toHaveText`, which compares `textContent`. Both now read `textContent`. The app behaviour was correct.
+- **Remaining:**
+  - W04 console page not built (held by instruction).
+  - Formal H0 acceptance PENDING; T00 unsigned.
+  - B-13 notification receipt HELD.
+  - Pending sandbox approvals await human decisions.
+  - Docker disk still on C: (B-19).
+- **Next task:** none until the owner instructs.
+
+## Checkpoint #24 (2026-12-19, day 2 desktop: parallel development batch 1; resume here)
+- **Method:** five background lanes, each in its own git worktree under `.claude/worktrees/` (git-excluded locally), branched from `f95fa89`. They ran only DB-free tests. The main session merged them in dependency order (W04 page → W21 → W23 → W22 → W07), resolved the additive conflicts in the shared orchestration files, regenerated contracts after each merge and ran the full suites. There were no migrations and no new dependencies.
+- **Added (sandbox, pre-T00, local commits only; all end PENDING an independent human approval, self-approval refused, `synthetic: true`):**
+  - **W21** prompt optimization and controlled promotion: A50–A54 O50–O54, A40 O40, `/sandbox/v1/prompts`. Never promoted automatically. Any held-out regression or safety failure rejects. A human rollback is available.
+  - **W22** Agent Factory and capacity scaling: A61–A65 O61–O65 + a W22 variant of A45 C045, `/sandbox/v1/factory`. It produces proposals only; the registry and execution policy hashes are checked unchanged.
+  - **W23** security isolation and credentials lifecycle: A44 C042, A45 C045, A47 O47 + a W23 variant of A46 O46, `/sandbox/v1/security`. Credentials are vault references only, and raw secrets are refused and redacted (`core/redaction.py`). Ten deny-path probes, including a forced-RLS probe. Containment is planned, never applied.
+  - **W07** Creative Think Tank: A55 O55 + W07 variants of A44 C042, A03 O03, A04 O04, A18 C022, A48 C035, `/sandbox/v1/think-tank`. At most 2 rounds and 6 participants. Evidence decides, never a majority vote; dissent is preserved; thin knowledge → HELD.
+  - **W04** console page Manual Evidence (`/evidence`).
+- **Counts:** executable **37 roles / 46 capabilities** of 65 / 185 (was 22 / 31). Workflows with executable variants: W04 W05 W07 W08 W09 W10 W12 W14 W20 W21 W22 W23 W26 (13 of 34).
+- **Verified (AI-run, not gate evidence):** `./dev.sh test backend` 548 passed / 0 failed; `./dev.sh test integration` 21/21; `./dev.sh test frontend` 47/47; contracts ok×3. Services: 6/6 OK; HOLD; live false; paid false; cap 0. Persistent DB: still 0006; audit 382 rows valid=True; publish_records 0.
+- **Defects found at integration and fixed:**
+  - W04 `observed_at` echoed in the typed form → now RFC 3339 ms-Z.
+  - W04 `counts` keys were upper-case → now snake_case. The console was updated to read them.
+  - W07 POST summary lacked `votes_decide`.
+  - An indentation slip in my own W22 merge resolution, caught by compileall before the commit.
+- **Known gaps:**
+  - There are no console pages for W07/W21/W22/W23. Their responses must be checked against the console wire validator before pages are built; for example, W07 `votes` is keyed by option IDs like `opt-1`.
+  - `test_cb_execution.py` is DB-backed; the agents' "DB-free" list was wrong.
+  - W07 step timeout ends FAILED, where the spec says escalate/hold.
+  - A56 O56 (W07) and A60 O60 (W23) are mapped to those workflows but own no step; not implemented.
+  - Real telemetry, evaluation runs, vault/provider actions, canary and activation: provider or human pending.
+- **Remaining workflows, classified:**
+  - Independent (next): W01, W06, W11, W19, W24.
+  - Dependency-bound: W16 → W17 → W18 (metrics, on W04 manual data); W15.
+  - External provider: W02, W03, W13.
+  - Human/production gate: W25, W34.
+  - Commercial V4: W27–W33. W29 metering and W30 credit ledger are possible as zero-spend sandbox ledgers; pricing and entitlements need owner decisions.
+- **Next task:** none until the owner instructs.
+
+## Checkpoint #25 (2026-12-19, day 2 desktop: parallel development batch 2; resume here)
+- **Method:** six background lanes in isolated worktrees (`.claude/worktrees/`). Lanes A/D/E/F branched from `43d7a3f`. The main session first built the shared A16 fact-check module (`8de3ce4`); lanes B/C branched from it. The lanes ran DB-free tests only. The main session merged them in finish order (A → D → F → E → B → C), resolved the additive conflicts in the shared orchestration files, regenerated contracts and ran the full suites. There were no migrations and no new dependencies. A power outage / API disconnect hit after `7c60877`; resumed from it without redoing work: services restarted on the new code, frontend rebuilt, remaining tests run.
+- **Added (sandbox, pre-T00, local commits only; every run ends PENDING an independent human or HELD, self-approval refused, `synthetic: true`, nothing published):**
+  - **Shared:** A16 C038 content factual QA for W06 + W11. The planner routes one capability per step, so A16 C019 is deliberately not implemented.
+  - **W01** universe and brand onboarding: A01 O01, A02 O02 + W01 variants of A46 O46, A41 O41, A45 C045, A48 C035. API `/sandbox/v1/onboarding`. Readiness checklist, isolation failure blocks. Knowledge/policy are proposals only (no memory write, no policy version). A new brand is an L4 proposal.
+  - **W06** standard pipeline: no new pair. W06 variants reuse the W12/W10 handlers plus new W06 A03 O03 / A41 O41 handlers. API `/sandbox/v1/pipeline`. At most one bounded redraft after a fact-check return. Scheduling only after the human GO, via W14 (prepare only). Steps 9–10 are NOT_REACHED (no publication, no fabricated metrics). WhatsApp only; YouTube HELD.
+  - **W11** native article (specification only, website OFF): A17 C014, A15 C065, A25 C066, A24 C067 + W11 variants of A28 C036, A41 O41. API `/sandbox/v1/articles`. Synthetic research is never support. Live-site checks NOT_RUN. Indexing/ranking NOT_ASSUMED.
+  - **W19** decision cockpit: A37 C050 + W19 variants of A46 O46, A38 C048, A04 O04, A45 C045. API `/sandbox/v1/cockpit`, console page `/cockpit`. Real RLS-scoped rows only; MISSING is never 0. Cards link to human decisions and never act. The client view is pending approval.
+  - **W24** failure recovery: A29 C041 (reconcile only) + W24 variants of A45 C045, A03 O03, A47 O47, A44 C042. API `/sandbox/v1/recovery`. Bounded backoff with jitter, then dead-letter. An irreversible action is never retried. A resume needs the human GO and uses a new derived key. The watchdog is read read-only and fails closed.
+  - **Console pages (lane F):** `/think-tank`, `/prompts`, `/factory`, `/security` + shared `src/components/ui/workflow.tsx` (KindBadge PROPOSAL/SYNTHETIC/PENDING_APPROVAL/HELD/EXECUTABLE, ExecutionSteps, ApprovalLink). Nav entry `/cockpit`.
+- **Batch 1 defects resolved:**
+  - W07 timeout now ends HELD with a recorded human escalation (workflow-aware `status_for_failure`).
+  - W07 `votes` is now a list of `{option_id, votes}`; legacy rows are served in list form.
+  - W22 `scale_up_at`/`scale_down_at` renamed `*_utilization`.
+  - W23 timestamps now ms-Z.
+  - W21: no defect found.
+  - A56/A60 own no step in any of the 34 workflows (`workflow_references: []`; advisers to A50/A51 only), so they are not implemented.
+  - `.local/backups/LATEST` was stale: fixed, and `dev.sh` backups now update it.
+- **Integration defects found and fixed:**
+  - Generic endpoints (executions, approvals, audit …) were readable by a `client_viewer` token. A client principal is now refused everywhere except its context and the W19 cockpit view.
+  - The event kinds `escalation` (W07 timeout) and `recovery_resume` (W24) violated the `brain_execution_events` CHECK constraint, so a real W07 timeout would have crashed finalize. They are now `approval`/`handoff` with the event named in the payload, and a new DB-backed test covers the path.
+  - `test_article_api` left publish-gate DENY rows behind, which broke four zero-`publish_records` assertions. It now cleans up its own rows.
+  - The `test_recovery_api` self-approval probe used the wrong actor.
+  - The registry counts in the tests were inconsistent after the merges.
+  - No offline or connected test covered `/cockpit`; both were added.
+- **Counts:** executable **44 / 65 roles**, **55 / 185 capabilities** (was 37 / 46). Workflows with executable steps: **18 / 34** (W01 W04 W05 W06 W07 W08 W09 W10 W11 W12 W14 W19 W20 W21 W22 W23 W24 W26).
+- **Verified (AI-run, not gate evidence):**
+  - `./dev.sh test backend` 668 passed / 0 failed.
+  - Contracts ok×3.
+  - `./dev.sh test frontend` 80/80 (tsc, eslint, build).
+  - `./dev.sh test integration` 27/27.
+  - Live read-only wire check of the 9 new GET endpoints: 0 errors.
+  - Services 6/6 OK; HOLD; live false; paid false; cap 0.
+  - Persistent DB `0006_context_handoffs` (head; no migration needed). Backed up first to `.local/backups/20261219T101756Z` (checksums OK). Audit 576 rows valid=True. `publish_records` 0.
+- **Known limitations:**
+  - W24 claim ownership has a narrow race window; it needs a unique claim row (migration).
+  - `BN_WATCHDOG_STATE` is not set for the API, so the W24 watchdog state reads `available: false` (fails closed).
+  - W06 has no YouTube drafting variant.
+  - The W19 run stores up to 500 rows per source in the execution context.
+  - W26 re-checks W11 approvals against the whole package text.
+  - No submit forms exist yet for W21/W22/W23 on the console. W01/W06/W11/W24 have API endpoints but no console pages.
+  - DB-backed W01/W06/W11/W24 paths are exercised by backend tests on the throwaway DB, not by connected UI tests.
+- **Next task:** none until the owner instructs (Batch 3 not started).
+
+## Checkpoint #26 (2026-12-19, day 2 desktop: parallel development batch 3; resume here)
+- **Method:**
+  - The main session first committed step-level capability pins (`STEP_CAPABILITY`, `67eadca`).
+  - Five background lanes then branched from it in isolated worktrees. They shared one rules file and ran DB-free tests only.
+  - The main session merged them in finish order (B → E → C → D → A) and resolved the additive conflicts in the shared orchestration files. `sandbox/models.py` was rebuilt as HEAD + the lane tail after a garbled merge.
+  - It chained the migrations 0007 → 0008 → 0009 and backed up the persistent DB before migrating.
+  - It regenerated the contracts, rebuilt the frontend, restarted only the backend and frontend, and ran every suite. No new dependencies.
+- **Added (sandbox, pre-T00, local commits only):** every run ends PENDING an independent named human or HELD, self-approval is refused, `synthetic: true`, and nothing is published, applied, billed or paid.
+  - **W16** native metrics collection: W16 variants of A42 C046, A45 C045, A38 C048, A09 C047, A48 C035, A37 C050. Steps 1 and 3 are pinned.
+    - Only recorded exports, manual evidence or explicitly synthetic observations are accepted, each with an evidence reference.
+    - MISSING stays null with a reason, never 0 or interpolated. Conflicts are annotated, not averaged.
+    - Telegram is reporting-only. With no usable observation the run is HELD (`INSUFFICIENT_EVIDENCE`).
+  - **W17** first-party attribution: A36 C125, A36 C126, A38 C127 + variants.
+    - The website scope is PENDING, so first-party events may only be manual evidence or synthetic.
+    - Consent is required and there is no identity inference.
+    - Every claim carries a confidence and evidence ids. Comparisons are like-for-like periods only, and there are no financial metrics.
+  - **W18** controlled optimization proposals: A39 C049, A35 C044 + variants of A38 C048, A37 C050, A04 O04, A40 O40, A48 C035.
+    - Inputs are only W16/W17 runs that an independent human approved (GO on the same hash, not synthetic-only).
+    - Hypotheses are UNTESTED, there is one change per experiment, and variants are specifications only.
+    - After GO the proposal is recorded, never applied.
+  - The analytics API is `/sandbox/v1/analytics`. No migration.
+  - **W29** usage metering and cost DNA: A38 V4C10/V4C11/V4C13 (pinned), A36 V4C12, A44 V4C14. API `/sandbox/v1/usage`. Migration **0008** adds 5 append-only tables (`forbid_mutation` triggers, forced RLS, SELECT+INSERT only).
+    - Request and meter lines are deduplicated. A rate change never rewrites history.
+    - An unknown quantity, rate or FX stays UNKNOWN. Allocation shares sum exactly to the source total.
+    - Invoice discrepancies are routed to a billing owner (OPEN escalation, never auto-resolved).
+    - Non-synthetic usage with a non-zero quantity is refused (`REAL_SPEND_DENIED`, plus a DB CHECK).
+  - **W30** credit ledger (synthetic test credits only): A01 V4C15, A45 V4C16/V4C17, A44 V4C18 (all pinned). API `/sandbox/v1/credits`. Migration **0009**: wallets, reservations, append-only ledger entries and append-only price book, all forced RLS.
+    - The wallet balance identity is enforced by a CHECK. Overspend is prevented by a row lock plus a conditional UPDATE.
+    - Reserve and settle are idempotent, and a settle never exceeds its reservation. A declined charge is not counted.
+    - The price book holds SYNTHETIC rates or PENDING_OWNER rates (null); `commercial` is always false and changes are prospective only.
+    - A client sees no supplier cost.
+    - Shared key with W29: `spend_reservations.reservation_id` (FK) and `usage_record_id` (text, no FK).
+  - **Registry:** a capability record's `owner_id` now counts as ownership. The V4C01–V4C30 owners appear only there, not in any agent's `owned_capabilities`.
+  - **Reliability:**
+    - Migration **0007** `recovery_claims`: a UNIQUE claim per (tenant, failed execution, generation), inserted in the run-creation transaction. A concurrent or duplicate W24 event gets 409 `RECOVERY_ALREADY_CLAIMED` and is audited.
+    - A CANCELLED subject is never retried or resumed (defect fixed in A47 classification and in the resume endpoint).
+    - `GET /sandbox/v1/watchdog/state`: read-only SQLite (`mode=ro`, `query_only`), path from env only, bounded size, allowlisted fields, MISSING/STALE/INVALID reported honestly, client principals refused. The watchdog is untouched and stays independent.
+    - Tests added for bounded retries, cancellation and escalation.
+  - **Console (lane D):**
+    - Pages `/onboarding`, `/pipeline`, `/articles`, `/recovery`.
+    - Submission forms for W21 (`/prompts`), W22 (`/factory`) and W23 (`/security`), all through the BFF, with client validation mirroring the backend and fresh Idempotency-Keys.
+    - No approve, publish or activate control anywhere; the requester notice states that SELF_APPROVAL is refused.
+- **Not done / blocked:**
+  - **W06 YouTube variant:** not implemented. The W08 script output has no `body`, A18 C023 has no YouTube creative profile (owner decision), and A28 C027 would also win for WhatsApp (pins are per step, not per platform).
+  - **W15 BLOCKED:** no published placement (live publishing OFF; A29 has no W15 prepare-only step), no destination/CTA implementations (A33–A36 caps), website scope PENDING, no regulated-CTA policy or allowlist.
+  - **Analytics and usage console pages:** not built this batch.
+- **Counts:** executable **47 / 65 roles** (+A35, A36, A39), **69 / 185 capabilities** (+14). Workflows with executable steps: **23 / 34** (adds W16 W17 W18 W29 W30).
+- **Verified (AI-run, not gate evidence):**
+  - `./dev.sh test backend` **763 passed / 0 failed / 0 skipped**, including the 32 new DB-backed tests (concurrent claims, ledger concurrency, append-only grants, forced RLS).
+  - Contracts ok×3.
+  - `./dev.sh test frontend` **108/108**.
+  - `./dev.sh test integration` **38/38**.
+  - Live read-only wire check of 16 GET endpoints through the BFF: 0 errors.
+  - Services 6/6 OK; HOLD; live false; paid false; real spend cap 0.
+  - Persistent DB **`0009_credit_ledger`** (head). Backed up first to `.local/backups/20261219T111500Z` (checksums OK); existing table checksums unchanged by the migration.
+  - Audit 698 rows valid=True. `publish_records` 0. Non-synthetic spend reservations 0. Non-synthetic approvals 0. All 10 new tables have RLS enabled and forced.
+- **Finding (pre-existing, not changed):** one GO approval (2026-12-18, legacy sandbox content flow, `SANDBOX_SYNTHETIC`) has approver = author `sandbox-operator`. It is synthetic and cannot satisfy a gate. The legacy (non-Central-Brain) sandbox approval path should refuse self-approval like the Central Brain does.
+- **Owner decisions open:**
+  - W29: refuse vs store-and-hold for real non-zero usage; invoice tolerance (0 now) and who is the billing owner.
+  - W30: synthetic ledger operations apply at finalize, before the pricing-review GO (only price versions wait for GO).
+  - Whether a REJECTED recovery approval releases the claim.
+  - Set `BN_WATCHDOG_STATE` for the dev API (the endpoint reads MISSING now).
+  - YouTube creative profile for W06.
+  - Website scope (unlocks recorded first-party exports for W17).
+- **Next task:** none until the owner instructs (Batch 4 not started).

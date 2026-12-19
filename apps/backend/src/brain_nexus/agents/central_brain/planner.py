@@ -5,11 +5,25 @@ never from model output (ADR-0005). For every step the router records which capa
 why, which candidates it rejected and why, and whether execution is authorized.
 
 Rules (deterministic):
-* Workflow selection: EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
+* Workflow selection: an EDUCATIONAL_EXPLAINER whose requested format is ``static_post`` or ``carousel``
+  on WhatsApp or YouTube -> W10 ("Static creative, carousel and billboard workflow"; specifications only,
+  nothing is rendered). Otherwise EDUCATIONAL_EXPLAINER on WhatsApp -> W12 ("Channel-native editorial updates and
   community briefings"; its trigger lists "educational question"); EDUCATIONAL_EXPLAINER on YouTube ->
   W09 ("Shorts / Reels / native short-video production"): V1 produces vertical short explainers for the
-  authorized YouTube channels (long-form video is not executable). Other combinations have no
+  authorized YouTube channels (long-form ``long_video`` routes to W08, specifications only). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
+* Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy"),
+  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform),
+  prompt optimization -> W21 (platform "prompt").
+  credential lifecycle -> W23 (platform "security"; never disabled by a brand policy, so a suspected leak
+  on any connector can always be contained).
+  agent factory -> W22 (platform "factory"; a proposal pending a human, nothing becomes executable).
+  think tank -> W07 (platform "think_tank").
+  brand onboarding -> W01 (platform "onboarding"; proposals only, an independent human approves, L4 for a new brand).
+  decision cockpit -> W19 (platform "cockpit"; read-only reporting, the client view held for a human).
+  article -> W11 (platform "article"; labels "Google / Search"; specification only, website publishing disabled).
+* Brand policy (W26): a platform the brand's current policy version disables is refused for every
+  other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
   ``total_timeout_s``, every step's timeout is reduced to fit (never the total raised); below
   ``MIN_STEP_TIMEOUT_S`` the plan is HELD instead.
@@ -28,6 +42,7 @@ import json
 import uuid
 from dataclasses import dataclass
 
+from brain_nexus.agents.central_brain.compliance import disabled_platforms
 from brain_nexus.agents.central_brain.contracts import (
     ApprovalRequirement,
     ExecutionContext,
@@ -45,16 +60,58 @@ from brain_nexus.agents.central_brain.contracts import (
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
 
-PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set()}
+PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
+                   "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
+                   "think_tank": set(), "cockpit": set(), "article": {"Google / Search"}}
+PLATFORM_LABELS["recovery"] = set()  # W24 failure recovery: shared operations only
 ALWAYS_LABELS = {"Cross-platform", "Shared operations"}
 WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.EDUCATIONAL_EXPLAINER, "youtube"): "W09",
                 (IntentKind.PORTFOLIO_PLANNING, "portfolio"): "W05",
                 (IntentKind.SCHEDULE_PREPARATION, "whatsapp"): "W14",
-                (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14"}
+                (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14",
+                (IntentKind.POLICY_CHANGE, "policy"): "W26",
+                (IntentKind.CONTEXT_HANDOFF, "context"): "W20",
+                (IntentKind.MANUAL_EVIDENCE, "whatsapp"): "W04",
+                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04",
+                (IntentKind.PROMPT_OPTIMIZATION, "prompt"): "W21",
+                (IntentKind.CREDENTIAL_LIFECYCLE, "security"): "W23",
+                (IntentKind.AGENT_FACTORY, "factory"): "W22",
+                (IntentKind.THINK_TANK, "think_tank"): "W07",
+                (IntentKind.COCKPIT, "cockpit"): "W19",
+                (IntentKind.ARTICLE, "article"): "W11"}
+WORKFLOW_FOR[(IntentKind.FAILURE_RECOVERY, "recovery")] = "W24"
+# W06 standard pipeline for one approved calendar entry on its own channel. Step 8 (A29) is NOT prepare-only
+# here: it stays blocked until the human approves the exact hash; scheduling is then prepared through W14.
+WORKFLOW_FOR.update({(IntentKind.STANDARD_CONTENT, "whatsapp"): "W06", (IntentKind.STANDARD_CONTENT, "youtube"): "W06"})
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
-PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"}))}
+# W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
+PREPARE_ONLY_STEPS = {("W14", 3): ("C040", frozenset({"idempotency store"})),
+                      ("W26", 5): ("C040", frozenset({"idempotency store"}))}
+# W24 step 4 "Reconciled state or unknown-side-effect hold" as C041 (receipt verification): reads the receipt
+# ledger and the idempotency store only; never the publishing adapter, never a re-publish.
+PREPARE_ONLY_STEPS[("W24", 4)] = ("C041", frozenset({"publish receipt ledger", "idempotency store"}))
+# Step-level capability pins (spec step output -> the one mapped capability that produces it). A role that owns
+# several steps of one workflow (e.g. A38 in W29 steps 1/2/4, A45 in W30 steps 2/3) would otherwise route every
+# step to its lowest-ID eligible capability. A pin only ever narrows the mapped, implemented and authorized
+# candidates; if the pinned capability is not executable the step has no executable capability (never a fallback).
+STEP_CAPABILITY: dict[tuple[str, int], str] = {}
+# W29 usage metering: A38 owns steps 1, 2 and 4 (each pinned to the capability that produces its output).
+PLATFORM_LABELS["usage"] = set()  # W29: shared operations only
+WORKFLOW_FOR[(IntentKind.USAGE_METERING, "usage")] = "W29"
+STEP_CAPABILITY.update({("W29", 1): "V4C10", ("W29", 2): "V4C11", ("W29", 4): "V4C13"})
+_STEP_ACTIONS_W29 = {
+    ("W29", 1): "Raw provider usage capture: dedup request+meter line; failed usage recorded; traced",
+    ("W29", 2): "Versioned rate and INR conversion: history never rewritten; missing rate/FX stays UNKNOWN",
+    ("W29", 3): "Task and content cost DNA: totals reconcile to unique lines; failed/incomplete visible",
+    ("W29", 4): "Shared-resource allocation: shares sum to the source; no double charge across brands",
+    ("W29", 5): "Provider invoice reconciliation: duplicates ignored; corrections kept; discrepancy to billing owner",
+}
+# W30 NEXUS credit ledger (platform "credits", shared operations only): A45 owns steps 2 and 3.
+PLATFORM_LABELS["credits"] = set()
+WORKFLOW_FOR[(IntentKind.CREDIT_LEDGER, "credits")] = "W30"
+STEP_CAPABILITY.update({("W30", 1): "V4C15", ("W30", 2): "V4C16", ("W30", 3): "V4C17", ("W30", 4): "V4C18"})
 MIN_STEP_TIMEOUT_S = 5
 PUBLISH_ROLES = frozenset({"A29"})  # Scheduling & Publishing Agent: blocked while live publishing is OFF
 STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for display
@@ -64,7 +121,128 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W12", 4): "Check source claims, rights, disclosures and link eligibility",
     ("W12", 5): "Execute permitted publish or manual handoff; verify placement receipt",
     ("W12", 6): "Record permitted aggregate responses and feedback themes",
+    ("W10", 1): "Visual concept brief: palette, type, imagery rules, hierarchy and slide plan",
+    ("W10", 2): "Copy deck: slide-by-slide copy, caption and alt text from approved knowledge",
+    ("W10", 3): "Design versions, layouts, asset specs and prepared (not executed) image prompts",
+    ("W10", 4): "Accessibility and creative QA record with layout previews",
+    ("W10", 5): "Ready package with exact asset hashes and field availability",
+    ("W10", 6): "Exact-version claims and rights review; held for independent human approval",
+    ("W26", 1): "Change impact record: new versioned rule set; no entitlement invented",
+    ("W26", 2): "Asset impact list: find and revoke approvals the new policy invalidates",
+    ("W26", 3): "Versioned policy disposition; the compliance veto cannot be overridden",
+    ("W26", 4): "Scoped access change: reductions only, no restricted data in the record",
+    ("W26", 5): "Updated queue: hold entries and cancel prepared schedules (prepare only)",
+    ("W26", 6): "Memory update and lineage: retract obsolete sources; held for human confirmation",
+    ("W20", 1): "Context Passport: scoped sources, decisions and versions; secrets and restricted data excluded",
+    ("W20", 2): "Authorized context envelope: deny by default; receiver keeps its own allowlist",
+    ("W20", 3): "Durable task record: five-part scope, explicit capability, pinned hashes; no transcript",
+    ("W20", 4): "Handoff receipt: reject stale or missing context and route it to the originating owner",
+    ("W20", 5): "Memory feedback record: facts vs hypotheses, accepted vs rejected; nothing overwritten",
+    ("W04", 1): "Manual research instruction or block: permitted method, purposes and fields; no bypass",
+    ("W04", 2): "Validated manual evidence: labelled manual, fresh, in window; never claimed as live API data",
+    ("W04", 3): "Coverage update: a manual gap stays missing, never zero; restricted data not transformed",
+    ("W04", 4): "Approved source snapshot: restricted raw data excluded from the AI index; held for a human",
+    ("W21", 1): "Hypothesis and challenger draft: permitted evaluation data only; no change circumvents a restriction",
+    ("W21", 2): "Challenger candidate: a new version with a limited, defect-mapped diff; incumbent never edited",
+    ("W21", 3): "Independent comparison on predeclared fixtures: any regression or safety failure rejects",
+    ("W21", 4): "Approval/hold decision: risk classified; material or high-risk change needs compliance and a human",
+    ("W21", 5): "Versioned release: immutable, rollback target and triggers set; pointer moves only on approval",
+    ("W21", 6): "Post-release evaluation plan: scoped learning record and immediate-rollback criteria",
+    ("W23", 1): "Access grant and audit record: least-privilege vault reference; deny and log unauthorized attempts",
+    ("W23", 2): "Credential status and health event: expiry pauses the connector; overdue rotation flagged",
+    ("W23", 3): "Isolation verdict: deny-path probes for cross-tenant access, injection and unauthorized execution",
+    ("W23", 4): "Incident and containment plan: pause, revoke (human), redacted evidence; no credential in messages",
+    ("W23", 5): "Recovery review: restore least privilege only after validation; controls never removed",
+    ("W22", 1): "Capacity diagnosis: measured throughput, bottleneck and bounded worker recommendation",
+    ("W22", 2): "Expansion proposal + alternatives: reuse first; a role definition is not a running process",
+    ("W22", 3): "Versioned agent candidate: manifest, permissions, limits, tests, rollback; no secrets",
+    ("W22", 4): "Independent evaluation report: fixtures only; no production credentials or side effects",
+    ("W22", 5): "Deployment and scaling record: hysteresis, cool-down, hard caps; nothing activated",
+    ("W22", 6): "Capacity and stability report: bounded workers and budget; held for a human",
+    ("W07", 1): "Session plan: mode, participants from the existing pool only, specific decision owner",
+    ("W07", 2): "Independent option records: same scoped evidence, no peer outputs revealed, no new authority",
+    ("W07", 3): "Challenge matrix: at most two rounds; evidence, not a majority vote, leads; compliance veto",
+    ("W07", 4): "One proposed plan with alternatives and dissent: trade-offs, uncertainty, required validation",
+    ("W07", 5): "Independent review and disposition: not the proposer; compliance re-checked; human approves",
+    ("W07", 6): "Session record and Context Passport update: bounded summaries only, no chain-of-thought",
+    ("W19", 1): "Allowed query scope: audience and brand from the authenticated principal; deny by default",
+    ("W19", 2): "Scoped measure view: counts of recorded rows; missing stays MISSING, never zero; no ranking",
+    ("W19", 3): "Decision cards: each links a real approval, policy hold or escalation; a human decides",
+    ("W19", 4): "Verified activity stream: recorded events only, stale or disconnected labelled; no live nodes",
+    ("W19", 5): "Approved reporting view: client subset without confidential rationale; held for a human",
+    ("W24", 1): "Processing claim + trace: atomic, idempotent claim; a duplicate event is a no-op with audit",
+    ("W24", 2): "Stage checkpoint + follow-up event: no out-of-order transition; predecessor and approval gates",
+    ("W24", 3): "Recovery disposition: bounded backoff with jitter for transient only; repeated -> dead-letter",
+    ("W24", 4): "Reconciled state or unknown-side-effect hold: receipts only; irreversible actions never retried",
+    ("W24", 5): "Resume or rollback plan: new idempotency key; no replay of unapproved changes; human approves",
+    ("W24", 6): "Incident report + corrective action: high-impact recovery approved; no silent resume",
+    ("W11", 1): "Master knowledge brief: unique purpose vs existing content; approved knowledge; gaps stated",
+    ("W11", 2): "Original article version: structured sections, every sentence linked to a knowledge item",
+    ("W11", 3): "Verified copy: factual QA of every claim; compliance-sensitive statements held",
+    ("W11", 4): "Search-ready metadata: title/description from verified copy; no stuffing or misleading schema",
+    ("W11", 5): "Technical acceptance (specification only): URL/canonical checked; live-site checks NOT_RUN",
+    ("W11", 6): "Distribution proposal: website disabled (scope pending); no duplicate spam or gated bait",
+    ("W11", 7): "Approval record: compliance re-check; regulated needs a qualified human; nothing published",
 }
+PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
+WORKFLOW_FOR[(IntentKind.BRAND_ONBOARDING, "onboarding")] = "W01"
+STEP_ACTIONS.update({
+    ("W01", 1): "Universe proposal and measurable objectives: no commercial destination assumed; L4 for a new brand",
+    ("W01", 2): "Namespace and access manifest: deny by default, brand-scoped, never shared across tenants",
+    ("W01", 3): "Versioned policy manifest (proposed): mandatory rules need independent approval; unclear blocked",
+    ("W01", 4): "Operational environment manifest: vault references only; real adapters disabled, tests NOT_RUN",
+    ("W01", 5): "Versioned memory namespaces: proposed items only, rights recorded, no secret or cross-brand data",
+    ("W01", 6): "Launch preparation plan: PASS/MISSING/HELD/BLOCKED checklist; real publish stays impossible",
+    ("W06", 1): "Work plan + context passport: approved opportunity, input contract, permission and policy versions",
+    ("W06", 2): "Editorial strategy: ranked angles from approved knowledge; facts kept apart from opinion",
+    ("W06", 3): "Versioned draft for the entry's platform; every material claim linked to an approved source",
+    ("W06", 4): "Fact-check report: a critical unsupported claim blocks and returns the draft to its owner",
+    ("W06", 5): "Creative package: brand-consistent visual identity spec for the platform variant (not rendered)",
+    ("W06", 6): "Versioned publish candidate: platform format and current rules verified; exact hash",
+    ("W06", 7): "Approval/hold/block record: mandatory reviews; held for independent approval of the exact hash",
+    ("W06", 8): "Verified placement: blocked until a human approves; then prepared (never published) through W14",
+    ("W06", 9): "Performance record: needs a real publication; not reached (nothing is fabricated)",
+    ("W06", 10): "Learning and feedback ticket: needs a performance record; not reached",
+})
+STEP_ACTIONS.update(_STEP_ACTIONS_W29)  # W29 usage metering (defined with its pins above)
+STEP_ACTIONS.update({
+    ("W30", 1): "Credit definition and price book: synthetic or PENDING owner rate; prospective only; spread != profit",
+    ("W30", 2): "Atomic wallet and reservations: no overspend; cross-tenant denied; duplicate reserve idempotent",
+    ("W30", 3): "Settlement, cancellation, adjustment: no second debit; over-reservation held; declined not counted",
+    ("W30", 4): "Commercial privacy and pricing review: no supplier cost to clients; price audit and rollback",
+})
+# W16/W17/W18 analytics (platform/channel "analytics"): shared operations plus first-party labels (the website
+# scope is PENDING: first-party events are manual evidence or synthetic only). Steps whose owner maps several
+# capabilities are pinned to the one that produces the spec output (A38 would otherwise route to C127 or a
+# platform review such as C103; A42 to C037; A39/A35 to their first-party variants).
+PLATFORM_LABELS["analytics"] = {"Own Website / First-party"}
+WORKFLOW_FOR.update({(IntentKind.METRICS_COLLECTION, "analytics"): "W16",
+                     (IntentKind.ATTRIBUTION_REPORTING, "analytics"): "W17",
+                     (IntentKind.PERFORMANCE_OPTIMIZATION, "analytics"): "W18"})
+STEP_CAPABILITY.update({("W16", 1): "C046", ("W16", 3): "C048", ("W17", 1): "C125", ("W17", 3): "C127",
+                        ("W17", 4): "C126", ("W18", 1): "C048", ("W18", 4): "C049", ("W18", 5): "C044"})
+STEP_ACTIONS.update({
+    ("W16", 1): "Metric entitlement matrix: authorized channels only; Telegram reporting-only; no platform AI score",
+    ("W16", 2): "Raw observations with source IDs: recorded or synthetic only; parser errors quarantined; no zero-fill",
+    ("W16", 3): "Versioned metric fact: units/windows normalized; native, first-party, calculated, estimated separate",
+    ("W16", 4): "Data quality verdict: missing stays MISSING with a reason; conflicts annotated, never coerced",
+    ("W16", 5): "Metric snapshot and lineage: restricted records isolated from AI memory; nothing written",
+    ("W16", 6): "Platform-native reporting view: per platform; no universal rank or summed reach",
+    ("W17", 1): "Accepted or rejected events: manual evidence or synthetic only; consent; no identity inference",
+    ("W17", 2): "Event fact + rejection log: a repeated event id is ignored with audit (no double count)",
+    ("W17", 3): "Funnel records from first-party events; native observations kept separate",
+    ("W17", 4): "Attribution record: tagged-link evidence with confidence; correlation is not causality",
+    ("W17", 5): "Outcome report: no cost or financial metrics; like periods only, with freshness",
+    ("W18", 1): "Diagnosed signal with data status from approved W16/W17 runs; measurement change -> audit",
+    ("W18", 2): "Prioritized diagnostic hypotheses: never a single-metric cause claim",
+    ("W18", 3): "Recommendation and alternatives within L1-L4 thresholds and the compliance hold",
+    ("W18", 4): "Bounded experiment plan (proposed): one change at a time; permitted platform features only",
+    ("W18", 5): "Versioned experimental variants (specifications, never applied); no traffic purchase",
+    ("W18", 6): "Experiment record: not run -> inconclusive; no untested rule promotion",
+    ("W18", 7): "Procedural memory update proposal: this brand only; nothing written",
+})
+CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
+LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
 
 class PlanningRefused(Exception):
@@ -99,6 +277,15 @@ class Planner:
             raise PlanningRefused(Decision.HOLD, "MISSING_CONTEXT",
                                   "channel updates need verified event evidence; none is available in the sandbox")
         wf = WORKFLOW_FOR.get((intent.intent, obj.platform))
+        policy = ctx.get("brand_policy")
+        off = disabled_platforms((policy.value or {}).get("rules", [])) if policy is not None else frozenset()
+        if wf != "W26" and obj.platform in off:
+            raise PlanningRefused(Decision.DENY, "PLATFORM_DISABLED_BY_POLICY",
+                                  f"{obj.platform} is disabled by brand policy v{(policy.value or {}).get('version')}")
+        if wf in ("W12", "W09") and obj.format in CREATIVE_FORMATS:
+            wf = "W10"  # static image / carousel specification for the same authorized channel
+        elif wf == "W09" and obj.format in LONGFORM_FORMATS:
+            wf = "W08"  # long-form YouTube video specification (nothing rendered)
         if wf is None:
             raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
                                   f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")
@@ -115,14 +302,14 @@ class Planner:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason=f"platform {cap.platform!r} does not match {platform}"))
                 continue
-            impl = reg.implementation(role_id, cid)
-            if impl is None:
+            if reg.implementation(role_id, cid) is None:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason=f"{cap.name!r} has no sandbox implementation"))
                 continue
-            if workflow_id not in impl.workflows:
+            if reg.implementation(role_id, cid, workflow_id) is None:
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
-                                                  reason=f"implementation is declared for {sorted(impl.workflows)} "
+                                                  reason=f"implementation is declared for "
+                                                         f"{list(reg.declared_workflows(role_id, cid))} "
                                                          f"only, not {workflow_id}"))
                 continue
             if not reg.executable_pair(role_id, cid):
@@ -133,6 +320,13 @@ class Planner:
         restrictions = [f"tools limited to {list(reg.agents[role_id].allowed_tools)}",
                         "mock provider only; real spend cap 0", "agent output cannot grant permissions",
                         "no delegation: receivers are assigned by the planner only"]
+        pin = STEP_CAPABILITY.get((workflow_id, index))
+        if pin is not None:
+            for _, other in eligible:
+                if other != pin:
+                    rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                                      reason=f"step {index} output is produced by {pin} (step pin)"))
+            eligible = [e for e in eligible if e[1] == pin]
         prep = PREPARE_ONLY_STEPS.get((workflow_id, index))
         if role_id in PUBLISH_ROLES and prep is not None:
             keep = [e for e in eligible if e[1] == prep[0]]
@@ -186,7 +380,7 @@ class Planner:
                 raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_AGENT",
                                       f"{wf_id} step {st.index} ({st.owner_id}) has no executable capability; "
                                       "escalated to the Orchestration Agent (A03)")
-            impl = self.registry.implementation(st.owner_id, r.capability_id) if r.capability_id else None
+            impl = self.registry.implementation(st.owner_id, r.capability_id, wf_id) if r.capability_id else None
             steps.append(PlanStep(
                 step_id=sid, workflow_step_index=st.index, role_id=st.owner_id, capability_id=r.capability_id,
                 action=STEP_ACTIONS.get((wf_id, st.index), st.output), expected_output=st.output, gate=st.gate,
@@ -213,7 +407,110 @@ class Planner:
         prop = ctx.get("property")
         if prop and prop.value and prop.value.get("risk_class") == "REGULATED":
             risk = RiskClass.REGULATED
-        if wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
+        if wf_id == "W20":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human accepts the context handoff before the receiving workflow relies on it",
+                         "nothing is published; the passport carries references, not copies",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W04":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human approves the manual evidence snapshot before any report relies on it",
+                         "manual observations are labelled manual; nothing is fetched, scraped or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W21":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human other than the requester approves every prompt promotion; never automatic or "
+                         "on score alone",
+                         "a material or high-risk change additionally needs compliance review (L3)",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W23":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("an independent human approves every grant, privilege expansion, revocation and recovery",
+                         "nothing is applied to a vault, provider or connector; credentials are references only",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W22":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human approves or rejects the expansion proposal; nothing becomes executable",
+                         "a new role or expanded authority needs L3/L4 designated approval before any activation",
+                         "the pinned registry and the sandbox execution policy are never changed by a run",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W07":
+            tt = ctx.get("think_tank_request")
+            high = risk is RiskClass.REGULATED or ((tt.value or {}).get("impact") == "high" if tt else False)
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if high else "sandbox_review",
+                approver_role="release_human" if high else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "a named human decides; the think tank only recommends (votes never decide, evidence leads)",
+                    "high-impact or regulated decision: qualified human approval (L4)" if high else None,
+                    "nothing is produced or published", "creator cannot approve itself (R16-02)") if r))
+        elif wf_id == "W01":
+            ob = ctx.get("onboarding_request")
+            new_brand = bool(ob and (ob.value or {}).get("mode") == "new_brand_proposal")
+            high = new_brand or risk is RiskClass.REGULATED
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if high else "sandbox_review",
+                approver_role="release_human" if high else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "an independent human approves the onboarding manifests; nothing is activated or published",
+                    "new brand: L4 human approval (W01 step 1 gate)" if new_brand else None,
+                    "regulated brand or topic: qualified human approval (L4)" if risk is RiskClass.REGULATED else None,
+                    "knowledge and policy stay proposals: no memory write or policy version without approval",
+                    "creator cannot approve itself (R16-02)") if r))
+        elif wf_id == "W19":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human approves the reporting view before any client can see it",
+                         "decision cards recommend only; nothing is approved, released, retried or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W29":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named human reviews the usage and cost evidence; invoice discrepancies go to the billing "
+                         "owner and are never resolved automatically", "no spend is reserved, paid or committed",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id in ("W16", "W17", "W18"):
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=("a named human other than the requester approves every metric report, attribution record "
+                         "and optimization proposal", "only recorded or explicitly synthetic evidence; nothing is "
+                         "fetched, inferred or fabricated", "an approved optimization is recorded, never applied: no "
+                         "strategy, schedule, prompt or publication changes", "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W24":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named human approves every retry, resume, rollback and corrective action; none runs "
+                         "automatically", "high-impact or systemic recovery: qualified human approval (L4)",
+                         "nothing is published or re-published", "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W30":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named independent human reviews every price change; no price activates automatically",
+                         "synthetic test credits only: no billing, payment, invoice, top-up or commercial price",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W26":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human confirms or reverts every new policy version",
+                         "restrictions apply at once (the safe direction); nothing is published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W06":
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=tuple(r for r in (
+                    "an independent human approves the exact asset hash; mandatory reviews cannot be overridden",
+                    "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)"
+                    if risk is RiskClass.REGULATED else None,
+                    "scheduling is prepared through W14 only after approval; nothing is published",
+                    "creator cannot approve itself (R16-02)") if r))
+        elif wf_id == "W14":  # the human approval happened before scheduling; step 2 re-verifies it
             approval = ApprovalRequirement(
                 level="verified_prior_approval", approver_role="sandbox_approver", risk=risk,
                 reasons=("scheduling needs a prior human GO of the exact content hash (verified in step 2)",
@@ -227,10 +524,13 @@ class Planner:
                     "regulated/high-risk claim: qualified human approval (Q01, ADR-0020)"
                     if risk is RiskClass.REGULATED else None, "creator cannot approve itself (R16-02)") if r))
         units = sum(s.max_units for s in steps if s.disposition is StepDisposition.EXECUTE)
+        plan_limits = self.limits  # W06 plans all 10 spec steps (7 execute; 8 blocked, 9-10 never reached)
+        if wf_id == "W06" and len(steps) > plan_limits.max_steps:
+            plan_limits = plan_limits.model_copy(update={"max_steps": len(steps)})
         plan = ExecutionPlan(
             plan_id=str(uuid.uuid4()), workflow_id=wf_id, workflow_name=wf.name,
             registry_sha256=self.registry.sha256, context_version=ctx.context_version, steps=tuple(steps),
-            limits=self.limits, approval=approval,
+            limits=plan_limits, approval=approval,
             spend={"provider": "mock", "real_spend_cap": 0, "max_units_total": units, "synthetic": True},
         )
         return plan.model_copy(update={"plan_sha256": plan_digest(plan)})
@@ -267,6 +567,18 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
                     ready.append(s)
     if seen != len(graph):
         errors.append("dependency cycle detected")
+    # T03: every receiver is the registry owner of its workflow step, with an exact (role, capability,
+    # workflow) mapping. A plan naming any other role holds (unknown receiver: escalate to A03).
+    wf = registry.workflows.get(plan.workflow_id)
+    owners = {w.index: w.owner_id for w in wf.steps} if wf else {}
+    if wf is None:
+        errors.append(f"unknown workflow {plan.workflow_id}")
+    for s in plan.steps:
+        if wf is not None and owners.get(s.workflow_step_index) != s.role_id:
+            errors.append(f"{s.step_id}: unknown receiver {s.role_id} for {plan.workflow_id} step "
+                          f"{s.workflow_step_index}; escalate to the Orchestration Agent (A03)")
+        if s.capability_id and not registry.is_mapped(s.role_id, s.capability_id, plan.workflow_id):
+            errors.append(f"{s.step_id}: no exact mapping ({s.role_id}, {s.capability_id}, {plan.workflow_id})")
     lim = plan.limits
     if len(plan.steps) > lim.max_steps:
         errors.append("too many steps")
@@ -278,6 +590,9 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
             errors.append(f"{s.step_id}: timeout exceeds the limit")
         if s.disposition is StepDisposition.EXECUTE:
             budget += s.timeout_s * s.max_attempts
+            pin = STEP_CAPABILITY.get((plan.workflow_id, s.workflow_step_index))
+            if pin is not None and s.capability_id != pin:
+                errors.append(f"{s.step_id}: step is pinned to {pin}")
             prep = PREPARE_ONLY_STEPS.get((plan.workflow_id, s.workflow_step_index))
             if s.role_id in PUBLISH_ROLES and not (prep and s.capability_id == prep[0]
                                                    and set(s.allowed_tools) <= prep[1]):

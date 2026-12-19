@@ -35,6 +35,8 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 
+LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
+
 PLANNING_PLATFORMS = frozenset({"whatsapp", "youtube"})
 SANDBOX_FORMAT_LIMITS = {"whatsapp": 1000, "youtube": 5000}  # sandbox configuration, not a platform fact
 POLICIES = (
@@ -121,7 +123,8 @@ class ContextEngine:
             if prop else None, source="db:properties", trust=Trust.SYSTEM))
 
         channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
-        if obj.platform == "portfolio":  # W05: every authorized planning channel (or the requested subset)
+        if obj.platform in ("portfolio", "policy", "context", "prompt", "security", "factory",
+                            "think_tank", "onboarding", "cockpit", "recovery", "article", "usage", "credits", "analytics"):  # W05/W26/W20/W21/W23/W22/W07/W01/W19/W24/W11/W29/W30/W16/W17/W18: every planning channel
             allowed = [c for c in channels_for_brand(scope.brand_id or "")
                        if c["planning_scope"] and c["platform"] in PLANNING_PLATFORMS]
             wanted = set(req.portfolio.channel_ids) if req.portfolio and req.portfolio.channel_ids else None
@@ -166,8 +169,11 @@ class ContextEngine:
 
         mem_item("brand_guidelines", ("guideline", "tone"))
         mem_item("audience", ("audience",))
-        if knowledge is None:
-            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords))
+        if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
+            from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
+
+            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords),
+                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6)
         else:
             mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
             prefer = list(knowledge.get("prefer_ids", ()))

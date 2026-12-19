@@ -43,7 +43,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "DRAFTING": frozenset({"AWAITING_APPROVAL", "PLANNED", "CANCELLED"}),
     "AWAITING_APPROVAL": frozenset({"APPROVED", "REJECTED", "CANCELLED"}),
     "REJECTED": frozenset({"DRAFTING", "CANCELLED"}),
-    "APPROVED": frozenset({"SCHEDULE_PREPARED", "CANCELLED"}),
+    "APPROVED": frozenset({"SCHEDULE_PREPARED", "REJECTED", "CANCELLED"}),  # REJECTED: approval revoked (W26)
     "SCHEDULE_PREPARED": frozenset({"APPROVED", "CANCELLED"}),
     "CANCELLED": frozenset(),
     "DISCARDED": frozenset(),

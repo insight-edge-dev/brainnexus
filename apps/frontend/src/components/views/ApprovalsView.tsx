@@ -20,6 +20,7 @@ import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../..
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 
 function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) {
   if (kind === "regulated") return <span className="badge badge-regulated">REGULATED</span>;
@@ -36,6 +37,7 @@ function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) 
 function DecisionBadge({ decision }: { decision: string }) {
   if (decision === "GO") return <span className="badge badge-ok">Approved</span>;
   if (decision === "REJECTED") return <span className="badge badge-bad">Rejected</span>;
+  if (decision === "REVOKED") return <span className="badge badge-bad" data-testid="revoked-badge">Revoked by policy</span>;
   return <span className="badge badge-warn">Pending</span>;
 }
 
@@ -118,7 +120,7 @@ function OfflineApprovals() {
 
 /* ---------------- Connected sandbox ---------------- */
 
-type Tab = "all" | "PENDING" | "GO" | "REJECTED";
+type Tab = "all" | "PENDING" | "GO" | "REJECTED" | "REVOKED";
 interface PendingDecision {
   item: ApiApproval;
   decision: "approve" | "reject";
@@ -131,6 +133,7 @@ function newKey(): string {
 
 function blockReason(item: ApiApproval, canDecide: boolean): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
+  if (item.decision === "REVOKED") return `Revoked by a brand policy change${item.revoked_reason ? ` (${item.revoked_reason})` : ""}; redraft and review again`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? "approved" : "rejected"} (synthetic)`;
   if (!canDecide) return "Your sandbox role cannot decide approvals (sandbox_approver required)";
   if (!item.asset_hash) return "No asset hash recorded; the backend cannot bind a decision";
@@ -198,6 +201,11 @@ function DetailPanel({ item, request, onClose }: { item: ApiApproval; request: C
                 {platformLabel(request.platform)} · {humanize(request.format)} · request {shortId(request.request_id)}
               </p>
               <div className="draft" data-testid="approval-draft">{request.draft ?? "(no draft text)"}</div>
+              {isCreativeMedia(request.media) && (
+                <div className="mt-1">
+                  <CreativePackage media={request.media} />
+                </div>
+              )}
             </>
           ) : (
             <p className="small muted">
@@ -293,6 +301,7 @@ function ConnectedApprovals() {
     PENDING: items.filter((i) => i.decision === "PENDING").length,
     GO: items.filter((i) => i.decision === "GO").length,
     REJECTED: items.filter((i) => i.decision === "REJECTED").length,
+    REVOKED: items.filter((i) => i.decision === "REVOKED").length,
   };
   const shown = tab === "all" ? items : items.filter((i) => i.decision === tab);
   const sel = items.find((i) => i.approval_id === selected) ?? null;
@@ -337,6 +346,7 @@ function ConnectedApprovals() {
                     ["PENDING", "Pending"],
                     ["GO", "Approved"],
                     ["REJECTED", "Rejected"],
+                    ["REVOKED", "Revoked"],
                   ] as const
                 ).map(([k, label]) => (
                   <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>

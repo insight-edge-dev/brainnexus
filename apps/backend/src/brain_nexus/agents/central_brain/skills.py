@@ -1,6 +1,12 @@
 """Sandbox implementations for the first Central Brain workflow (W12 on WhatsApp).
 
-(W09 short-video skills live in ``skills_video``; ``IMPLEMENTATIONS`` below combines both.)
+(W09 short-video skills live in ``skills_video``, W08 long-form video in ``skills_longform``, W10
+static/carousel skills in ``skills_creative``, W05 in ``skills_portfolio``, W14 in ``skills_schedule``,
+W26 policy changes in ``skills_policy``, W20 context handoffs in ``skills_handoff``, W04 manual
+evidence in ``skills_evidence``, W21 prompt optimization in ``skills_prompt``, W23 security isolation
+and credentials in ``skills_security``, W22 Agent Factory in ``skills_factory`` and the W07 think tank in
+``skills_thinktank``;
+``IMPLEMENTATIONS`` below combines them.)
 
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
 the mock returns synthetic text, so substantive content comes **only** from approved brand knowledge
@@ -25,7 +31,13 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
-from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, split_sentences
+from brain_nexus.agents.central_brain.compliance import (
+    FINANCE_DISCLAIMER,
+    brand_policy_findings,
+    claim_ledger,
+    content_policy,
+    split_sentences,
+)
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exported
@@ -272,6 +284,8 @@ class ReviewInput(SkillModel):
     author_role: str
     reviewer_role: str
     source_refs: dict[str, str]  # knowledge item id -> provenance source_ref
+    platform: str = ""
+    policy_rules: tuple[dict[str, Any], ...] = ()  # brand's current versioned policy (W26)
 
 
 class ReviewOutput(SkillModel):
@@ -296,6 +310,8 @@ def review_provenance_and_claims(rt: StepRuntime, inp: ReviewInput) -> HandlerRe
     claims = claim_ledger(inp.payload.replace("*", "").replace("_", ""),
                           {k.strip("*_• "): v for k, v in support.items()})
     findings = content_policy(inp.payload, financial=inp.financial, max_chars=inp.format_limit_chars)
+    findings += brand_policy_findings(inp.payload, inp.policy_rules, inp.platform,
+                                      source_refs=tuple(sorted(set(inp.source_refs.values()))))
     for c in claims:
         if c.status == "PROHIBITED":
             findings.append(type(findings[0])("claim_prohibited", "BLOCK", c.statement[:80]))
@@ -343,12 +359,46 @@ W12_IMPLEMENTATIONS: tuple[Implementation, ...] = (
                    (_t("test_review_holds_for_human"), _t("test_review_blocks_signals"),
                     _t("test_review_rejects_self_review")), "1.0.0-sandbox", uses_provider=False),
 )
+from brain_nexus.agents.central_brain.skills_cockpit import COCKPIT_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_article import ARTICLE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_creative import CREATIVE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_evidence import EVIDENCE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_factcheck import FACTCHECK_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_factory import FACTORY_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_handoff import HANDOFF_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_longform import LONGFORM_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_policy import POLICY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_prompt import PROMPT_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_recovery import RECOVERY_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_security import SECURITY_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_standard import STANDARD_IMPLEMENTATIONS, w06_variants  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_thinktank import THINKTANK_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_onboarding import ONBOARDING_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
 
 IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
-                                               + SCHEDULE_IMPLEMENTATIONS)
+                                               + SCHEDULE_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS
+                                               + POLICY_IMPLEMENTATIONS + HANDOFF_IMPLEMENTATIONS
+                                               + LONGFORM_IMPLEMENTATIONS + EVIDENCE_IMPLEMENTATIONS
+                                               + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS
+                                               + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS
+                                               + FACTCHECK_IMPLEMENTATIONS + COCKPIT_IMPLEMENTATIONS
+                                               + ARTICLE_IMPLEMENTATIONS)
+IMPLEMENTATIONS = IMPLEMENTATIONS + ONBOARDING_IMPLEMENTATIONS  # W01 universe and brand onboarding
+IMPLEMENTATIONS = IMPLEMENTATIONS + RECOVERY_IMPLEMENTATIONS  # W24 (skills_recovery)
+from brain_nexus.agents.central_brain.skills_usage import USAGE_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + USAGE_IMPLEMENTATIONS  # W29 (skills_usage)
+from brain_nexus.agents.central_brain.skills_credit import CREDIT_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + CREDIT_IMPLEMENTATIONS  # W30 (skills_credit; synthetic test credits only)
+IMPLEMENTATIONS += STANDARD_IMPLEMENTATIONS + w06_variants(W12_IMPLEMENTATIONS + CREATIVE_IMPLEMENTATIONS)  # W06
+from brain_nexus.agents.central_brain.skills_analytics import W16_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W16_IMPLEMENTATIONS  # W16 metrics collection (skills_analytics)
+from brain_nexus.agents.central_brain.skills_attribution import W17_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_optimization import W18_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W17_IMPLEMENTATIONS + W18_IMPLEMENTATIONS  # W17 attribution, W18 optimization
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

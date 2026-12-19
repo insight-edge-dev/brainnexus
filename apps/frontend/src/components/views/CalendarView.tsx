@@ -59,7 +59,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Planning"
       title="Content Calendar"
-      subtitle="W05 proposes a portfolio from approved brand knowledge; a human approves it. Each entry is drafted by W12 (WhatsApp) or W09 (YouTube), approved by a human, then W14 prepares a schedule. Publishing stays blocked: nothing is sent."
+      subtitle="W05 proposes a portfolio from approved brand knowledge; a human approves it. Each entry is drafted by W12 (WhatsApp text), W09 (YouTube Shorts) or W10 (static image / carousel specifications), approved by a human, then W14 prepares a schedule. Publishing stays blocked: nothing is sent."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -163,6 +163,106 @@ function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string;
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
         {result && <ExecutionOutcome ex={result} />}
+      </div>
+    </section>
+  );
+}
+
+const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long_video" | "static_post" | "carousel"; label: string }[]> = {
+  whatsapp: [
+    { value: "text_post", label: "Text post (W12)" },
+    { value: "static_post", label: "Static image post (W10 spec)" },
+    { value: "carousel", label: "Image sequence / carousel (W10 spec)" },
+  ],
+  youtube: [
+    { value: "short_video", label: "Short video (W09 spec)" },
+    { value: "long_video", label: "Long-form video (W08 spec)" },
+    { value: "static_post", label: "Community image (W10 spec)" },
+    { value: "carousel", label: "Multi-image post (W10 spec)" },
+  ],
+};
+
+/** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
+function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; onDone: () => void }) {
+  const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
+  const [channelId, setChannelId] = useState("");
+  const [day, setDay] = useState(start);
+  const [slot, setSlot] = useState("10:00");
+  const [topic, setTopic] = useState("");
+  const [format, setFormat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<CalendarEntryOut | null>(null);
+  const channel = config.find((c) => c.channel_id === channelId) ?? config[0] ?? null;
+  const formats = ENTRY_FORMATS[channel?.platform ?? ""] ?? [];
+  const fmt = formats.find((f) => f.value === format) ?? formats[0] ?? null;
+
+  async function submit() {
+    if (!channel || !fmt) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const e = await sandboxApi.createCalendarEntry(
+        { brand_id: brandId, channel_id: channel.channel_id, planned_date: day, slot_local: slot.slice(0, 5), topic: topic.trim(), format: fmt.value },
+        newKey(),
+      );
+      setCreated(e);
+      setTopic("");
+      onDone();
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" data-testid="calendar-add-entry">
+      <div className="card-head">
+        <div>
+          <h2>Add an entry</h2>
+          <p>Static image and carousel formats run W10: the images are specified and image prompts prepared; nothing is rendered or generated.</p>
+        </div>
+      </div>
+      <div className="card-body stack">
+        <div className="grid grid-2">
+          <div className="field">
+            <label htmlFor={ids.channel}>Channel</label>
+            <select id={ids.channel} className="select" value={channel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy}>
+              {config.map((c) => <option key={c.channel_id} value={c.channel_id}>{platformLabel(c.platform)} · {c.label ?? c.channel_id}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={ids.format}>Format</label>
+            <select id={ids.format} className="select" value={fmt?.value ?? ""} onChange={(e) => setFormat(e.target.value)} disabled={busy} data-testid="entry-format">
+              {formats.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={ids.date}>Date</label>
+            <input id={ids.date} className="input" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} disabled={busy} />
+          </div>
+          <div className="field">
+            <label htmlFor={ids.slot}>Local time ({channel?.timezone ?? "channel timezone"})</label>
+            <input id={ids.slot} className="input" type="time" value={slot} onChange={(e) => setSlot(e.target.value)} disabled={busy} />
+          </div>
+          <div className="field span-2">
+            <label htmlFor={ids.topic}>Topic</label>
+            <input id={ids.topic} className="input" type="text" maxLength={200} value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy}
+              placeholder="e.g. Risk management for forex beginners (educational; no signals or promises)" />
+          </div>
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3} data-testid="add-entry-button">
+            <Icon name="calendar" size={14} /> {busy ? "Adding…" : "Add entry"}
+          </button>
+        </div>
+        {error && <Notice tone="bad">{error}</Notice>}
+        {created && (
+          <Notice tone="info" icon="calendar">
+            Added {created.topic} · {created.workflow_id} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the grid to draft it.
+          </Notice>
+        )}
       </div>
     </section>
   );
@@ -581,6 +681,7 @@ function ConnectedCalendar() {
 
         {selected && <EntryDetail key={selected} entryId={selected} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlanPanel brandId={brand} start={start} onDone={refreshAll} />
+        <AddEntryPanel brandId={brand} start={start} config={config.state.data.items} onDone={refreshAll} />
         <ConfigPanel brandId={brand} config={config.state.data.items} onSaved={refreshAll} />
       </div>
     </>
