@@ -16,7 +16,7 @@
 Every row is ``synthetic = true`` (CHECK). Forced RLS, tenant + brand predicate.
 
 Revision ID: 0009_credit_ledger
-Revises: 0006_context_handoffs (the main session rechains at merge)
+Revises: 0008_usage_metering
 """
 
 from alembic import op
@@ -24,7 +24,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0009_credit_ledger"
-down_revision = "0006_context_handoffs"
+down_revision = "0008_usage_metering"
 branch_labels = None
 depends_on = None
 

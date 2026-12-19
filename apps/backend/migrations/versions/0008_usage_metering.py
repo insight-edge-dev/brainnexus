@@ -17,7 +17,7 @@ usage has ``brand_id IS NULL``).
   outside this table, never automatically).
 
 Revision ID: 0008_usage_metering
-Revises: 0006_context_handoffs (rechained at merge)
+Revises: 0007_recovery_claims
 """
 
 from alembic import op
@@ -25,7 +25,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0008_usage_metering"
-down_revision = "0006_context_handoffs"
+down_revision = "0007_recovery_claims"
 branch_labels = None
 depends_on = None
 
