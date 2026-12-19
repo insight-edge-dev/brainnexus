@@ -224,7 +224,7 @@ test("policy page: an entitlement request is held and writes no policy version (
   const external = await loopbackOnly(page);
   await page.goto("/policy");
   await expect(page.getByTestId("policy-current")).toBeVisible({ timeout: 15_000 });
-  const before = await page.getByTestId("kpi-policy-version").innerText();
+  const before = (await page.getByTestId("kpi-policy-version").textContent()) ?? ""; // same text form as toHaveText
   await page.getByTestId("policy-summary").fill("Request to enable YouTube publishing");
   await page.getByTestId("policy-source").fill("manual:e2e-entitlement-request");
   await page.getByTestId("policy-rule-kind").first().selectOption("platform_enabled");
@@ -245,7 +245,7 @@ test("handoffs page: an unknown subject is held before any task record is writte
   const external = await loopbackOnly(page);
   await page.goto("/handoffs");
   await expect(page.getByTestId("handoff-form")).toBeVisible({ timeout: 15_000 });
-  const before = await page.getByTestId("kpi-handoffs-pending").innerText();
+  const before = (await page.getByTestId("kpi-handoffs-pending").textContent()) ?? ""; // same text form as toHaveText
   await page.getByTestId("handoff-kind").selectOption("execution");
   await page.getByTestId("handoff-subject").fill("00000000-0000-4000-8000-000000000000");
   await page.getByTestId("handoff-purpose").fill("e2e: hand off a run that does not exist");

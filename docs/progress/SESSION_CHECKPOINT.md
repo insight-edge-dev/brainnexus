@@ -212,3 +212,21 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
 - **Database:** the persistent DB on this desktop was not touched or migrated.
 - **Resume:** after SVM is enabled: start Docker → `./dev.sh sandbox backup` → `./dev.sh sandbox migrate` (to 0006) → `./dev.sh up` → `./dev.sh health && ./dev.sh status` → `./dev.sh test backend` → `./dev.sh test integration`, then fix whatever fails.
 - **Next task:** none until the owner instructs. Candidates then: the W04 console page, then the remaining workflows in dependency order.
+
+## Checkpoint #23 (2026-12-19, day 2 desktop: verification only, no new features; resume here)
+- **Environment restored:** `VirtualizationFirmwareEnabled=True` (B-08 resolved again), WSL default version 2, `docker-desktop` running, Docker Engine 29.10.2. Infra healthy: PostgreSQL 16 + pgvector 0.8.7, Temporal (UI :8233), Garage.
+- **Persistent DB `bn_sandbox_dev`:** it was at **0002_sandbox_approvals**, not 0003 as recorded earlier. Backed up first to `.local/backups/20261219T082338Z` (dump + state + SHA256SUMS; `sha256sum -c` OK). Then `./dev.sh sandbox migrate` applied 0003…0006 and it is now at **0006_context_handoffs (head)**. Row counts from before the migration were unchanged and the audit chain stayed valid. The `LATEST` backup pointer still names 20261218T113059Z (minor).
+- **Seed:** `memory_items` was 0, because the synthetic brand-knowledge pack had never been seeded on this desktop. `./dev.sh sandbox init` ran the idempotent seed (`ON CONFLICT DO NOTHING`; created nothing else; secrets file kept) and `memory_items` is now 8. After the verification runs: audit 100 rows valid=True, approvals 16, publish_records 0.
+- **Services (`./dev.sh up`/`status`):** backend, system health, frontend, BFF, Temporal UI and watchdog all OK. Production HOLD; live_publishing false; paid_usage false; spend cap 0. Watchdog is monitoring-only with 0 incidents; its notification receipt is HELD (B-13).
+- **Tests (AI-run, not gate evidence):** `./dev.sh test backend` **462 passed / 0 failed** (102.6 s). That includes W10 calendar 12, cb_api 9, W08 long-form 3, W20 handoffs 4, W04 evidence 4, W26 policy 4 and test_rls 14. `./dev.sh test integration` **19/19 passed**, after the two fixes below. Live W04 probe: no token or a bad token → 401; definitions served for whatsapp; other platforms refused.
+- **Findings fixed:**
+  - (1) The served frontend `.next` was a stale build from 2026-12-18. It had no /calendar, /policy or /handoffs pages, and caused 9 integration failures. Fixed by `./dev.sh build`. This is operational, not a code defect: rebuild after frontend changes, because test builds go to `.next-test`.
+  - (2) Missing knowledge seed (above). It caused 4 Studio Central Brain tests to fail with `MISSING_CONTEXT`.
+  - (3) A test bug in `apps/frontend/e2e-integration/connected.spec.ts` (W26/W20 tests). They read the KPI with `innerText` but asserted with `toHaveText`, which compares `textContent`. Both now read `textContent`. The app behaviour was correct.
+- **Remaining:**
+  - W04 console page not built (held by instruction).
+  - Formal H0 acceptance PENDING; T00 unsigned.
+  - B-13 notification receipt HELD.
+  - Pending sandbox approvals await human decisions.
+  - Docker disk still on C: (B-19).
+- **Next task:** none until the owner instructs.
