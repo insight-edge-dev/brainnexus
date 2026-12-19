@@ -25,7 +25,6 @@ from brain_nexus.agents.central_brain.planner import (
     validate_plan,
 )
 from brain_nexus.agents.central_brain.registry import CentralRegistry
-from brain_nexus.agents.central_brain.skills_standard import redraft_directive
 from brain_nexus.agents.central_brain.standard_pipeline import pipeline_summary, w06_inputs
 from brain_nexus.core.contracts import Decision
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
@@ -161,17 +160,50 @@ def test_w06_youtube_chain_holds_at_creative_profile(reg):
 
 
 def test_w06_long_video_script_is_fact_checked_and_returned(reg):
-    """The W08 chaptered script runs at step 3; W06's stricter fact-check returns its template overview sentence
-    ("We cover N parts ...": a count supported only by a template) to the draft owner. The run holds at step 4:
-    nothing is reworded or dropped to pass, and the creative step is never reached."""
+    """Batch 5 lane E: the W08 template overview sentence ("We cover N parts ...") is verified against the generated
+    script structure (``verification: "STRUCTURE"``), so the fact-check passes and the long-form run reaches the
+    creative step and holds at CREATIVE_PROFILE_PENDING like the Short. (Name kept for history; before batch 5 the
+    run held at step 4.)"""
     plan, out, res, failure = _run(reg, _ctx("youtube", knowledge=LONG_KNOWLEDGE), _obj("youtube", "long_video"))
-    assert list(res) == ["s1", "s2", "s3", "s4"] and failure is None
+    assert list(res) == ["s1", "s2", "s3", "s4"], {k: (r.status, r.warnings) for k, r in res.items()}
     assert res["s3"].status is ResultStatus.DRAFT and len(out["s3"]["chapters"]) >= 3
     fc = out["s4"]
-    assert fc["decision"] == "RETURN_TO_DRAFT_OWNER" and res["s4"].status is ResultStatus.HELD
-    returned = [c for c in fc["claims"] if c["claim_id"] in set(fc["unsupported"]) | set(fc["critical_unsupported"])]
-    assert returned and all(c["support"] == ["template:overview"] for c in returned)
-    assert redraft_directive(fc, out["s3"], 0, [k["item_id"] for k in LONG_KNOWLEDGE])[0] is None  # no redraft helps
+    assert fc["decision"] == "PASS_TO_NEXT_OWNER", fc
+    ov = [c for c in fc["claims"] if c["support"] == ["template:overview"]]
+    parts = sum(1 for b in out["s3"]["beats"] if b["kind"] == "point")
+    assert ov and all(c["status"] == "STRUCTURE_VERIFIED" and c["verification"] == "STRUCTURE"
+                      and c["structure_value"] == parts for c in ov)
+    assert failure is not None and failure.step_id == "s5" and failure.message.startswith(yt.CREATIVE_PROFILE_PENDING)
+
+
+def test_structure_template_sentences_verified_both_ways():
+    """A structural template sentence passes only when the structure agrees; a financial or factual numeric claim is
+    never exempt, even when it cites only a template."""
+    import hashlib as _h
+
+    from brain_nexus.agents.central_brain import skills_factcheck as fcmod
+
+    class RT:
+        def use_tool(self, name):
+            pass
+
+    def check(body, sentences, structure, financial=False):
+        inp = fcmod.FactCheckInput(payload=body, payload_sha256=_h.sha256(body.encode()).hexdigest(),
+                                   sentences=sentences, knowledge=(), author_role="A15", financial=financial,
+                                   structure=structure)
+        return fcmod.content_factual_qa(RT(), inp).output
+
+    ov = "We cover 3 parts, with chapters to jump between them."
+    sent = ({"text": ov, "support": ["template:overview"]},)
+    ok = check(ov, sent, {"parts": 3, "chapters": 4})
+    assert ok.decision == "PASS_TO_NEXT_OWNER" and ok.claims[0]["verification"] == "STRUCTURE"
+    bad = check(ov, sent, {"parts": 2, "chapters": 4})
+    assert bad.decision == "RETURN_TO_DRAFT_OWNER" and bad.claims[0]["status"] == "STRUCTURE_MISMATCH"
+    assert bad.critical_unsupported == (bad.claims[0]["claim_id"],)
+    assert check(ov, sent, None).decision == "RETURN_TO_DRAFT_OWNER"  # no structure manifest: not verifiable
+    fin = "Index funds returned 12% last year."
+    f = check(fin, ({"text": fin, "support": ["template:overview"]},), {"parts": 12}, financial=True)
+    assert f.decision == "RETURN_TO_DRAFT_OWNER" and "verification" not in f.claims[0]  # never exempt
 
 
 def test_synthetic_or_unapproved_profile_never_satisfies_the_gate():
