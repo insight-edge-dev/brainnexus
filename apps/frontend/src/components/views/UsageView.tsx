@@ -16,7 +16,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
-import { BrandSelect } from "../forms/shared";
+import { BrandSelect, useActor } from "../forms/shared";
+import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 
 /**
  * A decimal string from the backend, shown verbatim. The backend sentinel UNKNOWN is shown as "Unknown"
@@ -342,6 +343,7 @@ const EMPTY_RUNS: UsageRunList = { items: [], next_cursor: null, synthetic: true
 
 export function UsageView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<UsageControls>(mode, usageApi.usageControls, MOCK_USAGE_CONTROLS);
   const rates = useConsoleResource<UsageRateCardList>(mode, usageApi.usageRateCards, MOCK_USAGE_RATE_CARDS);
@@ -387,6 +389,8 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <Controls c={controls.state.data} />
         <RecordsTable items={records.state.data.items} />
         <RateCards data={rates.state.data} />
+        <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">
             A W29 run is submitted through the sandbox API and ends pending a named human; this page only displays it.

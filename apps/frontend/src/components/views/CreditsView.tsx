@@ -25,7 +25,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
-import { BrandSelect } from "../forms/shared";
+import { BrandSelect, useActor } from "../forms/shared";
+import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
 
 /** Synthetic test credits (microcredits), never money: no currency symbol, explicit unit. */
@@ -388,6 +389,7 @@ function Section<T>({ s, onRetry, children }: { s: SandboxState<T>; onRetry: () 
 
 export function CreditsView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
@@ -438,6 +440,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
         <Section s={recon.state} onRetry={recon.retry}>{(r) => <Reconciliation r={r} />}</Section>
         <Section s={ledger.state} onRetry={ledger.retry}>{(l) => <LedgerHistory l={l} />}</Section>
         <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} />}</Section>
+        <CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
         <Section s={runs.state} onRetry={runs.retry}>
           {(d) =>
             d.items.length === 0 ? (
