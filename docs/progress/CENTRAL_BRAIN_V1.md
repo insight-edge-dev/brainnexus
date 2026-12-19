@@ -7,7 +7,7 @@ run by an AI agent; an independent human reviewer is still required.
 Commits on `integration/monorepo-sandbox` (local only; nothing pushed, B-02): `1eaa397` core · `f8238a1`
 API + Content Studio · `08ccb10` T22 watchdog foundation + cancel fix · `c2d11f6` brand-memory repeat check ·
 W09 YouTube Shorts (2026-12-19, see §W09 below). Day 2 (branch `development/dec19-workflows`): W10, W26, W20 and
-W08 long-form YouTube (see the sections below).
+W08 long-form YouTube and W04 manual data fallback (see the sections below).
 
 ## What it does
 
@@ -49,9 +49,9 @@ trading"* goes through these steps:
 | Level | Count | Meaning |
 |---|---|---|
 | Registered (spec) | 65 roles · 185 capabilities · 34 workflows · 504 mappings | loaded from the pinned RC3 tree; structural fields only |
-| Implemented | 20 roles / 29 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) · W20: W20 variants of A48 C035, A46 O46, A03 O03 (no new pair) · W08: A15 C058, A19 C052 + W08 variants of A18 C022, A21 C031, A20 C056, A28 C027, A22 C039 |
-| Tested | 20 / 29 | unit tests per pair (every per-workflow variant declares its own tests); W10, W26, W20 and W08 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
-| Executable | 20 / 29 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
+| Implemented | 22 roles / 31 capabilities | W12: A14 C018, A15 C096, A28 C036, A43 C034 · W09: A15 C021, A18 C022, A19 C051, A21 C031, A20 C056, A28 C027, A22 C039 · W05: A10 C011, A12 C016, A13 C017, A04 O04, A03 O03 · W14: A27 O27, A42 C037, A29 C040 (**prepare-only**) · W10: A18 C023, A15 C026, A20 C024, A22 C033 + W10 variants of A28 C036 and A43 C034 · W26: A42 C046, A41 O41, A46 O46, A48 C035 + W26 variants of A43 C034 and A29 C040 (**prepare-only**) · W20: W20 variants of A48 C035, A46 O46, A03 O03 (no new pair) · W08: A15 C058, A19 C052 + W08 variants of A18 C022, A21 C031, A20 C056, A28 C027, A22 C039 · W04: A09 C047, A38 C048 + W04 variants of A42 C046, A48 C035 |
+| Tested | 22 / 31 | unit tests per pair (every per-workflow variant declares its own tests); W10, W26, W20, W08 and W04 DB/Temporal-backed tests are written but have **not run yet** (Docker unavailable on this host since 2026-12-19) |
+| Executable | 22 / 31 | also authorized by `SANDBOX_EXECUTION_POLICY`; each pair only in the workflow its implementation declares |
 
 A29 (publisher) is executable **only** for W14 step 3 and W26 step 5 (`C040`, tool `idempotency store`; prepare, hold and
 cancel only). The W14 publish step stays `BLOCKED_BY_POLICY` and `validate_plan` rejects any other A29 step. The other 45 roles are
@@ -82,6 +82,24 @@ this: before the fix, W12 borrowed the W09-only C027. The profile and caption ru
 configuration, not platform facts. Check them against the platform's published rules before any real
 render. Studio: choose a YouTube channel plus the Central Brain engine. The result shows the
 short-video package and the SRT.
+
+## W04 permitted manual data fallback (2026-12-19, day 2; backend + API, console page pending)
+
+`agents/central_brain/skills_evidence.py`, `evidence_pipeline.py`, API `/sandbox/v1/evidence` (`GET /definitions`,
+`POST /manual`, `GET /snapshots`). The sandbox has no analytics connector, so a person files manual observations for one
+authorized channel. Sources: the W04 step gates and the BUILD-C046 / C047 / C048 entries of the RC3 tree.
+
+| Step | Pair | Output | Rules |
+|---|---|---|---|
+| 1 | A42 C046 (W04 variant) | manual research instruction or block | method must be in the sandbox method registry; scraping and "API export" blocked; independent source held for a human; policy-disabled platform / off-scope channel blocked; collection, AI use and retention authorized separately; restricted data never AI-eligible and not transformed |
+| 2 | A09 C047 (new) | validated manual evidence | every value labelled MANUAL with method, collector role and read time; outside window, read before the window ended, future, non-whole counts, ratios > 1, unauthorized fields rejected; older than 7 days → refresh ticket; differing values for one metric/window → conflict ticket; empty value stays null |
+| 3 | A38 C048 (new) | coverage update | one row per defined metric; only an accepted whole-window reading covers it; otherwise MISSING with `value: null` (never zero); people counts never summed; no cross-platform comparability |
+| 4 | A48 C035 (W04 variant) | source snapshot → `HOLD_FOR_HUMAN_APPROVAL` | hash chain permission → evidence → coverage; AI index eligibility recorded, nothing written to brand memory |
+
+Finalize writes one PENDING approval (author = the filer, so `SELF_APPROVAL` applies). No migration: the snapshot lives in
+the execution result. Limits: metric definitions and methods are sandbox configuration to verify against each platform;
+retention expiry is recorded, not enforced by a job; an approved snapshot is not yet consumed by any analytics workflow;
+the console page is not built; `test_evidence_api.py` is written but **not run** (Docker down).
 
 ## W08 long-form YouTube video (2026-12-19, day 2; specifications only)
 

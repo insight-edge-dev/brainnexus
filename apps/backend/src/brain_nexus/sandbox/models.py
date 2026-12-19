@@ -744,3 +744,103 @@ class ContextHandoffResult(ResponseModel):
     conflicts: int = 0
     published: Literal[False] = False
     synthetic: Literal[True] = True
+
+
+# ---- W04 permitted manual data fallback -------------------------------------------------------------
+class ManualObservationCreate(RequestModel):
+    """One manually read value. ``value`` null: the screen did not show it (stays missing, never zero)."""
+    metric: str = Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")
+    value: float | None = Field(default=None, ge=0, le=1e12)
+    window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    observed_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")  # UTC, when it was read
+    note: str = Field(default="", max_length=200)
+
+
+class ManualEvidenceCreate(RequestModel):
+    """File manual evidence for one authorized channel (W04). ``api_export`` and ``scrape`` are accepted
+    only so they are refused with a recorded reason; nothing is fetched or scraped."""
+    brand_id: str = Field(min_length=1)
+    channel_id: str = Field(min_length=1, max_length=120)
+    access_reason: Literal["connector_missing", "quota_exhausted", "access_denied", "data_delayed", "restricted"]
+    method: Literal["native_ui_export", "native_ui_reading", "owner_report", "independent_source", "api_export",
+                    "scrape"]
+    collector_role: Literal["account_owner", "brand_editor", "analyst"]
+    purposes: list[Literal["reporting", "ai_analysis", "retention"]] = Field(min_length=1, max_length=3)
+    restricted: bool = False
+    source_description: str = Field(min_length=3, max_length=300)
+    window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    observations: list[ManualObservationCreate] = Field(min_length=1, max_length=50)
+
+
+class MetricDefinitionOut(ResponseModel):
+    key: str
+    label: str
+    unit: str
+    aggregation: Literal["sum", "latest", "ratio"]
+    people: bool
+    denominator: str | None
+
+
+class EvidenceMethodOut(ResponseModel):
+    method: str
+    description: str
+
+
+class EvidenceDefinitionsOut(ResponseModel):
+    platform: str
+    metrics: list[MetricDefinitionOut]
+    permitted_methods: list[EvidenceMethodOut]
+    freshness_days: int
+    gates: list[str]
+    note: str
+    synthetic: Literal[True] = True
+
+
+class EvidenceEntryOut(ResponseModel):
+    metric: str
+    status: str
+    value: float | None
+    reason: str
+    observed_at: str | None = None
+
+
+class EvidenceTicketOut(ResponseModel):
+    ticket: str
+    metric: str
+    window: list[str]
+    action: str
+
+
+class ManualEvidenceResult(ResponseModel):
+    """Outcome of one W04 run: a snapshot pending human approval, or the reason it was blocked or held."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    channel_id: str
+    platform: str | None = None
+    window: list[str]
+    snapshot_id: str | None = None
+    coverage_ratio: float | None = None
+    entries: list[EvidenceEntryOut] = []
+    counts: dict[str, int] = {}
+    refresh_tickets: list[EvidenceTicketOut] = []
+    conflict_tickets: list[EvidenceTicketOut] = []
+    ai_index_eligible: bool | None = None
+    ai_index_reason: str | None = None
+    permission_decision: str | None = None
+    instruction: str | None = None
+    created_at: str | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class ManualEvidenceList(ResponseModel):
+    items: list[ManualEvidenceResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True

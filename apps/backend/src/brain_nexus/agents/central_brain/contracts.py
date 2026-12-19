@@ -102,6 +102,36 @@ class ContextHandoffParams(BrainModel):
     due_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
 
 
+DateStr = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+
+
+class ManualObservationIn(BrainModel):
+    """One manually read value. ``value`` null: the screen did not show it (stays missing, never zero)."""
+
+    metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")]
+    value: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    window_start: DateStr
+    window_end: DateStr
+    observed_at: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$")]  # UTC
+    note: Annotated[str, Field(max_length=200)] = ""
+
+
+class ManualEvidenceParams(BrainModel):
+    """W04 permitted manual data fallback for one authorized channel (the request's own platform/channel).
+    ``api_export`` and ``scrape`` are accepted only so they can be refused with a recorded reason."""
+
+    access_reason: Literal["connector_missing", "quota_exhausted", "access_denied", "data_delayed", "restricted"]
+    method: Literal["native_ui_export", "native_ui_reading", "owner_report", "independent_source", "api_export",
+                    "scrape"]
+    collector_role: Literal["account_owner", "brand_editor", "analyst"]
+    purposes: Annotated[tuple[Literal["reporting", "ai_analysis", "retention"], ...], Field(min_length=1, max_length=3)]
+    restricted: bool = False
+    source_description: Annotated[str, Field(min_length=3, max_length=300)]
+    window_start: DateStr
+    window_end: DateStr
+    observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -117,12 +147,14 @@ class ObjectiveRequest(BrainModel):
     schedule: ScheduleParams | None = None  # W14
     policy_change: PolicyChangeParams | None = None  # W26 (platform/channel "policy")
     context_handoff: ContextHandoffParams | None = None  # W20 (platform/channel "context")
+    manual_evidence: ManualEvidenceParams | None = None  # W04 (the channel's own platform)
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
-                                       self.policy_change, self.context_handoff)) > 1:
-            raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff")
+                                       self.policy_change, self.context_handoff, self.manual_evidence)) > 1:
+            raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
+                             " manual_evidence")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
             raise ValueError("platform 'portfolio' is used exactly for portfolio requests")
         if (self.policy_change is not None) != (self.platform == "policy"):
@@ -138,6 +170,7 @@ class IntentKind(str, Enum):
     SCHEDULE_PREPARATION = "SCHEDULE_PREPARATION"  # W14: structured request; publishing stays blocked
     POLICY_CHANGE = "POLICY_CHANGE"  # W26: structured request (policy, rights and licence change)
     CONTEXT_HANDOFF = "CONTEXT_HANDOFF"  # W20: structured request (context passport + handoff)
+    MANUAL_EVIDENCE = "MANUAL_EVIDENCE"  # W04: structured request (permitted manual data fallback)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

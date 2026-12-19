@@ -2993,6 +2993,158 @@
         "title": "EventStatus",
         "type": "string"
       },
+      "EvidenceDefinitionsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "freshness_days": {
+            "title": "Freshness Days",
+            "type": "integer"
+          },
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricDefinitionOut"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "permitted_methods": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceMethodOut"
+            },
+            "title": "Permitted Methods",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "platform",
+          "metrics",
+          "permitted_methods",
+          "freshness_days",
+          "gates",
+          "note"
+        ],
+        "title": "EvidenceDefinitionsOut",
+        "type": "object"
+      },
+      "EvidenceEntryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric",
+          "status",
+          "value",
+          "reason"
+        ],
+        "title": "EvidenceEntryOut",
+        "type": "object"
+      },
+      "EvidenceMethodOut": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "description"
+        ],
+        "title": "EvidenceMethodOut",
+        "type": "object"
+      },
+      "EvidenceTicketOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "window": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Window",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ticket",
+          "metric",
+          "window",
+          "action"
+        ],
+        "title": "EvidenceTicketOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3385,6 +3537,422 @@
         "title": "K01Envelope",
         "type": "object"
       },
+      "ManualEvidenceCreate": {
+        "additionalProperties": false,
+        "description": "File manual evidence for one authorized channel (W04). ``api_export`` and ``scrape`` are accepted\nonly so they are refused with a recorded reason; nothing is fetched or scraped.",
+        "properties": {
+          "access_reason": {
+            "enum": [
+              "connector_missing",
+              "quota_exhausted",
+              "access_denied",
+              "data_delayed",
+              "restricted"
+            ],
+            "title": "Access Reason",
+            "type": "string"
+          },
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "collector_role": {
+            "enum": [
+              "account_owner",
+              "brand_editor",
+              "analyst"
+            ],
+            "title": "Collector Role",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "native_ui_export",
+              "native_ui_reading",
+              "owner_report",
+              "independent_source",
+              "api_export",
+              "scrape"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ManualObservationCreate"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Observations",
+            "type": "array"
+          },
+          "purposes": {
+            "items": {
+              "enum": [
+                "reporting",
+                "ai_analysis",
+                "retention"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Purposes",
+            "type": "array"
+          },
+          "restricted": {
+            "default": false,
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "source_description": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Source Description",
+            "type": "string"
+          },
+          "window_end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "channel_id",
+          "access_reason",
+          "method",
+          "collector_role",
+          "purposes",
+          "source_description",
+          "window_start",
+          "window_end",
+          "observations"
+        ],
+        "title": "ManualEvidenceCreate",
+        "type": "object"
+      },
+      "ManualEvidenceList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManualEvidenceResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ManualEvidenceList",
+        "type": "object"
+      },
+      "ManualEvidenceResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W04 run: a snapshot pending human approval, or the reason it was blocked or held.",
+        "properties": {
+          "ai_index_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Index Eligible"
+          },
+          "ai_index_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Index Reason"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "conflict_tickets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EvidenceTicketOut"
+            },
+            "title": "Conflict Tickets",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Counts",
+            "type": "object"
+          },
+          "coverage_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Ratio"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EvidenceEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "permission_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Decision"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "refresh_tickets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EvidenceTicketOut"
+            },
+            "title": "Refresh Tickets",
+            "type": "array"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "window": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Window",
+            "type": "array"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id",
+          "channel_id",
+          "window"
+        ],
+        "title": "ManualEvidenceResult",
+        "type": "object"
+      },
+      "ManualObservationCreate": {
+        "additionalProperties": false,
+        "description": "One manually read value. ``value`` null: the screen did not show it (stays missing, never zero).",
+        "properties": {
+          "metric": {
+            "pattern": "^[a-z][a-z0-9_]{1,47}$",
+            "title": "Metric",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "observed_at": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "window_end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric",
+          "window_start",
+          "window_end",
+          "observed_at"
+        ],
+        "title": "ManualObservationCreate",
+        "type": "object"
+      },
       "MediaMetadata": {
         "additionalProperties": false,
         "properties": {
@@ -3445,6 +4013,57 @@
           "storage_key"
         ],
         "title": "MediaMetadata",
+        "type": "object"
+      },
+      "MetricDefinitionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "enum": [
+              "sum",
+              "latest",
+              "ratio"
+            ],
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denominator"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "people": {
+            "title": "People",
+            "type": "boolean"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "aggregation",
+          "people",
+          "denominator"
+        ],
+        "title": "MetricDefinitionOut",
         "type": "object"
       },
       "PolicyChangeCreate": {
@@ -6768,6 +7387,189 @@
           }
         },
         "summary": "Get Handoff"
+      }
+    },
+    "/sandbox/v1/evidence/definitions": {
+      "get": {
+        "operationId": "get_definitions_sandbox_v1_evidence_definitions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDefinitionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Definitions"
+      }
+    },
+    "/sandbox/v1/evidence/manual": {
+      "post": {
+        "operationId": "create_sandbox_v1_evidence_manual_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualEvidenceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualEvidenceResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/evidence/snapshots": {
+      "get": {
+        "operationId": "list_snapshots_sandbox_v1_evidence_snapshots_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualEvidenceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Snapshots"
       }
     },
     "/sandbox/v1/media/{asset_id}": {

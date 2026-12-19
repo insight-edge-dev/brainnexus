@@ -481,6 +481,36 @@ export interface ContextResponse {
 
 export type EventStatus = "accepted" | "rejected" | "duplicate";
 
+export interface EvidenceDefinitionsOut {
+  "freshness_days": number;
+  "gates": string[];
+  "metrics": MetricDefinitionOut[];
+  "note": string;
+  "permitted_methods": EvidenceMethodOut[];
+  "platform": string;
+  "synthetic"?: true;
+}
+
+export interface EvidenceEntryOut {
+  "metric": string;
+  "observed_at"?: string | null;
+  "reason": string;
+  "status": string;
+  "value": number | null;
+}
+
+export interface EvidenceMethodOut {
+  "description": string;
+  "method": string;
+}
+
+export interface EvidenceTicketOut {
+  "action": string;
+  "metric": string;
+  "ticket": string;
+  "window": string[];
+}
+
 export interface HTTPValidationError {
   "detail"?: ValidationError[];
 }
@@ -552,6 +582,61 @@ export interface K01Envelope {
   "trace_id": string;
 }
 
+export interface ManualEvidenceCreate {
+  "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "brand_id": string;
+  "channel_id": string;
+  "collector_role": "account_owner" | "brand_editor" | "analyst";
+  "method": "native_ui_export" | "native_ui_reading" | "owner_report" | "independent_source" | "api_export" | "scrape";
+  "observations": ManualObservationCreate[];
+  "purposes": ("reporting" | "ai_analysis" | "retention")[];
+  "restricted"?: boolean;
+  "source_description": string;
+  "window_end": string;
+  "window_start": string;
+}
+
+export interface ManualEvidenceList {
+  "items": ManualEvidenceResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ManualEvidenceResult {
+  "ai_index_eligible"?: boolean | null;
+  "ai_index_reason"?: string | null;
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "channel_id": string;
+  "conflict_tickets"?: EvidenceTicketOut[];
+  "counts"?: Record<string, number>;
+  "coverage_ratio"?: number | null;
+  "created_at"?: string | null;
+  "entries"?: EvidenceEntryOut[];
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "instruction"?: string | null;
+  "permission_decision"?: string | null;
+  "platform"?: string | null;
+  "published"?: false;
+  "refresh_tickets"?: EvidenceTicketOut[];
+  "snapshot_id"?: string | null;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "window": string[];
+}
+
+export interface ManualObservationCreate {
+  "metric": string;
+  "note"?: string;
+  "observed_at": string;
+  "value"?: number | null;
+  "window_end": string;
+  "window_start": string;
+}
+
 export interface MediaMetadata {
   "asset_id": string;
   "brand_id": string;
@@ -562,6 +647,15 @@ export interface MediaMetadata {
   "storage_key": string;
   "synthetic"?: true;
   "tenant_id": string;
+}
+
+export interface MetricDefinitionOut {
+  "aggregation": "sum" | "latest" | "ratio";
+  "denominator": string | null;
+  "key": string;
+  "label": string;
+  "people": boolean;
+  "unit": string;
 }
 
 export interface PolicyChangeCreate {

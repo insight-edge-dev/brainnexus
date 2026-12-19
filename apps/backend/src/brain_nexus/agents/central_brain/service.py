@@ -32,7 +32,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
-from brain_nexus.agents.central_brain import handoff_pipeline, pipeline, policy_pipeline
+from brain_nexus.agents.central_brain import evidence_pipeline, handoff_pipeline, pipeline, policy_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -198,6 +198,11 @@ class CentralBrain:
             return self._w08_inputs(plan, step, key, obj, by_role, knowledge, guidelines, limit, financial)
         if plan.workflow_id == "W10":  # before the W12 branches: A28 C036 / A43 C034 have W10 variants
             return self._w10_inputs(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+        if plan.workflow_id == "W04":  # A42 C046 / A48 C035 also have W26 / W20 variants
+            try:
+                return evidence_pipeline.w04_inputs(plan, key, ctx, by_role, ctx.scope.brand_id or "")
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
             try:
                 return policy_pipeline.w26_inputs(plan, key, ctx, by_role, ctx.scope.tenant_id)
@@ -459,15 +464,16 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26", "W20"):
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04"):
             if plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
                 st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
             else:
                 fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
-                       "W26": policy_pipeline.finalize_w26}[plan.workflow_id]
+                       "W26": policy_pipeline.finalize_w26, "W04": evidence_pipeline.finalize_w04}[plan.workflow_id]
                 st, fields, detail = fin(self, row, plan, role_out)
             pending = {"W26": "policy version applied; pending human confirmation",
-                       "W20": "context handoff recorded; pending human acceptance"}
+                       "W20": "context handoff recorded; pending human acceptance",
+                       "W04": "manual evidence snapshot recorded; pending human approval"}
             reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
@@ -602,6 +608,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "handoff": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W04":
+            out = evidence_pipeline.on_evidence_decision(row, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "evidence": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -698,6 +710,14 @@ class CentralBrain:
                                brand_id=brand_id, platform="context", channel_id="context", format="context",
                                context_handoff=params)
         return self.submit(p, req, f"context-handoff:{idem}", correlation_id)
+
+    def submit_manual_evidence(self, p: Principal, brand_id: str, platform: str, channel_id: str, params: Any,
+                               idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W04: permitted manual data fallback for one authorized channel (labelled manual, held for a human)."""
+        req = ObjectiveRequest(objective=f"File permitted manual evidence for channel {channel_id} of brand {brand_id}",
+                               brand_id=brand_id, platform=platform, channel_id=channel_id, format="evidence",
+                               manual_evidence=params)
+        return self.submit(p, req, f"manual-evidence:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

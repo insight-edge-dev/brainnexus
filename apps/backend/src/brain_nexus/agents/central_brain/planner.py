@@ -13,7 +13,7 @@ Rules (deterministic):
   authorized YouTube channels (long-form ``long_video`` routes to W08, specifications only). Other combinations have no
   executable workflow in V1 and are refused or held, never improvised.
 * Structured requests: portfolio -> W05, schedule -> W14, policy change -> W26 (platform "policy"),
-  context handoff -> W20 (platform "context").
+  context handoff -> W20 (platform "context"), manual evidence -> W04 (the channel's own platform).
 * Brand policy (W26): a platform the brand's current policy version disables is refused for every
   other workflow (DENY ``PLATFORM_DISABLED_BY_POLICY``) before any step runs.
 * Time budget: if the step count makes ``executed steps x attempts x step_timeout_s`` exceed
@@ -61,7 +61,9 @@ WORKFLOW_FOR = {(IntentKind.EDUCATIONAL_EXPLAINER, "whatsapp"): "W12",
                 (IntentKind.SCHEDULE_PREPARATION, "whatsapp"): "W14",
                 (IntentKind.SCHEDULE_PREPARATION, "youtube"): "W14",
                 (IntentKind.POLICY_CHANGE, "policy"): "W26",
-                (IntentKind.CONTEXT_HANDOFF, "context"): "W20"}
+                (IntentKind.CONTEXT_HANDOFF, "context"): "W20",
+                (IntentKind.MANUAL_EVIDENCE, "whatsapp"): "W04",
+                (IntentKind.MANUAL_EVIDENCE, "youtube"): "W04"}
 # The only step of a publishing role that may execute: W14 step 3 "Intent and lock" as C040, with the
 # idempotency store as its only tool. It prepares; it never submits. Step 4 (publish/result) stays blocked.
 # W26 step 5 "Updated queue and audit" is the same: holds and cancellations only, never a submission.
@@ -93,6 +95,10 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W20", 3): "Durable task record: five-part scope, explicit capability, pinned hashes; no transcript",
     ("W20", 4): "Handoff receipt: reject stale or missing context and route it to the originating owner",
     ("W20", 5): "Memory feedback record: facts vs hypotheses, accepted vs rejected; nothing overwritten",
+    ("W04", 1): "Manual research instruction or block: permitted method, purposes and fields; no bypass",
+    ("W04", 2): "Validated manual evidence: labelled manual, fresh, in window; never claimed as live API data",
+    ("W04", 3): "Coverage update: a manual gap stays missing, never zero; restricted data not transformed",
+    ("W04", 4): "Approved source snapshot: restricted raw data excluded from the AI index; held for a human",
 }
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
@@ -258,6 +264,12 @@ class Planner:
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a human accepts the context handoff before the receiving workflow relies on it",
                          "nothing is published; the passport carries references, not copies",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id == "W04":
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a human approves the manual evidence snapshot before any report relies on it",
+                         "manual observations are labelled manual; nothing is fetched, scraped or published",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
