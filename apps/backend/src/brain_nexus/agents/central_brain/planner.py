@@ -241,6 +241,28 @@ STEP_ACTIONS.update({
     ("W18", 6): "Experiment record: not run -> inconclusive; no untested rule promotion",
     ("W18", 7): "Procedural memory update proposal: this brand only; nothing written",
 })
+# Batch 4 lane D: W06 on YouTube. A step pin keyed by (workflow, step) cannot tell a WhatsApp entry from a YouTube
+# one, so a W06 variant of a YouTube capability (A15 C021/C058, A28 C027) would also be routed for WhatsApp. Two
+# additive tables fix that deterministically: a platform-scoped variant is invisible to any other platform (the
+# rejection reads exactly as before it existed), and a platform (+format) pin overrides the (workflow, step) pin.
+# A step listed in FORMAT_PINNED_STEPS needs a pin for the request's format; any other format has no capability.
+PLATFORM_SCOPED_VARIANTS: dict[tuple[str, str, str], frozenset[str]] = {
+    ("A15", "C021", "W06"): frozenset({"youtube"}), ("A15", "C058", "W06"): frozenset({"youtube"}),
+    ("A28", "C027", "W06"): frozenset({"youtube"})}
+PLATFORM_STEP_CAPABILITY: dict[tuple[str, int, str, str | None], str] = {
+    ("W06", 3, "youtube", "short_video"): "C021",  # W09 short script (vertical Short)
+    ("W06", 3, "youtube", "long_video"): "C058",  # W08 chaptered long-form script
+    ("W06", 5, "youtube", None): "C023",  # creative package: holds until an owner-approved YouTube profile exists
+    ("W06", 6, "youtube", None): "C027"}  # YouTube metadata publish candidate (W08/W09 handler)
+FORMAT_PINNED_STEPS: frozenset[tuple[str, int, str]] = frozenset({("W06", 3, "youtube")})
+
+
+def platform_pin(workflow_id: str, index: int, platform: str, fmt: str | None) -> str | None:
+    """(workflow, step, platform, format) pin, then (workflow, step, platform); None when neither exists."""
+    return (PLATFORM_STEP_CAPABILITY.get((workflow_id, index, platform, fmt))
+            or PLATFORM_STEP_CAPABILITY.get((workflow_id, index, platform, None)))
+
+
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -291,7 +313,8 @@ class Planner:
                                   f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")
         return wf
 
-    def route(self, workflow_id: str, index: int, role_id: str, platform: str) -> RoutingDecision:
+    def route(self, workflow_id: str, index: int, role_id: str, platform: str,
+              fmt: str | None = None) -> RoutingDecision:
         reg = self.registry
         labels = PLATFORM_LABELS.get(platform, set()) | ALWAYS_LABELS
         rejected: list[RejectedCandidate] = []
@@ -312,6 +335,14 @@ class Planner:
                                                          f"{list(reg.declared_workflows(role_id, cid))} "
                                                          f"only, not {workflow_id}"))
                 continue
+            scoped = PLATFORM_SCOPED_VARIANTS.get((role_id, cid, workflow_id))  # Batch 4 lane D
+            if scoped is not None and platform not in scoped:  # invisible here: same reason as if it did not exist
+                seen = [w for w in reg.declared_workflows(role_id, cid)
+                        if platform in PLATFORM_SCOPED_VARIANTS.get((role_id, cid, w), frozenset({platform}))]
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason=f"implementation is declared for {seen} only, "
+                                                         f"not {workflow_id}"))
+                continue
             if not reg.executable_pair(role_id, cid):
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason="not authorized by the sandbox execution policy"))
@@ -321,6 +352,13 @@ class Planner:
                         "mock provider only; real spend cap 0", "agent output cannot grant permissions",
                         "no delegation: receivers are assigned by the planner only"]
         pin = STEP_CAPABILITY.get((workflow_id, index))
+        pin = platform_pin(workflow_id, index, platform, fmt) or pin  # Batch 4 lane D: platform pin first
+        if pin is None and (workflow_id, index, platform) in FORMAT_PINNED_STEPS:  # Batch 4 lane D
+            for _, other in eligible:
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                                  reason=f"format {fmt!r} has no {workflow_id} {platform} variant "
+                                                         f"for step {index}"))
+            eligible = []
         if pin is not None:
             for _, other in eligible:
                 if other != pin:
@@ -367,7 +405,7 @@ class Planner:
         prev_exec: str | None = None
         blocked = False
         for st in wf.steps:
-            r = self.route(wf_id, st.index, st.owner_id, obj.platform)
+            r = self.route(wf_id, st.index, st.owner_id, obj.platform, obj.format)
             sid = f"s{st.index}"
             if blocked:
                 disp = StepDisposition.NOT_REACHED
