@@ -362,6 +362,82 @@ class ThinkTankParams(BrainModel):
     target_format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
 
 
+class OnboardingObjectiveIn(BrainModel):
+    """One measurable W01 objective. ``baseline`` null: not known (reported MISSING, never zero)."""
+
+    metric: Annotated[str, Field(min_length=3, max_length=120)]
+    target: Annotated[float, Field(ge=0)]
+    unit: Annotated[str, Field(min_length=1, max_length=32)]
+    horizon_days: Annotated[int, Field(ge=7, le=365)]
+    baseline: Annotated[float, Field(ge=0)] | None = None
+
+
+class OnboardingKnowledgeIn(BrainModel):
+    """One caller-supplied brand knowledge, guideline, tone or audience item (W01). Untrusted data: proposed
+    for human approval, never written to brand memory by the run. ``rights`` unknown holds the item."""
+
+    kind: Literal["knowledge", "guideline", "tone", "audience"]
+    title: Annotated[str, Field(min_length=3, max_length=120)]
+    content: Annotated[str, Field(min_length=3, max_length=2000)]
+    source_ref: Annotated[str, Field(min_length=1, max_length=200)]
+    rights: Literal["owned", "licensed", "public_domain", "unknown"] = "unknown"
+    license_ref: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+
+
+class OnboardingCredentialRefIn(BrainModel):
+    """A vault *reference* for one of the brand's channels (W01 step 4). Never a secret value."""
+
+    connector_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")]
+    credential_ref: Annotated[str, Field(pattern=VAULT_REF)]
+
+
+class OnboardingPreferencesIn(BrainModel):
+    formats: Annotated[tuple[Literal["text_post", "short_video", "long_video", "static_post", "carousel"], ...],
+                       Field(max_length=5)] = ()
+    languages: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z]{2}(-[A-Z]{2})?$")], ...],
+                         Field(max_length=5)] = ()
+    cadence_per_week: Annotated[int, Field(ge=1, le=50)] | None = None
+    tone_words: Annotated[tuple[Annotated[str, Field(min_length=2, max_length=40)], ...], Field(max_length=8)] = ()
+    avoid_topics: Annotated[tuple[Annotated[str, Field(min_length=2, max_length=80)], ...], Field(max_length=10)] = ()
+
+
+class OnboardingParams(BrainModel):
+    """W01 universe and brand onboarding (platform/channel "onboarding"). ``existing_brand`` onboards the brand
+    in the caller's scope; ``new_brand_proposal`` only proposes a new brand (L4 human; nothing is created).
+    Everything is a proposal pending an independent human: no memory write, policy version or activation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    mode: Literal["existing_brand", "new_brand_proposal"] = "existing_brand"
+    proposed_brand_name: Annotated[str, Field(min_length=2, max_length=120)] | None = None
+    niche: Annotated[str, Field(min_length=3, max_length=160)]
+    description: Annotated[str, Field(min_length=3, max_length=1000)]
+    objectives: Annotated[tuple[OnboardingObjectiveIn, ...], Field(min_length=1, max_length=6)]
+    channel_ids: Annotated[tuple[NonEmpty, ...], Field(max_length=20)] = ()  # empty = every planning channel
+    knowledge: Annotated[tuple[OnboardingKnowledgeIn, ...], Field(max_length=30)] = ()
+    preferences: OnboardingPreferencesIn | None = None
+    policy_rules: Annotated[tuple[PolicyRule, ...], Field(max_length=20)] = ()
+    jurisdiction: Annotated[str, Field(pattern=r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")] | None = None
+    commercial_destination: Annotated[str, Field(min_length=3, max_length=200)] | None = None  # never assumed
+    credential_refs: Annotated[tuple[OnboardingCredentialRefIn, ...], Field(max_length=20)] = ()
+
+    @model_validator(mode="after")
+    def _shape(self) -> "OnboardingParams":
+        from brain_nexus.core.redaction import first_secret_field
+
+        if (self.mode == "new_brand_proposal") != (self.proposed_brand_name is not None):
+            raise ValueError("proposed_brand_name is used exactly for a new_brand_proposal")
+        bad = first_secret_field([("niche", self.niche), ("description", self.description),
+                                  ("proposed_brand_name", self.proposed_brand_name),
+                                  ("commercial_destination", self.commercial_destination),
+                                  *((f"knowledge[{i}]", f"{k.title}\n{k.content}\n{k.source_ref}")
+                                    for i, k in enumerate(self.knowledge)),
+                                  *((f"policy_rules[{i}]", r.value) for i, r in enumerate(self.policy_rules))])
+        if bad:
+            raise ValueError(f"raw secret-like value refused in {bad}: supply a vault reference, never a secret")
+        return self
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -382,6 +458,7 @@ class ObjectiveRequest(BrainModel):
     credential_lifecycle: CredentialLifecycleParams | None = None  # W23 (platform/channel "security")
     agent_factory: AgentFactoryParams | None = None  # W22 (platform/channel "factory")
     think_tank: ThinkTankParams | None = None  # W07 (platform/channel "think_tank")
+    onboarding: OnboardingParams | None = None  # W01 (platform/channel "onboarding")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -407,6 +484,17 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'think_tank' is used exactly for think tank requests")
         return self
 
+    @model_validator(mode="after")
+    def _onboarding_mode(self) -> "ObjectiveRequest":
+        if self.onboarding is not None and any(x is not None for x in (
+                self.calendar_entry_id, self.portfolio, self.schedule, self.policy_change, self.context_handoff,
+                self.manual_evidence, self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                self.think_tank)):
+            raise ValueError("onboarding cannot be combined with another structured request")
+        if (self.onboarding is not None) != (self.platform == "onboarding"):
+            raise ValueError("platform 'onboarding' is used exactly for onboarding requests")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -419,6 +507,7 @@ class IntentKind(str, Enum):
     CREDENTIAL_LIFECYCLE = "CREDENTIAL_LIFECYCLE"  # W23: structured request (security isolation, credentials)
     AGENT_FACTORY = "AGENT_FACTORY"  # W22: structured request (capacity diagnosis + expansion proposal)
     THINK_TANK = "THINK_TANK"  # W07: structured request (bounded multidisciplinary decision)
+    BRAND_ONBOARDING = "BRAND_ONBOARDING"  # W01: structured request (universe and brand onboarding)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked
