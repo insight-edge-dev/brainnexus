@@ -7813,6 +7813,782 @@
         "title": "StepItem",
         "type": "object"
       },
+      "ThinkTankCreate": {
+        "additionalProperties": false,
+        "description": "Ask for one bounded W07 session: at most 4 options (a \"do nothing\" baseline is added), 6 perspectives from\nthe existing participant pool and 2 rounds. The result is a recommendation pending a named human.",
+        "properties": {
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "impact": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "high"
+            ],
+            "title": "Impact",
+            "type": "string"
+          },
+          "max_rounds": {
+            "default": 2,
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Max Rounds",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankOptionCreate"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Options",
+            "type": "array"
+          },
+          "outcome_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Outcome Criteria",
+            "type": "array"
+          },
+          "perspectives": {
+            "items": {
+              "enum": [
+                "growth",
+                "compliance",
+                "editorial",
+                "audience",
+                "brand",
+                "evidence"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Perspectives",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Question",
+            "type": "string"
+          },
+          "session_kind": {
+            "default": "creative",
+            "enum": [
+              "creative",
+              "noncreative"
+            ],
+            "title": "Session Kind",
+            "type": "string"
+          },
+          "target_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text_post",
+                  "short_video",
+                  "long_video",
+                  "static_post",
+                  "carousel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Format"
+          },
+          "target_platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "whatsapp",
+                  "youtube"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Platform"
+          },
+          "trigger": {
+            "enum": [
+              "complex_content",
+              "original_research",
+              "high_impact_decision",
+              "low_evidence",
+              "material_disagreement"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "question",
+          "trigger",
+          "perspectives",
+          "options",
+          "outcome_criteria"
+        ],
+        "title": "ThinkTankCreate",
+        "type": "object"
+      },
+      "ThinkTankDissentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "lens": {
+            "title": "Lens",
+            "type": "string"
+          },
+          "preferred_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Option Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "lens",
+          "role_id",
+          "preferred_option_id",
+          "reason"
+        ],
+        "title": "ThinkTankDissentOut",
+        "type": "object"
+      },
+      "ThinkTankList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ThinkTankList",
+        "type": "object"
+      },
+      "ThinkTankOptionCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "knowledge_refs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Knowledge Refs",
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 3,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary"
+        ],
+        "title": "ThinkTankOptionCreate",
+        "type": "object"
+      },
+      "ThinkTankOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_items": {
+            "default": 0,
+            "title": "Evidence Items",
+            "type": "integer"
+          },
+          "evidence_sources": {
+            "default": 0,
+            "title": "Evidence Sources",
+            "type": "integer"
+          },
+          "findings": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "option_id": {
+            "title": "Option Id",
+            "type": "string"
+          },
+          "rejected_refs": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Rejected Refs",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "support_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Support Ids",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_id",
+          "title"
+        ],
+        "title": "ThinkTankOptionOut",
+        "type": "object"
+      },
+      "ThinkTankParticipantOut": {
+        "additionalProperties": false,
+        "properties": {
+          "allocated_by": {
+            "title": "Allocated By",
+            "type": "string"
+          },
+          "lens": {
+            "title": "Lens",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lens",
+          "role_id",
+          "role_name",
+          "allocated_by"
+        ],
+        "title": "ThinkTankParticipantOut",
+        "type": "object"
+      },
+      "ThinkTankPoolItem": {
+        "additionalProperties": false,
+        "properties": {
+          "lens": {
+            "title": "Lens",
+            "type": "string"
+          },
+          "mandatory": {
+            "title": "Mandatory",
+            "type": "boolean"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lens",
+          "role_id",
+          "role_name",
+          "mandatory"
+        ],
+        "title": "ThinkTankPoolItem",
+        "type": "object"
+      },
+      "ThinkTankPoolOut": {
+        "additionalProperties": false,
+        "properties": {
+          "gates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "max_options": {
+            "title": "Max Options",
+            "type": "integer"
+          },
+          "max_participants": {
+            "title": "Max Participants",
+            "type": "integer"
+          },
+          "max_rounds": {
+            "title": "Max Rounds",
+            "type": "integer"
+          },
+          "min_grounding_items": {
+            "title": "Min Grounding Items",
+            "type": "integer"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankPoolItem"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "unavailable_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable Metrics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "participants",
+          "max_participants",
+          "max_rounds",
+          "max_options",
+          "min_grounding_items",
+          "gates",
+          "unavailable_metrics",
+          "note"
+        ],
+        "title": "ThinkTankPoolOut",
+        "type": "object"
+      },
+      "ThinkTankResult": {
+        "additionalProperties": false,
+        "description": "Outcome of one W07 session: a decision pending human approval, or why it was held (block, missing\ncontext, irresolvable) with the records produced up to that point.",
+        "properties": {
+          "alternatives": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "approval_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Decision"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Level"
+          },
+          "approver_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Role"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "decision_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Title"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "dissent": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankDissentOut"
+            },
+            "title": "Dissent",
+            "type": "array"
+          },
+          "excluded_evidence": {
+            "default": [],
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Excluded Evidence",
+            "type": "array"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "leading_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leading Option Id"
+          },
+          "majority_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Majority Option Id"
+          },
+          "max_rounds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rounds"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "participants": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThinkTankParticipantOut"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "required_validation": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Validation",
+            "type": "array"
+          },
+          "review_disposition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Disposition"
+          },
+          "rounds_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds Used"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "spec_workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Workflow Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tradeoffs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tradeoffs",
+            "type": "array"
+          },
+          "unavailable_metrics": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable Metrics",
+            "type": "array"
+          },
+          "uncertainty": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Uncertainty",
+            "type": "array"
+          },
+          "votes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Votes",
+            "type": "object"
+          },
+          "votes_decide": {
+            "const": false,
+            "default": false,
+            "title": "Votes Decide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status",
+          "spec_workflow_id",
+          "approval_id"
+        ],
+        "title": "ThinkTankResult",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -11436,6 +12212,178 @@
           }
         },
         "summary": "System Health"
+      }
+    },
+    "/sandbox/v1/think-tank/pool": {
+      "get": {
+        "operationId": "get_pool_sandbox_v1_think_tank_pool_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThinkTankPoolOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pool"
+      }
+    },
+    "/sandbox/v1/think-tank/sessions": {
+      "get": {
+        "operationId": "list_sessions_sandbox_v1_think_tank_sessions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThinkTankList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Sessions"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_think_tank_sessions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThinkTankCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThinkTankResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
       }
     },
     "/sandbox/v1/workflows/executions": {

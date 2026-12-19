@@ -333,6 +333,35 @@ class AgentFactoryParams(BrainModel):
         return self
 
 
+class ThinkTankOptionIn(BrainModel):
+    """One option put to a W07 session. ``knowledge_refs``: approved brand-knowledge item IDs the caller links;
+    an ID that is not this brand's approved knowledge is rejected with a reason (never used)."""
+
+    title: Annotated[str, Field(min_length=3, max_length=120)]
+    summary: Annotated[str, Field(min_length=3, max_length=400)]
+    knowledge_refs: Annotated[tuple[Annotated[str, Field(min_length=1, max_length=64)], ...],
+                              Field(max_length=6)] = ()
+
+
+class ThinkTankParams(BrainModel):
+    """W07 Creative Think Tank and multidisciplinary decision (platform/channel "think_tank"). The deliberation
+    is bounded: at most 4 options (a "do nothing" baseline is always added), 6 perspectives and 2 rounds."""
+
+    question: Annotated[str, Field(min_length=3, max_length=500)]
+    trigger: Literal["complex_content", "original_research", "high_impact_decision", "low_evidence",
+                     "material_disagreement"]
+    session_kind: Literal["creative", "noncreative"] = "creative"
+    impact: Literal["standard", "high"] = "standard"
+    perspectives: Annotated[tuple[Literal["growth", "compliance", "editorial", "audience", "brand", "evidence"], ...],
+                            Field(min_length=1, max_length=6)]
+    options: Annotated[tuple[ThinkTankOptionIn, ...], Field(min_length=1, max_length=4)]
+    outcome_criteria: Annotated[tuple[Annotated[str, Field(min_length=3, max_length=160)], ...],
+                                Field(min_length=1, max_length=5)]
+    max_rounds: Annotated[int, Field(ge=1, le=2)] = 2  # W07 step 3 gate: maximum default two rounds
+    target_platform: Literal["whatsapp", "youtube"] | None = None  # the content the decision is about, if any
+    target_format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+
+
 class ObjectiveRequest(BrainModel):
     """What a caller asks for. Scope comes from the authenticated principal, never from here;
     ``brand_id``/``property_id`` are claims that must match it."""
@@ -352,14 +381,16 @@ class ObjectiveRequest(BrainModel):
     prompt_optimization: PromptOptimizationParams | None = None  # W21 (platform/channel "prompt")
     credential_lifecycle: CredentialLifecycleParams | None = None  # W23 (platform/channel "security")
     agent_factory: AgentFactoryParams | None = None  # W22 (platform/channel "factory")
+    think_tank: ThinkTankParams | None = None  # W07 (platform/channel "think_tank")
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
         if sum(x is not None for x in (self.calendar_entry_id, self.portfolio, self.schedule,
                                        self.policy_change, self.context_handoff, self.manual_evidence,
-                                       self.prompt_optimization, self.credential_lifecycle, self.agent_factory)) > 1:
+                                       self.prompt_optimization, self.credential_lifecycle, self.agent_factory,
+                                       self.think_tank)) > 1:
             raise ValueError("at most one of calendar_entry_id, portfolio, schedule, policy_change, context_handoff,"
-                             " manual_evidence, prompt_optimization, credential_lifecycle, agent_factory")
+                             " manual_evidence, prompt_optimization, credential_lifecycle, agent_factory, think_tank")
         if (self.agent_factory is not None) != (self.platform == "factory"):
             raise ValueError("platform 'factory' is used exactly for agent factory requests")
         if (self.portfolio is not None) != (self.platform == "portfolio"):
@@ -372,6 +403,8 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("platform 'prompt' is used exactly for prompt optimization requests")
         if (self.credential_lifecycle is not None) != (self.platform == "security"):
             raise ValueError("platform 'security' is used exactly for credential lifecycle requests")
+        if (self.think_tank is not None) != (self.platform == "think_tank"):
+            raise ValueError("platform 'think_tank' is used exactly for think tank requests")
         return self
 
 
@@ -385,6 +418,7 @@ class IntentKind(str, Enum):
     PROMPT_OPTIMIZATION = "PROMPT_OPTIMIZATION"  # W21: structured request (prompt optimization and promotion)
     CREDENTIAL_LIFECYCLE = "CREDENTIAL_LIFECYCLE"  # W23: structured request (security isolation, credentials)
     AGENT_FACTORY = "AGENT_FACTORY"  # W22: structured request (capacity diagnosis + expansion proposal)
+    THINK_TANK = "THINK_TANK"  # W07: structured request (bounded multidisciplinary decision)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

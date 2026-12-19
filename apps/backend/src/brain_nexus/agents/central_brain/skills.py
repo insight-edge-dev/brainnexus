@@ -4,7 +4,8 @@
 static/carousel skills in ``skills_creative``, W05 in ``skills_portfolio``, W14 in ``skills_schedule``,
 W26 policy changes in ``skills_policy``, W20 context handoffs in ``skills_handoff``, W04 manual
 evidence in ``skills_evidence``, W21 prompt optimization in ``skills_prompt``, W23 security isolation
-and credentials in ``skills_security`` and W22 Agent Factory in ``skills_factory``;
+and credentials in ``skills_security``, W22 Agent Factory in ``skills_factory`` and the W07 think tank in
+``skills_thinktank``;
 ``IMPLEMENTATIONS`` below combines them.)
 
 Four (role, capability) handlers. They are deterministic templates plus the zero-spend mock provider:
@@ -368,6 +369,7 @@ from brain_nexus.agents.central_brain.skills_portfolio import PORTFOLIO_IMPLEMEN
 from brain_nexus.agents.central_brain.skills_prompt import PROMPT_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_security import SECURITY_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_schedule import SCHEDULE_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_thinktank import THINKTANK_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_video import VIDEO_IMPLEMENTATIONS  # noqa: E402
 
 IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLEMENTATIONS + PORTFOLIO_IMPLEMENTATIONS
@@ -375,7 +377,7 @@ IMPLEMENTATIONS: tuple[Implementation, ...] = (W12_IMPLEMENTATIONS + VIDEO_IMPLE
                                                + POLICY_IMPLEMENTATIONS + HANDOFF_IMPLEMENTATIONS
                                                + LONGFORM_IMPLEMENTATIONS + EVIDENCE_IMPLEMENTATIONS
                                                + PROMPT_IMPLEMENTATIONS + SECURITY_IMPLEMENTATIONS
-                                               + FACTORY_IMPLEMENTATIONS)
+                                               + FACTORY_IMPLEMENTATIONS + THINKTANK_IMPLEMENTATIONS)
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 

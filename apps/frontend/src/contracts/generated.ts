@@ -1207,6 +1207,115 @@ export interface StepItem {
   "step": string;
 }
 
+export interface ThinkTankCreate {
+  "brand_id": string;
+  "impact"?: "standard" | "high";
+  "max_rounds"?: number;
+  "options": ThinkTankOptionCreate[];
+  "outcome_criteria": string[];
+  "perspectives": ("growth" | "compliance" | "editorial" | "audience" | "brand" | "evidence")[];
+  "question": string;
+  "session_kind"?: "creative" | "noncreative";
+  "target_format"?: "text_post" | "short_video" | "long_video" | "static_post" | "carousel" | null;
+  "target_platform"?: "whatsapp" | "youtube" | null;
+  "trigger": "complex_content" | "original_research" | "high_impact_decision" | "low_evidence" | "material_disagreement";
+}
+
+export interface ThinkTankDissentOut {
+  "kind": string;
+  "lens": string;
+  "preferred_option_id": string | null;
+  "reason": string;
+  "role_id": string;
+}
+
+export interface ThinkTankList {
+  "items": ThinkTankResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface ThinkTankOptionCreate {
+  "knowledge_refs"?: string[];
+  "summary": string;
+  "title": string;
+}
+
+export interface ThinkTankOptionOut {
+  "evidence_items"?: number;
+  "evidence_sources"?: number;
+  "findings"?: (Record<string, string>)[];
+  "option_id": string;
+  "rejected_refs"?: (Record<string, string>)[];
+  "status"?: string | null;
+  "support_ids"?: string[];
+  "title": string;
+}
+
+export interface ThinkTankParticipantOut {
+  "allocated_by": string;
+  "lens": string;
+  "role_id": string;
+  "role_name": string;
+}
+
+export interface ThinkTankPoolItem {
+  "lens": string;
+  "mandatory": boolean;
+  "role_id": string;
+  "role_name": string;
+}
+
+export interface ThinkTankPoolOut {
+  "gates": string[];
+  "max_options": number;
+  "max_participants": number;
+  "max_rounds": number;
+  "min_grounding_items": number;
+  "note": string;
+  "participants": ThinkTankPoolItem[];
+  "synthetic"?: true;
+  "unavailable_metrics": string[];
+}
+
+export interface ThinkTankResult {
+  "alternatives"?: (Record<string, string>)[];
+  "approval_decision"?: string | null;
+  "approval_id": string | null;
+  "approval_level"?: string | null;
+  "approver_role"?: string | null;
+  "created_at"?: string | null;
+  "decision_title"?: string | null;
+  "direction"?: Record<string, unknown> | null;
+  "dissent"?: ThinkTankDissentOut[];
+  "excluded_evidence"?: (Record<string, string>)[];
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "leading_option_id"?: string | null;
+  "majority_option_id"?: string | null;
+  "max_rounds"?: number | null;
+  "mode"?: string | null;
+  "options"?: ThinkTankOptionOut[];
+  "outcome"?: string | null;
+  "participants"?: ThinkTankParticipantOut[];
+  "published"?: false;
+  "question"?: string | null;
+  "record_id"?: string | null;
+  "required_validation"?: string[];
+  "review_disposition"?: string | null;
+  "rounds_used"?: number | null;
+  "session_id"?: string | null;
+  "spec_workflow_id": string | null;
+  "status": string;
+  "synthetic"?: true;
+  "tradeoffs"?: string[];
+  "unavailable_metrics"?: string[];
+  "uncertainty"?: string[];
+  "votes"?: Record<string, number>;
+  "votes_decide"?: false;
+}
+
 export interface ValidationError {
   "ctx"?: Record<string, unknown>;
   "input"?: unknown;
