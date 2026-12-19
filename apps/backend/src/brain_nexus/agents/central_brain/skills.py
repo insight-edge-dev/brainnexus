@@ -48,6 +48,16 @@ from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exp
     StepRuntime,
 )
 from brain_nexus.memory.brand_memory import similarity
+# Batch 5 lane C: typed model tasks for A14 C018 and A15 C096 (deterministic fallback = the previous output)
+from brain_nexus.agents.central_brain.model_tasks import (  # noqa: E402
+    Claim,
+    ModelTask,
+    ModelTaskRecord,
+    evidence_from_points,
+    run_model_task,
+    scope_of,
+)
+from brain_nexus.agents.central_brain.prompt_assembly import EvidenceItem  # noqa: E402
 
 
 # ---- A14 / C018 -------------------------------------------------------------------------------
@@ -87,6 +97,14 @@ class BriefOutput(SkillModel):
     brief: str
     key_points: tuple[KnowledgePoint, ...]
     avoided_repetition: tuple[str, ...]
+    model_task: ModelTaskRecord | None = None  # Batch 5 lane C: typed task record (mode, fallback, usage, evals)
+
+
+class BriefModelOutput(SkillModel):
+    """Batch 5 lane C: structured answer of the ``editorial_brief`` task (selection stays deterministic)."""
+
+    brief: str = Field(min_length=1, max_length=4000)
+    key_claims: tuple[Claim, ...] = Field(default=(), max_length=10)
 
 
 IDEA_TEMPLATES = (  # (title template, angle, educational utility, channel fit, compliance risk)
@@ -128,14 +146,26 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     best = ranked[0]
     repeats = tuple(h for h in inp.history_titles if similarity(best.title, h) >= 0.6)
     points = inp.knowledge[:5]
+    # Batch 5 lane C: the brief text is a typed model task; ranking/selection above stay deterministic.
+    tenant, brand = scope_of(rt)
+    task = ModelTask(
+        task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
+        max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
+                                          "financial": inp.financial},
+        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + (
+            EvidenceItem(evidence_id="request.selected_title", text=best.title, provenance="request:objective topic",
+                         trusted=False, tenant_id=tenant, brand_id=brand),))
+    mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
+        brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
+               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
+        key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
         selection_reason=(f"highest weighted score {best.scores.total} (fit {best.scores.objective_fit}, utility "
                           f"{best.scores.educational_utility}, novelty {best.scores.novelty}, compliance risk "
                           f"{best.scores.compliance_risk}); ties broken by idea id"),
-        brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
-        key_points=points, avoided_repetition=repeats)
+        brief=mt.output.brief,  # type: ignore[attr-defined]
+        key_points=points, avoided_repetition=repeats, model_task=mt.record())
     if not points:
         return HandlerResult(ResultStatus.HELD, out, ("no approved brand knowledge for this topic; "
                                                       "content would require fabricated facts",), 0.0)
@@ -159,6 +189,15 @@ class DraftOutput(SkillModel):
     cta: None = None
     generation_refs: tuple[str, ...]
     graph_steps: int
+    model_task: ModelTaskRecord | None = None  # Batch 5 lane C
+
+
+class DraftModelOutput(SkillModel):
+    """Batch 5 lane C: structured answer of the ``draft_copy`` task. Every point cites approved evidence."""
+
+    intro: str = Field(min_length=1, max_length=2000)
+    points: tuple[Claim, ...] = Field(min_length=1, max_length=10)
+    closing: str = Field(min_length=1, max_length=2000)
 
 
 class _DraftState(TypedDict):
@@ -173,8 +212,21 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    intro = f"A short learning note on {inp.topic}."
-    closing = "Save this note and review it before your next session."
+    # Batch 5 lane C: the copy is a typed model task; the fallback is the previous deterministic template.
+    tenant, brand = scope_of(rt)
+    task = ModelTask(
+        task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
+        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
+        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + tuple(
+            EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)
+            for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
+                                   ("request.topic", inp.topic, "request:objective topic")) if txt))
+    mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
+        intro=f"A short learning note on {inp.topic}.",
+        points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
+        closing="Save this note and review it before your next session."))
+    copy: DraftModelOutput = mt.output  # type: ignore[assignment]
+    intro, closing = copy.intro, copy.closing
 
     def outline(state: _DraftState) -> dict:
         r = rt.generate(f"Outline for: {inp.title}")
@@ -183,7 +235,7 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
 
     def compose(state: _DraftState) -> dict:
         r = rt.generate(f"Compose: {inp.title}")
-        bullets = "\n".join(f"• {p.text}" for p in inp.key_points)
+        bullets = "\n".join(f"• {p.text}" for p in copy.points)
         body = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
         return {"body": body, "steps": state["steps"] + 1,
                 "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
@@ -197,11 +249,13 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     state = g.compile().invoke({"outline": [], "body": "", "refs": [], "steps": 0},
                                config={"recursion_limit": inp.max_graph_steps})
     sentences = [DraftSentence(text=inp.title, support=("template:title",)),
-                 DraftSentence(text=intro, support=("template:intro",))]
-    sentences += [DraftSentence(text=p.text, support=(p.item_id,)) for p in inp.key_points]
-    sentences.append(DraftSentence(text=closing, support=("template:closing",)))
+                 DraftSentence(text=intro, support=("template:intro",) + (() if mt.fallback_used
+                                                                         else ("model_generated",)))]
+    sentences += [DraftSentence(text=p.text, support=p.evidence_ids) for p in copy.points]
+    sentences.append(DraftSentence(text=closing, support=("template:closing",) + (() if mt.fallback_used
+                                                                                else ("model_generated",))))
     out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences),
-                      generation_refs=tuple(state["refs"]), graph_steps=state["steps"])
+                      generation_refs=tuple(state["refs"]), graph_steps=state["steps"], model_task=mt.record())
     return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
 
 
