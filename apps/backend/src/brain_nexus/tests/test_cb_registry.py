@@ -48,7 +48,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # W23 3 new (A45 C045, A44 C042, A47 O47) + W23 variant of A46 O46 (same pair)
     # W22 5 new (A63 O63, A61 O61, A62 O62, A64 O64, A65 O65) + W22 variant of A45 C045 (same pair)
     # W07 1 new (A55 O55) + W07 variants of A44 C042 / A03 O03 / A04 O04 / A18 C022 / A48 C035 (same pairs)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 46
+    # W24 1 new (A29 C041 receipt verification, reconcile only) + W24 variants of A45 C045 / A03 O03 / A47 O47 /
+    # A44 C042 (same pairs); no new role (A29 was already executable through prepare-only C040)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 47
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05

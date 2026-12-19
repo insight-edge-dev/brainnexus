@@ -1388,3 +1388,94 @@ class ThinkTankPoolOut(ResponseModel):
     unavailable_metrics: list[str]
     note: str
     synthetic: Literal[True] = True
+
+
+# ---- W24 durable event processing and failure recovery (sandbox/recovery_router) ---------------------
+class RecoveryEventCreate(RequestModel):
+    """One failure event for one execution of the brand (W24). Every outcome is a proposal pending a named human;
+    nothing is retried, resumed, rolled back or published by this request."""
+
+    brand_id: str | None = None
+    subject_execution_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+    trigger: Literal["worker_failure", "lost_heartbeat", "timeout", "connector_error", "service_restart",
+                     "corrupted_job", "storage_failure"]
+    requested_action: Literal["assess", "resume", "rollback"] = "assess"
+    event_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
+    suspected_side_effect: bool = False
+    note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+
+
+class RecoveryCorrectiveActionOut(ResponseModel):
+    action: str
+    owner_role: str
+    requires_human: bool
+    irreversible: bool
+    status: str
+    applied: Literal[False] = False
+
+
+class RecoveryEventResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    subject_execution_id: str
+    subject_workflow_id: str | None = None
+    trigger: str | None = None
+    event_key: str | None = None
+    claim_decision: str | None = None
+    duplicate_of: str | None = None
+    checkpoint_decision: str | None = None
+    checkpoint_problems: list[str] = []
+    failed_step: str | None = None
+    disposition: str | None = None
+    category: str | None = None
+    retry_attempt: int | None = None
+    retry_schedule_s: list[float] = []
+    reconcile_state: str | None = None
+    plan_kind: str | None = None
+    resume_allowed: bool | None = None
+    refusals: list[str] = []
+    incident_id: str | None = None
+    severity: str | None = None
+    approval_level: str | None = None
+    corrective_actions: list[RecoveryCorrectiveActionOut] = []
+    watchdog_available: bool | None = None
+    watchdog_frozen: bool | None = None
+    resumed_execution_id: str | None = None
+    created_at: str | None = None
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class RecoveryEventList(ResponseModel):
+    items: list[RecoveryEventResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class RecoveryResumeResult(ResponseModel):
+    recovery_execution_id: str
+    subject_execution_id: str
+    resumed_execution_id: str
+    resumed_status: str
+    new_idempotency_key: str
+    created: bool
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class RecoveryControlsOut(ResponseModel):
+    triggers: list[str]
+    dispositions: list[str]
+    reconcile_states: list[str]
+    backoff: dict[str, Any]
+    gates: list[str]
+    exceptions: str
+    escalate_on_timeout: list[str]
+    note: str
+    synthetic: Literal[True] = True

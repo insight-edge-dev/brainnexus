@@ -170,6 +170,11 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.thinktank_pipeline import thinktank_context
 
         return thinktank_context(brain, p, req), None
+
+    if req.failure_recovery is not None:
+        from brain_nexus.agents.central_brain.recovery_pipeline import recovery_context
+
+        return recovery_context(brain, p, req), None
     return (), None
 
 

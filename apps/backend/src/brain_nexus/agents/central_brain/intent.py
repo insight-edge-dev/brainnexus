@@ -153,6 +153,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
                   else IntentKind.CREDENTIAL_LIFECYCLE if req.credential_lifecycle is not None
                   else IntentKind.AGENT_FACTORY if req.agent_factory is not None
                   else IntentKind.THINK_TANK if req.think_tank is not None else None)
+    if structured is None and req.failure_recovery is not None:  # W24
+        structured = IntentKind.FAILURE_RECOVERY
     if structured is not None and intent.risk is not RiskClass.PROHIBITED:
         # structured W05/W14/W26/W20/W04/W21/W23/W22/W07 requests are typed by their parameters, not inferred
         # from free text;

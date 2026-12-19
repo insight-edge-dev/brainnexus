@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain import prompt_pipeline
 from brain_nexus.agents.central_brain import security_pipeline
 from brain_nexus.agents.central_brain import factory_pipeline
 from brain_nexus.agents.central_brain import thinktank_pipeline
+from brain_nexus.agents.central_brain import recovery_pipeline
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -66,7 +67,15 @@ def default_registry() -> CentralRegistry:
     return CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY)
 
 
-def status_for_failure(cls: FailureClass) -> ExecutionStatus:
+# Workflows whose spec exceptions turn a step TIMEOUT into an escalation to a human (HELD), never FAILED
+# (W07: "Timeout ... -> escalate/hold; failed agent output not silently ignored"). Single source: skills_recovery.
+from brain_nexus.agents.central_brain.skills_recovery import ESCALATE_ON_TIMEOUT  # noqa: E402
+
+
+def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> ExecutionStatus:
+    """Terminal status for a failure class; workflow-aware where the spec's exceptions say so."""
+    if cls is FailureClass.TIMEOUT and workflow_id in ESCALATE_ON_TIMEOUT:
+        return ExecutionStatus.HELD
     if cls in HELD_FAILURES:
         return ExecutionStatus.HELD
     if cls in DENIED_FAILURES:
@@ -181,6 +190,11 @@ class CentralBrain:
                 return handoff_pipeline.w20_inputs(plan, step, ctx, prior, execution_id)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W20 input builder") from e
+        if plan.workflow_id == "W24":  # by step, not by role: A47 owns steps 3 and 5
+            try:
+                return recovery_pipeline.w24_inputs(plan, step, ctx, prior, execution_id)
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, "no W24 input builder") from e
         if plan.workflow_id == "W23":  # by step, not by role: A46 owns steps 1 and 5
             try:
                 return security_pipeline.w23_inputs(plan, step, ctx, prior, execution_id)
@@ -482,15 +496,19 @@ class CentralBrain:
                        ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.PREPARED}:
             return {"status": current.value, "approval_id": str(row["approval_id"]) if row["approval_id"] else None}
         target = ExecutionStatus(status)
+        if target is ExecutionStatus.FAILED:
+            target, failure = self._failure_disposition(row, target, failure)
         if target is not ExecutionStatus.AWAITING_APPROVAL:
             new = self.store.transition(tenant_id, brand_id, execution_id, target,
                                         reason=(failure or {}).get("message", target.value), fields={"failure": failure})
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07"):
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W21", "W23", "W22", "W07", "W24"):
             if plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
                 st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
+            elif plan.workflow_id == "W24":  # outputs by step: A47 owns steps 3 and 5
+                st, fields, detail = recovery_pipeline.finalize_w24(self, row, plan, outputs)
             elif plan.workflow_id == "W23":  # outputs by step: A46 owns steps 1 and 5
                 st, fields, detail = security_pipeline.finalize_w23(self, row, plan, outputs)
             else:
@@ -506,7 +524,8 @@ class CentralBrain:
                        "W21": "prompt release recorded; pending human approval (never promoted automatically)",
                        "W23": "credential lifecycle plan recorded; pending independent human approval",
                        "W22": "agent factory proposal recorded; pending human approval (nothing activated)",
-                       "W07": "think tank decision recorded; pending human approval"}
+                       "W07": "think tank decision recorded; pending human approval",
+                       "W24": "recovery plan and incident report recorded; pending human approval (nothing retried)"}
             reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
@@ -568,6 +587,26 @@ class CentralBrain:
                                     fields={"approval_id": approval_id, "result": result},
                                     detail={"approval_id": str(approval_id), "asset_sha256": sha})
         return {"status": new["status"], "approval_id": str(approval_id)}
+
+    def _failure_disposition(self, row: dict[str, Any], target: ExecutionStatus,
+                             failure: dict | None) -> tuple[ExecutionStatus, dict | None]:
+        """Workflow-aware failure disposition (``status_for_failure``): a W07 step TIMEOUT ends HELD with an
+        explicit escalation to a human recorded on the execution, instead of FAILED."""
+        cls = (failure or {}).get("failure_class")
+        wf = row.get("spec_workflow_id")
+        if cls not in FailureClass._value2member_map_:
+            return target, failure
+        held = status_for_failure(FailureClass(cls), wf)
+        if held is not ExecutionStatus.HELD:
+            return target, failure
+        approver = ((row.get("plan") or {}).get("approval") or {}).get("approver_role") or "sandbox_approver"
+        escalation = {"escalated_to": "human", "approver_role": approver, "step_id": (failure or {}).get("step_id"),
+                      "reason": f"{wf} exception: {cls.lower()} -> escalate/hold; failed agent output is not "
+                                "silently ignored", "automatic_retry": False, "status": "PENDING_HUMAN_REVIEW"}
+        failure = {**(failure or {}), "escalation": escalation}
+        self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "escalation", escalation,
+                          step_id=escalation["step_id"], audit_type="brain.escalation.recorded")
+        return ExecutionStatus.HELD, failure
 
     @staticmethod
     def _media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
@@ -669,6 +708,12 @@ class CentralBrain:
             out = thinktank_pipeline.on_think_tank_decision(row, p.actor_id, decision)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "think_tank": out},
+                              audit_type="brain.approval.recorded")
+            return
+        if row.get("spec_workflow_id") == "W24":
+            out = recovery_pipeline.on_recovery_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "recovery": out},
                               audit_type="brain.approval.recorded")
             return
         if row.get("spec_workflow_id") == "W26":
@@ -813,6 +858,16 @@ class CentralBrain:
                                brand_id=brand_id, platform="think_tank", channel_id="think_tank", format="decision",
                                think_tank=params)
         return self.submit(p, req, f"think-tank:{idem}", correlation_id)
+
+    def submit_failure_recovery(self, p: Principal, brand_id: str, params: Any, idem: str,
+                                correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W24: claim -> checkpoint -> disposition -> reconcile -> resume/rollback plan -> incident, pending a
+        named human. Nothing is retried, resumed or published by the run itself."""
+        req = ObjectiveRequest(objective=f"Recover from {params.trigger} of execution {params.subject_execution_id} "
+                                         f"for brand {brand_id}",
+                               brand_id=brand_id, platform="recovery", channel_id="recovery", format="recovery",
+                               failure_recovery=params)
+        return self.submit(p, req, f"failure-recovery:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,
