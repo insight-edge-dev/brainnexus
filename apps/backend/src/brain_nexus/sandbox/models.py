@@ -844,3 +844,119 @@ class ManualEvidenceList(ResponseModel):
     items: list[ManualEvidenceResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True
+
+
+# ---- W07 Creative Think Tank and multidisciplinary decision -----------------------------------------
+class ThinkTankOptionCreate(RequestModel):
+    title: str = Field(min_length=3, max_length=120)
+    summary: str = Field(min_length=3, max_length=400)
+    knowledge_refs: list[str] = Field(default_factory=list, max_length=6)
+
+
+class ThinkTankCreate(RequestModel):
+    """Ask for one bounded W07 session: at most 4 options (a "do nothing" baseline is added), 6 perspectives from
+    the existing participant pool and 2 rounds. The result is a recommendation pending a named human."""
+    brand_id: str = Field(min_length=1)
+    question: str = Field(min_length=3, max_length=500)
+    trigger: Literal["complex_content", "original_research", "high_impact_decision", "low_evidence",
+                     "material_disagreement"]
+    session_kind: Literal["creative", "noncreative"] = "creative"
+    impact: Literal["standard", "high"] = "standard"
+    perspectives: list[Literal["growth", "compliance", "editorial", "audience", "brand", "evidence"]] = Field(
+        min_length=1, max_length=6)
+    options: list[ThinkTankOptionCreate] = Field(min_length=1, max_length=4)
+    outcome_criteria: list[str] = Field(min_length=1, max_length=5)
+    max_rounds: int = Field(default=2, ge=1, le=2)
+    target_platform: Literal["whatsapp", "youtube"] | None = None
+    target_format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+
+
+class ThinkTankParticipantOut(ResponseModel):
+    lens: str
+    role_id: str
+    role_name: str
+    allocated_by: str
+
+
+class ThinkTankOptionOut(ResponseModel):
+    option_id: str
+    title: str
+    status: str | None = None
+    evidence_items: int = 0
+    evidence_sources: int = 0
+    support_ids: list[str] = []
+    rejected_refs: list[dict[str, str]] = []
+    findings: list[dict[str, str]] = []
+
+
+class ThinkTankDissentOut(ResponseModel):
+    kind: str
+    lens: str
+    role_id: str
+    preferred_option_id: str | None
+    reason: str
+
+
+class ThinkTankResult(ResponseModel):
+    """Outcome of one W07 session: a decision pending human approval, or why it was held (block, missing
+    context, irresolvable) with the records produced up to that point."""
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None
+    approval_id: str | None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    session_id: str | None = None
+    mode: str | None = None
+    question: str | None = None
+    participants: list[ThinkTankParticipantOut] = []
+    options: list[ThinkTankOptionOut] = []
+    outcome: str | None = None
+    leading_option_id: str | None = None
+    decision_title: str | None = None
+    direction: dict[str, Any] | None = None
+    rounds_used: int | None = None
+    max_rounds: int | None = None
+    votes: dict[str, int] = {}
+    majority_option_id: str | None = None
+    votes_decide: Literal[False] = False
+    dissent: list[ThinkTankDissentOut] = []
+    alternatives: list[dict[str, str]] = []
+    tradeoffs: list[str] = []
+    uncertainty: list[str] = []
+    required_validation: list[str] = []
+    review_disposition: str | None = None
+    approval_level: str | None = None
+    approver_role: str | None = None
+    record_id: str | None = None
+    excluded_evidence: list[dict[str, str]] = []
+    unavailable_metrics: list[str] = []
+    created_at: str | None = None
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class ThinkTankList(ResponseModel):
+    items: list[ThinkTankResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class ThinkTankPoolItem(ResponseModel):
+    lens: str
+    role_id: str
+    role_name: str
+    mandatory: bool
+
+
+class ThinkTankPoolOut(ResponseModel):
+    participants: list[ThinkTankPoolItem]
+    max_participants: int
+    max_rounds: int
+    max_options: int
+    min_grounding_items: int
+    gates: list[str]
+    unavailable_metrics: list[str]
+    note: str
+    synthetic: Literal[True] = True

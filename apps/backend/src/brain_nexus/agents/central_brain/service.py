@@ -32,7 +32,13 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.engine import StepEngine, StepFailure, StepRequest
 from brain_nexus.agents.central_brain.intent import normalize
-from brain_nexus.agents.central_brain import evidence_pipeline, handoff_pipeline, pipeline, policy_pipeline
+from brain_nexus.agents.central_brain import (
+    evidence_pipeline,
+    handoff_pipeline,
+    pipeline,
+    policy_pipeline,
+    thinktank_pipeline,
+)
 from brain_nexus.agents.central_brain.planner import Planner, PlanningRefused, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
@@ -201,6 +207,11 @@ class CentralBrain:
         if plan.workflow_id == "W04":  # A42 C046 / A48 C035 also have W26 / W20 variants
             try:
                 return evidence_pipeline.w04_inputs(plan, key, ctx, by_role, ctx.scope.brand_id or "")
+            except KeyError as e:
+                raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
+        if plan.workflow_id == "W07":  # A03 O03 / A04 O04 / A18 C022 / A48 C035 have other variants
+            try:
+                return thinktank_pipeline.w07_inputs(plan, step, ctx, obj, by_role)
             except KeyError as e:
                 raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step_id, f"no input builder for {key}") from e
         if plan.workflow_id == "W26":  # before the W12 branches: A43 C034 / A29 C040 have W26 variants
@@ -464,16 +475,18 @@ class CentralBrain:
             return {"status": new["status"], "approval_id": None}
         plan = ExecutionPlan.model_validate(row["plan"])
         role_out = {s.role_id: outputs[s.step_id] for s in plan.steps if outputs.get(s.step_id) is not None}
-        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04"):
+        if plan.workflow_id in ("W05", "W14", "W26", "W20", "W04", "W07"):
             if plan.workflow_id == "W20":  # outputs by step: A48 and A03 each own two steps
                 st, fields, detail = handoff_pipeline.finalize_w20(self, row, plan, outputs)
             else:
                 fin = {"W05": pipeline.finalize_w05, "W14": pipeline.finalize_w14,
-                       "W26": policy_pipeline.finalize_w26, "W04": evidence_pipeline.finalize_w04}[plan.workflow_id]
+                       "W26": policy_pipeline.finalize_w26, "W04": evidence_pipeline.finalize_w04,
+                       "W07": thinktank_pipeline.finalize_w07}[plan.workflow_id]
                 st, fields, detail = fin(self, row, plan, role_out)
             pending = {"W26": "policy version applied; pending human confirmation",
                        "W20": "context handoff recorded; pending human acceptance",
-                       "W04": "manual evidence snapshot recorded; pending human approval"}
+                       "W04": "manual evidence snapshot recorded; pending human approval",
+                       "W07": "think tank decision recorded; pending human approval"}
             reason = {"AWAITING_APPROVAL": pending.get(plan.workflow_id, "portfolio proposed; pending human approval"),
                       "PREPARED": "schedule prepared (NOT published; publishing blocked)"}.get(
                 st, (fields.get("failure") or {}).get("message", st))
@@ -614,6 +627,12 @@ class CentralBrain:
                               {"approval_id": approval_id, "decision": decision, "evidence": out},
                               audit_type="brain.approval.recorded")
             return
+        if row.get("spec_workflow_id") == "W07":
+            out = thinktank_pipeline.on_think_tank_decision(row, p.actor_id, decision)
+            self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
+                              {"approval_id": approval_id, "decision": decision, "think_tank": out},
+                              audit_type="brain.approval.recorded")
+            return
         if row.get("spec_workflow_id") == "W26":
             out = policy_pipeline.on_policy_decision(self, p.actor_id, row, decision, note)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
@@ -718,6 +737,14 @@ class CentralBrain:
                                brand_id=brand_id, platform=platform, channel_id=channel_id, format="evidence",
                                manual_evidence=params)
         return self.submit(p, req, f"manual-evidence:{idem}", correlation_id)
+
+    def submit_think_tank(self, p: Principal, brand_id: str, params: Any, idem: str,
+                          correlation_id: str) -> tuple[bool, dict[str, Any]]:
+        """W07: bounded multidisciplinary deliberation -> one proposed decision pending a named human."""
+        req = ObjectiveRequest(objective=f"Hold a think tank session for brand {brand_id}: {params.question}"[:2000],
+                               brand_id=brand_id, platform="think_tank", channel_id="think_tank", format="decision",
+                               think_tank=params)
+        return self.submit(p, req, f"think-tank:{idem}", correlation_id)
 
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,

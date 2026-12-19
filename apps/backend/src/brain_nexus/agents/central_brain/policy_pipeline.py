@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 MAX_CANDIDATES = 200
 MANIFEST_SEPARATOR = "\n\n---\n"  # skills_video.NARRATIVE_END == skills_creative.PACKAGE_END
 LIVE_ENTRY = ("AWAITING_APPROVAL", "APPROVED", "SCHEDULE_PREPARED")
-NOT_CONTENT = ("portfolio", "policy_change", "context_handoff", "manual_evidence")  # not content approvals
+NOT_CONTENT = ("portfolio", "policy_change", "context_handoff", "manual_evidence",  # not content approvals
+               "think_tank_decision")  # a W07 creative direction (think_tank_direction) is content
 
 
 def _item(key: str, value: Any, source: str, trust: Trust = Trust.SYSTEM, ok: bool = True) -> ContextItem:
@@ -73,7 +74,7 @@ def _reviewable_text(workflow_id: str | None, payload: str, media: dict[str, Any
     """The text the review step checked, so W26 judges an approved asset exactly as its review did:
     W09/W08 narrative (not the manifest); W10 caption plus slide copy, with the caption's length."""
     head = payload.split(MANIFEST_SEPARATOR, 1)[0]
-    if workflow_id in ("W09", "W08"):
+    if workflow_id in ("W09", "W08", "W07"):  # W07: the proposed direction, not the session record
         return head, None
     if workflow_id == "W10":
         slides = "\n".join(f"{s.get('headline') or ''}. {s.get('body') or ''} {s.get('footer') or ''}".strip()
@@ -104,7 +105,7 @@ def _candidates(brain: CentralBrain, tenant: str, brand: str) -> tuple[list[dict
                 media = res.get("media") or {}
                 body, chars = _reviewable_text(ex.get("spec_workflow_id"), res["payload"], media)
                 cand.update(workflow_id=ex.get("spec_workflow_id"),
-                            platform=(ex.get("objective") or {}).get("platform"),
+                            platform=res.get("target_platform") or (ex.get("objective") or {}).get("platform"),
                             text=body, chars=chars,
                             source_refs=sorted({k["source_ref"] for k in (know or {}).get("value") or []}),
                             licenses=[media["typeface_license"]] if media.get("typeface_license") else [])
