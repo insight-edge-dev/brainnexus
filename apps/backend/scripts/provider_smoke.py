@@ -233,7 +233,13 @@ def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbo
     settings = load_settings()
     scope = Scope(tenant_id=tenant, brand_id=None, property_id=None)
     principal = Principal(actor_id=actor, roles=frozenset({"operator"}), scope=scope, human=True)
-    return ProviderGateway(Database(settings.app_dsn()), settings), principal, scope
+    gw = ProviderGateway(Database(settings.app_dsn()), settings)
+    # Registry decision overrides, timeouts and retry policy come only from the git-ignored local settings file
+    # (.local/provider_gateway.json). Without it the decision stays CORE_AFTER_APPROVAL and the gateway refuses.
+    from brain_nexus.connectors import gateway_policy as gp
+
+    gw.gateway_settings = gp.load_gateway_settings()
+    return gw, principal, scope
 
 
 def _approved_cap(gw: Any, tenant: str) -> int:
