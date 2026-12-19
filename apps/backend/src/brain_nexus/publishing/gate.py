@@ -24,6 +24,7 @@ from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
 from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
 from brain_nexus.core.evidence import validate_gate_evidence
+from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 
 
@@ -103,7 +104,7 @@ class PublishGate:
             return "SYNTHETIC_APPROVAL"
         if not a["approver_human"] or a["approver_role"] != "release_human" or not a["approver_id"]:
             return "APPROVER_NOT_NAMED_HUMAN"
-        if a["approver_id"] in {a["author_id"], req.author_id, p.actor_id}:
+        if any(is_self_decision(x, a["approver_id"]) for x in (a["author_id"], req.author_id, p.actor_id)):  # R16-02
             return "SELF_APPROVAL"
         if a["decision"] != "GO" or a["risk_class"] != "regulated" or a["level"] != "L4_human":
             return "APPROVAL_NOT_GO"

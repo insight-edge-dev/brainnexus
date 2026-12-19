@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, EvidenceReceipt
 from brain_nexus.core.evidence import validate_gate_evidence
+from brain_nexus.core.separation import is_self_decision
 
 PRODUCTION_ACTIONS = frozenset({"live_publish", "provider_paid_call", "release_go", "canary", "stage_gate"})
 
@@ -46,7 +47,7 @@ def authorize_production_action(
         return Decision.DENY, "SYNTHETIC_APPROVAL"
     if not approval.human or approval.approver_role != "release_human":
         return Decision.DENY, "APPROVER_NOT_NAMED_HUMAN"
-    if approval.approver_id == p.actor_id:
+    if is_self_decision(approval.approver_id, p.actor_id):  # R16-02
         return Decision.DENY, "SELF_APPROVAL"
     if approval.decision != "GO" or approval.asset_sha256 != asset_sha256:
         return Decision.DENY, "APPROVAL_NOT_BOUND_TO_ASSET"

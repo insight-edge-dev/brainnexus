@@ -199,6 +199,9 @@ class ApprovalItem(ResponseModel):
     note: str | None
     requested_at: UtcTimestamp
     revoked_reason: str | None = None
+    # Batch 4 lane A: read-time separation-of-duties view (R16-02), additive; historical rows are never changed.
+    separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
+    viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
     synthetic: Literal[True] = True
 
 
