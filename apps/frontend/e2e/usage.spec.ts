@@ -49,7 +49,8 @@ for (const path of ["/usage", "/credits"] as const) {
       await expect(page.locator("main").getByRole("button", { name: FORBIDDEN_CONTROL })).toHaveCount(0);
       await expect(page.locator("main").getByRole("link", { name: FORBIDDEN_CONTROL })).toHaveCount(0);
       const main = page.locator("main");
-      await expect(main.locator("input, textarea, form")).toHaveCount(0);
+      // Batch 5 lane D: the W29/W30 submission forms exist but cannot submit offline (no backend).
+      for (const b of await main.locator('[data-testid$="-submit"]').all()) await expect(b).toBeDisabled();
       const controls = main.locator("button, a[href], select");
       const n = await controls.count();
       for (let i = 0; i < n; i++) {
@@ -76,9 +77,10 @@ test("usage (W29) offline: attribution, synthetic vs recorded, Unknown never 0, 
   await expect(unknownQty).toHaveText("Unknown");
   await expect(unknownQty).not.toContainText("0");
   await expect(rows.nth(1)).toContainText("Incomplete");
-  // A recorded (non-synthetic) line is labelled Recorded, not SYNTHETIC; tenant-shared when it has no brand.
+  // A recorded-export line is labelled Recorded; as an offline fixture it is also SYNTHETIC (Batch 5 lane D:
+  // every offline fixture is synthetic and both labels are shown). Tenant-shared when it has no brand.
   await expect(rows.nth(2).getByTestId("recorded-label")).toHaveText("Recorded");
-  await expect(rows.nth(2).getByTestId("synthetic-label")).toHaveCount(0);
+  await expect(rows.nth(2).getByTestId("synthetic-label")).toHaveCount(1);
   await expect(rows.nth(2)).toContainText("Tenant-shared");
   await expect(page.getByTestId("w29-rate-card")).toHaveCount(1);
 
