@@ -60,9 +60,9 @@ test("connected approvals come from /sandbox/v1/approvals with HOLD signal", asy
 
 test("sandbox approval needs explicit confirmation; cancel changes nothing", async ({ page }) => {
   await page.goto("/approvals");
-  const pending = page.locator("[data-testid=approval-row][data-decision=PENDING]:not([data-kind=signal])");
+  const pending = page.locator("[data-testid=approval-row][data-decision=PENDING][data-own=false]:not([data-kind=signal])");
   await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
-  test.skip((await pending.count()) === 0, "no pending non-signal approval left in the sandbox");
+  test.skip((await pending.count()) === 0, "no pending non-signal approval authored by someone else in the sandbox");
   const before = await page.locator("[data-testid=approval-row][data-decision=PENDING]").count();
   await pending.first().getByTestId("approve-button").click();
   const dialog = page.getByTestId("confirm-dialog");
@@ -72,6 +72,20 @@ test("sandbox approval needs explicit confirmation; cancel changes nothing", asy
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("[data-testid=approval-row][data-decision=PENDING]")).toHaveCount(before);
   await expect(page.getByTestId("decision-result")).toHaveCount(0);
+});
+
+// Batch 4 lane A: separation of duties is enforced by the backend (SELF_APPROVAL for every subject); the console
+// mirrors it so the author never gets an enabled approve/reject control for their own submission.
+test("approvals: the author's own pending items cannot be decided by the author (R16-02)", async ({ page }) => {
+  await page.goto("/approvals");
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  const own = page.locator("[data-testid=approval-row][data-decision=PENDING][data-own=true]:not([data-kind=signal])");
+  test.skip((await own.count()) === 0, "no pending approval authored by the current principal");
+  for (const row of (await own.all()).slice(0, 5)) {
+    await expect(row.getByTestId("approve-button")).toBeDisabled();
+    await expect(row.getByTestId("reject-button")).toBeDisabled();
+    await expect(row).toContainText("self-approval refused");
+  }
 });
 
 test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {

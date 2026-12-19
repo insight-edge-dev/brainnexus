@@ -135,6 +135,7 @@ function blockReason(item: ApiApproval, canDecide: boolean): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
   if (item.decision === "REVOKED") return `Revoked by a brand policy change${item.revoked_reason ? ` (${item.revoked_reason})` : ""}; redraft and review again`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? "approved" : "rejected"} (synthetic)`;
+  if (item.viewer_is_author === true) return "You submitted this item: an independent named approver must decide it (self-approval refused, R16-02)";
   if (!canDecide) return "Your sandbox role cannot decide approvals (sandbox_approver required)";
   if (!item.asset_hash) return "No asset hash recorded; the backend cannot bind a decision";
   return null;
@@ -383,7 +384,7 @@ function ConnectedApprovals() {
                       const reasonId = `reason-${item.approval_id}`;
                       const req = byApproval.get(item.approval_id);
                       return (
-                        <tr key={item.approval_id} data-testid="approval-row" data-kind={item.kind} data-decision={item.decision}>
+                        <tr key={item.approval_id} data-testid="approval-row" data-kind={item.kind} data-decision={item.decision} data-own={item.viewer_is_author === true ? "true" : "false"}>
                           <th scope="row">
                             <span className="cell-title">
                               <span>
@@ -402,6 +403,11 @@ function ConnectedApprovals() {
                           </td>
                           <td>
                             <DecisionBadge decision={item.decision} />
+                            {item.separation_of_duties === "VIOLATED_LEGACY" && (
+                              <span className="badge badge-warn" data-testid="separation-violation" title="Historical record: the approver is the author. Kept unchanged for audit; synthetic, cannot satisfy a gate.">
+                                Self-approved (legacy)
+                              </span>
+                            )}
                           </td>
                           <td>
                             <div className="btn-row">
