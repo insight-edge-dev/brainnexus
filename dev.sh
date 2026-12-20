@@ -444,6 +444,31 @@ cmd_stop() {
   [ "$any" = 1 ] || say "nothing to stop (no PID files in .run/). Infra keeps running; use ./dev.sh infra stop."
 }
 
+# ---- Batch 8 lane F: client demonstration (synthetic; never resets, publishes, spends or calls a provider) ----
+#   ./dev.sh demo init                  idempotent, additive seed of the SYNTHETIC demo brand (config:
+#                                       BN_DEMO_CONFIG | .local/demo/demo_brand.json | apps/backend/config/demo/demo_brand.example.json)
+#   ./dev.sh demo run [whatsapp|shorts|longform|static|carousel|all] [--out DIR]
+#                                       end-to-end demo through the API; report + media in .local/demo/runs/<UTC ts>
+#                                       (BN_DEMO_RUNS_DIR); view them on the frontend page /demo
+#   ./dev.sh demo list                  list demo runs
+cmd_demo() {
+  local p; p="$(py)"
+  local runs="${BN_DEMO_RUNS_DIR:-$LOCAL_DIR/demo/runs}"
+  case "${1:-help}" in
+    init) shift
+      sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+      with_backend_env "$p" scripts/demo_init.py --allow-persistent-sandbox "$@" ;;
+    run) shift
+      local sc="all"; case "${1:-}" in ''|-*) ;; *) sc="$1"; shift ;; esac
+      sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+      mkdir -p "$runs"
+      BN_DEMO_RUNS_DIR="$runs" with_backend_env "$p" scripts/demo_run.py --allow-persistent-sandbox --scenario "$sc" "$@" ;;
+    list) ls -1 "$runs" 2>/dev/null || say "no demo runs yet ($runs)" ;;
+    *) sed -n '/^# ---- Batch 8 lane F/,/^cmd_demo()/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+  esac
+}
+# ---- end Batch 8 lane F ----
+
 case "${1:-help}" in
   up) cmd_up ;;
   setup) cmd_setup ;;
@@ -460,6 +485,7 @@ case "${1:-help}" in
   status) cmd_health; sandbox_db status ;;
   sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
+  demo) shift; cmd_demo "$@" ;;   # Batch 8 lane F
   help|-h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac

@@ -65,6 +65,9 @@ SCENARIOS: dict[str, ScenarioSpec] = {
                              "calendar", "long_video", "09:00", "C039", "YouTube video"),
     "static": ScenarioSpec("static", "Static creative (W10)", "W10", "whatsapp", 2, "static_post", "calendar",
                            "static", "10:00", "C034", "WhatsApp static image post"),
+    # Batch 8 lane F: W10 carousel (ordered image sequence 1/N..N/N on WhatsApp; no native carousel assumed)
+    "carousel": ScenarioSpec("carousel", "Carousel creative (W10 carousel)", "W10", "whatsapp", 3, "carousel",
+                             "calendar", "static", "11:00", "C034", "WhatsApp carousel post"),
 }
 
 
