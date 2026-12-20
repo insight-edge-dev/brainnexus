@@ -27,6 +27,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from brain_nexus.agents.central_brain.intelligence.base import BrainContext, BrainTaskSpec, run_brain_task
+from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
 from brain_nexus.agents.central_brain.intelligence.tasks import BRAIN_TASKS
 from brain_nexus.agents.central_brain.model_tasks import TaskBinding
 from brain_nexus.connectors import model_routing as mr
@@ -218,8 +219,9 @@ def evaluate_tasks(gateway: Any, principal: Any, *, mode: se.Mode = "mock", task
         if not refusals:
             prs, routes, rates = mr.purpose_routes_from(data or {}), mr.routes_from(data or {}), mr.rates_from(data or {})
 
-            def pre_route(r: ProviderRequest, _p=prs, _ro=routes, _ra=rates) -> ProviderRequest:
-                return mr.resolve_purpose(r, _p, _ro, _ra)
+            def pre_route(r: ProviderRequest, purpose: str, _p=prs, _ro=routes, _ra=rates) -> ProviderRequest:
+                tagged = r.model_copy(update={"options": {**r.options, mr.PURPOSE_OPTION: purpose}})
+                return mr.resolve_purpose(tagged, _p, _ro, _ra)  # sets model_id, strips the purpose option
 
     items: list[se.EvalItemReport] = []
     status = "REFUSED" if refusals else "COMPLETED"
@@ -245,7 +247,11 @@ def evaluate_tasks(gateway: Any, principal: Any, *, mode: se.Mode = "mock", task
             inner: Any = BudgetedHandle(gateway, principal, rid, units)
         else:
             inner = real_handle
-        handle = _TelemetryHandle(inner, pre_route if mode == "real" else None, clock)
+        route = None
+        if mode == "real" and pre_route is not None:
+            def route(r: ProviderRequest, _k=TASK_PURPOSE[s.task_kind]) -> ProviderRequest:
+                return pre_route(r, _k)
+        handle = _TelemetryHandle(GatewaySchemaHandle(inner), route, clock)
         rt = SimpleNamespace(
             binding=TaskBinding(tenant_id=scope.tenant_id, brand_id=scope.brand_id, workflow_id=att["workflow_id"],
                                 step_id=f"eval-{s.task_kind}", run_id=run_id, correlation_id=run_id,
