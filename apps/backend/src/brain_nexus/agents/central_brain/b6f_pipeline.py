@@ -399,3 +399,52 @@ def on_b6f_decision(row: dict[str, Any], actor: str, decision: str) -> dict[str,
 
 
 __all__ = ["b6f_context", "step_inputs", "finalize_b6f", "on_b6f_decision", "PENDING_TEXT", "WORKFLOWS"]
+
+
+# Batch 8 lane E: W13/W15 format variants (skills_b8e_seo, skills_b8e_journey). The W15 native-analytics reviews
+# (C062/C103) read a ``native_analytics`` snapshot resolved here, in the requester's scope, from the brain's
+# ``native_analytics`` source (default ``DisabledNativeAnalytics``: coverage NONE, nothing fetched; a refusal is
+# recorded as coverage NONE). C075 receives the run's as_of. Other runs: context and step inputs unchanged.
+from brain_nexus.agents.central_brain.skills_b8e_journey import NATIVE_PLATFORM as _B8E_NATIVE  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b8e_seo import NEEDS_AS_OF as _B8E_AS_OF  # noqa: E402
+from brain_nexus.analytics.native_b8e import DisabledNativeAnalytics as _B8EDisabled  # noqa: E402
+
+_B8E_VARIANT_CAP = {"youtube_diagnostics": "C062", "whatsapp_channel_review": "C103"}
+_b8e_context_before = b6f_context
+_b8e_step_inputs_before = step_inputs
+
+
+def _b8e_native(brain: CentralBrain, tenant: str | None, brand: str | None, platform: str) -> dict[str, Any]:
+    src = getattr(brain, "native_analytics", None) or _B8EDisabled()
+    if not tenant or not brand:
+        return {"tenant_id": tenant or "-", "brand_id": brand or "-", "platform": platform, "coverage": "NONE",
+                "reason": "no tenant/brand scope: nothing read", "metrics": [], "synthetic": False}
+    try:
+        return src.snapshot(tenant, brand, platform).model_dump(mode="json")  # type: ignore[arg-type]
+    except Exception as e:  # noqa: BLE001  refused or failed: unavailable, never fabricated
+        return {"tenant_id": tenant, "brand_id": brand, "platform": platform, "coverage": "NONE",
+                "reason": f"native analytics refused: {str(e)[:200] or type(e).__name__}", "metrics": [],
+                "synthetic": False}
+
+
+def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:  # noqa: F811
+    items = _b8e_context_before(brain, p, req)
+    b = req.b6f
+    cap = _B8E_VARIANT_CAP.get(getattr(b.w15, "variant", None) or "") if b is not None and b.w15 else None
+    if cap is None:
+        return items
+    tenant, brand = _scope_ids(brain, p, req)
+    return items + (_item("native_analytics", _b8e_native(brain, tenant, brand, _B8E_NATIVE[cap]),
+                          f"analytics:{_B8E_NATIVE[cap]} native source (default disabled)"),)
+
+
+def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+                prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _b8e_step_inputs_before(plan, step, ctx, prior, execution_id)
+    key = (plan.workflow_id, step.workflow_step_index, step.capability_id)
+    if key in _B8E_AS_OF:
+        out["as_of"] = _val(ctx, "as_of", {}).get("utc", "")
+    if plan.workflow_id == "W15" and step.capability_id in _B8E_NATIVE:
+        out["native"] = _val(ctx, "native_analytics", None) or _b8e_native(None, None, None,  # type: ignore[arg-type]
+                                                                           _B8E_NATIVE[step.capability_id])
+    return out

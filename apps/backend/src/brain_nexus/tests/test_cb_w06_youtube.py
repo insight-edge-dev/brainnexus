@@ -37,8 +37,10 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # field diff of both plans: A15 C020 "'Opening hook' has no sandbox implementation" -> "implementation is declared
 # for ['W12'] only, not W06" (lane C), and A29 C040 "declared for ['W14', 'W26']" -> "['W14', 'W15', 'W26']" (lane F).
 # Routing, dispositions and every other field are unchanged. Before: False b118477d..., True 44a3668f....
-WHATSAPP_PLAN_DIGEST = {False: "c2b5aa0ffff255764ba3f757f708216543b28ceedaa06711be560f471f913aa5",
-                        True: "9a70788a695936575c9a8f414803ec708b32c5e3aa4fe86a30d7fd6f7eab248d"}
+# Batch 8 lane E: only the W06 step 9 rejection text of A38 C103 changed ("has no sandbox implementation" ->
+# "implementation is declared for ['W15'] only, not W06"); every selected pair is unchanged (asserted below).
+WHATSAPP_PLAN_DIGEST = {False: "9ac5a3149a228ecffaed7fe24eb413f5604e8512e1c37686536c3c0ddfb0ba86",
+                        True: "91f66efd6994896b82b478907fd1c00418374e5b69dfa17fe2c182bd5fbffd54"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

@@ -536,3 +536,11 @@ from brain_nexus.agents.central_brain.skills_b7e_w25 import B7E_W25_IMPLEMENTATI
 IMPLEMENTATIONS = IMPLEMENTATIONS + B7E_W25_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B7E_W25_IMPLEMENTATIONS)
+# Batch 8 lane E: W13 SEO format variants (skills_b8e_seo: A23 C076, A24 C069 C071 C074, A25 C072 C073 C075) and W15
+# journey format variants on YouTube/WhatsApp (skills_b8e_journey: A33 C059, A35 C060, A38 C062 C103). New pairs.
+from brain_nexus.agents.central_brain.skills_b8e_journey import B8E_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b8e_seo import B8E_SEO_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS)

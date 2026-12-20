@@ -336,6 +336,9 @@ class W13Input(_Row):
     actions: _many(RequestedAction, 50) = ()  # type: ignore[valid-type]
     search_console_rows: _many(GscRow, 400) = ()  # type: ignore[valid-type]
     design: Literal["none", "pre_post", "controlled"] = "none"
+    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities
+    variant: Literal["cannibalization", "sitemap", "structured_data", "page_experience", "image_seo", "video_seo",
+                     "content_freshness"] | None = None
 
 
 class W15Input(_Row):
@@ -350,6 +353,8 @@ class W15Input(_Row):
     target_platform: S
     funnel_stage_order: _many(S, 20) = ()  # type: ignore[valid-type]
     funnel_events: _many(FunnelEvent, 50) = ()  # type: ignore[valid-type]
+    # Batch 8 lane E: one W15 format variant (skills_b8e_journey); None keeps the default capabilities
+    variant: Literal["playlists", "end_screen", "youtube_diagnostics", "whatsapp_channel_review"] | None = None
 
 
 class W31Input(_Row):

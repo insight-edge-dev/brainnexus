@@ -79,3 +79,30 @@ PROPOSALS["RP-W08-W09-DESCRIPTION-REFERENCES"] = RoutingProposal(
     rc4_sources=("TEAM_REQUIREMENTS_TREE_RC3.json capabilities[C057] (owner A15, YouTube)",
                  "TEAM_REQUIREMENTS_TREE_RC3.json roleMappings (A15,C057,W08) (A15,C057,W09)",
                  "TEAM_REQUIREMENTS_TREE_RC3.json workflows[W08|W09].steps[0] 'Script with timing and claims' (A15)"))
+
+# Batch 8 lane E: profile-aware defaults. RC4 teamDecisions[Q01] (LOCKED): "Draft, research, propose, classify, test,
+# and run no-side-effect sandbox tasks autonomously within caps"; both proposals are no-side-effect (advisory review
+# recorded as a routing event / a description proposal with applied=false; no plan, approval or status change), so
+# the local sandbox profile (BN_ENV=dev|development, what ./dev.sh exports) runs them by default. Staging and
+# production never run them until their ADR is accepted (the variable is ignored there: fail closed). The test
+# profile and an unset BN_ENV keep the explicit opt-in. An explicit BN_ROUTING_PROPOSALS (even empty) always wins in
+# the sandbox profile, so BN_ROUTING_PROPOSALS= turns both off.
+# RP-W08-W09-DESCRIPTION-REFERENCES is equally permitted but stays opt-in in the sandbox for now: it replaces the
+# W08/W09 step-1 capability (C058/C021 -> C057, a superset contract) and the demonstration scenario runner
+# (scenarios/runner.py, another lane) still reads the step-1 script under C058/C021. Add it here once that reader
+# also accepts C057.
+SANDBOX_DEFAULT_ON: frozenset[str] = frozenset({"RP-W21-DOMAIN-PROMPT-REVIEW"})
+SANDBOX_PROFILES = frozenset({"dev", "development"})
+DEPLOYED_PROFILES = frozenset({"staging", "production"})
+
+
+def enabled_proposals(env: dict[str, str] | None = None) -> frozenset[str]:  # noqa: F811
+    """Proposal ids switched on for this process. Unknown ids are ignored, never guessed."""
+    e = env if env is not None else os.environ
+    profile = (e.get("BN_ENV") or "").strip().lower()
+    if profile in DEPLOYED_PROFILES:
+        return frozenset()
+    raw = e.get(ENV_VAR)
+    if raw is None:
+        return SANDBOX_DEFAULT_ON if profile in SANDBOX_PROFILES else frozenset()
+    return frozenset(x.strip() for x in raw.split(",") if x.strip() in PROPOSALS)
