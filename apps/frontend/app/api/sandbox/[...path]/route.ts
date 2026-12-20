@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
 import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
+import { proxyRange } from "../../../../src/lib/http-range";
 
 /**
  * Same-origin BFF proxy for Connected Sandbox Mode.
@@ -81,6 +82,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
+  // FM-6: media seeking. The Range header is forwarded on binary reads; a backend that already answers 206/416 is
+  // passed through, and a full 200 is sliced here (the proxy buffers the body anyway) so <video>/<audio> can seek.
+  const range = binary ? req.headers.get("range") : null;
+  if (range) headers.Range = range;
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
   let body: string | undefined;
@@ -103,6 +108,13 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       outHeaders["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
       const disp = res.headers.get("content-disposition");
       if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
+      if (binary) {
+        outHeaders["Accept-Ranges"] = "bytes";
+        outHeaders["Cache-Control"] = "private, no-store, no-transform";
+        const out = proxyRange(res.status, res.headers.get("content-range"), data, range);
+        if (out.contentRange) outHeaders["Content-Range"] = out.contentRange;
+        return new NextResponse(out.body, { status: out.status, headers: outHeaders });
+      }
     }
     return new NextResponse(data, { status: res.status, headers: outHeaders });
   } catch {
