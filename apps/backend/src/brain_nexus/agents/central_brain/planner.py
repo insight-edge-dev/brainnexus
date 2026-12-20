@@ -836,3 +836,14 @@ def _b7d_route(self: Planner, workflow_id: str, index: int, role_id: str, platfo
 
 
 Planner.route = _b7d_route  # type: ignore[method-assign]
+# Batch 7 lane E: W25 launch gate & production readiness (platform "release", like W34; preparation only). Each step
+# is pinned to its one mapped W25 capability. Steps 6 (go/no-go request; T50 GO absent) and 7 (T51 canary, BLOCKED)
+# never record a GO or enable anything; every W25 run ends HELD for an independent named human.
+STEP_CAPABILITY.update({("W25", 1): "C042", ("W25", 2): "O46", ("W25", 3): "O47", ("W25", 4): "C050",
+                        ("W25", 5): "O41", ("W25", 6): "O01", ("W25", 7): "C045"})
+B6F_PLATFORM["W25"] = "release"
+WORKFLOW_FOR[(IntentKind.LAUNCH_READINESS, "release")] = "W25"
+B6F_APPROVAL_REASONS["W25"] = (
+    "T19/T47/T50/T51 stay PENDING: steps 1-5 are candidate evidence for an independent reviewer, step 6 is a "
+    "go/no-go request only (T50 needs an authorized named human after T47) and step 7 (the T51 canary) is BLOCKED",
+    "nothing is deployed, enabled, flagged, published or released")

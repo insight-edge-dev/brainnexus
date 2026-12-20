@@ -529,3 +529,10 @@ from brain_nexus.agents.central_brain.skills_b7d_description import B7D_DESCRIPT
 IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_DESCRIPTION_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B7D_DESCRIPTION_IMPLEMENTATIONS)
+# Batch 7 lane E: W25 launch gate & production readiness (skills_b7e_w25; preparation only: steps 1-5 assessments,
+# step 6 a go/no-go REQUEST (T50 GO absent), step 7 canary plan BLOCKED (T51)). W25 variants of existing pairs.
+from brain_nexus.agents.central_brain.skills_b7e_w25 import B7E_W25_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7E_W25_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7E_W25_IMPLEMENTATIONS)

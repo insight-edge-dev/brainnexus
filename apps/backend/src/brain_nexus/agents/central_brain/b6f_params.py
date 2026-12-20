@@ -342,18 +342,95 @@ class W34Input(_Row):
         return self
 
 
-INPUT_FIELD = {"W13": "w13", "W15": "w15", "W31": "w31", "W32": "w32", "W33": "w33", "W34": "w34"}
+# ==== Batch 7 lane E: W25 launch gate & production readiness (preparation only) ==========================
+EvidenceKind = Literal["ci_log", "manual", "synthetic"]
+TestResult = Literal["PASS", "FAIL", "NOT_RUN"]
+WorkflowId = Annotated[str, Field(pattern=r"^W\d{2}$")]
+SECURITY_AREAS = ("access", "tenant_isolation", "credentials", "data_use")
+DRILL_KINDS = ("fault_restart", "duplicate_publish", "rate_limit", "backup_restore", "alert", "rollback")
+
+
+class SecurityTestIn(_Row):
+    test_id: S
+    area: Literal["access", "tenant_isolation", "credentials", "data_use"]
+    result: TestResult
+    evidence_kind: EvidenceKind
+    ref: S | None = None
+
+
+class DrillIn(_Row):
+    drill_id: S
+    kind: Literal["fault_restart", "duplicate_publish", "rate_limit", "backup_restore", "alert", "rollback"]
+    result: TestResult
+    environment: Literal["sandbox", "test_account", "staging", "production"]
+    real_side_effect: bool = False
+    evidence_kind: EvidenceKind
+    ref: S | None = None
+
+
+class LaunchMetricIn(_Row):
+    metric_id: S
+    value: float | None = None
+    source: Literal["native", "first_party", "estimated", "manual", "synthetic", "none"]
+    shown_as_verified: bool = False
+    observed_at: Ts | None = None
+    fallback: S | None = None
+
+
+class RightsClaimIn(_Row):
+    asset_id: S
+    right_kind: Literal["content", "music", "image", "footage", "trademark", "data"]
+    rights_ref: S | None = None  # a reference only; verification is never a caller claim
+
+
+class DataUseIn(_Row):
+    use_id: S
+    kind: Literal["prompt_context", "analytics_aggregate", "client_data_to_provider", "cross_brand_memory"]
+    approval_ref: S | None = None
+
+
+class ActivationPhaseIn(_Row):
+    feature: S
+    phase: Literal["P0", "P1", "P2", "P3"]
+    experimental: bool = False
+    owner: S | None = None
+
+
+class CanaryPlanIn(_Row):
+    route_id: S
+    platform: S
+    asset_ref: S
+    exit_criteria: _many(S, 20) = ()  # type: ignore[valid-type]
+    rollback_ref: S | None = None
+    targets: int = Field(default=1, ge=1, le=100)
+
+
+class W25Input(_Row):
+    launch_lanes: Annotated[tuple[WorkflowId, ...], Field(min_length=1, max_length=34)]
+    security_tests: _many(SecurityTestIn, 100) = ()  # type: ignore[valid-type]
+    drills: _many(DrillIn, 50) = ()  # type: ignore[valid-type]
+    metrics: _many(LaunchMetricIn, 100) = ()  # type: ignore[valid-type]
+    rights: _many(RightsClaimIn, 100) = ()  # type: ignore[valid-type]
+    data_uses: _many(DataUseIn, 50) = ()  # type: ignore[valid-type]
+    requested_platforms: _many(S, 20) = ()  # type: ignore[valid-type]
+    activation_phases: _many(ActivationPhaseIn, 50) = ()  # type: ignore[valid-type]
+    rollback_ref: S | None = None
+    canary: CanaryPlanIn | None = None
+
+
+INPUT_FIELD = {"W13": "w13", "W15": "w15", "W31": "w31", "W32": "w32", "W33": "w33", "W34": "w34",
+               "W25": "w25"}  # Batch 7 lane E: W25
 INPUT_MODEL: dict[str, type[_Row]] = {"W13": W13Input, "W15": W15Input, "W31": W31Input, "W32": W32Input,
-                                      "W33": W33Input, "W34": W34Input}
+                                      "W33": W33Input, "W34": W34Input, "W25": W25Input}
 PLATFORM = {"W13": "seo", "W15": "journey", "W31": "commercial", "W32": "commercial", "W33": "commercial",
-            "W34": "release"}
+            "W34": "release", "W25": "release"}
 
 
 class B6FParams(_Row):
     """W13/W15/W31-W34 structured request (platform/channel "seo", "journey", "commercial" or "release"). Exactly
     the input of ``workflow`` is present. Every run ends pending an independent named human, or HELD."""
 
-    workflow: Literal["W13", "W15", "W31", "W32", "W33", "W34"]
+    workflow: Literal["W13", "W15", "W31", "W32", "W33", "W34", "W25"]
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
     w13: W13Input | None = None
     w15: W15Input | None = None
@@ -361,6 +438,7 @@ class B6FParams(_Row):
     w32: W32Input | None = None
     w33: W33Input | None = None
     w34: W34Input | None = None
+    w25: W25Input | None = None  # Batch 7 lane E
 
     @model_validator(mode="after")
     def _exactly_one(self) -> "B6FParams":
@@ -374,4 +452,4 @@ class B6FParams(_Row):
 
 
 __all__ = ["B6FParams", "B6F_WORKFLOWS", "INPUT_FIELD", "INPUT_MODEL", "PLATFORM", "W13Input", "W15Input",
-           "W31Input", "W32Input", "W33Input", "W34Input"]
+           "W31Input", "W32Input", "W33Input", "W34Input", "W25Input"]

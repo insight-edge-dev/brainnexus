@@ -146,6 +146,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
+    from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
+    app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
 
     @app.get("/healthz")
     def healthz() -> dict:
