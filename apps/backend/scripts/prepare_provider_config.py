@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 BACKEND = Path(__file__).resolve().parents[1]
 TEMPLATE = BACKEND / "config" / "providers.example.json"
 MODELS = BACKEND / "config" / "openai_models.example.json"
-VERIFIED_AT = "2026-12-20"
+VERIFIED_AT = "2026-12-21"  # final mission fm-2-ai re-verification (was 2026-12-20)
 GENERATOR = "apps/backend/scripts/prepare_provider_config.py"
 
 # Generic (operation, complexity) -> economical docs-read choice. Never steps up past the purpose's own choice.
@@ -45,6 +45,9 @@ GENERIC_ROUTES: dict[tuple[str, str], str] = {
     ("reasoning", "complex"): "gpt-6.2-sol",
     ("embedding", "simple"): "text-embedding-3-small", ("embedding", "standard"): "text-embedding-3-small",
     ("embedding", "complex"): "text-embedding-3-small",
+    # Final mission fm-2-ai: speech over the Realtime API (adapter realtime path; /v1/audio/speech models deprecated)
+    ("speech", "simple"): "gpt-realtime-2.1-mini", ("speech", "standard"): "gpt-realtime-2.1-mini",
+    ("speech", "complex"): "gpt-realtime-2.1-mini",
 }
 # Image routes stay PENDING_OWNER: no per-image price is published for the current GPT image models (token-priced,
 # output tokens per size/quality undocumented) -> the ceilings below are UNKNOWN and every image request is refused.
@@ -97,8 +100,11 @@ def build_config(template: dict[str, Any], models: dict[str, Any], generated_at:
                 "turns AI_DOCS_READ into OWNER_VERIFIED; until then nothing is routable or admissible",
         "blocked": {"image_generation": "per-image ceilings UNKNOWN (no per-image price published for current GPT "
                                         "image models) -> image requests refused",
-                    "speech_generation": "no non-deprecated model for /v1/audio/speech (tts-1, tts-1-hd, "
-                                         "gpt-4o-mini-tts shut down 2027-01-06; replacement is Realtime-only)"},
+                    "multimodal_input": "image inputs need an OWNER_VERIFIED image_input_max_units_per_image on the "
+                                        "model's rate (vision multiplier for gpt-6-luna / gpt-6.2-sol not "
+                                        "published) -> requests with image parts refused (COST_UNKNOWN)"},
+        "speech": "gpt-realtime-2.1-mini over the Realtime API (providers.openai.realtime_speech_models); the legacy "
+                  "/v1/audio/speech endpoint is OFF (tts-1, tts-1-hd, gpt-4o-mini-tts shut down 2027-01-06)",
     }
     return out
 

@@ -392,7 +392,9 @@ def test_verification_template_is_docs_read_never_approved():
             snap = {k: v for k, v in snap.items() if not k.startswith("_")}
             assert not mr.rate_known(RateSnapshot(**snap))  # never a usable rate as committed
     speech = next(p for p in d["purposes"] if p["purpose"] == "speech_generation")
-    assert speech["recommended_model_id"] is None and speech["blocker"]
+    # Final mission fm-2-ai (intentional): speech is served over the Realtime API by gpt-realtime-2.1-mini
+    assert speech["recommended_model_id"] == "gpt-realtime-2.1-mini" and speech["blocker"] is None
+    assert speech["api"].startswith("realtime")
 
 
 def test_provider_template_stays_pending(tmp_path):

@@ -56,9 +56,13 @@ def test_generated_config_is_ai_docs_read_disabled_and_never_routable():
     assert {r["source"] for r in cfg["rates"]} == {"AI_DOCS_READ"}
     routed = {(r["operation"], r["complexity"]): r["model_id"] for r in cfg["routes"] if r["source"] == "AI_DOCS_READ"}
     assert routed[("text", "simple")] == "gpt-6-luna" and routed[("embedding", "simple")] == "text-embedding-3-small"
-    assert not any(r["operation"] in ("image", "speech") and r.get("model_id") for r in cfg["routes"])
+    assert not any(r["operation"] == "image" and r.get("model_id") for r in cfg["routes"])
+    # Final mission fm-2-ai (intentional): speech proposes the Realtime model (still AI_DOCS_READ = never routed)
+    assert routed[("speech", "standard")] == "gpt-realtime-2.1-mini"
     pr = {p["purpose"]: p for p in cfg["purpose_routes"]}
-    assert pr["advanced_reasoning"]["model_id"] == "gpt-6.2-sol" and pr["speech_generation"]["model_id"] is None
+    assert pr["advanced_reasoning"]["model_id"] == "gpt-6.2-sol"
+    assert pr["speech_generation"]["model_id"] == "gpt-realtime-2.1-mini"
+    assert pr["speech_generation"]["source"] == "AI_DOCS_READ"
     assert pr["image_generation"]["model_id"] is None and any("BLOCKED" in w for w in pr["image_generation"]["warnings"])
     # the real loaders accept it, but nothing is routable or admissible
     assert all(r.model_id is None for r in mr.routes_from(cfg))

@@ -401,8 +401,9 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
             warns.append("economical_generation also serves structured asks: the routed model must support strict "
                          "structured outputs (json_schema)")
         if op is Operation.SPEECH:
-            warns.append("cost bound: the gateway bounds speech cost only with a per-character rate (unit "
-                         "'character'); token-priced speech output is refused as COST_UNKNOWN")
+            warns.append("cost bound: the gateway bounds speech cost with a per-character rate (unit 'character') or, "
+                         "for Realtime speech models, a token rate WITH audio_output_microcredits_per_unit (output <= "
+                         "max_output_units <= 4096); any other token-priced speech is refused as COST_UNKNOWN")
         if pr is not None and pr.source == AI_DOCS_READ and pr.model_id:  # Batch 9 lane 1
             warns.insert(0, f"OWNER_VERIFICATION_PENDING: AI_DOCS_READ proposal {pr.model_id} (not routed until a "
                             "named owner runs ./dev.sh openai owner-verify)")
