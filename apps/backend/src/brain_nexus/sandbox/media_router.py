@@ -16,6 +16,14 @@ published. Internal principals only (a client principal is refused); every call 
 * ``POST /assets`` (raw bytes)            store in the local content-addressed store (``BN_MEDIA_STORE_DIR``);
                                           provenance ``manual_upload`` with licence ``UNKNOWN`` (never inferred)
 * ``GET  /assets``, ``GET /assets/{sha}``, ``GET /assets/{sha}/validate``   list / metadata / validation
+
+Batch 7 lane C (every route has a typed ``response_model``): real local rendering into the same store.
+* ``GET  /renderer``                      renderer availability (FFmpeg is dev-only: RENDERER_UNAVAILABLE without it)
+* ``POST /render/static``                 static creative PNG/JPEG (CREATIVE_PROFILES dims; SANDBOX layout)
+* ``POST /render/w10``                    W10 DesignOutput layouts -> one PNG per slide
+* ``POST /render/thumbnail``              16:9 / 9:16 thumbnail (headline, or a W08/W09 CoverOutput via A20 C025)
+* ``POST /render/video``                  W09/W08 StoryboardOutput (+ CaptionOutput) -> MP4 + sidecars + previews
+* ``GET  /assets/{sha}/download``         the stored bytes (content type, X-Content-SHA256), brand scoped
 """
 
 from __future__ import annotations
@@ -23,7 +31,7 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
@@ -31,7 +39,11 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation
 from brain_nexus.media.rights import Provenance, rights_decision
-from brain_nexus.media.store import MAX_ASSET_BYTES, AssetCorrupted, AssetNotFound, LocalAssetStore
+from brain_nexus.media.store import MAX_ASSET_BYTES, AssetCorrupted, AssetNotFound, LocalAssetStore, StoredAsset
+from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
+from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
+from brain_nexus.media.render import image as render_image  # Batch 7 lane C
+from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
@@ -85,6 +97,63 @@ class TaskBody(_Body):
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
 
 
+# ---- Batch 7 lane C: local rendering (Pillow / FFmpeg), typed downloads -------------------------------------
+from brain_nexus.agents.central_brain.skills_creative import DesignOutput  # noqa: E402
+from brain_nexus.agents.central_brain.skills_media_b6 import Translation  # noqa: E402
+from brain_nexus.agents.central_brain.skills_video import CaptionOutput, CoverOutput, StoryboardOutput  # noqa: E402
+
+ProfileKey = Literal["whatsapp:static_post", "whatsapp:carousel", "youtube:static_post", "youtube:carousel"]
+
+
+class RenderStaticBody(_Body):
+    headline: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=600)
+    footer: str = Field(default="", max_length=300)
+    profile_key: ProfileKey = "whatsapp:static_post"
+    image_format: Literal["png", "jpeg"] = "png"
+    workflow_id: Literal["W10", "W12"] = "W10"
+
+
+class RenderThumbnailBody(_Body):
+    variant: Literal["16:9", "9:16"]
+    headline: str | None = Field(default=None, min_length=1, max_length=200)
+    cover: CoverOutput | None = None  # W08/W09 A20 C056 output: A20 C025 selects, the selection is rendered
+    workflow_id: Literal["W08", "W09", "W10"] = "W09"
+    image_format: Literal["png", "jpeg"] = "jpeg"
+
+
+class RenderVideoBody(_Body):
+    format: Literal["short_video", "long_video"]
+    storyboard: StoryboardOutput
+    captions: CaptionOutput | None = None
+    translations: list[Translation] = Field(default_factory=list, max_length=10)
+    width: int | None = Field(default=None, ge=64, le=1920)
+    height: int | None = Field(default=None, ge=64, le=1920)
+    fps: int | None = Field(default=None, ge=1, le=60)
+    max_duration_ms: int | None = Field(default=None, ge=1000, le=600_000)
+    burn_in: bool = True
+
+
+class RenderW10Body(_Body):
+    design: DesignOutput
+    profile_key: ProfileKey = "whatsapp:static_post"
+
+
+_EXT = {"image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "audio/wav": "wav", "text/vtt": "vtt",
+        "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif"}
+
+
+def _download_mime(info_mime: str | None, data: bytes) -> str:
+    if info_mime:
+        return info_mime
+    head = data[:64].lstrip(b"\xef\xbb\xbf")
+    if head.startswith(b"WEBVTT"):
+        return "text/vtt"
+    if head[:1].isdigit() and b"-->" in data[:200]:
+        return "application/x-subrip"
+    return "application/octet-stream"
+
+
 def build_media_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/creative")
 
@@ -109,14 +178,14 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"{STORE_ENV} is not set (local store disabled)")
         return LocalAssetStore(root)
 
-    @r.get("/profiles")
+    @r.get("/profiles", response_model=M.CreativeProfilesResponse)
     def profiles(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         from brain_nexus.agents.central_brain.youtube_profiles import proposals_view
 
         return proposals_view()
 
-    @r.post("/subtitles")
+    @r.post("/subtitles", response_model=M.SubtitlesResponse)
     def make_subtitles(body: SubtitlesBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         scope(authorization, body.brand_id)
         cues = subtitles.cues_from_script(body.segments)
@@ -125,7 +194,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                 "errors": subtitles.validate_cues(cues, media_duration_ms=body.media_duration_ms),
                 "speech_recognized": False, "machine_translated": False, "synthetic": True}
 
-    @r.post("/subtitles/validate")
+    @r.post("/subtitles/validate", response_model=M.SubtitleCheckResponse)
     def check_subtitles(body: SubtitleCheckBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         scope(authorization, body.brand_id)
         cues, parse_errors = subtitles.parse_subtitles(body.text, body.format)
@@ -133,7 +202,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                                if cues else [])
         return {"cues": len(cues), "errors": errs, "valid": not errs, "synthetic": True}
 
-    @r.post("/composition")
+    @r.post("/composition", response_model=M.CompositionResponse)
     def composition(body: CompositionBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         scope(authorization, body.brand_id)
         m = timeline.composition_manifest(body.storyboard)
@@ -141,7 +210,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                 "preview_svg": preview.storyboard_svg(body.storyboard),
                 "rendered": {"storyboard_svg": True, "video": False, "audio": False}, "synthetic": True}
 
-    @r.post("/transform")
+    @r.post("/transform", response_model=M.TransformResponse)
     def transform(body: TransformBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         scope(authorization, body.brand_id)
         from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
@@ -155,14 +224,14 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return {"storyboard": out.model_dump(mode="json"), "notes": notes, "profile_id": prof.profile_id,
                 "profile_status": prof.status, "synthetic": True}
 
-    @r.post("/rights/check")
+    @r.post("/rights/check", response_model=M.RightsCheckResponse)
     def rights(body: RightsBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         scope(authorization, body.brand_id)
         items = [rights_decision(a.asset_sha256, a.provenance, use=body.use, as_of=body.as_of).model_dump()
                  for a in body.assets]
         return {"items": items, "all_publishable": all(i["publishable"] for i in items), "synthetic": True}
 
-    @r.post("/tasks/prepare")
+    @r.post("/tasks/prepare", response_model=M.TaskPrepareResponse)
     def prepare(body: TaskBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
         corr = getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -183,7 +252,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                     "max_output_units": req.max_output_units, "untrusted_input": True},
                 "synthetic": True}
 
-    @r.post("/assets", status_code=201)
+    @r.post("/assets", status_code=201, response_model=M.UploadedAssetResponse)
     async def upload(request: Request, brand_id: str | None = Query(default=None), label: str = Query(default=""),
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id, write=True)
@@ -196,7 +265,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return {**rec.model_dump(mode="json"),
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
 
-    @r.get("/assets")
+    @r.get("/assets", response_model=M.AssetListResponse)
     def list_assets(brand_id: str | None = Query(default=None),
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
@@ -208,13 +277,13 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         except AssetNotFound as e:
             raise SandboxError(404, "NOT_FOUND", "asset not found") from e
 
-    @r.get("/assets/{sha}")
+    @r.get("/assets/{sha}", response_model=StoredAsset)
     def asset(sha: str, brand_id: str | None = Query(default=None),
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
         return _head(p, b, sha).model_dump(mode="json")
 
-    @r.get("/assets/{sha}/validate")
+    @r.get("/assets/{sha}/validate", response_model=M.AssetValidateResponse)
     def validate_asset(sha: str, format: Literal["short_video", "long_video"] = Query(),
                        role: Literal["video", "cover", "voiceover"] = Query(), brand_id: str | None = Query(default=None),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -227,6 +296,88 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         rules = validation.voiceover_rules() if role == "voiceover" else validation.youtube_rules(format, role)
         return {"asset_sha256": sha, "report": validation.validate_media(rec.info, rules).model_dump(),
                 "synthetic": True}
+
+
+    # ---- Batch 7 lane C: rendering + download ------------------------------------------------------------
+    def _ctx(p: Principal, b: str, request: Request) -> render.RenderContext:
+        return render.RenderContext(store=store(), tenant_id=p.scope.tenant_id, brand_id=b,
+                                    as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id,
+                                    correlation_id=getattr(request.state, "correlation_id", "missing-correlation-id"))
+
+    @r.get("/renderer", response_model=M.RendererStatusResponse)
+    def renderer(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        svc.principal(authorization)
+        ok = render_engine.ffmpeg_path() is not None
+        return {"ffmpeg_available": ok, "image_renderer": "pillow",
+                "video_renderer": "ffmpeg" if ok else "RENDERER_UNAVAILABLE",
+                "ffmpeg_license": render_engine.FFMPEG_LICENSE, "font_license": render_engine.FONT_LICENSE,
+                "layout_id": render_image.SANDBOX_LAYOUT["layout_id"], "layout_brand_approved": False,
+                "real_generation": "DISABLED_REAL_MOCK_ONLY", "synthetic": True}
+
+    @r.post("/render/static", response_model=render.RenderBundle)
+    def render_static(body: RenderStaticBody, request: Request,
+                      authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return render.render_static_creative(_ctx(p, b, request), headline=body.headline, body=body.body,
+                                             footer=body.footer, profile_key=body.profile_key,
+                                             image_format=body.image_format, workflow_id=body.workflow_id)
+
+    @r.post("/render/w10", response_model=render.RenderBundle)
+    def render_w10(body: RenderW10Body, request: Request,
+                   authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return render.render_w10_design(_ctx(p, b, request), body.design, profile_key=body.profile_key)
+
+    @r.post("/render/thumbnail", response_model=render.RenderBundle)
+    def render_thumb(body: RenderThumbnailBody, request: Request,
+                     authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        if body.cover is not None:
+            if body.workflow_id == "W10":
+                raise SandboxError(422, "VALIDATION_FAILED", "cover concepts are W08/W09 outputs")
+            return render.render_thumbnail_from_cover(ctx, body.cover, workflow_id=body.workflow_id,
+                                                      fmt="short_video" if body.variant == "9:16" else "long_video",
+                                                      image_format=body.image_format)
+        if body.headline is None:
+            raise SandboxError(422, "VALIDATION_FAILED", "headline or cover is required")
+        return render.render_thumbnail(ctx, headline=body.headline, variant=body.variant,
+                                       image_format=body.image_format, workflow_id=body.workflow_id)
+
+    @r.post("/render/video", response_model=render.RenderBundle)
+    def render_video(body: RenderVideoBody, request: Request,
+                     authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        if (body.width is None) != (body.height is None):
+            raise SandboxError(422, "VALIDATION_FAILED", "width and height go together")
+        if body.width is not None and body.height is not None and (body.width % 2 or body.height % 2):
+            raise SandboxError(422, "VALIDATION_FAILED", "width and height must be even (yuv420p)")
+        dims = (body.width, body.height) if body.width is not None and body.height is not None else None
+        tr = tuple(t.model_dump(mode="json") for t in body.translations)
+        ctx = _ctx(p, b, request)
+        if body.format == "short_video":
+            return render.render_short_from_w09(ctx, body.storyboard, body.captions, translations=tr, dims=dims,
+                                                fps=body.fps, burn_in=body.burn_in)
+        return render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr, dims=dims,
+                                               fps=body.fps, burn_in=body.burn_in,
+                                               max_duration_ms=body.max_duration_ms)
+
+    @r.get("/assets/{sha}/download", response_class=Response,
+           responses={200: {"description": "the stored bytes; X-Content-SHA256 carries the verified content hash",
+                            "content": {m: {} for m in sorted(set(_EXT))}}})
+    def download(sha: str, brand_id: str | None = Query(default=None),
+                 authorization: str | None = Header(default=None)) -> Response:
+        p, b = scope(authorization, brand_id)
+        rec = _head(p, b, sha)
+        try:
+            data = store().get(p.scope.tenant_id, b, sha)  # verifies the content hash before serving
+        except AssetCorrupted as e:
+            raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
+        mime = _download_mime(rec.info.mime_type, data)
+        return Response(content=data, media_type=mime, headers={
+            "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
+            "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     return r
 

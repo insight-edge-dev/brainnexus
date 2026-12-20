@@ -278,8 +278,6 @@ def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "wh
         return RenderBundle(kind="w10_design", workflow_id="W10", status="INPUT_INVALID",
                             reason=f"unknown creative profile {profile_key!r}")
     w, h, m = int(prof["width"]), int(prof["height"]), int(prof["safe_margin_px"])
-    ver = next((v for v in d.versions if v.version_id == d.selected_version_id), None)
-    accent = (ver.colors.get("accent") if ver else None)
     assets, checks = [], []
     for lay in d.layouts:
         blocks = []
@@ -289,7 +287,6 @@ def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "wh
                                                x=e.box.x, y=e.box.y, w=e.box.w, h=e.box.h, font_px=e.font_px,
                                                color=e.color))
         spec = rimage.CreativeSpec(width=w, height=h, background=lay.background,
-                                   accent=accent if accent and accent.startswith("#") and len(accent) == 7 else None,
                                    safe_zone={"top_px": m, "bottom_px": m, "left_px": m, "right_px": m},
                                    blocks=tuple(blocks), layout_id=f"w10:{d.design_sha256[:12]}:{lay.layout_sha256[:12]}")
         r = rimage.render_creative(spec)
@@ -483,11 +480,14 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
               "audio_synthetic": audio_synthetic,
               "profile_match": pi.width == w and pi.height == h and pi.video_codec == "h264"
               and pi.audio_codec == "aac" and pi.pix_fmt == "yuv420p"}
-    issues = [r for r in runs if r.status in ("DENIED", "FAILED")]
+    issues = [r for r in runs
+              if r.status in ("DENIED", "FAILED") or (r.capability_id == "C063" and r.status == "HELD")]
     return RenderBundle(kind=kind, workflow_id=workflow_id,
                         status="RENDERED" if checks["profile_match"] and checks["cards_ok"] and not issues
                         else "RENDERED_WITH_ISSUES",
-                        reason="rendered locally (synthetic inputs; PROPOSED profile; publish BLOCKED)",
+                        reason="rendered locally (synthetic inputs; PROPOSED profile; publish BLOCKED)"
+                        + ("; issues: " + ", ".join(f"{r.capability_id} {r.status}" for r in issues) if issues else "")
+                        + ("" if checks["profile_match"] else "; output does not match the requested profile"),
                         profile_id=prof.profile_id, profile_status="PROPOSED", assets=tuple(assets),
                         capability_runs=tuple(runs), checks=checks)
 
@@ -496,7 +496,7 @@ def render_short_from_w09(ctx: RenderContext, storyboard: Any, captions: Any = N
                           audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
                           translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
                           fps: int | None = None, burn_in: bool = True, preview: bool = True) -> RenderBundle:
-    """W09 A19 C051 ``StoryboardOutput`` (+ A21 C031 ``CaptionOutput``) -> YouTube Shorts MP4 (9:16)."""
+    """W09 A18 C022 ``StoryboardOutput`` (+ A21 C031 ``CaptionOutput``) -> YouTube Shorts MP4 (9:16)."""
     return _render_video(ctx, fmt="short_video", workflow_id="W09", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
                          preview=preview)
@@ -507,7 +507,7 @@ def render_longform_from_w08(ctx: RenderContext, storyboard: Any, captions: Any 
                              translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
                              fps: int | None = None, burn_in: bool = True, max_duration_ms: int | None = None,
                              preview: bool = True) -> RenderBundle:
-    """W08 A19 C052 ``StoryboardOutput`` (+ captions) -> long-form MP4 (16:9). ``max_duration_ms`` renders a sample."""
+    """W08 A18 C022 ``StoryboardOutput`` (+ captions) -> long-form MP4 (16:9). ``max_duration_ms`` renders a sample."""
     return _render_video(ctx, fmt="long_video", workflow_id="W08", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
                          max_duration_ms=max_duration_ms, preview=preview)
