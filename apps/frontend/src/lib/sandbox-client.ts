@@ -150,8 +150,12 @@ const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$|\.result\.stages\
 /** Batch 9: production-run stage evidence/provenance/media and run invariants/ai are agent payloads too (untyped in
  * the contract and never rendered raw); the run envelope and its timestamps are still checked. */
 const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(invariants|ai|waiting_for)$|\.counts$/;
+/** FM-6 pass 2: media capability-run outputs, render manifests/pacing, probes and checks are typed agent/renderer
+ * payloads (untyped `object` in the contract, never rendered raw); envelope keys and timestamps are still checked. */
+const CREATIVE_OPAQUE = /\.(runs|capability_runs)\[\d+\]\.output$|^\$\.(manifest|pacing|rendered|probe|checks)$|\.provider_tasks\[\d+\]$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
+  if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
   return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
 }
 

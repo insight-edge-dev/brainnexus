@@ -203,3 +203,91 @@ test("offline /approvals: no approve button is ever enabled without a backend to
   await expect(buttons.first()).toBeVisible({ timeout: 15_000 });
   for (const b of await buttons.all()) await expect(b).toBeDisabled();
 });
+
+// ---- FM-6 pass 2 ----
+import { provenanceOrigin, recoveryBlock } from "../src/lib/production-client";
+import { MOCK_PRODUCTION_RUN } from "../src/mock/production";
+import { parseCredentialRefs, parseObject, parseQuotaOps, DISPATCH_BLOCKER } from "../src/lib/platforms-client";
+import { MEDIA_OPS, placeholderErrors, readLoudness, resultKind } from "../src/lib/media-tools";
+import { opaqueFor } from "../src/lib/sandbox-client";
+import { validateWire } from "../src/contracts/validate";
+
+test("production: recovery reasons mirror production_b9c.recover; stage origin read as recorded", () => {
+  const run = { ...MOCK_PRODUCTION_RUN };
+  expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
+  expect(recoveryBlock(run, "sample-actor", false)).toContain("RUN_NOT_RECOVERABLE");
+  const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
+  expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
+  expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();
+  expect(recoveryBlock({ ...failed, activity: { ...failed.activity, recovery_endpoint: null } }, "sample-actor", false)).toContain("NO_RECOVERY_SUBJECT");
+  expect(provenanceOrigin({ provenance: { kind: "real", origin: "model", answer_source: "knowledge", ai_generated: true } })).toEqual({ origin: "model", answer_source: "knowledge", ai_generated: true });
+  expect(provenanceOrigin({ provenance: {} })).toEqual({ origin: null, answer_source: null, ai_generated: false });
+  expect(validateWire(MOCK_PRODUCTION_RUN, "$", opaqueFor("production/runs/x")).ok).toBe(true);
+});
+
+test("offline /production: the run explains phase, roles, output origin, required action, budget and model authority", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/production");
+  const run = page.getByTestId("production-run");
+  await run.getByTestId("production-run-toggle").click();
+  const a = run.getByTestId("production-activity");
+  await expect(a).toHaveAttribute("data-phase", "waiting_for_human");
+  await expect(a.getByTestId("production-activity-output")).toContainText("not AI-generated");
+  await expect(a.getByTestId("production-activity-action").getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
+  await expect(a.getByTestId("production-activity-budget")).toHaveAttribute("data-real-authorized", "false");
+  await expect(a.getByTestId("production-activity-authority")).toHaveAttribute("data-any", "false");
+  await expect(run.getByTestId("production-recovery")).toHaveCount(0); // AWAITING_APPROVAL: not recoverable, no dead button
+  expect(calls).toEqual([]);
+});
+
+test("platforms helpers: vault reference names only, quota lines, JSON objects; dispatch blocker text", () => {
+  expect(parseCredentialRefs("access_token=vault://sandbox/t/b/yt/token").ok).toBe(true);
+  const secret = parseCredentialRefs("access_token=ya29.secretvalue");
+  expect(secret.ok).toBe(false);
+  expect(!secret.ok && secret.error).toContain("vault://");
+  expect(parseCredentialRefs("a=vault://x\na=vault://y").ok).toBe(false);
+  expect(parseQuotaOps("videos.insert 2026-12-22T09:00:00.000Z").ok).toBe(true);
+  expect(parseQuotaOps("videos.insert tomorrow").ok).toBe(false);
+  expect(parseQuotaOps("").ok).toBe(false);
+  expect(parseObject("[1]", "Content").ok).toBe(false);
+  expect(DISPATCH_BLOCKER).toContain("409");
+});
+
+test("offline /platforms: connector operations explain they need the backend and that dispatch is always refused", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/platforms");
+  await expect(page.getByTestId("platform-ops-offline")).toContainText("always refused");
+  expect(calls).toEqual([]);
+});
+
+test("media tools: every op has a contract path and a JSON sample; placeholders block; loudness and result kinds", () => {
+  expect(MEDIA_OPS.map((o) => o.path)).toEqual(expect.arrayContaining(["creative/composition", "creative/transform", "creative/render/w06", "creative/render/w10", "creative/render/thumbnail/compose", "creative/render/thumbnail/concepts", "creative/subtitles", "creative/subtitles/sync", "creative/qa/encoding", "creative/qa/audio", "creative/localize", "creative/audio/clearance", "creative/render/delivery", "creative/lifecycle/sweep", "creative/lifecycle/expire"]));
+  for (const o of MEDIA_OPS) expect(o.sample("b1").brand_id).toBe("b1");
+  expect(placeholderErrors(JSON.stringify(MEDIA_OPS.find((o) => o.id === "qa-audio")!.sample("b")))).toHaveLength(1);
+  expect(placeholderErrors(JSON.stringify(MEDIA_OPS.find((o) => o.id === "w06")!.sample("b")))).toHaveLength(0);
+  expect(readLoudness({ output: { loudness: { integrated_lufs: -18.2, loudness_range_lu: 4, true_peak_dbtp: -2, target_lufs: -16, within_target: false, findings: ["quieter than target"], target_status: "SANDBOX_ASSUMPTION_PENDING_OWNER" } } })?.within_target).toBe(false);
+  expect(readLoudness({ output: { loudness: null } })).toBeNull();
+  expect(resultKind({ capability: "audio_qa", runs: [] })).toBe("capability");
+  expect(resultKind({ kind: "thumbnail", status: "RENDERED" })).toBe("bundle");
+  expect(resultKind({ in_sync: true })).toBe("sync");
+  expect(resultKind({ expired: 0 })).toBe("sweep");
+  // capability-run outputs and manifests are opaque payloads; envelope keys are still checked
+  expect(validateWire({ runs: [{ output: { "Weird-Key": 1 } }], manifest: { "X": 1 } }, "$", opaqueFor("creative/qa/audio")).ok).toBe(true);
+  expect(validateWire({ BadKey: 1 }, "$", opaqueFor("creative/qa/audio")).ok).toBe(false);
+});
+
+test("offline /media: tools stay editable, run/upload disabled with the reason; no backend call", async ({ page }) => {
+  const calls = await noBackend(page);
+  await page.goto("/media");
+  const t = page.getByTestId("media-tools");
+  await expect(t).toBeVisible({ timeout: 15_000 });
+  await expect(t.getByTestId("media-tool-run")).toBeDisabled();
+  await expect(t.getByTestId("media-tool-offline")).toContainText("Offline Demo Mode");
+  await t.getByTestId("media-tool-op").selectOption("qa-audio");
+  await expect(t.getByTestId("media-tool-note")).toContainText("creative/qa/audio");
+  await expect(t.getByTestId("media-tool-errors")).toContainText("placeholder");
+  await t.getByTestId("media-tool-body").fill("{not json");
+  await expect(t.getByTestId("media-tool-errors")).toContainText("valid JSON");
+  await expect(t.getByTestId("media-upload-offline")).toBeVisible();
+  expect(calls).toEqual([]);
+});
