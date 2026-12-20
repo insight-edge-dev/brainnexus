@@ -43,7 +43,7 @@ GATE_ORDER = ("T19", "T47", "T50", "T51")
 # Batch 7 lane E: task and ADR ids pinned from docs/h0/TASK_ALLOCATION.csv (T00-T51) and DECISIONS.md
 # (ADR-0001..ADR-0034); test_b7e_w25 checks them against those files. W34 step 1 treats them as known ids.
 H0_TASK_IDS: tuple[str, ...] = tuple(f"T{i:02d}" for i in range(52))
-ADR_IDS: tuple[str, ...] = tuple(f"ADR-{i:04d}" for i in range(1, 35))
+ADR_IDS: tuple[str, ...] = tuple(f"ADR-{i:04d}" for i in range(1, 41))  # B8 lane E: +ADR-0035..0040
 MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "migrations" / "versions"  # apps/backend/migrations
 
 
@@ -169,9 +169,11 @@ def _db_facts(brain: CentralBrain, tenant: str) -> dict[str, Any]:
     except Exception:  # noqa: BLE001  fail closed: unavailable facts hold the security step
         return facts
     try:
+        # Batch 8 lane E: the read-only SECURITY DEFINER function of migration 0018 (revision string only; the app
+        # role has no grant on alembic_version). Before 0018 the call fails and the revision stays unknown.
         with brain.db.scoped(tenant) as conn:
-            v = conn.execute(text("SELECT version_num FROM alembic_version")).first()
-        facts["revision_current"] = v[0] if v else None
+            v = conn.execute(text("SELECT bn_schema_revision()")).first()
+        facts["revision_current"] = v[0] if v and v[0] else None
     except Exception:  # noqa: BLE001  not readable by the app role: unknown
         facts["revision_current"] = None
     return facts

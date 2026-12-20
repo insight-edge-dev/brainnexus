@@ -166,6 +166,33 @@ ACTION_KINDS = Literal["analysis", "change_proposal", "outreach_draft", "deploy_
                        "buy_traffic", "bot_traffic", "policy_circumvention"]
 Intent = Literal["informational", "navigational", "commercial"]
 
+
+# Batch 8 lane E: optional rows for the W13/W15 format variants (skills_b8e_seo, skills_b8e_journey). Every field
+# defaults to "not supplied", so existing requests and handlers are unchanged.
+class SchemaItem(_Row):
+    type: S  # schema.org type declared on the page (e.g. "Article")
+    properties: tuple[S, ...] = ()  # properties declared in the markup
+    visible_properties: tuple[S, ...] = ()  # properties whose value is visible on the page (owned audit)
+    json_valid: bool | None = None  # syntax check result of the audit export; None = not checked
+
+
+class ImageRow(_Row):
+    src: S
+    alt: Annotated[str, Field(max_length=300)] | None = None
+    caption: Annotated[str, Field(max_length=300)] | None = None
+    bytes: int | None = None
+    licensed: bool | None = None  # rights record; None = unknown
+
+
+class VideoRef(_Row):
+    video_id: S
+    approved: bool = False
+    visible_on_page: bool | None = None
+    has_supporting_text: bool | None = None
+    thumbnail: bool | None = None
+    upload_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+
+
 class QueryRow(_Row):
     query: S
     impressions: int | None = None
@@ -173,6 +200,7 @@ class QueryRow(_Row):
     avg_position: float | None = None
     definition: S  # the source's metric definition (e.g. "GSC web search, all countries, 28d")
     source: Source
+    page: S | None = None  # Batch 8 lane E (C076): the owned page the source attributes the query to
 
 
 class PageAudit(_Row):
@@ -184,6 +212,14 @@ class PageAudit(_Row):
     canonical: S | None = None
     in_sitemap: bool | None = None
     source: Source
+    # Batch 8 lane E (C069 / C071 / C074): optional audit fields; None = not observed (UNKNOWN, never a pass)
+    lastmod: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    schema_items: tuple[SchemaItem, ...] = ()
+    viewport_meta: bool | None = None
+    layout_overflow: bool | None = None
+    cta_accessible: bool | None = None
+    blocked_resources: int | None = None
+    page_weight_kb: int | None = None
 
 
 class PageLinks(_Row):
@@ -192,6 +228,13 @@ class PageLinks(_Row):
     cluster_key: S
     inbound_internal_links: int
     breadcrumb: bool
+    # Batch 8 lane E (C072 / C073 / C075): optional inventory fields; None = not recorded
+    images: tuple[ImageRow, ...] = ()
+    video: VideoRef | None = None
+    updated_at: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    expires_at: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    source_facts_changed: bool | None = None
+    update_reason: Annotated[str, Field(max_length=300)] | None = None
 
 
 class NewPageRequest(_Row):
@@ -228,6 +271,11 @@ class Stage(_Row):
     commercial: bool = False
     disclosed: bool = False
     uses_identity_inference: bool = False
+    # Batch 8 lane E (C059): optional video library fields
+    video_id: S | None = None
+    theme: S | None = None
+    library_approved: bool = False
+    asset_active: bool | None = None  # None = asset status not verified
 
 
 class CtaIntent(_Row):
@@ -242,6 +290,12 @@ class CtaSpec(_Row):
     label: S
     url: S
     form_fields: tuple[S, ...] = ()
+    # Batch 8 lane E (C060): optional YouTube placement fields
+    surface: Literal["end_screen", "related_video", "profile_link", "description"] | None = None
+    video_format: Literal["short", "long"] | None = None
+    account_feature_eligible: bool | None = None  # None = eligibility not verified for the account
+    disclosure_required: bool = False
+    disclosed: bool = False
 
 
 class TagRequest(_Row):
