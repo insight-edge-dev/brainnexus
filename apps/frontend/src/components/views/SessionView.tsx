@@ -1,0 +1,242 @@
+"use client";
+
+/**
+ * /session: sign-in status and the current principal, read-only (GET /sandbox/v1/context).
+ *
+ * In this sandbox build the BFF authenticates /sandbox/* calls with a server-only dev token; the browser never sees or
+ * enters a token. Lane E auth (/auth/v1 via the /api/auth BFF): GET status (IdP CONFIGURED|PENDING), GET session
+ * (401 = signed out; HttpOnly cookie, JS never reads it), POST login (only when the backend says login_available),
+ * POST logout. Roles are display only. This page has no sign-in bypass, role switch, impersonation or token entry.
+ */
+import { useState } from "react";
+import type { ApiMode } from "../../lib/mode";
+import type { AuthStatus } from "../../contracts/pending";
+import { IDP_PENDING_TEXT, authApi, safeIdpUrl, type SessionResult } from "../../lib/auth-client";
+import type { Optional } from "../../lib/optional";
+import { errText } from "../forms/shared";
+import type { ContextResponse } from "../../contracts/generated";
+import { sandboxApi } from "../../lib/sandbox-client";
+import { useConsoleResource } from "../../lib/use-workflow";
+import { MOCK_AUTH_STATUS, MOCK_CONTEXT } from "../../mock/session";
+import { SyntheticLabel } from "../SyntheticLabel";
+import { Icon } from "../ui/Icon";
+import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { ResourceGate, SectionState } from "../ui/resource";
+import { OfflineSampleNotice } from "../ui/workflow";
+
+const STATUS_CONTRACT = "GET /auth/v1/status → {oidc, reason, login_available, rp_logout_available, session_cookie, dev_tokens_allowed}";
+const SESSION_CONTRACT = "GET /auth/v1/session → SessionView (401 when signed out)";
+const STATUS_SAMPLE: Optional<AuthStatus> = { available: true, data: MOCK_AUTH_STATUS };
+const SESSION_SAMPLE: SessionResult & { synthetic: true } = { state: "SIGNED_OUT", reason: "Offline Demo Mode: no session (sample)", synthetic: true };
+/** Build fact (lane E): the shipped token exchanger refuses and no signature verifier is installed. */
+export const LOGIN_BUILD_NOTE =
+  "Sign-in cannot complete in this build: the backend ships no token signature verifier (crypto dependency pending owner approval), so the callback always refuses.";
+
+function SignedIn({ r }: { r: SessionResult }) {
+  if (r.state !== "SIGNED_IN") {
+    return (
+      <p data-testid="auth-session" data-state={r.state}>
+        <strong>{r.state === "SIGNED_OUT" ? "Signed out" : "Session API unavailable"}</strong> · {r.reason}
+      </p>
+    );
+  }
+  const s = r.session;
+  return (
+    <dl className="kv" data-testid="auth-session" data-state="SIGNED_IN">
+      <dt>Actor</dt>
+      <dd>
+        <code>{s.actor_id}</code> ({s.human ? "human" : "service"}, {s.audience})
+      </dd>
+      <dt>Roles (display only)</dt>
+      <dd>{s.roles.length ? s.roles.join(", ") : "None"}</dd>
+      <dt>Scope</dt>
+      <dd>
+        <code>{s.scope.tenant_id}</code> / {s.scope.brand_id ?? "all brands"} / {s.scope.property_id ?? "all properties"}
+      </dd>
+      <dt>Method</dt>
+      <dd>{s.auth_method}</dd>
+      <dt>Expires</dt>
+      <dd>
+        idle in {s.idle_expires_in_s}s · absolute in {s.absolute_expires_in_s}s
+      </dd>
+    </dl>
+  );
+}
+
+function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId: string | null; brandId: string | null }) {
+  const status = useConsoleResource<Optional<AuthStatus>>(offline ? "offline-demo" : "connected-sandbox", authApi.status, STATUS_SAMPLE);
+  const session = useConsoleResource<SessionResult>(offline ? "offline-demo" : "connected-sandbox", authApi.session, SESSION_SAMPLE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const st = status.state.data;
+  const loginAvailable = !offline && !!st?.available && st.data.login_available === true && !!tenantId;
+  const signedIn = session.state.data?.state === "SIGNED_IN";
+  async function signIn() {
+    if (!tenantId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenantId, brand_id: brandId });
+      const url = safeIdpUrl(r.authorization_url);
+      if (!url) throw new Error("The backend returned a non-https identity provider URL; not navigating.");
+      window.location.assign(url);
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  }
+  async function signOut() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await authApi.logout();
+      setNote(r.revoked ? "Session revoked." : "No active session was found.");
+      session.refresh();
+      const url = safeIdpUrl(r.logout_url);
+      if (url) window.location.assign(url);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card" data-testid="session-auth">
+      <div className="card-head">
+        <div>
+          <h2>
+            Sign-in <SyntheticLabel />
+          </h2>
+          <p>Identity provider status and the browser session (an opaque HttpOnly cookie the page cannot read).</p>
+        </div>
+      </div>
+      <div className="card-body stack">
+        <SectionState state={status.state} retry={status.retry} what="Auth status" contract={STATUS_CONTRACT} testId="auth-status-state">
+          {(a) => (
+            <dl className="kv" data-testid="auth-status" data-oidc={a.oidc}>
+              <dt>External identity provider</dt>
+              <dd>
+                <span className={`badge ${a.oidc === "CONFIGURED" ? "badge-ok" : "badge-warn"}`} data-testid="session-idp" data-state={a.oidc}>
+                  {a.oidc}
+                </span>{" "}
+                {a.oidc === "PENDING" ? <span data-testid="auth-pending-text">{IDP_PENDING_TEXT}.</span> : null}
+              </dd>
+              <dt>Login available</dt>
+              <dd data-testid="auth-login-available">{a.login_available ? "Yes" : "No"}</dd>
+              <dt>Sandbox dev tokens</dt>
+              <dd>{a.dev_tokens_allowed ? "Allowed in this environment (server-side only)" : "Not allowed"}</dd>
+            </dl>
+          )}
+        </SectionState>
+        {session.state.status === "error" && session.state.error ? (
+          <Notice tone="bad">Session could not be read: {session.state.error.message} ({session.state.error.error_code}).</Notice>
+        ) : session.state.data ? (
+          <SignedIn r={session.state.data} />
+        ) : (
+          <p className="muted" role="status">Checking the session…</p>
+        )}
+        <p className="muted" data-testid="auth-build-note">
+          {LOGIN_BUILD_NOTE}
+        </p>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={signIn} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
+            <Icon name="user" size={14} /> Sign in with identity provider
+          </button>
+          <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={signOut} data-testid="auth-sign-out">
+            Sign out
+          </button>
+        </div>
+        {note && <Notice tone="ok">{note}</Notice>}
+        {error && <Notice tone="bad">{error}</Notice>}
+        <Notice tone="info" icon="lock">
+          There is no sign-in bypass, role switch, impersonation or token entry in this console. Roles shown here are display only; the backend decides every authorization.
+        </Notice>
+        <p className="muted small">Contract: {SESSION_CONTRACT}.</p>
+      </div>
+    </section>
+  );
+}
+
+function Header() {
+  return (
+    <PageHeader
+      eyebrow="Administration · Access"
+      title="Session & Sign-in"
+      subtitle="Who this console acts as, with which roles and tenant/brand scopes, as the backend resolves the principal. Authorization is always decided by deterministic backend code."
+    />
+  );
+}
+
+export function SessionView({ mode }: { mode: ApiMode }) {
+  const offline = mode === "offline-demo";
+  const ctx = useConsoleResource<ContextResponse>(mode, sandboxApi.context, MOCK_CONTEXT);
+  return (
+    <ResourceGate resources={[ctx]} header={<Header />} loadingLabel="Loading the current principal…" rows={1}>
+      {() => {
+        const c = ctx.state.data as ContextResponse;
+        return (
+          <>
+            <Header />
+            <div className="stack" data-testid="session">
+              {offline && <OfflineSampleNotice what="principal values" />}
+              <section className="card" data-testid="session-principal" data-actor={c.actor_id}>
+                <div className="card-head">
+                  <div>
+                    <h2>
+                      Current principal <SyntheticLabel />
+                    </h2>
+                    <p>As returned by GET /sandbox/v1/context.</p>
+                  </div>
+                </div>
+                <div className="card-body stack">
+                  <dl className="kv">
+                    <dt>Actor</dt>
+                    <dd>
+                      <code data-testid="session-actor">{c.actor_id}</code>
+                    </dd>
+                    <dt>Roles</dt>
+                    <dd data-testid="session-roles">{c.roles.length ? c.roles.join(", ") : "None"}</dd>
+                  </dl>
+                  {c.scopes.length === 0 ? (
+                    <EmptyState icon="lock" title="No scope granted" testId="session-no-scope">
+                      The backend resolved no tenant or brand scope for this principal; every scoped request is refused.
+                    </EmptyState>
+                  ) : (
+                    <div className="table-wrap">
+                      <table data-testid="session-scopes">
+                        <caption>Granted scopes</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Tenant</th>
+                            <th scope="col">Brand</th>
+                            <th scope="col">Property</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {c.scopes.map((s, i) => (
+                            <tr key={`${s.tenant_id}-${s.brand_id ?? ""}-${s.property_id ?? ""}-${i}`} data-testid="session-scope">
+                              <td>
+                                <code>{s.tenant_id}</code>
+                              </td>
+                              <td>{s.brand_id ? <code>{s.brand_id}</code> : "All brands in tenant"}</td>
+                              <td>{s.property_id ? <code>{s.property_id}</code> : "All properties"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+              <AuthPanel offline={offline} tenantId={c.scopes[0]?.tenant_id ?? null} brandId={c.scopes[0]?.brand_id ?? null} />
+              <p className="muted">
+                <Icon name="info" size={13} /> Synthetic sandbox principal: never evidence of a real user, approval or consent.
+              </p>
+            </div>
+          </>
+        );
+      }}
+    </ResourceGate>
+  );
+}

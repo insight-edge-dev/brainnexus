@@ -23,6 +23,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/", label: "Overview", icon: "overview" },
       { href: "/studio", label: "Content Studio", icon: "studio" },
       { href: "/calendar", label: "Content Calendar", icon: "calendar" },
+      { href: "/media", label: "Media Library", icon: "box" },
     ],
   },
   {
@@ -35,6 +36,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/articles", label: "Articles & Knowledge", icon: "file" },
       { href: "/research", label: "Research & Signals", icon: "search" },
       { href: "/recovery", label: "Failure Recovery", icon: "activity" },
+      { href: "/continuity", label: "Business Continuity", icon: "shield" },
+      { href: "/lifecycle", label: "Asset Lifecycle", icon: "globe" },
       { href: "/approvals", label: "Approvals", icon: "approvals" },
       { href: "/policy", label: "Policy & Rights", icon: "shield" },
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
@@ -43,7 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/prompts", label: "Prompt Optimization", icon: "refresh" },
       { href: "/factory", label: "Agent Factory", icon: "cpu" },
       { href: "/security", label: "Security & Credentials", icon: "lock" },
-      { label: "Brand Memory", icon: "brand", planned: true },
+      { href: "/memory", label: "Brand Memory", icon: "brand" },
     ],
   },
   {
@@ -51,16 +54,21 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/cockpit", label: "Decision Cockpit", icon: "analytics" },
       { href: "/analytics", label: "Analytics", icon: "analytics" },
+      { href: "/budget", label: "Budget Overview", icon: "spend" },
       { href: "/spend", label: "Spend & Usage", icon: "spend" },
       { href: "/usage", label: "Usage Metering", icon: "database" },
       { href: "/credits", label: "Credit Ledger", icon: "receipt" },
       { href: "/providers", label: "Provider Readiness", icon: "plug" },
+      { href: "/readiness", label: "AI Execution & Readiness", icon: "cpu" },
       { href: "/health", label: "System Health", icon: "health" },
     ],
   },
   {
     label: "Administration",
-    items: [{ label: "Settings", icon: "settings", planned: true }],
+    items: [
+      { href: "/session", label: "Session & Sign-in", icon: "user" },
+      { label: "Settings", icon: "settings", planned: true },
+    ],
   },
 ];
 
