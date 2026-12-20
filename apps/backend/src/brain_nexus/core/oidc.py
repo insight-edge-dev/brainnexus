@@ -341,6 +341,12 @@ def load_oidc_config(src: ConfigSources, *, discovered: Mapping[str, Any] | None
         if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
             raise ConfigError(f"{key} must be a JSON list of non-empty strings")
         mfa_lists[key] = frozenset(val)
+    # FM-7: in staging/production configuration may ADD privileged roles but never exempt a default one from MFA
+    # (fail closed at startup; development/test keep the configurable list for fixtures).
+    if src.deployed and not DEFAULT_PRIVILEGED_ROLES <= mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"]:
+        missing_roles = sorted(DEFAULT_PRIVILEGED_ROLES - mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"])
+        raise ConfigError("BN_OIDC_MFA_PRIVILEGED_ROLES must keep MFA for every default privileged role; missing: "
+                          + ", ".join(missing_roles))
     return OidcConfig(
         issuer=_https_url(src.get("BN_OIDC_ISSUER"), "BN_OIDC_ISSUER", allow_http_loopback=loopback_ok),
         client_id=src.get("BN_OIDC_CLIENT_ID"),

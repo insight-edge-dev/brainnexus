@@ -563,6 +563,20 @@ cmd_openai_b91() {
 [ "${1:-}" = openai ] && { shift; cmd_openai_b91 "$@"; exit $?; }
 # ---- end Batch 9 lane 1 ----
 
+# Final mission fm-7-security: `deploy check` validates the staging AND production templates (and the backend config
+# file) via tools/ci/deploy_check.sh; `--build` keeps building both images. Placed before the dispatcher (like the
+# Batch 9 block) because nothing after the dispatcher runs.
+if [ "${1:-}" = deploy ] && [ "${2:-check}" = check ]; then
+  bash "$ROOT/tools/ci/deploy_check.sh" || exit $?
+  if [ "${3:-}" = "--build" ]; then
+    sha="$(git -C "$ROOT" rev-parse --short HEAD)"
+    docker build -f "$ROOT/apps/backend/Dockerfile" -t "brain-nexus-backend:$sha" "$ROOT"
+    docker build -f "$ROOT/apps/frontend/Dockerfile" -t "brain-nexus-frontend:$sha" "$ROOT"
+  fi
+  exit 0
+fi
+# ---- end Final mission fm-7-security ----
+
 case "${1:-help}" in
   up) cmd_up ;;
   setup) cmd_setup ;;
