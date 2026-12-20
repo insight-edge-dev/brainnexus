@@ -1,0 +1,175 @@
+# BRAIN NEXUS — staging / production deployment TEMPLATE (single host, Docker Compose). PREPARED, NOT DEPLOYED.
+# Production is on HOLD (T19 staging → T47 independent gate → T50 named human GO → T51 single canary).
+#
+# Same images and code for every environment; only injected configuration differs (docs/operations/DEPLOYMENT.md).
+# Secrets are NEVER in this file or in an image: they come from env files OUTSIDE the repository, written by the
+# approved secret manager (paths below are required variables), or from the platform's own secret injection.
+#
+#   docker compose -f infra/deploy/compose.yml --env-file /etc/brain-nexus/deploy.env config --quiet    # validate
+#   docker compose -f infra/deploy/compose.yml --env-file /etc/brain-nexus/deploy.env run --rm migrate  # migrations
+#   docker compose -f infra/deploy/compose.yml --env-file /etc/brain-nexus/deploy.env up -d --wait      # start
+#
+# Optional bundled dependencies (profiles): `bundled-db` (PostgreSQL 16 + pgvector) and `bundled-temporal`.
+# Production should use a managed/HA PostgreSQL and the Temporal topology decided under T13. Object storage is an
+# external S3-compatible endpoint (Garage is dev-only pending the T01 licence review).
+name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}
+
+x-app: &app
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  logging:
+    driver: local
+    options: { max-size: "20m", max-file: "5" }
+  stop_grace_period: 30s
+
+x-backend-env: &backend-env
+  BN_ENV: ${BN_DEPLOY_ENV}
+  BN_PG_HOST: ${BN_PG_HOST:?}
+  BN_PG_PORT: ${BN_PG_PORT:-5432}
+  BN_DB_NAME: ${BN_DB_NAME:?}
+  BN_DB_OWNER_ROLE: ${BN_DB_OWNER_ROLE:?}
+  BN_DB_APP_ROLE: ${BN_DB_APP_ROLE:?}
+  BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
+  BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+  BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
+  BN_WATCHDOG_URL: http://watchdog:8090/
+  BN_WATCHDOG_STATE: /var/lib/brainnexus/watchdog/watchdog.sqlite
+  BN_PROVIDER_REAL_ENABLED: "0"
+  # FM-7: third-party tracing exporters stay off (external request; orjson PYSEC-2026-4403..4406). The backend also
+  # refuses to start if any tracing flag or credential is set (config.settings.refuse_external_tracing).
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
+
+services:
+  migrate:
+    <<: *app
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
+    restart: "no"
+    profiles: [migrate]
+    # Backup-before-migrate is enforced by deploy_db.py: the verified pre-migration dump directory (SHA256SUMS +
+    # one pg_dump -Fc, recent) is mounted read-only; without it `migrate` refuses (BACKUP_REQUIRED).
+    command: ["python", "scripts/deploy_db.py", "migrate", "--backup-dir", "/var/lib/brainnexus/premigrate-backup"]
+    environment:
+      <<: *backend-env
+      BN_MIGRATION_LOCK_TIMEOUT: ${BN_MIGRATION_LOCK_TIMEOUT:-5s}
+    volumes:
+      - ${BN_PREMIGRATE_BACKUP_DIR:?path to the verified pre-migration backup directory}:/var/lib/brainnexus/premigrate-backup:ro
+    env_file:
+      - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
+      - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+      - ${BN_MIGRATION_SECRETS_FILE:?path to the migration-only admin credentials (outside the repo)}
+    networks: [data]
+
+  backend:
+    <<: *app
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
+    environment: *backend-env
+    env_file:
+      - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
+      - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+    volumes:
+      - watchdog-state:/var/lib/brainnexus/watchdog:ro
+    networks: [edge, data]
+    expose: ["8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2g }
+
+  frontend:
+    <<: *app
+    image: ${BN_FRONTEND_IMAGE:?set to brain-nexus-frontend@sha256:...}
+    # read-only root filesystem: Next.js writes its runtime cache to a tmpfs (uid 1000 = image user `node`)
+    tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=128m,uid=1000,gid=1000"]
+    environment:
+      BN_API_MODE: connected-sandbox
+      BN_SANDBOX_API_BASE: http://backend:8000
+      BN_SANDBOX_API_ALLOWED_HOSTS: backend
+    env_file:
+      - ${BN_FRONTEND_SECRETS_FILE:?path to the frontend server-side secrets env file (outside the repo)}
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [edge]
+    # Only the frontend is reachable from the host, and only on loopback: the TLS reverse proxy (Caddy/nginx/
+    # platform load balancer) terminates HTTPS and forwards to it. Never bind 0.0.0.0 here.
+    ports: ["127.0.0.1:${BN_FRONTEND_HOST_PORT:-3000}:3000"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  watchdog:
+    <<: *app
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
+    # Independent process (T22): monitoring only, mock sinks, never restarts anything. Probes only the
+    # allow-listed internal hosts. Registers the expected services before running.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        python -m brain_nexus.analytics.watchdog register --config infra/watchdog/deploy.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite
+        && exec python -m brain_nexus.analytics.watchdog run --config infra/watchdog/deploy.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite --host 0.0.0.0 --port 8090
+    environment:
+      BN_WATCHDOG_PROBE_HOSTS: backend,frontend
+    volumes:
+      - watchdog-state:/var/lib/brainnexus/watchdog
+    networks: [edge]
+    expose: ["8090"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  postgres:
+    profiles: [bundled-db]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    env_file:
+      - ${BN_DB_SERVER_SECRETS_FILE:?path to POSTGRES_USER/POSTGRES_PASSWORD/POSTGRES_DB (outside the repo)}
+    environment:
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    shm_size: 256m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 4g }
+
+  temporal:
+    profiles: [bundled-temporal]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # Image and its digest are an operator decision (T13 topology, T01 image lock): no default on purpose.
+    image: ${BN_TEMPORAL_SERVER_IMAGE:?set a digest-pinned Temporal server image (T13)}
+    env_file:
+      - ${BN_TEMPORAL_SECRETS_FILE:?path to the Temporal persistence settings (outside the repo)}
+    networks: [data]
+    stop_grace_period: 60s
+
+networks:
+  # The proxy-facing network: frontend, backend, watchdog.
+  edge:
+    name: brain-nexus-${BN_DEPLOY_ENV}-edge
+  # Databases and Temporal: no route to the outside.
+  data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-data
+    internal: true
+
+volumes:
+  pgdata:
+    name: brain-nexus-${BN_DEPLOY_ENV}-pgdata
+  watchdog-state:
+    name: brain-nexus-${BN_DEPLOY_ENV}-watchdog

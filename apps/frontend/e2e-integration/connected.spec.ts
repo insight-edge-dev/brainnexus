@@ -60,9 +60,9 @@ test("connected approvals come from /sandbox/v1/approvals with HOLD signal", asy
 
 test("sandbox approval needs explicit confirmation; cancel changes nothing", async ({ page }) => {
   await page.goto("/approvals");
-  const pending = page.locator("[data-testid=approval-row][data-decision=PENDING]:not([data-kind=signal])");
+  const pending = page.locator("[data-testid=approval-row][data-decision=PENDING][data-own=false]:not([data-kind=signal])");
   await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
-  test.skip((await pending.count()) === 0, "no pending non-signal approval left in the sandbox");
+  test.skip((await pending.count()) === 0, "no pending non-signal approval authored by someone else in the sandbox");
   const before = await page.locator("[data-testid=approval-row][data-decision=PENDING]").count();
   await pending.first().getByTestId("approve-button").click();
   const dialog = page.getByTestId("confirm-dialog");
@@ -74,13 +74,31 @@ test("sandbox approval needs explicit confirmation; cancel changes nothing", asy
   await expect(page.getByTestId("decision-result")).toHaveCount(0);
 });
 
+// Batch 4 lane A: separation of duties is enforced by the backend (SELF_APPROVAL for every subject); the console
+// mirrors it so the author never gets an enabled approve/reject control for their own submission.
+test("approvals: the author's own pending items cannot be decided by the author (R16-02)", async ({ page }) => {
+  await page.goto("/approvals");
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  const own = page.locator("[data-testid=approval-row][data-decision=PENDING][data-own=true]:not([data-kind=signal])");
+  test.skip((await own.count()) === 0, "no pending approval authored by the current principal");
+  for (const row of (await own.all()).slice(0, 5)) {
+    await expect(row.getByTestId("approve-button")).toBeDisabled();
+    await expect(row.getByTestId("reject-button")).toBeDisabled();
+    await expect(row).toContainText("self-approval refused");
+  }
+});
+
 test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
   for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
-  for (const name of ["Brand Memory", "Analytics", "Settings"]) {
+  // Batch 4: Analytics is implemented (/analytics), so it is a link now. Batch 6 lane G: Brand Memory is implemented
+  // (/memory, read-only views of /sandbox/v1/memory/*); Settings stays planned.
+  await expect(nav.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
+  await expect(nav.getByRole("link", { name: "Brand Memory" })).toHaveAttribute("href", "/memory");
+  for (const name of ["Settings"]) {
     await expect(nav.getByRole("link", { name })).toHaveCount(0);
     await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
   }
@@ -555,6 +573,8 @@ test("security: a W23 event asking for publish is denied and logged; the vault r
   await page.goto("/security");
   await expect(page.getByTestId("w23-form")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("w23-event").selectOption("access_change");
+  // The connector field is a free-text input until /channels has loaded; wait for the channel select (race fix).
+  await expect(page.locator('select[data-testid="w23-connector"]')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("w23-connector").selectOption({ index: 1 }); // a real channel of the brand (from /channels)
   await page.getByTestId("w23-grantee").fill("A29");
   await page.getByRole("checkbox", { name: /^Publish/ }).check();
@@ -575,5 +595,367 @@ for (const [path, form, submit] of [
     await expect(page.getByTestId(submit)).toBeDisabled();
     await expect(page.getByTestId(`${form}-errors`)).toBeVisible();
     await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
+  });
+}
+
+// Batch 5 lane D ---------------------------------------------------------------------------------------------
+test("research: a synthetic W03 signal submission ends PENDING a human or HELD with an honest reason (W03)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/research");
+  await expect(page.getByTestId("research-connectors")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("research-connectors")).toHaveAttribute("data-real-enabled", "false");
+  for (const r of await page.locator('[data-testid="research-connector"][data-kind="real"]').all()) await expect(r).toHaveAttribute("data-admitted", "false");
+  const tag = Date.now().toString(36);
+  await page.getByTestId("w03-signals").locator('input[data-field="signal_id"]').first().fill(`sig-e2e-${tag}`);
+  await expect(page.getByTestId("w03-submit")).toBeEnabled();
+  await page.getByTestId("w03-submit").click();
+  const result = page.getByTestId("w03-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  expect(["AWAITING_APPROVAL", "HELD"]).toContain(await result.getAttribute("data-status"));
+  if ((await result.getAttribute("data-status")) === "HELD") {
+    expect(["CONFLICTING_EVIDENCE", "PENDING_EVIDENCE", "NO_CANDIDATE_SIGNAL"]).toContain(await page.getByTestId("w03-result-detail").getAttribute("data-failure-code"));
+  }
+  await expect(page.getByRole("button", { name: /approve|publish|enable|dispatch/i })).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+test("research: a W02 backfill with no authorization basis is HELD SOURCE_NOT_AUTHORIZED and routed to W04 (W02)", async ({ page }) => {
+  await page.goto("/research");
+  await expect(page.getByTestId("w02-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("w02-sources").locator('select[data-field="authorization"]').first().selectOption("none");
+  await page.getByTestId("w02-submit").click();
+  const result = page.getByTestId("w02-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  await expect(result).toHaveAttribute("data-status", "HELD");
+  await expect(page.getByTestId("w02-result-detail")).toHaveAttribute("data-failure-code", "SOURCE_NOT_AUTHORIZED");
+  await expect(page.getByTestId("w02-result-detail")).toContainText("W04");
+});
+
+test("usage: a synthetic W29 usage line is recorded; a non-synthetic non-zero line is blocked client-side (W29)", async ({ page }) => {
+  await page.goto("/usage");
+  await expect(page.getByTestId("w29-record-form")).toBeVisible({ timeout: 15_000 });
+  const form = page.getByTestId("w29-record-form");
+  await form.getByLabel("Request id").fill(`req-e2e-${Date.now().toString(36)}`);
+  await page.getByTestId("w29-record-submit").click();
+  const result = page.getByTestId("w29-record-result");
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result).toHaveAttribute("data-synthetic", "true");
+  await page.getByTestId("w29-form-source").selectOption("RECORDED_EXPORT");
+  await page.getByTestId("w29-form-synthetic").uncheck();
+  await expect(page.getByTestId("w29-record-submit")).toBeDisabled();
+  await expect(page.getByTestId("w29-record-form-errors")).toContainText("REAL_SPEND_DENIED");
+  await expect(page.locator("main").getByRole("button", { name: /charge|bill|top.?up|activate|approve|pay|purchase/i })).toHaveCount(0);
+});
+
+test("providers: read-only readiness shows real execution DISABLED, or an honest not-available state", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/providers");
+  const ready = page.getByTestId("real-execution").or(page.getByTestId("providers-unavailable"));
+  await expect(ready.first()).toBeVisible({ timeout: 15_000 });
+  if (await page.getByTestId("real-execution").count()) {
+    await expect(page.getByTestId("real-execution")).toHaveAttribute("data-state", "DISABLED");
+    // Every REAL provider has approved cap 0; a mock cap is synthetic sandbox credits and must be labelled SYNTHETIC.
+    const real = page.locator('[data-testid="provider-row"][data-kind="real"]');
+    expect(await real.count()).toBeGreaterThan(0);
+    for (const r of await real.all()) await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "ZERO");
+    for (const r of await page.locator('[data-testid="provider-row"][data-kind="mock"]').all())
+      await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "SYNTHETIC");
+  }
+  await expect(page.locator("main").locator("button:not(:has-text('Refresh')), input, select, textarea")).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+// ---- Batch 7 lane G: authenticated shell, workflow run tracking, Central Brain plan, approver MFA notice, media ----
+
+test("shell: sign-in state comes from /auth/v1/session; signed out shows the Sign-in status link, never a token", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/");
+  const profile = page.getByTestId("operator-profile");
+  await expect(profile).not.toHaveAttribute("data-signin", "CHECKING", { timeout: 15_000 });
+  const state = await profile.getAttribute("data-signin");
+  expect(["SIGNED_IN", "SIGNED_OUT", "UNAVAILABLE"]).toContain(state);
+  if (state === "SIGNED_IN") {
+    await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
+    await expect(profile).toContainText("signed in");
+  } else {
+    await expect(page.getByTestId("shell-sign-out")).toHaveCount(0);
+    await expect(page.getByTestId("shell-signin-status")).toHaveAttribute("href", "/session");
+    // The sandbox dev principal is still shown from /sandbox/v1/context.
+    await expect(profile).toContainText("sandbox-operator");
+  }
+  expect(await page.content()).not.toMatch(/access_token|id_token/i);
+  expect(external).toEqual([]);
+});
+
+test("session: the auth panel reads /auth/v1/status and /auth/v1/session (signed out or signed in, never an error)", async ({ page }) => {
+  await page.goto("/session");
+  await expect(page.getByTestId("session-auth")).toBeVisible({ timeout: 15_000 });
+  const s = page.getByTestId("auth-session");
+  await expect(s).toBeVisible({ timeout: 15_000 });
+  expect(["SIGNED_IN", "SIGNED_OUT", "UNAVAILABLE"]).toContain(await s.getAttribute("data-state"));
+  if ((await s.getAttribute("data-state")) === "SIGNED_IN") {
+    expect(["VERIFIED", "NOT_VERIFIED", "UNKNOWN"]).toContain(await page.getByTestId("auth-mfa").getAttribute("data-state"));
+    await expect(page.getByTestId("auth-sign-out")).toBeEnabled();
+  } else {
+    await expect(page.getByTestId("auth-sign-out")).toBeDisabled();
+  }
+});
+
+test("approvals: an approver MFA / sign-in notice is shown from the browser session", async ({ page }) => {
+  await page.goto("/approvals");
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  const n = page.getByTestId("approver-mfa-notice");
+  await expect(n).toBeVisible({ timeout: 15_000 });
+  expect(["SIGNED_OUT", "UNAVAILABLE", "VERIFIED", "NOT_VERIFIED", "UNKNOWN"]).toContain(await n.getAttribute("data-state"));
+});
+
+test("runs: /runs lists Central Brain executions and W13/W15/W31-W34 runs from the backend (no connection error)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/runs");
+  await expect(page.getByTestId("runs")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  await expect(page.getByTestId("runs-brain")).toBeVisible();
+  for (const wf of ["W13", "W15", "W31", "W32", "W33", "W34"]) {
+    await page.getByTestId("evidence-workflow-select").selectOption(wf);
+    await expect(page.getByTestId("evidence-form")).toHaveAttribute("data-workflow", wf);
+    await expect(page.getByTestId("evidence-run").or(page.getByTestId("evidence-empty")).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  }
+  expect(external).toEqual([]);
+});
+
+test("runs: a W34 run starts through the BFF and ends pending a human or HELD; nothing applied (W34)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/runs");
+  await expect(page.getByTestId("evidence-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("evidence-workflow-select").selectOption("W34");
+  await page.getByTestId("evidence-note").fill("e2e: W34 certification checklist preparation");
+  await expect(page.getByTestId("evidence-submit")).toBeEnabled();
+  await page.getByTestId("evidence-submit").click();
+  const id = await expectHonestOutcome(page, "evidence-result");
+  const run = page.locator(`[data-testid=evidence-run][data-execution-id="${id}"]`);
+  await expect(run).toBeVisible({ timeout: 15_000 });
+  for (const f of await run.getByTestId("evidence-effect").all()) await expect(f).toHaveAttribute("data-value", "false");
+  expect(external).toEqual([]);
+});
+
+test("runs: a Central Brain execution shows its plan, step outcomes and held reasons", async ({ page }) => {
+  await page.goto("/runs");
+  await expect(page.getByTestId("runs-brain")).toBeVisible({ timeout: 15_000 });
+  const rows = page.getByTestId("runs-brain-row");
+  test.skip((await rows.count()) === 0, "no Central Brain execution for the selected brand yet");
+  await rows.first().getByTestId("runs-brain-toggle").click();
+  const ex = page.getByTestId("brain-execution");
+  await expect(ex).toBeVisible({ timeout: 15_000 });
+  await expect(ex.getByTestId("brain-plan").or(ex.getByTestId("brain-plan-empty"))).toBeVisible();
+  await expect(ex.getByTestId("brain-held-reasons")).toBeVisible();
+});
+
+test("content studio: a Central Brain result opens its plan with step outcomes", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("engine-select").selectOption("central_brain");
+  // A V1-supported educational objective (an unsupported one is correctly DENIED before planning: INTENT_UNSUPPORTED).
+  await page.getByLabel("Content topic").fill("Saving habits");
+  await page.getByLabel("Content brief").fill("Create educational WhatsApp content explaining basic saving habits");
+  await page.getByTestId("generate-button").click();
+  await expect(page.getByTestId("studio-result")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("studio-brain-plan-toggle").click();
+  const ex = page.getByTestId("studio-brain-plan").getByTestId("brain-execution");
+  await expect(ex).toBeVisible({ timeout: 15_000 });
+  expect(await ex.getByTestId("brain-plan-step").count()).toBeGreaterThan(0);
+  // Outcome values are the backend ResultStatus (DRAFT, NEEDS_REVIEW, HELD, FAILED, COMPLETED); at least one step ran.
+  await expect(ex.locator("[data-testid=brain-plan-step]:not([data-outcome=NOT_RUN])").first()).toBeVisible();
+});
+
+test("media: an asset preview renders only for a reported image/video type, otherwise an honest state", async ({ page }) => {
+  // Batch 8 lane F: isolated fixture. The test first renders its own synthetic static creative through the BFF
+  // (POST /creative/render/static, local Pillow render, publish BLOCKED) and then previews exactly that stored asset,
+  // so it no longer depends on whatever the shared sandbox store happens to hold.
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-library-state")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill(`Preview fixture ${Date.now()} (synthetic)`);
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  expect(await r.getAttribute("data-status")).toMatch(/^RENDERED/);
+  const sha = await r.getByTestId("render-asset").first().getAttribute("data-sha");
+  expect(sha).toMatch(/^[0-9a-f]{64}$/);
+  const row = page.locator(`[data-testid=media-asset][data-sha="${sha}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.getByTestId("media-asset-toggle").click();
+  await row.getByTestId("asset-preview-load").click();
+  const p = row.getByTestId("asset-preview");
+  await expect(p).not.toHaveAttribute("data-state", "NOT_CHECKED", { timeout: 15_000 });
+  // the fixture is a stored PNG/JPEG whose served type equals the recorded MIME: it must preview as an image
+  await expect(p).toHaveAttribute("data-state", "AVAILABLE");
+  await expect(p).toHaveAttribute("data-kind", "image");
+  await expect(p.getByTestId("asset-preview-image")).toBeVisible();
+  await expect(p.getByTestId("asset-download")).toBeVisible();
+  await expect(p.locator("video")).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+test("media: a static creative renders locally, previews and downloads, and stays publish BLOCKED (not provider-generated)", async ({ page }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill("Integration render (synthetic)");
+  const submit = page.getByTestId("render-submit");
+  // The skip message is read only when the button is disabled: the reason element exists only then.
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("render-publish")).toHaveText("BLOCKED");
+  await expect(r).toContainText("no provider generated any image, video or voice");
+  if ((await r.getAttribute("data-status"))?.startsWith("RENDERED")) {
+    const a = r.getByTestId("render-asset").first();
+    await expect(a).toHaveAttribute("data-publish", "BLOCKED");
+    await expect(a.getByTestId("render-download")).toBeVisible();
+    if (/^image\/(png|jpeg)$/.test((await a.getAttribute("data-mime")) ?? "")) await expect(a.getByTestId("render-preview-image")).toBeVisible();
+  }
+  expect(external).toEqual([]);
+});
+
+// ---- Batch 9 lane 5 (written in the lane, run by main) ----------------------------------------------------------
+
+test("media (B9-5): a voiceover is prepared (speech task not sent), its WAV placeholder previews inline via /preview", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("voiceover");
+  await page.getByTestId("render-voiceover-script").fill("First synthetic line.\nSecond synthetic line.");
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `voiceover unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("render-publish")).toHaveText("BLOCKED");
+  expect(await r.getAttribute("data-status")).toMatch(/^RENDERED/);
+  const wav = r.locator("[data-testid=render-asset][data-mime='audio/wav']").first();
+  await expect(wav).toBeVisible();
+  await expect(wav.getByTestId("render-preview-audio")).toBeVisible();
+  const src = await wav.getByTestId("render-preview-audio").getAttribute("src");
+  expect(src).toMatch(/^\/api\/sandbox\/creative\/assets\/[0-9a-f]{64}\/preview\?brand_id=/);
+  const res = await request.get(src as string);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("audio/wav");
+  expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(external).toEqual([]);
+});
+
+test("media (B9-5): an asset's lifecycle shows state + publish eligibility; soft delete then restore are decided by the backend", async ({ page }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill(`Lifecycle fixture ${Date.now()} (synthetic)`);
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  const sha = await r.getByTestId("render-asset").first().getAttribute("data-sha");
+  const row = page.locator(`[data-testid=media-asset][data-sha="${sha}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.getByTestId("media-asset-toggle").click();
+  await row.getByTestId("asset-lifecycle-load").click();
+  const lc = row.getByTestId("asset-lifecycle");
+  await expect(lc).toHaveAttribute("data-state", "ACTIVE", { timeout: 15_000 });
+  await expect(lc.getByTestId("asset-lifecycle-publish")).toHaveAttribute("data-status", /^(BLOCKED|NEEDS_HUMAN_APPROVAL)$/);
+  await lc.getByTestId("asset-lifecycle-reason").fill("integration fixture (synthetic)");
+  await lc.getByTestId("asset-lifecycle-soft_delete").click();
+  await expect(lc).toHaveAttribute("data-state", "SOFT_DELETED", { timeout: 15_000 });
+  await lc.getByTestId("asset-lifecycle-restore").click();
+  await expect(lc).toHaveAttribute("data-state", "ACTIVE", { timeout: 15_000 });
+  expect(external).toEqual([]);
+});
+
+test("providers (B9-5): staging readiness is read-only, real execution DISABLED, cap 0, or an honest unavailable/forbidden state", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/providers");
+  const st = page.getByTestId("staging-readiness-state");
+  const ready = page.getByTestId("staging-readiness");
+  await expect(st.or(ready)).toBeVisible({ timeout: 15_000 });
+  if (await ready.count()) {
+    await expect(ready).toHaveAttribute("data-real", "DISABLED");
+    await expect(page.getByTestId("staging-cap")).toContainText(/^0 µcr/);
+    await expect(page.getByTestId("staging")).not.toContainText(/usd_per|sk-[A-Za-z0-9]/);
+  } else {
+    expect(await st.getAttribute("data-state")).not.toBe("ERROR");
+  }
+  await expect(page.getByTestId("staging").getByRole("button", { name: /authori[sz]e|enable|activate|run evaluation|shutdown|resume/i })).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 stages and waits for approval or a documented hold, never PUBLISHED", async ({ page }) => {
+  test.setTimeout(240_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/production");
+  await expect(page.getByTestId("production-start")).toBeVisible({ timeout: 15_000 });
+  const submit = page.getByTestId("production-submit");
+  if (await submit.isDisabled()) test.skip(true, `production runs unavailable: ${await page.getByTestId("production-disabled-reason").textContent()}`);
+  await page.getByTestId("production-pipeline").selectOption("whatsapp");
+  await page.getByTestId("production-ai-mode").selectOption("mock");
+  await expect(page.getByTestId("production-ai-mode").locator("option[value=real]")).toBeDisabled();
+  // a topic may be active once per channel and the sandbox DB persists, so each run plans its own topic
+  await page.getByTestId("production-topic").fill(`Risk management basics for forex beginners, lesson ${Date.now() % 1_000_000}`);
+  await submit.click();
+  const run = page.getByTestId("production-latest").getByTestId("production-run");
+  await expect(run).toBeVisible({ timeout: 200_000 });
+  const status = (await run.getAttribute("data-status")) ?? "";
+  expect(status).not.toMatch(/PUBLISHED/);
+  expect(["AWAITING_APPROVAL", "COMPLETED_WITH_HOLDS", "AWAITING_EVIDENCE", "AWAITING_REVIEW"]).toContain(status);
+  await expect(run.getByTestId("production-stage")).toHaveCount(19);
+  await expect(run.getByTestId("production-published")).toHaveText("no");
+  await expect(run.getByTestId("production-ai")).toHaveAttribute("data-effective", /^(mock|deterministic)$/);
+  await expect(run.locator("[data-testid=production-stage][data-provenance=real]")).toHaveCount(0);
+  if (status === "AWAITING_APPROVAL") await expect(run.getByTestId("production-waiting").getByRole("link", { name: "Approvals" })).toBeVisible();
+  else await expect(run.locator("[data-testid=production-stage][data-status=HELD], [data-testid=production-stage][data-status=WAITING]").first()).toBeVisible();
+  // the requester may press Advance; the backend decides (an approval still pending keeps the run waiting)
+  expect(external).toEqual([]);
+});
+
+test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ request }) => {
+  const r = await request.get("/api/dev-principal");
+  expect(r.ok()).toBe(true);
+  const text = await r.text();
+  const token = process.env.BN_SANDBOX_API_TOKEN;
+  if (token) expect(text).not.toContain(token);
+  const j = JSON.parse(text) as { labels: string[] };
+  expect(j.labels).toContain("default");
+});
+
+// Final mission: every page with a final-mission panel loads against the real backend without a connection or
+// wire-contract error (platforms connectors fm-5, media tools fm-4, production activity fm-3, registries, usage forms).
+const ALL_PAGES = ["/", "/studio", "/calendar", "/production", "/media", "/demo", "/platforms", "/workflows", "/runs",
+  "/onboarding", "/pipeline", "/articles", "/research", "/recovery", "/continuity", "/lifecycle", "/approvals", "/policy",
+  "/handoffs", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/memory", "/cockpit", "/analytics",
+  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin"];
+for (const path of ALL_PAGES) {
+  test(`final mission: ${path} loads its panels from the backend with no connection or wire-contract error`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const external = await loopbackOnly(page);
+    const wire: string[] = [];
+    page.on("console", (m) => { if (/WIRE_CONTRACT|snake_case\/UTC wire contract/.test(m.text())) wire.push(m.text()); });
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main h1").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("violates the snake_case/UTC wire contract");
+    expect(wire).toEqual([]);
+    expect(external).toEqual([]);
   });
 }

@@ -39,7 +39,8 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 47  # roles with >= 1 executable capability
+    assert c["implemented"] == c["tested"] == c["executable"] == 64  # roles with >= 1 executable capability (B6 F: +4; fm-1: +A07 A30 A31)
+    # Batch 7 lane D: +6 roles (A49 A56 A57 A58 A59 A60: W21 supporting reviews, PROPOSED routing default OFF)
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -60,7 +61,29 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # W16: variants only (A42 C046, A45 C045, A38 C048, A09 C047, A48 C035, A37 C050; steps 1/3 pinned)
     # W17 3 new (A36 C125, A36 C126, A38 C127) + W17 variants of A45 C045 / A37 C050 (same pairs)
     # W18 2 new (A39 C049, A35 C044) + W18 variants of A38 C048 / A37 C050 / A04 O04 / A40 O40 / A48 C035
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 69
+    # Batch 4 lane E: W02 2 new (A05 C005, A05 C001; steps 2/6 pinned) + W02 variants of A46 O46 / A45 C045 /
+    # A09 C047 / A48 C035; W03 3 new (A06 C002, A08 C008, A11 C015; pinned) + W03 variants of A09 C047 / A03 O03
+    # Batch 5 lane E: W27 5 new (A47 V4C01 V4C03 V4C05, A45 V4C02, A03 V4C04) and W28 4 new (A45 V4C06 V4C07,
+    # A46 V4C08, A63 V4C09); every step pinned; no new role (all five roles were already executable)
+    # Batch 6 lane C: 4 new research format variants (A05 C003 C004 at W02 step 6, A06 C006 at W03 step 1, A11 C007
+    # at W03 step 4); routed only for their format; no new role
+    # Batch 6 lane C: A15 C020 opening hook (W12 step 2 format variant of C096, whatsapp only); no new role
+    # Batch 6 lane C: A17 C078 glossary brief (W11 step 1 format variant of C014, article only); no new role
+    # Batch 6 lane F: W31 3 new (A02 V4C19, A45 V4C20, A44 V4C21), W32 3 new (A02 V4C22, A46 V4C23 V4C24),
+    # W33 3 new (A04 V4C25, A37 V4C26, A40 V4C27), W34 3 new (A03 V4C30, A44 V4C28 V4C29); no new role
+    # Batch 6 lane F: W13 5 new (A23 C064, A24 C068, A25 C070, A26 C077, A38 C079) + W13 variant of A41 O41;
+    # W15 4 new (A33 C043, A34 C013, A35 C121, A36 C122) + W15 variants of A41 O41 / A29 C040 (prepare-only) /
+    # A38 C127; new roles A23 A26 A33 A34
+    # Batch 6 lane D: 6 new (A19 C028, A20 C025, A21 C029 C032, A22 C063, A43 C030; existing step routes pinned);
+    # no new role (all five roles were already executable)
+    # Batch 7 lane D: 7 new (A49 O49, A56 O56, A57 O57, A58 O58, A59 O59, A60 O60 for W21 only; A08 C009 as a W03
+    # step 3 format variant of C008) + 1 (A15 C057 at W08/W09 step 1, opt-in proposal; C058/C021 pinned)
+    # Batch 8 lane E: 11 new format variants (W13: A23 C076, A24 C069 C071 C074, A25 C072 C073 C075; W15: A33 C059,
+    # A35 C060, A38 C062 C103); no new role (all six roles were already executable)
+    # Batch 9 lane 2: 2 new format variants (A16 C019 at W11 step 3 ``claim_ledger``; A33 C101 at W15 step 1
+    # ``whatsapp_invite``); no new role (A16 and A33 were already executable)
+    # Final mission fm-1: 4 supporting pairs (A07 C010, A30 C055, A31 C061 C095) via PROPOSED opt-in routing proposals
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 141  # 124 + 11 (B8 E) + 2 (B9 lane 2) + 4 (fm-1)
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -75,8 +98,12 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A02", "A01",  # W01 onboarding (proposals only; A46/A41/A45/A48 add W01 variants)
         "A37",  # W19 (A46/A38/A04/A45 add W19 variants)
         "A17", "A24", "A25",  # W11 (A15/A28/A41 add a W11 capability or variant)
-        "A36", "A39", "A35"}  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
-    assert reg.agent_status("A05") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
+        "A36", "A39", "A35",  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
+        "A05", "A06", "A08", "A11",  # Batch 4 lane E: W02 historical backfill (A05), W03 live signals (A06/A08/A11)
+        "A23", "A26", "A33", "A34",  # Batch 6 lane F: W13 search intelligence / organic authority, W15 journey / intent
+        "A49", "A56", "A57", "A58", "A59", "A60",  # Batch 7 lane D: W21 supporting prompt reviews (proposal, default OFF)
+        "A07", "A30", "A31"}  # Final mission fm-1: supporting annexes (PROPOSED routing proposals, opt-in)
+    assert reg.agent_status("A32") is AgentStatus.REGISTERED  # defined in the spec, not implemented (W12 step 6 not reachable)
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
 
@@ -127,7 +154,7 @@ def test_implemented_but_unauthorized_is_not_executable():
     ("A14", "C018", "W99", "registry.unknown_workflow"),
     ("A14", None, "W12", "registry.unknown_capability"),
     ("A14", "C018", "W08", "registry.unmapped"),
-    ("A15", "C020", "W12", "registry.not_implemented"),
+    ("A15", "C089", "W12", "registry.not_implemented"),  # Batch 6 lane C: was A15 C020 (now a W12 format variant)
     ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
 ])
 def test_authorize_step_denies(reg, role, cap, wf, policy):

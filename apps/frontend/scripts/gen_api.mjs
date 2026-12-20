@@ -20,8 +20,13 @@ const check = argv.includes("--check");
 const spec = JSON.parse(readFileSync(input, "utf8"));
 const schemas = spec.components?.schemas ?? {};
 
+/** Schema names become TS identifiers: Pydantic's split models ("Provenance-Output", "Cue-Input") use "-". */
+function ident(name) {
+  return name.replace(/[^A-Za-z0-9_$]/g, "_");
+}
+
 function refName(ref) {
-  return ref.split("/").pop();
+  return ident(ref.split("/").pop());
 }
 
 function tsType(s, indent) {
@@ -67,11 +72,12 @@ function render() {
   const names = Object.keys(schemas).sort();
   const blocks = names.map((name) => {
     const s = schemas[name];
-    if (s.enum) return `export type ${name} = ${tsType(s, 0)};`;
+    const id = ident(name);
+    if (s.enum) return `export type ${id} = ${tsType(s, 0)};`;
     if (s.anyOf || s.oneOf || s.allOf || s.type !== "object" && !s.properties) {
-      return `export type ${name} = ${tsType(s, 0)};`;
+      return `export type ${id} = ${tsType(s, 0)};`;
     }
-    return `export interface ${name} ${tsType(s, 0)}`;
+    return `export interface ${id} ${tsType(s, 0)}`;
   });
   return [
     "/**",

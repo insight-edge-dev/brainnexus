@@ -19,10 +19,15 @@
 #   ./dev.sh sandbox migrate|status|backup|guard-check
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
-#   ./dev.sh test [backend|contracts|frontend|integration|all]
+#   ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]
+# Configuration and deployment preparation (never deploys, never prints a secret)
+#   ./dev.sh config check              validate the resolved configuration; report names/sources + key presence
+#   ./dev.sh deploy check [--build]    validate infra/deploy/compose.yml (and optionally build both images, no push)
 #
-# Secrets: .local/sandbox.env (generated once by `sandbox init`, git-ignored, never printed) and
-# infra/compose/.env (git-ignored). Sandbox API state: .local/data/sandbox_state.json.
+# Configuration (docs/operations/CONFIGURATION.md): root .env (git-ignored; template .env.example) for provider
+# credentials and local overrides; .local/sandbox.env (generated once by `sandbox init`, never printed) for the
+# sandbox DB/audit/token secrets; infra/compose/.env (git-ignored) for the local containers.
+# Sandbox API state: .local/data/sandbox_state.json. PowerShell: .\dev.ps1 <same arguments> (runs this script).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,9 +45,26 @@ PG_CONTAINER="brain-nexus-dev-postgres-1"
 PG_IMAGE="pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 CI_PG_NAME="bn-ci-pg-$$"
 CI_PG_PORT="${BN_CI_PG_PORT:-55432}"
-BACKEND_PORT=8000
+# Backend tests also get a throwaway Temporal (same pinned image as compose.dev.yml), so test workflows never load
+# or fill the development Temporal server (its 1 GiB limit was exhausted by repeated test runs, 2026-12-19).
+TEMPORAL_IMAGE="temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225"
+CI_TEMPORAL_NAME="bn-ci-temporal-$$"
+CI_TEMPORAL_PORT="${BN_CI_TEMPORAL_PORT:-57233}"
+# Non-secret local overrides may come from the root .env (runtime environment wins). Only these names are read
+# here; secrets in the root .env are read by the backend's settings layer, never by this shell.
+root_env_value() { # NAME -> value from the root .env, or empty
+  [ -f "$ROOT/.env" ] || return 0
+  sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
+}
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT; do
+  [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
+done
+BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
 FRONTEND_PORT="${BN_FRONTEND_PORT:-3100}"
-WATCHDOG_PORT=8090
+WATCHDOG_PORT="${BN_WATCHDOG_PORT:-8090}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT"; do
+  case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
+done
 WATCHDOG_CONFIG="$ROOT/infra/watchdog/dev.json"
 WATCHDOG_STATE="$LOCAL_DIR/watchdog/watchdog.sqlite"
 
@@ -75,6 +97,8 @@ load_sandbox_env() {
     case "$line" in ''|'#'*) continue ;; esac
     k="${line%%=*}"
     case "$k" in BN_SANDBOX_APP_PASSWORD|BN_SANDBOX_AUDIT_KEY|BN_SANDBOX_AUDIT_KEY_ID|BN_SANDBOX_TOKEN) export "$k=${line#*=}" ;;
+      BN_SANDBOX_APPROVER_TOKEN) export "$k=${line#*=}" ;;  # Batch 5 lane E: synthetic approver (optional)
+      BN_SANDBOX_DEMO_TOKEN) export "$k=${line#*=}" ;;  # Batch 9: demo-brand development token (optional)
       *) die "unexpected key '$k' in $SANDBOX_ENV" ;; esac
   done <"$SANDBOX_ENV"
   : "${BN_SANDBOX_APP_PASSWORD:?missing in .local/sandbox.env}" "${BN_SANDBOX_AUDIT_KEY:?missing in .local/sandbox.env}"
@@ -95,6 +119,45 @@ lines = ["# BRAIN NEXUS local sandbox secrets. Generated once; git-ignored; neve
 with open(sys.argv[1], "x", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(lines) + "\n")' "$SANDBOX_ENV")
   say "created $SANDBOX_ENV (values not shown)"
+}
+
+# Batch 5 lane E: a second, SYNTHETIC sandbox approver principal (actor sandbox-synthetic-approver, role
+# sandbox_approver only, human false). Its token is appended to .local/sandbox.env only if missing; never printed.
+# Its decisions are recorded approver_kind SANDBOX_SYNTHETIC / approver_human false and can never satisfy a gate.
+ensure_approver_token() {
+  [ -f "$SANDBOX_ENV" ] || return 0
+  grep -q '^BN_SANDBOX_APPROVER_TOKEN=' "$SANDBOX_ENV" && return 0
+  local p; p="$(py)"
+  (umask 077; "$p" -I -c '
+import secrets, sys
+with open(sys.argv[1], "a", encoding="utf-8", newline="\n") as f:
+    f.write("BN_SANDBOX_APPROVER_TOKEN=" + secrets.token_urlsafe(32) + "\n")' "$SANDBOX_ENV")
+  say "added a synthetic approver token to $SANDBOX_ENV (value not shown)"
+}
+# Batch 9: a third development token pinned to the SYNTHETIC demo brand (never tenant-wide; value never printed).
+ensure_demo_token() {
+  [ -f "$SANDBOX_ENV" ] || return 0
+  grep -q '^BN_SANDBOX_DEMO_TOKEN=' "$SANDBOX_ENV" && return 0
+  local p; p="$(py)"
+  (umask 077; "$p" -I -c '
+import secrets, sys
+with open(sys.argv[1], "a", encoding="utf-8", newline="\n") as f:
+    f.write("BN_SANDBOX_DEMO_TOKEN=" + secrets.token_urlsafe(32) + "\n")' "$SANDBOX_ENV")
+  say "added a demo-brand development token to $SANDBOX_ENV (value not shown)"
+}
+dev_tokens_json() { # operator token [synthetic approver token] [demo-brand token] -> BN_PROTO_DEV_TOKENS JSON (never printed)
+  local p; p="$(py)"
+  "$p" -I -c '
+import json, sys
+t = {sys.argv[1]: {"actor_id": "sandbox-operator", "roles": ["publisher", "sandbox_approver"],
+                   "tenant_id": "tenant-synthetic-1", "brand_id": "brand-synthetic-a", "property_id": None}}
+if len(sys.argv) > 2 and sys.argv[2]:
+    t[sys.argv[2]] = {"actor_id": "sandbox-synthetic-approver", "roles": ["sandbox_approver"], "human": False,
+                      "tenant_id": "tenant-synthetic-1", "brand_id": "brand-synthetic-a", "property_id": None}
+if len(sys.argv) > 3 and sys.argv[3]:
+    t[sys.argv[3]] = {"actor_id": "sandbox-demo-operator", "roles": ["publisher", "brand_editor"],
+                      "tenant_id": "tenant-synthetic-1", "brand_id": "brand-demo-synthetic", "property_id": None}
+print(json.dumps(t))' "$@"
 }
 
 # Runs a backend python command with the persistent-sandbox configuration (in a subshell).
@@ -152,28 +215,43 @@ wait_http() { # url seconds
   local i; for i in $(seq 1 "$2"); do curl -fs -o /dev/null --max-time 2 "$1" && return 0; sleep 1; done; return 1
 }
 
+# Local content-addressed media store for the sandbox backend (git-ignored .local; Batch 7). An explicit
+# BN_MEDIA_STORE_DIR wins. Tests use their own temporary store; deployment never inherits this default.
+MEDIA_STORE_DIR="$ROOT/.local/media"
+
 cmd_backend() {
   port_busy "$BACKEND_PORT" && die "port $BACKEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   sandbox_db require || die "sandbox database not ready (see above)"
   local p; p="$(py)"
+  ensure_approver_token  # Batch 5 lane E
+  ensure_demo_token  # Batch 9
   load_sandbox_env
-  local tokens; tokens="$("$p" -I -c 'import json,sys; print(json.dumps({sys.argv[1]: {"actor_id":"sandbox-operator","roles":["publisher","sandbox_approver"],"tenant_id":"tenant-synthetic-1","brand_id":"brand-synthetic-a","property_id":None}}))' "$BN_SANDBOX_TOKEN")"
+  mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
+  local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}" "${BN_SANDBOX_DEMO_TOKEN:-}")"  # Batch 5 lane E + Batch 9 demo
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
-    start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT"
+    BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" \
+    BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
+    start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
+      --timeout-graceful-shutdown 20
   wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
   record_listener backend "$BACKEND_PORT"
 }
 
 cmd_build() { (cd "$FRONTEND" && BN_NEXT_DIST_DIR=.next npx next build); }
 
+# Batch 9: server-only label -> token map for the console's development principal switch (labels only reach the browser).
+frontend_principals_json() {
+  [ -n "${BN_SANDBOX_DEMO_TOKEN:-}" ] || { echo ""; return 0; }
+  "$(py)" -I -c 'import json,sys; print(json.dumps({"demo-brand": sys.argv[1]}))' "$BN_SANDBOX_DEMO_TOKEN"
+}
 cmd_frontend() {
   port_busy "$FRONTEND_PORT" && die "port $FRONTEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   load_sandbox_env
   [ -f "$FRONTEND/.next/BUILD_ID" ] || cmd_build
   BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
-    BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" \
+    BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"
   wait_http "http://127.0.0.1:$FRONTEND_PORT/" 60 || die "frontend did not come up; see .run/frontend.log"
   record_listener frontend "$FRONTEND_PORT"
@@ -219,13 +297,25 @@ ci_pg_start() {
   die "throwaway Postgres did not become ready"
 }
 ci_pg_stop() { docker rm -f "$CI_PG_NAME" >/dev/null 2>&1 || true; rm -f "${CI_ENV_FILE:-}"; }
+ci_temporal_start() {
+  docker run -d --rm --name "$CI_TEMPORAL_NAME" -p "127.0.0.1:$CI_TEMPORAL_PORT:7233" "$TEMPORAL_IMAGE" \
+    server start-dev --ip 0.0.0.0 --namespace brain-nexus-dev --headless >/dev/null
+  for _ in $(seq 1 60); do
+    docker exec "$CI_TEMPORAL_NAME" temporal operator cluster health --address 127.0.0.1:7233 >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "throwaway Temporal did not become ready"
+}
+ci_temporal_stop() { docker rm -f "$CI_TEMPORAL_NAME" >/dev/null 2>&1 || true; }
 
 test_backend() {
   # The suite drops/recreates its disposable DB and resets that DB's app password. It runs only against a
   # throwaway container; bootstrap.assert_disposable_cluster refuses any cluster holding bn_sandbox_dev.
-  say "backend tests (throwaway Postgres :$CI_PG_PORT; Temporal :7233 for workflow tests)"
-  ci_pg_start; trap ci_pg_stop EXIT
-  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
+  say "backend tests (throwaway Postgres :$CI_PG_PORT and throwaway Temporal :$CI_TEMPORAL_PORT)"
+  trap 'ci_pg_stop; ci_temporal_stop' EXIT
+  ci_pg_start; ci_temporal_start
+  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_CONFIG_FILES=0 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
+    BN_TEMPORAL_TARGET="127.0.0.1:$CI_TEMPORAL_PORT" BN_TEMPORAL_NAMESPACE=brain-nexus-dev \
     "$(py)" -m pytest -q -p no:cacheprovider "$@")
 }
 test_contracts() {
@@ -243,15 +333,61 @@ test_frontend() {
 test_integration() {
   # Token goes only into the test process environment (resolves the token-exposure test); never printed.
   say "connected integration tests against http://127.0.0.1:$FRONTEND_PORT (adds synthetic Studio requests)"
+  ensure_approver_token  # Batch 5 lane E
   load_sandbox_env
   (cd "$FRONTEND" && BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_E2E_BASE_URL="http://127.0.0.1:$FRONTEND_PORT" \
+    BN_SANDBOX_APPROVER_TOKEN="${BN_SANDBOX_APPROVER_TOKEN:-}" \
     npx playwright test -c playwright.integration.config.ts)
+}
+test_migrations() {
+  say "migration validation on a throwaway Postgres :$CI_PG_PORT (single head; upgrade/downgrade/upgrade)"
+  ci_pg_start; trap ci_pg_stop EXIT
+  local pw; pw="$("$(py)" -I -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_ENV=test BN_TEST_PG_DISPOSABLE=1 BN_CONFIG_FILES=0 \
+    BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" BN_PROTO_APP_PASSWORD="$pw" PYTHONPATH="$BACKEND/src" \
+    "$(py)" scripts/validate_migrations.py)
+}
+test_security() {
+  say "secret scan of tracked files, ignore rules, image build context (no network)"
+  "$(py)" -I "$ROOT/tools/ci/secret_scan.py" "$ROOT"
 }
 cmd_test() {
   case "${1:-all}" in
     backend) shift; test_backend "$@" ;; contracts) test_contracts ;; frontend) test_frontend ;; integration) test_integration ;;
-    all) test_contracts && test_backend && test_frontend ;;
-    *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|all]" ;;
+    security) test_security ;; migrations) test_migrations ;;
+    all) test_security && test_contracts && test_backend && test_frontend ;;
+    *) die "usage: ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]" ;;
+  esac
+}
+
+# ---- configuration and deployment preparation ---------------------------------------------------
+cmd_config() {
+  case "${1:-check}" in
+    check)
+      # The same environment the backend gets from ./dev.sh, so the report matches what `up` would run.
+      local p; p="$(py)"
+      if [ -f "$SANDBOX_ENV" ]; then with_backend_env "$p" -m brain_nexus.config.check "${@:2}"
+      else (cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" -m brain_nexus.config.check "${@:2}"); fi ;;
+    *) die "usage: ./dev.sh config check [--require-provider-key]" ;;
+  esac
+}
+cmd_deploy() {
+  case "${1:-check}" in
+    check)
+      say "validating infra/deploy/compose.yml with the committed templates (placeholders; nothing is started)"
+      local tmp w; tmp="$(mktemp -d)"; w="$tmp"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$tmp")"
+      for f in app migration frontend db-server temporal; do : >"$tmp/$f.env"; done
+      sed "s#/etc/brain-nexus/secrets#$w#" "$ROOT/infra/deploy/deploy.env.example" >"$tmp/deploy.env"
+      docker compose -f "$ROOT/infra/deploy/compose.yml" --env-file "$tmp/deploy.env" \
+        --profile migrate --profile bundled-db --profile bundled-temporal config --quiet \
+        && say "deploy compose: valid (all profiles)"; local rc=$?; rm -rf "$tmp"; [ $rc -eq 0 ] || exit $rc
+      if [ "${2:-}" = "--build" ]; then
+        local sha; sha="$(git -C "$ROOT" rev-parse --short HEAD)"
+        say "building images from the repository root (allowlist .dockerignore; no push)"
+        docker build -f "$ROOT/apps/backend/Dockerfile" -t "brain-nexus-backend:$sha" "$ROOT"
+        docker build -f "$ROOT/apps/frontend/Dockerfile" -t "brain-nexus-frontend:$sha" "$ROOT"
+      fi ;;
+    *) die "usage: ./dev.sh deploy check [--build]" ;;
   esac
 }
 
@@ -259,7 +395,11 @@ backup_sandbox() { # -> prints backup dir
   local ts dir; ts="$(date -u +%Y%m%dT%H%M%SZ)"; dir="$BACKUP_DIR/$ts"
   mkdir -p "$dir"
   local user; user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2)"
-  MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump"
+  infra_ready || { rmdir "$dir" 2>/dev/null; die "infra is not running (no backup taken): ./dev.sh infra up"; }
+  if ! MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump" \
+     || [ ! -s "$dir/$SANDBOX_DB.dump" ]; then
+    mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "pg_dump failed or produced an empty dump; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
+  fi
   [ -f "$STATE_FILE" ] && cp -p "$STATE_FILE" "$dir/sandbox_state.json"
   (cd "$dir" && sha256sum ./* >SHA256SUMS)
   (cd "$dir" && sha256sum -c --quiet SHA256SUMS) && printf '%s\n' "$ts" >"$BACKUP_DIR/LATEST"  # pointer to the newest verified backup
@@ -325,6 +465,118 @@ cmd_stop() {
   [ "$any" = 1 ] || say "nothing to stop (no PID files in .run/). Infra keeps running; use ./dev.sh infra stop."
 }
 
+# ---- Batch 8 lane F: client demonstration (synthetic; never resets, publishes, spends or calls a provider) ----
+#   ./dev.sh demo init                  idempotent, additive seed of the SYNTHETIC demo brand (config:
+#                                       BN_DEMO_CONFIG | .local/demo/demo_brand.json | apps/backend/config/demo/demo_brand.example.json)
+#   ./dev.sh demo run [whatsapp|shorts|longform|static|carousel|all] [--out DIR]
+#                                       end-to-end demo through the API; report + media in .local/demo/runs/<UTC ts>
+#                                       (BN_DEMO_RUNS_DIR); view them on the frontend page /demo
+#   ./dev.sh demo list                  list demo runs
+cmd_demo() {
+  local p; p="$(py)"
+  local runs="${BN_DEMO_RUNS_DIR:-$LOCAL_DIR/demo/runs}"
+  case "${1:-help}" in
+    init) shift
+      sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+      with_backend_env "$p" scripts/demo_init.py --allow-persistent-sandbox "$@" ;;
+    run) shift
+      local sc="all"; case "${1:-}" in ''|-*) ;; *) sc="$1"; shift ;; esac
+      sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+      mkdir -p "$runs"
+      BN_DEMO_RUNS_DIR="$runs" with_backend_env "$p" scripts/demo_run.py --allow-persistent-sandbox --scenario "$sc" "$@" ;;
+    list) ls -1 "$runs" 2>/dev/null || say "no demo runs yet ($runs)" ;;
+    *) sed -n '/^# ---- Batch 8 lane F/,/^cmd_demo()/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+  esac
+}
+# ---- end Batch 8 lane F ----
+# ---- Batch 8 lane A: OpenAI staging readiness (never sends a request, never prints a secret) ----------------------
+# ./dev.sh openai readiness [--db] [--human]   consolidated readiness of the first controlled evaluation (exit 0/2)
+# ./dev.sh openai smoke-plan                   the two-request plan with worst case (never sends)
+cmd_openai() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    readiness|smoke-plan) with_backend_env "$p" scripts/staging_eval.py "$@" ;;  # sandbox DB env for --db (integration fix)
+    *) die "usage: ./dev.sh openai readiness [--db] [--human] | smoke-plan" ;;
+  esac
+}
+# ---- end Batch 8 lane A --------------------------------------------------------------------------------------------
+# ---- Batch 8 lane D: development-only loopback OIDC provider (opt-in; default sandbox behaviour unchanged) ----
+#   ./dev.sh idp up|stop|status|env|seed   synthetic users, no passwords, 127.0.0.1 only, refused in staging/production
+#   Point the backend at it: copy `./dev.sh idp env` into the root .env, then restart the backend.
+#   `./dev.sh idp seed` grants the synthetic users memberships in bn_sandbox_dev (needs migration 0017).
+IDP_PORT="${BN_DEV_IDP_PORT:-8189}"
+cmd_idp() {
+  local p; p="$(py)"
+  case "${1:-status}" in
+    up)
+      port_busy "$IDP_PORT" && die "port $IDP_PORT is already in use"
+      start_bg dev-idp "$BACKEND" "$p" -I scripts/dev_oidc_provider.py --host 127.0.0.1 --port "$IDP_PORT" \
+        --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
+        --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin"
+      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 20 || die "dev IdP did not start; see .run/dev-idp.log"
+      record_listener dev-idp "$IDP_PORT"
+      say "backend env for the dev IdP: ./dev.sh idp env (add to the root .env, restart the backend)" ;;
+    stop)
+      local f="$RUN_DIR/dev-idp.pid" pid winpid
+      [ -f "$f" ] || { say "dev IdP is not running"; return 0; }
+      read -r pid winpid <"$f" || true
+      if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
+      else kill "$pid" 2>/dev/null || true; fi
+      rm -f "$f"; say "dev IdP stopped" ;;
+    status)
+      if curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration"; then
+        say "dev IdP up at http://127.0.0.1:$IDP_PORT (DEVELOPMENT ONLY, synthetic users)"
+      else say "dev IdP not running (./dev.sh idp up)"; fi
+      curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/auth/v1/readiness" 2>/dev/null | sed 's/^/  backend readiness: /' || true
+      echo ;;
+    env)
+      "$p" -I "$BACKEND/scripts/dev_oidc_provider.py" --host 127.0.0.1 --port "$IDP_PORT" --print-env \
+        --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
+        --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin" ;;
+    seed) with_backend_env "$p" scripts/dev_identity_seed.py --issuer "http://127.0.0.1:$IDP_PORT" "${@:2}" ;;
+    *) die "usage: ./dev.sh idp up|stop|status|env|seed" ;;
+  esac
+}
+[ "${1:-}" = idp ] && { shift; cmd_idp "$@"; exit $?; }
+# ---- end Batch 8 lane D ----
+# ---- Batch 9 lane 1: OpenAI activation (config generation + genuine human records; never sends a request) ----
+# ./dev.sh openai prepare-config [--force]   generate .local/providers.json + .local/provider_gateway.json (AI_DOCS_READ)
+# ./dev.sh openai owner-verify|authorize|billing-approve|go ...   HUMAN ONLY: interactive terminal + typed phrase
+# ./dev.sh openai revoke --what ALL --reason "..."   ./dev.sh openai kill --reason "..."   ./dev.sh openai status
+# ./dev.sh openai smoke --live ...           the authorized two-request run (main only, after the human records)
+cmd_openai_b91() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    prepare-config) shift; with_backend_env "$p" scripts/prepare_provider_config.py "$@" ;;
+    owner-verify|authorize|billing-approve|go|reconcile)
+      # Git Bash (mintty) gives Python no console: use winpty only when a human terminal is attached.
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" scripts/openai_activation.py "$@"
+      else
+        with_backend_env "$p" scripts/openai_activation.py "$@"
+      fi ;;
+    revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py "$@" ;;
+    smoke) with_backend_env "$p" scripts/staging_eval.py "$@" ;;
+    *) cmd_openai "$@" ;;
+  esac
+}
+[ "${1:-}" = openai ] && { shift; cmd_openai_b91 "$@"; exit $?; }
+# ---- end Batch 9 lane 1 ----
+
+# Final mission fm-7-security: `deploy check` validates the staging AND production templates (and the backend config
+# file) via tools/ci/deploy_check.sh; `--build` keeps building both images. Placed before the dispatcher (like the
+# Batch 9 block) because nothing after the dispatcher runs.
+if [ "${1:-}" = deploy ] && [ "${2:-check}" = check ]; then
+  bash "$ROOT/tools/ci/deploy_check.sh" || exit $?
+  if [ "${3:-}" = "--build" ]; then
+    sha="$(git -C "$ROOT" rev-parse --short HEAD)"
+    docker build -f "$ROOT/apps/backend/Dockerfile" -t "brain-nexus-backend:$sha" "$ROOT"
+    docker build -f "$ROOT/apps/frontend/Dockerfile" -t "brain-nexus-frontend:$sha" "$ROOT"
+  fi
+  exit 0
+fi
+# ---- end Final mission fm-7-security ----
+
 case "${1:-help}" in
   up) cmd_up ;;
   setup) cmd_setup ;;
@@ -335,10 +587,14 @@ case "${1:-help}" in
   build) cmd_build ;;
   watchdog) shift; cmd_watchdog "$@" ;;
   test) shift; cmd_test "$@" ;;
+  config) shift; cmd_config "$@" ;;
+  deploy) shift; cmd_deploy "$@" ;;
   health) cmd_health ;;
   status) cmd_health; sandbox_db status ;;
   sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
-  help|-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+  demo) shift; cmd_demo "$@" ;;   # Batch 8 lane F
+  help|-h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+  openai) shift; cmd_openai "$@" ;;   # Batch 8 lane A
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac

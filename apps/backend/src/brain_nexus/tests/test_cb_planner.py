@@ -52,7 +52,7 @@ def test_w12_plan_routes_and_explains(reg):
     s2 = plan.steps[1].routing
     assert s2.authorized and any("exact platform match" in b for b in s2.selected_because)
     rejected = {r.capability_id: r.reason for r in s2.rejected}
-    assert "no sandbox implementation" in rejected["C020"]
+    assert "lower preference than C096" in rejected["C020"]  # Batch 6 lane C: C020 is a format variant (opening_hook)
     assert "not W12" in rejected["C021"]  # implemented for W09 only: never borrowed by another workflow
     s3 = {r.capability_id: r.reason for r in plan.steps[2].routing.rejected}
     assert "platform 'Instagram'" in s3["C085"]

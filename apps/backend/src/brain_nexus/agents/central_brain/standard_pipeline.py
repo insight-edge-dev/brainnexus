@@ -1,7 +1,8 @@
 """W06 standard cross-department content pipeline: context facts, step inputs, run orchestration and summary.
 
-One run = one approved calendar entry on its own authorized channel (WhatsApp in V1; a YouTube entry is HELD
-by the planner because no W06 YouTube drafting variant exists). Composition, not duplication:
+One run = one approved calendar entry on its own authorized channel (WhatsApp; YouTube ``short_video`` /
+``long_video`` entries reuse the W09/W08 scripts and hold at the creative step until an owner-approved YouTube
+creative profile exists, see ``w06_youtube``). Composition, not duplication:
 
 * opportunity scoring and content planning: the W05 entry as stored (priority, decision hash, portfolio
   approval), read here; W05 is not re-run;
@@ -138,6 +139,23 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
     adapted, wp = by_role.get("A28") or {}, by_role.get("A03") or {}
     author = next((s.role_id for s in plan.steps if s.workflow_step_index == 3), "A15")
     key = (step.role_id, step.capability_id)
+    if obj.platform == "youtube":  # Batch 4 lane D: W08/W09 script -> W06 draft contract; creative profile gate
+        from brain_nexus.agents.central_brain import w06_youtube as yt
+        from brain_nexus.agents.central_brain.engine import StepFailure
+
+        script = draft
+        if draft:
+            draft = yt.script_as_draft(draft, yt.SCRIPT_CAPABILITY.get(obj.format, "C021")).model_dump(mode="json")
+        if key == ("A18", "C023"):
+            try:
+                yt.creative_profile_gate(obj.format)
+            except yt.CreativeProfilePending as e:
+                raise StepFailure(e.failure_class, step.step_id, str(e)) from e
+        if key in (("A15", "C021"), ("A15", "C058"), ("A28", "C027")):
+            title = next((i["title"] for i in brief.get("ideas", []) if i["idea_id"] == brief.get("selected_idea_id")),
+                         topic)
+            return yt.youtube_inputs(key, obj.format, draft.get("title") or title, topic, list(obj.keywords),
+                                     financial, brief, knowledge, script, limit, plan.limits.max_optimization_rounds)
     if key == ("A03", "O03"):
         chan = ctx.get("channel")
         policy = ctx.get("brand_policy")
@@ -166,7 +184,10 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
         body = draft.get("body", "")
         return {"payload": body, "payload_sha256": _sha(body), "sentences": draft.get("sentences", []),
                 "knowledge": brief.get("key_points", []), "author_role": author, "reviewer_role": step.role_id,
-                "financial": financial, "regulated": regulated, "workflow_id": "W06"}
+                "financial": financial, "regulated": regulated, "workflow_id": "W06",
+                # Batch 5 lane E: the generated script structure (YouTube W08/W09 script), for template sentences
+                "structure": ({"parts": sum(1 for b in draft.get("beats") or [] if b.get("kind") == "point"),
+                               "chapters": len(draft.get("chapters") or [])} if obj.platform == "youtube" else None)}
     if key == ("A18", "C023"):
         aud = ctx.get("audience")
         return {"title": draft.get("title") or topic, "topic": topic, "platform": obj.platform,
@@ -285,6 +306,8 @@ def pipeline_summary(view: dict[str, Any], approval_decision: str | None = None)
             status, note = r["status"], None
             if r["status"] in ("HELD", "FAILED"):
                 stopped, note = True, "; ".join(r.get("warnings") or [])[:300] or None
+        elif s["disposition"] == "EXECUTE" and sid == held_at and view["status"] == "HELD":  # Batch 4 lane D
+            stopped, status, note = True, "HELD", (fail.get("message") or "")[:300] or None  # held before running
         elif s["disposition"] == "EXECUTE":
             status = "NOT_RUN"
             note = (f"descendant of the hold at {held_at}: blocked" if (stopped or held_at)

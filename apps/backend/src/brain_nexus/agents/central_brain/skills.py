@@ -48,6 +48,16 @@ from brain_nexus.agents.central_brain.skill_base import (  # noqa: F401 - re-exp
     StepRuntime,
 )
 from brain_nexus.memory.brand_memory import similarity
+# Batch 5 lane C: typed model tasks for A14 C018 and A15 C096 (deterministic fallback = the previous output)
+from brain_nexus.agents.central_brain.model_tasks import (  # noqa: E402
+    Claim,
+    ModelTask,
+    ModelTaskRecord,
+    evidence_from_points,
+    run_model_task,
+    scope_of,
+)
+from brain_nexus.agents.central_brain.prompt_assembly import EvidenceItem  # noqa: E402
 
 
 # ---- A14 / C018 -------------------------------------------------------------------------------
@@ -87,6 +97,14 @@ class BriefOutput(SkillModel):
     brief: str
     key_points: tuple[KnowledgePoint, ...]
     avoided_repetition: tuple[str, ...]
+    model_task: ModelTaskRecord | None = None  # Batch 5 lane C: typed task record (mode, fallback, usage, evals)
+
+
+class BriefModelOutput(SkillModel):
+    """Batch 5 lane C: structured answer of the ``editorial_brief`` task (selection stays deterministic)."""
+
+    brief: str = Field(min_length=1, max_length=4000)
+    key_claims: tuple[Claim, ...] = Field(default=(), max_length=10)
 
 
 IDEA_TEMPLATES = (  # (title template, angle, educational utility, channel fit, compliance risk)
@@ -128,14 +146,27 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     best = ranked[0]
     repeats = tuple(h for h in inp.history_titles if similarity(best.title, h) >= 0.6)
     points = inp.knowledge[:5]
+    # Batch 5 lane C: the brief text is a typed model task; ranking/selection above stay deterministic.
+    tenant, brand = scope_of(rt)
+    task = ModelTask(
+        task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
+        purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
+        max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
+                                          "financial": inp.financial},
+        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + (
+            EvidenceItem(evidence_id="request.selected_title", text=best.title, provenance="request:objective topic",
+                         trusted=False, tenant_id=tenant, brand_id=brand),))
+    mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
+        brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
+               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
+        key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
         selection_reason=(f"highest weighted score {best.scores.total} (fit {best.scores.objective_fit}, utility "
                           f"{best.scores.educational_utility}, novelty {best.scores.novelty}, compliance risk "
                           f"{best.scores.compliance_risk}); ties broken by idea id"),
-        brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
-        key_points=points, avoided_repetition=repeats)
+        brief=mt.output.brief,  # type: ignore[attr-defined]
+        key_points=points, avoided_repetition=repeats, model_task=mt.record())
     if not points:
         return HandlerResult(ResultStatus.HELD, out, ("no approved brand knowledge for this topic; "
                                                       "content would require fabricated facts",), 0.0)
@@ -159,6 +190,15 @@ class DraftOutput(SkillModel):
     cta: None = None
     generation_refs: tuple[str, ...]
     graph_steps: int
+    model_task: ModelTaskRecord | None = None  # Batch 5 lane C
+
+
+class DraftModelOutput(SkillModel):
+    """Batch 5 lane C: structured answer of the ``draft_copy`` task. Every point cites approved evidence."""
+
+    intro: str = Field(min_length=1, max_length=2000)
+    points: tuple[Claim, ...] = Field(min_length=1, max_length=10)
+    closing: str = Field(min_length=1, max_length=2000)
 
 
 class _DraftState(TypedDict):
@@ -173,8 +213,22 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    intro = f"A short learning note on {inp.topic}."
-    closing = "Save this note and review it before your next session."
+    # Batch 5 lane C: the copy is a typed model task; the fallback is the previous deterministic template.
+    tenant, brand = scope_of(rt)
+    task = ModelTask(
+        task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
+        purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
+        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
+        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + tuple(
+            EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)
+            for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
+                                   ("request.topic", inp.topic, "request:objective topic")) if txt))
+    mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
+        intro=f"A short learning note on {inp.topic}.",
+        points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
+        closing="Save this note and review it before your next session."))
+    copy: DraftModelOutput = mt.output  # type: ignore[assignment]
+    intro, closing = copy.intro, copy.closing
 
     def outline(state: _DraftState) -> dict:
         r = rt.generate(f"Outline for: {inp.title}")
@@ -183,7 +237,7 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
 
     def compose(state: _DraftState) -> dict:
         r = rt.generate(f"Compose: {inp.title}")
-        bullets = "\n".join(f"• {p.text}" for p in inp.key_points)
+        bullets = "\n".join(f"• {p.text}" for p in copy.points)
         body = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
         return {"body": body, "steps": state["steps"] + 1,
                 "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
@@ -197,11 +251,13 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     state = g.compile().invoke({"outline": [], "body": "", "refs": [], "steps": 0},
                                config={"recursion_limit": inp.max_graph_steps})
     sentences = [DraftSentence(text=inp.title, support=("template:title",)),
-                 DraftSentence(text=intro, support=("template:intro",))]
-    sentences += [DraftSentence(text=p.text, support=(p.item_id,)) for p in inp.key_points]
-    sentences.append(DraftSentence(text=closing, support=("template:closing",)))
+                 DraftSentence(text=intro, support=("template:intro",) + (() if mt.fallback_used
+                                                                         else ("model_generated",)))]
+    sentences += [DraftSentence(text=p.text, support=p.evidence_ids) for p in copy.points]
+    sentences.append(DraftSentence(text=closing, support=("template:closing",) + (() if mt.fallback_used
+                                                                                else ("model_generated",))))
     out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences),
-                      generation_refs=tuple(state["refs"]), graph_steps=state["steps"])
+                      generation_refs=tuple(state["refs"]), graph_steps=state["steps"], model_task=mt.record())
     return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
 
 
@@ -399,7 +455,123 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + W16_IMPLEMENTATIONS  # W16 metrics collectio
 from brain_nexus.agents.central_brain.skills_attribution import W17_IMPLEMENTATIONS  # noqa: E402
 from brain_nexus.agents.central_brain.skills_optimization import W18_IMPLEMENTATIONS  # noqa: E402
 IMPLEMENTATIONS = IMPLEMENTATIONS + W17_IMPLEMENTATIONS + W18_IMPLEMENTATIONS  # W17 attribution, W18 optimization
+# Batch 4 lane E: W02 historical backfill and W03 live signal monitoring (skills_research)
+from brain_nexus.agents.central_brain.skills_research import W02_IMPLEMENTATIONS, W03_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W02_IMPLEMENTATIONS + W03_IMPLEMENTATIONS
+# Batch 5 lane E: W27 Guardian & business continuity and W28 asset & provider lifecycle (skills_guardian)
+from brain_nexus.agents.central_brain.skills_guardian import W27_IMPLEMENTATIONS, W28_IMPLEMENTATIONS  # noqa: E402
+IMPLEMENTATIONS = IMPLEMENTATIONS + W27_IMPLEMENTATIONS + W28_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY: frozenset[tuple[str, str]] = frozenset(
     (i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
 
 __all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "split_sentences"]
+# Batch 4 lane D: W06 on YouTube -- W06 variants of the W09/W08 A15 C021, A15 C058 and A28 C027 handlers (unchanged),
+# scoped to YouTube by the planner (PLATFORM_SCOPED_VARIANTS). No new (role, capability) pair.
+from brain_nexus.agents.central_brain.w06_youtube import w06_youtube_variants  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + w06_youtube_variants(VIDEO_IMPLEMENTATIONS + LONGFORM_IMPLEMENTATIONS)
+# Batch 6 lane C: research format variants (skills_b6c_research): A05 C003/C004 at W02 step 6, A06 C006 at W03 step 1
+# and A11 C007 at W03 step 4. Same typed input/output as the default step capability; routed only for their format.
+from brain_nexus.agents.central_brain.skills_b6c_research import B6C_RESEARCH_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_RESEARCH_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_RESEARCH_IMPLEMENTATIONS)
+# Batch 6 lane C: editorial format variants (skills_b6c_editorial): A15 C020 opening hook at W12 step 2 (whatsapp),
+# built from the W12 A15 C096 draft handler and models above; routed only for format "opening_hook".
+from brain_nexus.agents.central_brain.skills_b6c_editorial import editorial_implementations  # noqa: E402
+
+B6C_EDITORIAL_IMPLEMENTATIONS = editorial_implementations(DraftInput, DraftOutput, draft_copy)
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_EDITORIAL_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_EDITORIAL_IMPLEMENTATIONS)
+# Batch 6 lane C: A17 C078 glossary page brief (W11 step 1 format variant of C014, platform article only)
+from brain_nexus.agents.central_brain.skills_b6c_editorial import B6C_GLOSSARY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_GLOSSARY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_GLOSSARY_IMPLEMENTATIONS)
+# Batch 6 lane F: W31-W33 commercial (sandbox calculations, PENDING_OWNER inputs) and W34 certification preparation
+# (skills_b6f_commercial). New (role, capability) pairs, so the sandbox execution policy is recomputed.
+from brain_nexus.agents.central_brain.skills_b6f_commercial import B6F_COMMERCIAL_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6F_COMMERCIAL_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = frozenset((i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
+# Batch 6 lane F: W13 organic SEO diagnostics and W15 audience journey & CTA (skills_b6f_journey; analysis and
+# preparation only, website scope HOLD, W15 step 6 prepare-only). Adds W13/W15 variants of A41 O41, A29 C040 and
+# A38 C127 (same pairs) and new pairs, so the sandbox execution policy is recomputed.
+from brain_nexus.agents.central_brain.skills_b6f_journey import B6F_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6F_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = frozenset((i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
+# Batch 6 lane D: creative and multimedia capabilities (skills_media_b6): A19 C028, A20 C025, A21 C029 / C032,
+# A22 C063 (W08/W09[/W10]) and A43 C030 (W10/W26). Existing step routes are kept by the lane D pins in planner.py.
+from brain_nexus.agents.central_brain.skills_media_b6 import MEDIA_B6_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + MEDIA_B6_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in MEDIA_B6_IMPLEMENTATIONS)
+# Batch 7 lane D: Prompt Intelligence supporting reviews (skills_b7d_prompt_review): A49 O49 and A56..A60 O56..O60,
+# declared for W21 only (roleMappings); they own no step and run only through the PROPOSED, default-OFF routing
+# proposal RP-W21-DOMAIN-PROMPT-REVIEW (config/routing_proposals.py), never as plan steps.
+from brain_nexus.agents.central_brain.skills_b7d_prompt_review import B7D_PROMPT_REVIEW_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_PROMPT_REVIEW_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_PROMPT_REVIEW_IMPLEMENTATIONS)
+# Batch 7 lane D: A08 C009 unanswered-question mining (skills_b7d_research; W03 step 3 format variant of C008).
+from brain_nexus.agents.central_brain.skills_b7d_research import B7D_RESEARCH_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_RESEARCH_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_RESEARCH_IMPLEMENTATIONS)
+# Batch 7 lane D: A15 C057 description and references (skills_b7d_description; W08/W09 step 1, opt-in proposal).
+from brain_nexus.agents.central_brain.skills_b7d_description import B7D_DESCRIPTION_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_DESCRIPTION_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_DESCRIPTION_IMPLEMENTATIONS)
+# Batch 7 lane E: W25 launch gate & production readiness (skills_b7e_w25; preparation only: steps 1-5 assessments,
+# step 6 a go/no-go REQUEST (T50 GO absent), step 7 canary plan BLOCKED (T51)). W25 variants of existing pairs.
+from brain_nexus.agents.central_brain.skills_b7e_w25 import B7E_W25_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7E_W25_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7E_W25_IMPLEMENTATIONS)
+# Batch 8 lane B: the model-assisted financial claim pipeline (claims_b8b) runs inside the existing claims/compliance
+# steps W12 A43 C034, W09/W08 A22 C039 and W06 A16 C038 (claims_b8b_wiring: same pairs and handlers, findings can
+# only tighten a decision; W11 keeps the unchanged A16 C038). No new (role, capability) pair.
+from brain_nexus.agents.central_brain.claims_b8b_wiring import wire_claims_pipeline  # noqa: E402
+
+IMPLEMENTATIONS = wire_claims_pipeline(IMPLEMENTATIONS)
+# end Batch 8 lane B
+
+# Batch 8 lane E: W13 SEO format variants (skills_b8e_seo: A23 C076, A24 C069 C071 C074, A25 C072 C073 C075) and W15
+# journey format variants on YouTube/WhatsApp (skills_b8e_journey: A33 C059, A35 C060, A38 C062 C103). New pairs.
+from brain_nexus.agents.central_brain.skills_b8e_journey import B8E_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b8e_seo import B8E_SEO_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS)
+
+# Batch 9 lane 2: new pairs A16 C019 (W11 step 3 format ``claim_ledger``, skills_b9b_claims) and A33 C101 (W15 step 1
+# format ``whatsapp_invite``, skills_b9b_journey; prepare-only, fail-closed). The W10 A43 C034 and W11 A16 C038 claims
+# wiring lives in claims_b8b_wiring (same pairs).
+from brain_nexus.agents.central_brain.skills_b9b_claims import B9B_CLAIMS_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b9b_journey import B9B_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMPLEMENTATIONS)
+# end Batch 9 lane 2
+
+# Final mission fm-1-capabilities: supporting-role capabilities A07 C010 (W02/W05), A30 C055 (W14), A31 C061 (W15) and
+# C095 (W12/W15) (skills_fm1_supporting). They own no step: they run only through the PROPOSED, opt-in routing
+# proposals RP-W05/W02-COMPETITOR-REFERENCES, RP-W14-TITLE-PACKAGING, RP-W12-CHANNEL-PROMISE, RP-W15-CHANNEL-PROFILE.
+from brain_nexus.agents.central_brain.skills_fm1_supporting import FM1_SUPPORTING_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + FM1_SUPPORTING_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in FM1_SUPPORTING_IMPLEMENTATIONS)
+# end Final mission fm-1-capabilities

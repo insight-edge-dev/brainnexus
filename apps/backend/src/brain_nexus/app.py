@@ -21,6 +21,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_s
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
+# Batch 7 lane B: /auth/v1 is mounted by sandbox.auth_router.install_auth (imported in create_app)
 from brain_nexus.sandbox.calendar_router import build_calendar_router
 from brain_nexus.sandbox.context_router import build_context_router
 from brain_nexus.sandbox.evidence_router import build_evidence_router
@@ -31,6 +32,11 @@ from brain_nexus.sandbox.recovery_router import build_recovery_router
 from brain_nexus.sandbox.usage_router import build_usage_router
 from brain_nexus.sandbox.credit_router import build_credit_router
 from brain_nexus.sandbox.analytics_router import build_analytics_router
+from brain_nexus.sandbox.research_router import build_research_router  # Batch 4 lane E
+from brain_nexus.sandbox.guardian_router import build_guardian_routers  # Batch 5 lane E
+from brain_nexus.sandbox.b6f_router import build_b6f_routers  # Batch 6 lane F
+from brain_nexus.memory.sandbox_router import build_memory_router  # Batch 6 lane H
+from brain_nexus.sandbox.media_router import build_media_router  # Batch 6 lane D
 from brain_nexus.sandbox.security_router import build_security_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
@@ -39,6 +45,9 @@ from brain_nexus.sandbox.cockpit_router import build_cockpit_router
 from brain_nexus.sandbox.pipeline_router import build_pipeline_router
 from brain_nexus.sandbox.article_router import build_article_router
 from brain_nexus.sandbox.watchdog_router import build_watchdog_router
+from brain_nexus.sandbox.providers_router import build_providers_router  # Batch 5 lane A
+from brain_nexus.agents.central_brain.intelligence.router import build_brain_intelligence_router  # Batch 6 lane B
+from brain_nexus.sandbox.staging_eval_router import build_staging_eval_router  # Batch 7 lane A
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -60,6 +69,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                authn: DevTokenAuthenticator | None = None) -> FastAPI:
     settings = settings or load_settings()
     db = db or Database(settings.app_dsn())
+    # Batch 7 lane B: staging/production never build dev tokens; principals come from the session cookie only.
+    from brain_nexus.config.environment import DEPLOYED as _B7B_DEPLOYED, canonical_env as _b7b_env
+    from brain_nexus.sandbox.auth_router import RefuseBearerAuthenticator, install_auth
+    if authn is None and _b7b_env(settings.env) in _B7B_DEPLOYED:
+        authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
 
@@ -124,10 +138,42 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_article_router(sandbox))
     app.include_router(build_watchdog_router(sandbox))
     app.include_router(build_analytics_router(sandbox))
+    app.include_router(build_research_router(sandbox))  # Batch 4 lane E: W02/W03
+    app.include_router(build_providers_router(sandbox))  # Batch 5 lane A: provider gateway health
+    for _r in build_guardian_routers(sandbox):  # Batch 5 lane E: W27 /continuity, W28 /lifecycle
+        app.include_router(_r)
+    app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
+    app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
+    install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
+    app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
+    [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
+    from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
+    app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
+    app.include_router(build_staging_eval_router(sandbox))  # Batch 7 lane A: /sandbox/v1/staging-eval
+    # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
+    from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
+    app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
+    from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
+    app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
 
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok", "prototype": True, "live_side_effects": False}
+
+    # Orchestrator probes (container HEALTHCHECK, reverse proxy, watchdog). Not part of the API contract.
+    @app.get("/livez", include_in_schema=False)
+    def livez() -> dict:
+        """Liveness: the process serves requests. Never touches dependencies (a DB outage must not restart it)."""
+        return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        """Readiness: configuration validated at startup, database reachable, Temporal reachable. Names only."""
+        h = sandbox.system_health()
+        ready = h["database"] == "ok" and h["temporal"] == "ok"
+        body = {"status": "ready" if ready else "not_ready", "environment": settings.env,
+                "database": h["database"], "temporal": h["temporal"], "objectstore": h["objectstore"]}
+        return JSONResponse(status_code=200 if ready else 503, content=body)
 
     @app.post("/v501/tasks", response_model=Ack, status_code=202)
     def submit_task(envelope: K01Envelope, authorization: str | None = Header(default=None)):

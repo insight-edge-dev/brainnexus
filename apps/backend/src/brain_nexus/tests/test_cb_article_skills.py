@@ -403,7 +403,8 @@ def test_w11_plan_routes_seven_executable_steps(reg):
     assert plan.approval.level == "L4_qualified_human"  # "trading" in the purpose: regulated
     assert "creator cannot approve itself (R16-02)" in plan.approval.reasons
     a17 = plan.steps[0].routing
-    assert any(r.capability_id == "C078" and "no sandbox implementation" in r.reason for r in a17.rejected)
+    # Batch 6 lane C: C078 is now a format variant ("glossary"); step 1 is pinned to C014 (selection unchanged)
+    assert any(r.capability_id == "C078" and "(step pin)" in r.reason for r in a17.rejected)
     signal = ObjectiveRequest(objective="Article: give me buy signals for today", brand_id="b", platform="article",
                               channel_id="article", article=_params())
     with pytest.raises(PlanningRefused) as e:  # prohibited wording still blocks a structured request

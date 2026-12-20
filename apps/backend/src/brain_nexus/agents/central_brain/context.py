@@ -70,6 +70,9 @@ def topic_tags(keywords: tuple[str, ...]) -> tuple[str, ...]:
 @dataclass
 class ContextEngine:
     db: Database
+    # Batch 7 lane F: optional brand-memory retrieval adapter (``memory.retrieval.BrainMemoryRetrieval``). None (the
+    # default) or an empty/irrelevant memory leaves the assembled context byte-identical to before.
+    memory_retrieval: Any = None
 
     def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
         """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
@@ -124,7 +127,8 @@ class ContextEngine:
 
         channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
         if obj.platform in ("portfolio", "policy", "context", "prompt", "security", "factory",
-                            "think_tank", "onboarding", "cockpit", "recovery", "article", "usage", "credits", "analytics"):  # W05/W26/W20/W21/W23/W22/W07/W01/W19/W24/W11/W29/W30/W16/W17/W18: every planning channel
+                            "think_tank", "onboarding", "cockpit", "recovery", "article", "usage", "credits", "analytics", "research", "guardian",
+                            "seo", "journey", "commercial", "release"):  # Batch 6 lane F: W13/W15/W31-W34  # W05/W26/W20/W21/W23/W22/W07/W01/W19/W24/W11/W29/W30/W16/W17/W18: every planning channel
             allowed = [c for c in channels_for_brand(scope.brand_id or "")
                        if c["planning_scope"] and c["platform"] in PLANNING_PLATFORMS]
             wanted = set(req.portfolio.channel_ids) if req.portfolio and req.portfolio.channel_ids else None
@@ -198,6 +202,16 @@ class ContextEngine:
         items.append(ContextItem(key="available_capabilities", status=ContextStatus.AVAILABLE,
                                  value=workflow_capabilities, source="registry:pinned_snapshot", trust=Trust.SYSTEM))
         items.extend(extra_items)
+        if self.memory_retrieval is not None and obj.platform in PLANNING_PLATFORMS:  # Batch 7 lane F
+            ev = self.memory_retrieval.evidence(
+                mp, scope.brand_id or "", topic=obj.intent.topic, keywords=obj.keywords,
+                tags=topic_tags(obj.keywords), objective_text=obj.text,
+                financial=obj.intent.domain.startswith("finance."), screen=_instruction_like)
+            if ev is not None:
+                dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
+                items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
+                                         source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
+                                         ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))
         if dropped:
             items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
                                      value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},

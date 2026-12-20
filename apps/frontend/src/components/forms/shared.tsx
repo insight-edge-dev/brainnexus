@@ -113,7 +113,14 @@ export function FormErrors({ errors, testId }: { errors: string[]; testId: strin
 }
 
 export function BrandSelect({ id, brands, value, onChange }: { id: string; brands: { brand_id: string; name?: string | null }[]; value: string; onChange: (v: string) => void }) {
-  if (brands.length <= 1) return null;
+  if (brands.length === 0) return null;
+  if (brands.length === 1)
+    // Batch 9 lane 5: say which brand is in scope (the backend lists only brands this principal is authorized for).
+    return (
+      <p className="small muted" data-testid="brand-scope-single" style={{ margin: 0 }}>
+        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>: the only brand this principal is authorized for.
+      </p>
+    );
   return (
     <div className="field">
       <label htmlFor={id}>Brand</label>
@@ -126,4 +133,11 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
       </select>
     </div>
   );
+}
+
+/** Final mission FM-6: the principal's roles from GET /sandbox/v1/context (null offline or until loaded). Display
+ * only: pass to `roleBlock` (lib/roles.ts) to disable a control with its reason; the backend still authorizes. */
+export function useActorRoles(mode: ApiMode): string[] | null {
+  const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  return state.data?.roles ?? null;
 }

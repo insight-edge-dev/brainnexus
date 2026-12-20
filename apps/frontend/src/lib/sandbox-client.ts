@@ -135,11 +135,28 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
     const e = readError(json, res.status);
     throw new SandboxApiError(e.message, res.status, e.errorCode, e.correlationId, e.retryable);
   }
-  const v = validateWire(json);
+  const v = validateWire(json, "$", opaqueFor(path));
   if (!v.ok) {
     throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
   }
   return json as T;
+}
+
+/** Central Brain step outputs and result count maps are typed agent payloads (e.g. W04 counts keyed by status), not wire envelopes, and the
+ * console never renders them raw; every envelope key and timestamp is still checked (Batch 7 integration). */
+const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$|\.result\.stages\[\d+\]\.(evidence|provenance|media)$/;
+// ^ production runs are stored as Central Brain executions (objective.kind production_run_b9c), so /runs lists them
+//   too: their stage payloads are the same agent payloads PRODUCTION_OPAQUE exempts (Batch 9 integration finding).
+/** Batch 9: production-run stage evidence/provenance/media and run invariants/ai are agent payloads too (untyped in
+ * the contract and never rendered raw); the run envelope and its timestamps are still checked. */
+const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(invariants|ai|waiting_for)$|\.counts$/;
+/** FM-6 pass 2: media capability-run outputs, render manifests/pacing, probes and checks are typed agent/renderer
+ * payloads (untyped `object` in the contract, never rendered raw); envelope keys and timestamps are still checked. */
+const CREATIVE_OPAQUE = /\.(runs|capability_runs)\[\d+\]\.output$|^\$\.(manifest|pacing|rendered|probe|checks)$|\.provider_tasks\[\d+\]$/;
+export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
+  if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
+  return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
 }
 
 /**
@@ -165,6 +182,7 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
       headers,
       body: JSON.stringify(body),
       cache: "no-store",
+      credentials: "include",
     });
   } catch {
     throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
@@ -179,7 +197,7 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
     const e = readError(json, res.status);
     throw new SandboxApiError(e.message, res.status, e.errorCode, e.correlationId, e.retryable);
   }
-  const v = validateWire(json);
+  const v = validateWire(json, "$", opaqueFor(path));
   if (!v.ok) {
     throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
   }

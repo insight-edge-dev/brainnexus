@@ -204,8 +204,13 @@ def watchdog_fact(tenant: str, brand: str, path: str | None = None) -> dict[str,
 
     path = path if path is not None else os.environ.get(WATCHDOG_ENV)
     if not path or not Path(path).is_file():
-        return {"available": False, "frozen": False, "systemic": False, "incident_ids": [],
+        return {"available": False, "frozen": False, "systemic": False, "incident_ids": [], "status": "MISSING",
                 "reason": "watchdog state not configured or not readable from the API (verify it manually)"}
+    # Batch 5 lane E: the watchdog's own health (OK / STALE / INVALID) from the same read-only reader the
+    # /sandbox/v1/watchdog view uses; a resume holds unless it is OK (config.provisional_defaults).
+    from brain_nexus.sandbox.watchdog_router import read_watchdog_state
+
+    health = read_watchdog_state(path)
     target = f"{tenant}/{brand}"
     try:
         ro = _ReadOnlyWatchdog(path)
@@ -213,14 +218,16 @@ def watchdog_fact(tenant: str, brand: str, path: str | None = None) -> dict[str,
         open_inc = [i for i in incident.incidents(ro, unresolved_only=True)  # type: ignore[arg-type]
                     if freeze.covers(i["scope"], target)]
     except sqlite3.Error as e:
-        return {"available": False, "frozen": False, "systemic": False, "incident_ids": [],
+        return {"available": False, "frozen": False, "systemic": False, "incident_ids": [], "status": "INVALID",
                 "reason": f"watchdog state unreadable ({type(e).__name__}); verify it manually"}
     systemic = any(i["scope"] in ("global", tenant) for i in open_inc)
     ids = sorted(set(dec.incident_ids) | {i["incident_id"] for i in open_inc})
     reason = dec.reason if not dec.allowed else (
         f"{len(open_inc)} open incident(s) cover this scope" if open_inc else "no active freeze or open incident")
+    if health["status"] != "OK":
+        reason = f"{reason}; watchdog {health['status']}: {health['reason']}"
     return {"available": True, "frozen": not dec.allowed, "systemic": systemic, "incident_ids": ids,
-            "reason": reason}
+            "status": health["status"], "reason": reason}
 
 
 def recovery_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:

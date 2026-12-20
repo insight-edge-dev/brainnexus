@@ -1,0 +1,77 @@
+"""Configuration verification: ``python -m brain_nexus.config.check [--require-provider-key]``.
+
+Prints one JSON report: environment, files read, and for every documented variable whether it is set and
+from which layer. Then the startup validation result and the provider-credential presence. **Never a value.**
+Makes no network call and opens no database connection. Exit codes: 0 valid, 1 invalid, 2 a required item absent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from brain_nexus.config import environment as E
+
+# Documented variables (docs/operations/CONFIGURATION.md). Secrets are marked so the report can say so.
+VARIABLES: dict[str, bool] = {  # name -> is_secret
+    "BN_ENV": False,
+    "BN_PG_HOST": False, "BN_PG_PORT": False, "BN_DB_NAME": False, "BN_DB_OWNER_ROLE": False,
+    "BN_DB_APP_ROLE": False, "BN_PROTO_APP_PASSWORD": True,
+    "POSTGRES_USER": False, "POSTGRES_PASSWORD": True, "POSTGRES_DB": False, "POSTGRES_PORT": False,
+    "BN_PROTO_AUDIT_HMAC_KEY": True, "BN_PROTO_AUDIT_KEY_ID": False,
+    "BN_TEMPORAL_TARGET": False, "BN_TEMPORAL_NAMESPACE": False, "BN_OBJECTSTORE_ENDPOINT": False,
+    "BN_WATCHDOG_URL": False, "BN_WATCHDOG_STATE": False, "BN_WATCHDOG_PROBE_HOSTS": False,
+    "BN_BACKUP_DIR": False, "BN_SANDBOX_STATE_FILE": False,
+    "BN_PROVIDER_REAL_ENABLED": False, "BN_PROVIDER_CONFIG": False, "BN_PROVIDER_GATEWAY_CONFIG": False,
+    "OPENAI_API_KEY": True,
+    "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
+}
+
+
+def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
+    from brain_nexus.config.settings import SettingsError, load_settings
+
+    try:
+        sources = E.bootstrap_environment(environ)
+    except E.ConfigError as e:
+        return {"valid": False, "error": str(e), "network_calls": 0}, 1
+    variables = {name: {"set": sources.present(name), "source": sources.source(name), "secret": secret}
+                 for name, secret in VARIABLES.items()}
+    result: dict = {"environment": sources.env, "files_read": list(sources.files_read), "variables": variables,
+                    "network_calls": 0, "database_connections": 0}
+    code = 0
+    try:
+        s = load_settings()
+        result["valid"] = True
+        result["database"] = {"name": s.db.name, "persistent": s.db.persistent, "host_set": bool(s.pg_host)}
+        result["app_credentials"] = "present" if s.app_role_password else "absent"
+    except SettingsError as e:  # message names keys only
+        result["valid"], result["error"] = False, str(e)
+        code = 1
+    env = os.environ if environ is None else environ
+    result["provider"] = {
+        "credential_env": "OPENAI_API_KEY",
+        "credential": "present" if env.get("OPENAI_API_KEY") else "absent",
+        "credential_source": sources.source("OPENAI_API_KEY"),
+        "real_enabled_flag": env.get("BN_PROVIDER_REAL_ENABLED", "0") == "1",
+        "note": "presence only; spending is governed by the gateway (registry decision, DB spend limit, GO)",
+    }
+    return result, code
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m brain_nexus.config.check", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--require-provider-key", action="store_true",
+                    help="exit 2 when OPENAI_API_KEY is absent (still never prints it)")
+    a = ap.parse_args(argv)
+    result, code = report()
+    if code == 0 and a.require_provider_key and result["provider"]["credential"] != "present":
+        code = 2
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

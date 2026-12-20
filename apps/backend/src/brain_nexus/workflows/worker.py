@@ -7,13 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from brain_nexus.config.settings import TASK_QUEUE_PREFIX, TEMPORAL_NAMESPACE, TEMPORAL_TARGET
+from brain_nexus.config.settings import TASK_QUEUE_PREFIX, load_runtime_config
 from brain_nexus.workflows.activities import ContentActivities
 from brain_nexus.workflows.content_task import ContentTaskWorkflow
 
 
 async def connect() -> Client:
-    return await Client.connect(TEMPORAL_TARGET, namespace=TEMPORAL_NAMESPACE)
+    rc = load_runtime_config()  # BN_TEMPORAL_TARGET / BN_TEMPORAL_NAMESPACE via the central settings layer
+    return await Client.connect(rc.temporal_target, namespace=rc.temporal_namespace)
 
 
 def build_worker(client: Client, task_queue: str, acts: ContentActivities, executor: ThreadPoolExecutor) -> Worker:

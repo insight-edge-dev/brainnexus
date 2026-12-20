@@ -24,15 +24,20 @@ export function isUtcTimestamp(value: unknown): value is string {
 }
 
 /** Walks an object graph; every key must be snake_case, every *_at key a UTC ms-Z string. */
-export function validateWire(value: unknown, path = "$"): ValidationResult {
+/** Paths whose subtree is an opaque agent payload (not a wire envelope): neither its keys nor timestamps are
+ * checked there. Only callers that do not render that subtree pass this (Batch 7 integration). */
+export type OpaquePath = (path: string) => boolean;
+
+export function validateWire(value: unknown, path = "$", opaque?: OpaquePath): ValidationResult {
   const errors: string[] = [];
-  walk(value, path, errors);
+  walk(value, path, errors, opaque);
   return errors.length ? { ok: false, errors } : { ok: true };
 }
 
-function walk(value: unknown, path: string, errors: string[]): void {
+function walk(value: unknown, path: string, errors: string[], opaque?: OpaquePath): void {
+  if (opaque?.(path)) return;
   if (Array.isArray(value)) {
-    value.forEach((v, i) => walk(v, `${path}[${i}]`, errors));
+    value.forEach((v, i) => walk(v, `${path}[${i}]`, errors, opaque));
     return;
   }
   if (value === null || typeof value !== "object") return;
@@ -42,7 +47,7 @@ function walk(value: unknown, path: string, errors: string[]): void {
     if (TIMESTAMP_KEY.test(key) && v !== null && !isUtcTimestamp(v)) {
       errors.push(`${p}: timestamp must be RFC 3339 UTC YYYY-MM-DDTHH:MM:SS.mmmZ`);
     }
-    walk(v, p, errors);
+    walk(v, p, errors, opaque);
   }
 }
 

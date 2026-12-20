@@ -15,6 +15,7 @@ import json
 import os
 from dataclasses import dataclass
 
+from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import ALLOWED_ENVS
 from brain_nexus.core.contracts import ErrorCode, Scope
 
@@ -42,9 +43,10 @@ class DevTokenAuthenticator:
     """Static dev bearer tokens. Refuses to exist outside BN_ENV in {dev,test}."""
 
     def __init__(self, table: dict[str, dict]):
-        env = os.environ.get("BN_ENV", "dev")
+        env = canonical_env(os.environ.get("BN_ENV"))
         if env not in ALLOWED_ENVS:
-            raise RuntimeError("dev token authenticator is forbidden outside dev/test")
+            # Staging/production need a real identity provider (not specified yet): refuse, never fall back.
+            raise RuntimeError("dev token authenticator is forbidden outside development/test")
         self._entries: list[tuple[bytes, Principal]] = []
         for token, spec in table.items():
             if len(token) < 24:
@@ -100,3 +102,35 @@ def authorize_brand(principal: Principal, tenant_id: str, brand_id: str) -> None
 def require_role(principal: Principal, role: str) -> None:
     if role not in principal.roles:
         raise AuthError(ErrorCode.FORBIDDEN, f"role {role!r} required")
+
+
+# ---- Batch 6 lane E: identity separation + client/internal boundary (additive) -------------------------------
+from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision  # noqa: E402
+
+CLIENT_ROLES = frozenset({"client_viewer"})
+APPROVER_ROLES = frozenset({"sandbox_approver"})
+
+
+def is_client(principal: Principal) -> bool:
+    """A principal holding any client role is a client, whatever else it holds (most restrictive wins)."""
+    return bool(principal.roles & CLIENT_ROLES)
+
+
+def require_internal(principal: Principal) -> None:
+    if is_client(principal):
+        raise AuthError(ErrorCode.FORBIDDEN, "client principals have no internal powers")
+
+
+def authorize_approval(principal: Principal, *, operator_id: str | None, author_id: str | None = None) -> None:
+    """The approver of an item must be a human internal approver and never its operator or author (R16-02).
+
+    Exact actor-id comparison (``core.separation.is_self_decision``); identities come from the server-side
+    membership, never from token claims, so one person cannot hold two ids for the same tenant by claim alone.
+    """
+    require_internal(principal)
+    if not principal.human:
+        raise AuthError(ErrorCode.FORBIDDEN, "approvals require a human principal")
+    if not (principal.roles & APPROVER_ROLES):
+        raise AuthError(ErrorCode.FORBIDDEN, "approver role required")
+    if is_self_decision(operator_id, principal.actor_id) or is_self_decision(author_id, principal.actor_id):
+        raise AuthError(ErrorCode.FORBIDDEN, f"{SELF_APPROVAL}: {SELF_APPROVAL_MESSAGE}")

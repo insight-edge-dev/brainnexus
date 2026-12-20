@@ -190,5 +190,18 @@ def test_declared_acceptance_tests_exist():
                            "test_cb_factcheck_skills", "test_cb_onboarding_skills",
                            "test_cb_cockpit_skills", "test_cb_recovery_skills",
                            "test_cb_standard_skills", "test_cb_article_skills",
-                           "test_cb_usage_skills", "test_cb_credit_skills", "test_cb_analytics_skills"}, t
+                           "test_cb_usage_skills", "test_cb_credit_skills", "test_cb_analytics_skills",
+                           "test_cb_research_skills",  # Batch 4 lane E
+                           "test_cb_guardian_skills",  # Batch 5 lane E
+                           "test_b8b_claims_pipeline",  # Batch 8 lane B (wired claims steps)
+                           "test_cb_b6c_research", "test_cb_b6c_editorial",  # Batch 6 lane C
+                           "test_cb_b6f_commercial", "test_cb_b6f_journey",  # Batch 6 lane F
+                                                      "test_cb_w06_youtube",  # Batch 4 lane D
+                           "test_media_b6_skills",  # Batch 6 lane D
+                           "test_cb_b7d_prompt_review", "test_cb_b7d_research",
+                           "test_cb_b7d_description",  # Batch 7 lane D
+                           "test_cb_b8e_capabilities",  # Batch 8 lane E
+                           "test_b9b_claims", "test_b9b_capabilities",  # Batch 9 lane 2
+                           "test_fm1_supporting",  # Final mission fm-1
+                           "test_b7e_w25"}, t  # Batch 7 lane E
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t

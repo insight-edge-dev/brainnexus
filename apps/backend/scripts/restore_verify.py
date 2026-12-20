@@ -1,0 +1,191 @@
+"""Restore drill: restore a verified backup into a THROWAWAY PostgreSQL container and check it (B9-6).
+
+  python scripts/restore_verify.py --backup DIR [--expect-status FILE] [--image IMAGE] [--json]
+  python scripts/restore_verify.py --latest [...]       # DIR = <repo>/.local/backups/<LATEST> (dev backups)
+
+What it does, in order (nothing else is touched: no host port is published, no existing database is addressed):
+ 1. verifies the backup directory (SHA256SUMS, exactly one pg_dump -Fc archive) - deploy_safety.verify_backup_dir;
+ 2. starts a new container ``bn-restore-verify-<random>`` (pinned pgvector image, random password, removed at exit);
+ 3. creates the roles the dump references as NOLOGIN/NOSUPERUSER/NOBYPASSRLS, then ``pg_restore --exit-on-error``
+    into a fresh database ``bn_restore_verify``;
+ 4. reports per-table row counts + content digests (same SQL as ``sandbox_db.py status``), the alembic revision,
+    tables without FORCE RLS, and every tenant audit chain: linkage always; HMAC only when the operator's
+    environment provides BN_PROTO_AUDIT_HMAC_KEY (+ BN_PROTO_AUDIT_KEY_ID); the key is never printed;
+ 5. with ``--expect-status FILE`` (``sandbox_db.py status --json`` captured when the backup was taken), compares
+    revision, per-table rows and digests, and audit chain heads; any difference fails.
+Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
+A W27 restore receipt is a human record made from this output; this tool does not write one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from brain_nexus.core import audit  # noqa: E402
+from brain_nexus.infra import deploy_safety  # noqa: E402
+
+PG_IMAGE = "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+RESTORE_DB = "bn_restore_verify"
+SUPERUSER = "bn_restore_admin"
+# Same digest SQL as scripts/sandbox_db.py (kept textually identical; test_b96_restore_verify asserts it).
+DIGEST_SQL = """
+SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
+FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
+LATERAL query_to_xml(format(
+  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text)), %L) AS d FROM %I.%I r',
+  '|', 'empty', ns.nspname, c.relname), false, true, '') AS x
+WHERE ns.nspname = 'public' AND c.relkind = 'r'
+ORDER BY 1
+"""
+RLS_EXEMPT = {"alembic_version", "kill_switches"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
+_ROLE_RE = re.compile(r'(?:OWNER TO|GRANT [^;]*? TO|REVOKE [^;]*? FROM|CREATE POLICY [^;]*? TO|SET ROLE)\s+"?([a-z_][a-z0-9_]*)"?')
+_RESERVED_ROLES = {"public", "postgres", "current_user", "session_user", "current_role", SUPERUSER}
+
+
+def _docker(*args: str, stdin=None, check=True, text=True) -> subprocess.CompletedProcess:
+    env = dict(os.environ, MSYS_NO_PATHCONV="1")
+    return subprocess.run(["docker", *args], stdin=stdin, capture_output=True, text=text, check=check, env=env)
+
+
+def _psql(name: str, sql: str, db: str = RESTORE_DB) -> str:
+    r = _docker("exec", "-i", name, "psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-At", "-U", SUPERUSER, "-d", db,
+                "-c", sql)
+    return r.stdout
+
+
+def referenced_roles(schema_sql: str) -> list[str]:
+    return sorted({m.group(1) for m in _ROLE_RE.finditer(schema_sql)} - _RESERVED_ROLES)
+
+
+def compare(report: dict, expected: dict) -> list[str]:
+    diffs = []
+    if expected.get("revision") != report["revision"]:
+        diffs.append(f"revision {report['revision']!r} != expected {expected.get('revision')!r}")
+    exp_tables = expected.get("tables", {})
+    for t in sorted(set(exp_tables) | set(report["tables"])):
+        a, e = report["tables"].get(t), exp_tables.get(t)
+        if a != e:
+            diffs.append(f"table {t}: restored {a} != expected {e}")
+    for t, ch in expected.get("audit_chains", {}).items():
+        got = report["audit_chains"].get(t)
+        if not got or got.get("head") != ch.get("head") or got.get("rows") != ch.get("rows"):
+            diffs.append(f"audit chain {t}: restored head/rows differ from expected")
+    return diffs
+
+
+def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
+    name = f"bn-restore-verify-{secrets.token_hex(4)}"
+    with tempfile.TemporaryDirectory() as td:
+        envf = Path(td) / "pg.env"
+        envf.write_text(f"POSTGRES_USER={SUPERUSER}\nPOSTGRES_PASSWORD={secrets.token_urlsafe(24)}\n"
+                        f"POSTGRES_DB={SUPERUSER}\n", encoding="utf-8")
+        _docker("run", "-d", "--rm", "--name", name, "--network", "none", "--env-file", str(envf), image)
+    try:
+        # The image runs a temporary socket-only server for initdb, then restarts: wait for the final server.
+        for _ in range(120):
+            logs = _docker("logs", name, check=False)
+            if ("init process complete" in (logs.stdout + logs.stderr)
+                    and _docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", SUPERUSER,
+                                check=False).returncode == 0):
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("throwaway Postgres did not become ready")
+        with backup.dump.open("rb") as f:
+            schema = _docker("exec", "-i", name, "pg_restore", "--schema-only", "-f", "-", stdin=f, text=False)
+        roles = referenced_roles(schema.stdout.decode("utf-8", "replace"))
+        for r in roles:
+            _psql(name, f'CREATE ROLE "{r}" NOLOGIN NOSUPERUSER NOBYPASSRLS', db=SUPERUSER)
+        _psql(name, f"CREATE DATABASE {RESTORE_DB}", db=SUPERUSER)
+        with backup.dump.open("rb") as f:
+            r = _docker("exec", "-i", name, "pg_restore", "--exit-on-error", "-U", SUPERUSER, "-d", RESTORE_DB,
+                        stdin=f, check=False, text=False)
+        if r.returncode != 0:
+            raise RuntimeError("pg_restore failed: " + r.stderr.decode("utf-8", "replace")[-800:])
+        tables = {}
+        for line in _psql(name, DIGEST_SQL).splitlines():
+            t, n, d = line.split("|")
+            tables[t] = {"rows": int(n), "digest": d}
+        revision = _psql(name, "SELECT version_num FROM alembic_version").strip() or None
+        no_force = [ln for ln in _psql(name, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid ="
+                                       " c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT"
+                                       " (c.relrowsecurity AND c.relforcerowsecurity) ORDER BY 1").splitlines()
+                    if ln and ln not in RLS_EXEMPT]
+        raw = _psql(name, "SELECT coalesce(json_agg(json_build_object('tenant_id', tenant_id, 'chain_index',"
+                          " chain_index, 'event', event, 'prev_hash', prev_hash, 'record_hash', record_hash,"
+                          " 'key_id', key_id) ORDER BY tenant_id, chain_index), '[]'::json) FROM audit_log")
+        rows = json.loads(raw.strip() or "[]")
+    finally:
+        _docker("rm", "-f", name, check=False)
+    chains: dict[str, list[dict]] = {}
+    for r in rows:
+        chains.setdefault(r["tenant_id"], []).append(r)
+    key_hex, key_id = os.environ.get("BN_PROTO_AUDIT_HMAC_KEY"), os.environ.get("BN_PROTO_AUDIT_KEY_ID")
+    keys = {key_id: bytes.fromhex(key_hex)} if key_hex and key_id else {}
+    audit_out = {}
+    for t, rs in chains.items():
+        if keys:
+            ok, reason = audit.verify_chain_keys(rs, keys)
+            mode = "hmac"
+        else:
+            ok, reason = deploy_safety.verify_linkage(rs)
+            mode = "linkage-only"
+        audit_out[t] = {"rows": len(rs), "valid": ok, "mode": mode, "reason": reason, "head": rs[-1]["record_hash"]}
+    return {"container": name, "removed": True, "roles_created": roles, "revision": revision, "tables": tables,
+            "tables_without_force_rls": no_force, "audit_chains": audit_out}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
+    src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
+    ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
+    ap.add_argument("--image", default=PG_IMAGE)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if a.latest:
+        root = Path(__file__).resolve().parents[3] / ".local" / "backups"
+        directory = root / (root / "LATEST").read_text(encoding="utf-8").strip()
+    else:
+        directory = Path(a.backup)
+    try:
+        backup = deploy_safety.verify_backup_dir(directory)
+    except deploy_safety.BackupRefused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+    report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files},
+              **restore_and_check(backup, a.image)}
+    problems = []
+    if report["tables_without_force_rls"]:
+        problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
+    problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]
+    if a.expect_status:
+        problems += compare(report, json.loads(Path(a.expect_status).read_text(encoding="utf-8")))
+    report["problems"] = problems
+    report["verified"] = not problems
+    if a.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(f"restored {backup.dump.name} into throwaway {report['container']} (removed); revision "
+              f"{report['revision']}; {len(report['tables'])} tables, "
+              f"{sum(t['rows'] for t in report['tables'].values())} rows")
+        for t, c in report["audit_chains"].items():
+            print(f"  audit {t}: {c['rows']} rows, valid={c['valid']} ({c['mode']}: {c['reason']})")
+        print("VERIFIED" if not problems else "FAILED:\n  " + "\n  ".join(problems))
+    return 0 if not problems else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

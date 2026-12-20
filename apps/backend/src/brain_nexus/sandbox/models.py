@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
@@ -199,6 +199,9 @@ class ApprovalItem(ResponseModel):
     note: str | None
     requested_at: UtcTimestamp
     revoked_reason: str | None = None
+    # Batch 4 lane A: read-time separation-of-duties view (R16-02), additive; historical rows are never changed.
+    separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
+    viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
     synthetic: Literal[True] = True
 
 
@@ -337,6 +340,25 @@ class BrainRegistryResponse(ResponseModel):
     synthetic: Literal[True] = True
 
 
+import re as _re  # noqa: E402
+
+_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?Z$")
+
+
+def _canonical_echo_ts(value: Any, key: str = "") -> Any:
+    """Echoed request JSON: a ``*_at`` UTC string accepted at input as YYYY-MM-DDTHH:MM[:SS[.f]]Z is emitted in the
+    wire form YYYY-MM-DDTHH:MM:SS.mmmZ (same instant; Batch 7 integration). Anything else is returned unchanged."""
+    if isinstance(value, dict):
+        return {k: _canonical_echo_ts(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_canonical_echo_ts(v, key) for v in value]
+    if isinstance(value, str) and key.endswith("_at"):
+        m = _ECHO_TS.match(value)
+        if m:
+            return f"{m.group(1)}:{m.group(2) or '00'}.{(m.group(3) or '').ljust(3, '0')[:3]}Z"
+    return value
+
+
 class BrainExecutionOut(ResponseModel):
     execution_id: str
     status: str
@@ -358,6 +380,13 @@ class BrainExecutionOut(ResponseModel):
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
     synthetic: Literal[True] = True
+
+    # The objective and every agent payload (plan, step outputs, result) can echo request timestamps such as W04
+    # observed_at; they are emitted in the canonical wire form.
+    @field_validator("objective", "context", "plan", "steps", "result", "failure", "events", mode="before")
+    @classmethod
+    def _wire_timestamps(cls, v: Any) -> Any:
+        return _canonical_echo_ts(v)
 
 
 class BrainExecutionList(Page):
@@ -2306,10 +2335,39 @@ class CreditLedgerEntryOut(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# Batch 5 lane D: typed reservation rows (mirror credit_pipeline.reservation_fact) and W29 controls
+class CreditReservationOut(ResponseModel):
+    reservation_id: str
+    idempotency_key: str
+    amount_microcredits: int
+    state: str
+    settled_microcredits: int | None = None
+    release_reason: str | None = None
+    spend_reservation_id: str | None = None
+    usage_record_id: str | None = None
+    created_at: str | None = None
+    closed_at: str | None = None
+    synthetic: bool
+
+
+class UsageControlsOut(ResponseModel):
+    outcomes: list[str]
+    sources: list[str]
+    rate_sources: list[str]
+    target_currency: str
+    unknown: str
+    real_spend_cap_microcredits: Literal[0] = 0
+    billing_owner_role: str
+    gates: list[str]
+    exceptions: str
+    note: str
+    synthetic: Literal[True] = True
+
+
 class CreditLedgerOut(ResponseModel):
     brand_id: str
     items: list[CreditLedgerEntryOut]
-    reservations: list[dict[str, Any]] = []
+    reservations: list[CreditReservationOut] = []  # Batch 5 lane D: typed (was list[dict])
     synthetic: Literal[True] = True
 
 
@@ -2413,6 +2471,9 @@ class AnalyticsRunResult(ResponseModel):
     payload: str | None = None
     report: dict[str, Any] | None = None
     created_at: str | None = None
+    # Batch 5 lane D: who decided the run's approval (from the approvals table; only once GO/REJECTED)
+    approver_id: str | None = None
+    approver_kind: str | None = None
     applied: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True
@@ -2420,5 +2481,160 @@ class AnalyticsRunResult(ResponseModel):
 
 class AnalyticsRunList(ResponseModel):
     items: list[AnalyticsRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+# ---- Batch 4 lane E: W02 historical backfill / W03 live signal monitoring (sandbox/research_router) -----------
+class ResearchBackfillCreate(RequestModel):
+    """W02: sources (manual export or synthetic fixture; real connectors are disabled) and historical records for a
+    demand window (target 12-24 months) and an optional content window (target 30-90 days). Nothing is fetched."""
+
+    brand_id: str | None = None
+    trigger: Literal["new_universe", "missing_coverage", "scheduled_refresh"] = "missing_coverage"
+    sources: list[dict[str, Any]] = Field(min_length=1, max_length=20)
+    demand_window_start_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    demand_window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    content_window_start_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    content_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    records: list[dict[str, Any]] = Field(default_factory=list, max_length=300)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class ResearchSignalsCreate(RequestModel):
+    """W03: entitled polling sources, observed candidate signals and aggregate/consented audience context. Ends with
+    a queue pending an independent human; nothing is published or dispatched."""
+
+    brand_id: str | None = None
+    trigger: Literal["poll", "webhook", "scheduled_release", "manual_observation"] = "manual_observation"
+    sources: list[dict[str, Any]] = Field(min_length=1, max_length=20)
+    signals: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    audience: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class ResearchRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    workflow: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    route_to: str | None = None
+    kind: str | None = None
+    evidence_status: str | None = None
+    evidence_synthetic_only: bool | None = None
+    queued: int | None = None
+    route_to_w04: list[str] = []
+    approval_level: str | None = None
+    payload: str | None = None
+    report: dict[str, Any] | None = None
+    created_at: str | None = None
+    day1_hold: Literal[False] = False
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class ResearchRunList(ResponseModel):
+    items: list[ResearchRunResult]
+    next_cursor: str | None = None
+    synthetic: Literal[True] = True
+
+
+class ResearchConnectorRow(ResponseModel):
+    connector_id: str
+    kind: str
+    provider_category: str
+    entitlement: str
+    paid: bool | None = None
+    env_var_names: list[str] = []
+    admitted_now: bool
+
+
+class ResearchConnectorList(ResponseModel):
+    items: list[ResearchConnectorRow]
+    real_adapters_enabled: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+# ---- Batch 5 lane A: provider gateway health (read-only; never exposes a credential value) ---------------------
+class ProviderHealthItem(ResponseModel):
+    provider_id: str
+    kind: Literal["mock", "real"]
+    decision: str
+    enabled: bool
+    configured: bool  # a credential *reference* exists; the value is never read or returned
+    circuit_state: Literal["CLOSED", "OPEN", "HALF_OPEN"]
+    last_error_kind: str | None = None
+    supported_operations: list[str]
+    approved_cap_microcredits: int
+    real_calls_total: int
+    synthetic: bool
+
+
+class ProviderHealthList(ResponseModel):
+    items: list[ProviderHealthItem]
+    real_execution: Literal["DISABLED", "ENABLED"]
+    checked_at: str
+    synthetic: Literal[True] = True
+
+
+# ---- Batch 5 lane E: W27 Guardian continuity / W28 asset & provider lifecycle (sandbox/guardian_router) ----------
+class ContinuityCheckCreate(RequestModel):
+    """W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and
+    security incidents (manual or synthetic). Watchdog and backup state are read by the API (read-only). Nothing is
+    retried, restored, recharged, switched, acknowledged or reset."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    provider_events: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    billing: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
+    lanes: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    restore_receipt: dict[str, Any] | None = None
+    security_incidents: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class LifecycleCheckCreate(RequestModel):
+    """W28: digital assets, recorded TLS/DNS/HTTP observations (never probed), credential references (vault/env names
+    only) and capacity metrics (manual or synthetic)."""
+
+    brand_id: str | None = None
+    trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    assets: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    endpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    credentials: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    capacity: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class GuardianRunResult(ResponseModel):
+    execution_id: str
+    status: str
+    spec_workflow_id: str | None = None
+    workflow: str | None = None
+    approval_id: str | None = None
+    approval_decision: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    guardian_status: str | None = None
+    p0: list[str] = []
+    approval_level: str | None = None
+    payload: str | None = None
+    report: dict[str, Any] | None = None
+    created_at: str | None = None
+    probed: Literal[False] = False
+    restored: Literal[False] = False
+    recharged: Literal[False] = False
+    applied: Literal[False] = False
+    published: Literal[False] = False
+    synthetic: Literal[True] = True
+
+
+class GuardianRunList(ResponseModel):
+    items: list[GuardianRunResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True

@@ -369,3 +369,389 @@ See `docs/approvals/T00_APPROVAL_PACKAGE.md`.
   - YouTube creative profile for W06.
   - Website scope (unlocks recorded first-party exports for W17).
 - **Next task:** none until the owner instructs (Batch 4 not started).
+
+## Checkpoint #27 (2026-12-19, laptop: sync to main + parallel batch 4; resume here)
+- **Sync:**
+  - Laptop `main` fast-forwarded `421558b` → `77296020` (PR #3, checkpoint #26); the working tree was clean, nothing to preserve.
+  - Branch `development/batch4-laptop` from `7729602`. Local commits only, not pushed, `main` untouched.
+- **Environment:**
+  - Docker Desktop started. Existing venv, node_modules and compose volumes reused (no dependency changes since `f6ac358`).
+  - Persistent DB was at `0004`. Backed up to `.local/backups/20261219T125734Z` (checksums OK), then migrated to **`0009_credit_ledger`**. Row counts unchanged and audit valid. The `approvals` checksum changed only because 0005+ add columns.
+  - Baseline on the laptop before lane code: backend **763/0**.
+  - The watchdog opened 2 STALE_HEARTBEAT incidents for the 17 h outage. They were left open: the reset needs a named human.
+- **Method:**
+  - Five lanes in worktrees `../bn-worktrees/lane-*`; venv and node_modules are junctions. A shared rules file was used, and each lane had its own throwaway-DB port.
+  - Merge order C → B → A → E → D. The planner and test-list conflicts were additive, so both sides were kept. Contracts were regenerated once.
+  - **Worktree note:** before removing a lane worktree, delete its `.venv` and `node_modules` junctions first (`rmdir`), so the main checkout's folders are never followed.
+- **Added (sandbox, pre-T00):**
+  - **Lane A (security):**
+    - `core/separation.py`: one deterministic separation-of-duties check, used by `decide_approval`, the publish gate and production authorization.
+    - SELF_APPROVAL (409) is refused for every subject kind (legacy content, `task:`, `brain:`), for both approve and reject. The refusal is audited (`approval.decision_refused`, R16-02) and the row is unchanged.
+    - A decided approval is final: 409 `ALREADY_DECIDED`. Before, a second decision re-decided and minted a second receipt.
+    - `ApprovalItem.separation_of_duties` (read-time `VIOLATED_LEGACY`) and `viewer_is_author`.
+    - The Approvals page disables decisions for the author and badges legacy self-approvals.
+    - The historical desktop row is not touched. On the laptop DB there is no GO row at all.
+    - Recovery claims and the watchdog router were reviewed: no defect.
+  - **Lane B:** `/analytics` (W16/W17/W18), read-only.
+    - MISSING is shown as Missing (never 0); conflicts are not averaged; confidence and evidence ids are shown.
+    - Proposals show status and are never applied. A W18 submission form was added.
+  - **Lane C:** `/usage` (W29) and `/credits` (W30), read-only.
+    - Unknown is shown as Unknown; discrepancies stay OPEN to the billing owner.
+    - Supplier cost appears only for the internal audience.
+    - Synthetic credits (µcr, not money); there are no billing controls.
+  - **Lane D:** W06 on YouTube.
+    - Platform/format-scoped pins (`PLATFORM_STEP_CAPABILITY`, `PLATFORM_SCOPED_VARIANTS`); WhatsApp plans are byte-identical.
+    - A W08/W09 script → W06 draft adapter (`w06_youtube.py`).
+    - The run HOLDs at s5 with `CREATIVE_PROFILE_PENDING`: `APPROVED_YOUTUBE_CREATIVE_PROFILES` is empty, and none was invented. Long-form holds at s4 (fact-check of a template count sentence).
+    - No new pairs (variants only).
+  - **Lane E:** W02 historical backfill and W03 live signal monitoring (`/sandbox/v1/research`).
+    - Typed `SourceConnectorPort` with manual and synthetic adapters; real stubs are disabled, `scrape`/`rank_check` are never admitted, retries are bounded, failed counts are null (never 0).
+    - New pairs: A05 C005, A05 C001, A06 C002, A08 C008, A11 C015.
+  - **Main session:**
+    - Fixed a cancel that lands during `cb_finalize`, which used to fail the workflow and leave the run RUNNING. `cb_finalize` is now shielded. The regression test fails on the old code and passes with the fix.
+    - Nav entries for Analytics, Usage Metering and Credit Ledger.
+    - Fixed a connected-test race in the W23 form.
+    - Wrote `docs/sandbox/API_INTEGRATION_READINESS.md` (16 services plus research connectors; no key needed now).
+- **Counts (live registry, verified):** executable **51 / 65 roles**, **74 / 185 capabilities**, workflows with executable steps **25 / 34** (adds W02, W03).
+- **Verified (AI-run on the laptop, not gate evidence):**
+  - `./dev.sh test backend` **832 passed / 0 failed**.
+  - `./dev.sh test contracts` ok×3.
+  - `./dev.sh test frontend` **142/142** (Turbopack, main checkout).
+  - `./dev.sh test integration` **39/39**. The first run was 37/39; the 2 test defects were fixed (Analytics no longer planned; W23 select race).
+  - Services 6/6 OK; HOLD, live false, paid false, cap 0.
+  - DB `0009_credit_ledger`; audit 521 rows valid; `publish_records` 0; non-synthetic spend reservations 0; non-synthetic approvals 0; no migration this batch.
+- **Pre-existing issue:** `test_policy_changes` fails only when run right after `test_publishing` (it asserts a global `publish_records` count). It passes in suite order and was not changed.
+- **Owner decisions open (new):**
+  - Approved YouTube creative profiles (short_video, long_video).
+  - Whether W08 template count/navigation sentences are claims for the W06 fact-check.
+  - Whether W06-YouTube attaches W08/W09 media packages.
+  - W03 sandbox thresholds chosen by lane E: cohort ≥ 50, baseline ≥ 3 periods, SLA 24/72/168 h, sensitive list, two-source verification.
+  - A05 pin split (C005 for s2, C001 for s6).
+  - Purge vs quarantine for revoked sources.
+  - Whether a resume must refuse when the watchdog state is MISSING or STALE (today it is allowed).
+  - Whether REJECTED is final (today: final).
+  - A second named approver identity for manual end-to-end approvals (the dev operator can no longer approve its own items).
+  - Offline analytics samples carry `synthetic: false` manual rows under the offline notice (UI fixture only): confirm, or relabel.
+- **Not done:**
+  - W16/W17 submission forms.
+  - Usage/credit submission forms.
+  - A `/research` console page.
+  - Approver name in analytics summaries.
+  - Response models for `/usage/controls` and ledger reservations.
+  - W27 (stretch).
+  - Watchdog-freeze wiring (no specified contract).
+- **Next task:** none until the owner instructs (Batch 5 not started).
+
+## Checkpoint #28 (2026-12-19, laptop: parallel batch 5, provider infrastructure and real-AI readiness; resume here)
+
+Branch `development/batch4-laptop` (local only, **not pushed, not merged to main**). Base `f7c3877` → main base commit
+`459b6fa` → five lanes in isolated worktrees, merged centrally. AI-run, **not gate evidence**. Production HOLD, live
+publishing OFF, paid provider execution OFF, real spend cap 0, **zero real provider requests**.
+
+- **Main session (shared contracts):**
+  - `connectors/provider_types.py`: typed operations, errors, charge status, media refs, adapter protocol.
+  - Migration **`0010_provider_requests`**:
+    - a `provider_requests` ledger with forward-only states, `UNIQUE(tenant_id, idempotency_key)` and forced RLS;
+    - an `UNCERTAIN` reservation state and a `reconcile` ledger kind;
+    - staged `spend_limits` columns: per request, per run, daily, purpose.
+  - `openai==3.63.0` pinned.
+  - `connectors/provider_setup.py` wires the adapter and routing into the Central Brain gateway (registration only).
+- **Lane A, gateway hardening:**
+  - Typed `execute`: timeouts; bounded full-jitter backoff; Retry-After; error classification; circuit breaker; concurrency limit; cancellation.
+  - Idempotency through the ledger; redaction; correlation IDs; worst-case cost; per-request, run, daily and total budgets; atomic reservation.
+  - An UNCERTAIN charge is never re-sent; it goes to `reconcile()`.
+  - Health is served at `GET /sandbox/v1/providers`.
+  - `_real_gate` fails closed. Its reasons:
+    - `PROVIDER_NOT_APPROVED`, `MODEL_NOT_ROUTED`, `COST_UNKNOWN`, `NO_APPROVED_SPEND_CAP`;
+    - `STAGED_LIMITS_MISSING`, `REAL_EXECUTION_DISABLED`, `ADAPTER_NOT_REGISTERED`.
+- **Lane B, OpenAI adapter:**
+  - Built on the official SDK, disabled by default, SDK retries off.
+  - Operations: text, structured, reasoning, embeddings, image, speech, image input. Video is not supported.
+  - Config routing: templates with every model and rate `PENDING_OWNER`; no model names or prices in Git.
+  - `scripts/provider_smoke.py`: dry-run by default; the live mode needs every gate plus `--confirm-spend`.
+  - Docs: `docs/sandbox/OPENAI_STAGING_EVALUATION.md`.
+- **Lane C, Central Brain:**
+  - Typed model tasks: A14 `editorial_brief` and A15 `draft_copy`, deterministic by default; mock output unchanged.
+  - Prompt assembly with brand isolation, provenance, untrusted-input quarantine and context limits.
+  - Bounded validation and repair, deterministic fallback, evaluation hooks, token tracking.
+  - Media asset contracts: no inline binary in workflow histories.
+  - Proposed YouTube Shorts and long-form profiles: **PROPOSED, not approved**. W06 still holds at `CREATIVE_PROFILE_PENDING`.
+- **Lane D, console:**
+  - New pages: `/research` (W02/W03) and `/providers` (read-only; no enable, configure or test-call control).
+  - Forms: W16, W17, W29 and W30 (synthetic).
+  - Approver identity shown on analytics.
+  - Typed usage controls and credit reservations.
+  - Every offline fixture is labelled synthetic.
+- **Lane E, W27/W28 and reliability:**
+  - W27 Guardian continuity and W28 asset/provider lifecycle: 9 new pairs (A47 V4C01/V4C03/V4C05, A45 V4C02/V4C06/V4C07, A03 V4C04, A46 V4C08, A63 V4C09). API: `/sandbox/v1/continuity`, `/sandbox/v1/lifecycle`.
+  - `config/provisional_defaults.py` (all **PROVISIONAL**, owner to confirm): W03 cohort 50, baseline 3, windows 24/72/168 h, two independent sources.
+  - W24 resume refuses unless the watchdog is OK (`WATCHDOG_UNHEALTHY`).
+  - A rejected recovery keeps its claim and history.
+  - Structural template sentences are checked against the generated structure; financial claims are not exempt.
+  - Synthetic sandbox approver `sandbox-synthetic-approver` (`human: false`; never a named human; never acknowledges watchdog incidents).
+- **Integration fixes by the main session:**
+  - Lane E conflicts in `app.py` and `sandbox/models.py` were additive.
+  - Contracts regenerated; lane D's local types replaced with generated ones.
+  - The smoke live path now loads the ignored gateway settings. Before, an owner-recorded APPROVED decision could never take effect.
+  - The `/providers` page showed the mock's synthetic allowance (1,000,000 µcr) as if it were an approved cap. It is now labelled SYNTHETIC; tests assert cap ZERO for every real provider. Found by the connected run, which first gave 42/43.
+- **Counts (live registry, verified):** executable **51 / 65 roles**, **83 / 185 capabilities**, workflows with executable steps **27 / 34** (adds W27, W28). Not executable: W13, W15, W25, W31–W34.
+- **Verified (AI-run on the laptop):**
+  - `./dev.sh test backend` **1078 passed / 0 failed**.
+  - `./dev.sh test contracts` ok×3.
+  - `./dev.sh test frontend` **163/163**.
+  - `./dev.sh test integration` **43/43**, after the providers-cap fix.
+  - Services 6/6 OK; HOLD, live false, paid false, cap 0.
+  - DB backed up to `.local/backups/20261219T165234Z`, then migrated 0009 → **0010_provider_requests**.
+  - Audit 805 rows, valid.
+  - All zero: `publish_records`, `provider_requests`, `spend_limits`, non-synthetic reservations, non-synthetic approvals, non-zero real usage.
+  - `/sandbox/v1/providers`: real execution DISABLED; `openai` `CORE_AFTER_APPROVAL`, not enabled, no credential reference, 0 real calls, cap 0.
+  - Smoke dry-run: `network_calls: 0`, `ready_for_live: false`.
+- **Before the first real OpenAI request (all missing; owner or human actions):**
+  1. Owner-verified model ids and rates in `.local/providers.json`.
+  2. Registry decision `APPROVED` in `.local/provider_gateway.json`.
+  3. An independently approved `spend_limits` row: billing_approver ≠ requester, `PRIVATE_ACTUAL`, staged limits, `purpose='staging_evaluation'`.
+  4. A W29 staged-usage mode, designed and approved (real non-zero usage is still refused).
+  5. A named human GO naming the operator and the cap.
+  6. `BN_PROVIDER_REAL_ENABLED=1`, set only for the run.
+
+  The proposed $5 evaluation is **not authorized**. The client's $100 balance is not a spending authorization.
+- **Owner decisions open (new):**
+  - The W27/W28 provisional thresholds, and HOLD on any P0.
+  - `BN_BACKUP_DIR`: currently unset, so backups read MISSING and P0 HOLD.
+  - An unknown subscription → HOLD.
+  - The mechanism for a new attempt after a rejected recovery (not implemented).
+  - YouTube profiles: palette, typeface licence, rights.
+  - Media mime and duration defaults.
+  - Note: STALE watchdog incidents now block W24 resumes.
+  - Lane A follow-ups (not done):
+    - ErrorKinds DUPLICATE, UNCERTAIN_CHARGE and COST_UNKNOWN;
+    - `provider_requests.run_id` and `requested_by` columns;
+    - a FAILED_CHARGED state.
+- **Not done:** console pages for `/continuity` and `/lifecycle` (API only).
+- **Next task:** none. **Batch boundary: wait for the owner's instruction (Batch 6 not started).**
+
+## Checkpoint #29 (2026-12-19, laptop: infrastructure checkpoint, Batch 6 configuration and deployment architecture; resume here)
+
+Branch `development/batch4-laptop`, local only: **not pushed, not merged to main**. This was the owner's "additional requirement for Batch 6". The main Batch 6 prompt has not been received, so no Batch 6 lanes were running; it was done centrally on this branch. AI-run, **not gate evidence**. Production HOLD · live publishing OFF · paid execution OFF · real spend cap 0 · H0 pending · T00 unsigned.
+
+- **Centralized configuration (ADR-0027, PROPOSED):**
+  - `config/environment.py` is the single loader. Environments are `development` (alias `dev`), `staging`, `production` and `test`.
+  - Precedence: runtime env > root `.env` > legacy `.local/provider.env` / `infra/compose/.env` > safe defaults. Files are read **only in development**.
+  - `config/settings.py` validates at startup and fails closed. In staging/production:
+    - every address, DB identity and secret must be injected;
+    - dev tokens, the disposable-DB flag, compose files and the reset flag are refused;
+    - production also refuses loopback and `BN_PROVIDER_REAL_ENABLED` other than 0.
+  - Error messages name keys only.
+  - `RuntimeConfig` now drives the Temporal client and the health probes; there is no hardcoded loopback.
+  - `BN_CONFIG_FILES=0` (test harness, export script, CI) means tests can never read a developer's real credentials.
+- **Duplicate loaders removed:**
+  - `settings._read_env_file`;
+  - the smoke script's own parser (it now uses the central layer, and reports `credential_source` without the value);
+  - the provider-config path computation (`provider_setup.provider_config_path`).
+
+  The watchdog stays independent: invariant test T22 enforces no app imports, and it reads `BN_WATCHDOG_PROBE_HOSTS` itself.
+- **Secrets:**
+  - New root `.env.example` with placeholders; `OPENAI_API_KEY` is empty and `BN_PROVIDER_REAL_ENABLED=0`.
+  - The root `.env` is git-ignored (verified). `.local/provider.env` is still honoured as a legacy source.
+  - No root `.env` or `provider.env` exists on this laptop, so the OpenAI key is **absent**.
+  - Presence check: `./dev.sh config check` (names and sources only, no request).
+- **New commands:**
+  - `dev.ps1`: PowerShell wrapper around Git Bash.
+  - `./dev.sh config check`.
+  - `./dev.sh deploy check [--build]`.
+  - `./dev.sh test security`.
+  - `./dev.sh test migrations`.
+  - Ports are env-driven (`BN_BACKEND_PORT`, `BN_FRONTEND_PORT`, `BN_WATCHDOG_PORT`).
+  - **Reliability fix:** `./dev.sh test backend` now starts its own throwaway Temporal as well as the throwaway Postgres.
+    - **Problem:** test runs had filled the shared dev Temporal to its 1 GiB limit, which caused `RPCError`/`WORKFLOW_UNAVAILABLE` failures: 1 failure in the first run, 7 in a later one.
+    - **Fix:** the dev Temporal container was restarted non-destructively (its volume was kept); the tests no longer touch it.
+- **Deployment preparation (PREPARED, NOT DEPLOYED):**
+  - Multi-stage, non-root `apps/backend/Dockerfile` and `apps/frontend/Dockerfile` (Next `standalone` only when `BN_NEXT_OUTPUT=standalone`), with `HEALTHCHECK` and graceful shutdown.
+  - An allowlist root `.dockerignore`.
+  - `infra/deploy/compose.yml` and `deploy.env.example`:
+    - only the frontend is published, on loopback, behind the TLS proxy; the `data` network is internal;
+    - `read_only`, `cap_drop ALL`, resource limits, restart policies;
+    - secrets come only from `env_file` paths outside the repository;
+    - profiles `migrate`, `bundled-db`, `bundled-temporal`.
+  - `infra/watchdog/deploy.json`.
+  - Probes `/livez` (process) and `/readyz` (DB + Temporal; 503 until ready), outside the API contract.
+  - `scripts/deploy_db.py status|provision|migrate`: non-destructive; staging/production only.
+  - The BFF accepts internal backend hosts only when listed in `BN_SANDBOX_API_ALLOWED_HOSTS`.
+- **CI (`.github/workflows/ci.yml`; no deploy job, no secrets, disposable DBs only):**
+  - secret scan;
+  - backend with a migration round trip;
+  - frontend with contracts;
+  - dependency audit;
+  - container build verification.
+- **Docs:** `docs/operations/CONFIGURATION.md` (environment-variable reference and environment differences), `DEPLOYMENT.md` (staging, production preparation, migration, rollback, backup/restore, HTTPS) and `DEVELOPER_HANDOVER.md`. Also updated: `OPENAI_STAGING_EVALUATION.md` and the README.
+- **Verified (AI-run on the laptop):**
+  - `./dev.sh test backend` **1114 passed / 0 failed** (final run, throwaway Temporal).
+    - The first full run gave 1113/1 and a later one 1107/7; both failures came from the dev Temporal memory exhaustion and were resolved as above.
+  - New `test_config_environment.py`: 36 tests.
+  - `./dev.sh test migrations`: one head; upgrade → downgrade base → upgrade passed.
+  - `./dev.sh test security`: 0 findings. 3 synthetic fixtures are allow-listed by fingerprint with reasons.
+  - `./dev.sh test contracts` ok×3, unchanged (probes are excluded from the schema).
+  - `./dev.sh test frontend` **163/163**.
+  - `./dev.sh test integration` **43/43**.
+  - `./dev.sh deploy check`: valid with all profiles.
+  - Services 6/6 OK; `/livez` 200; `/readyz` ready.
+  - Provider dry-run: `network_calls 0`, key absent.
+  - DB `0010_provider_requests`, unchanged (no migration). Audit 947 rows, valid.
+  - All zero: `publish_records`, `provider_requests`, `spend_limits`, non-synthetic reservations and approvals.
+- **Not verified locally:** the Docker image builds. No base images were cached; the CI `containers` job and `./dev.sh deploy check --build` cover them.
+- **Remaining infrastructure blockers:**
+  1. A staging/production identity provider. The API refuses to start outside development/test, deliberately.
+  2. T01 digests for base images and action SHAs.
+  3. The T13 Temporal topology; object storage and the Garage licence.
+  4. A DBA review of managed-DB provisioning (roles, RLS).
+  5. Watchdog alert channel (B-13); backup storage, retention and a restore drill; `BN_BACKUP_DIR`.
+  6. The reverse proxy, domain and certificate (website scope pending).
+  7. Pinning the `pip-audit` version (`BN_PIP_AUDIT_VERSION`).
+- **Next task:** superseded by checkpoint #30 (Batch 6 accelerated).
+
+
+## Checkpoint #30 (2026-12-20, laptop: Batch 6 accelerated development, 8 parallel lanes; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; every item still needs a named independent human reviewer.
+- **Base and branch:** `a7472c5` on `development/batch4-laptop`. Eight lanes ran in `bn-worktrees/b6-*` (branches `batch6/b6-*`) and were merged centrally, followed by one contract regeneration.
+- **Counts (registry `counts()`):**
+  - Executable roles **55/65** (was 51; new: A23, A26, A33, A34).
+  - Executable capabilities **116/185** (was 83; +6 lane C, +21 lane F, +6 lane D).
+  - Workflows with executable steps **33/34**; only W25 is blocked.
+  - Caveat: lane D's 6 media capabilities are executable pairs with real handlers and tests, but no workflow plan routes to them yet (existing step routes are pinned). They run via `/sandbox/v1/creative`.
+  - Lane C's 6 are format variants of pinned steps, routed only when their format is requested.
+- **Lanes:**
+  - **A, staging usage (migration 0011_staging_usage):**
+    - Append-only NON_BILLABLE staging ledger with atomic reservations.
+    - Per-request, run, daily and total limits; reconciliation; UNCERTAIN handling.
+    - Provider and model allowlists, named-human authorization, independent billing approval, emergency shutdown.
+    - W29 context item; `provider_smoke.py --live` gives structured refusals; openai 3.63.0 pin verified by introspection.
+    - Real cap 0. See `docs/sandbox/B6_A_staging_usage.md` and `OPENAI_STAGING_EVALUATION.md` (12-step pre-call checklist).
+  - **B, Central Brain intelligence:** 12 model-backed tasks, each with:
+    - a strict output schema, bounded prompts and provenance;
+    - a deterministic fallback;
+    - an output guard that strips and refuses authority (approve, publish, scope, spend);
+    - financial claims always UNVERIFIED.
+    - Every task is `model_ready`, none `live_validated`. Readiness at `GET /sandbox/v1/brain/intelligence/tasks`.
+  - **C, capabilities:** A05 C003/C004, A06 C006, A11 C007 (research format variants); A15 C020 (W12 WhatsApp opening hook); A17 C078 (W11 glossary).
+    - Wraps `validate_plan` and `_build_inputs` for declared variants (ADR-0030 PROPOSED).
+  - **D, media (no migration):** stdlib-only package `media/`:
+    - inspection from headers, validation, SRT/VTT subtitles, storyboard/timeline manifests;
+    - rights and provenance (unknown means BLOCKED), a local content-addressed store, SVG/PNG previews;
+    - gateway-only image/voice task preparation (real refused).
+    - PROPOSED YouTube Shorts and long-form profiles. Router `/sandbox/v1/creative`.
+  - **E, auth:** OIDC foundation:
+    - PKCE login, strict JWS validation, server-side membership, client vs internal roles, approver separation;
+    - hashed sessions with idle and absolute expiry, logout; router `/auth/v1`.
+    - Staging/production refuse auth with `IDP_DECISION_PENDING`.
+    - **No crypto library in the venv**: every token is refused with `CRYPTO_DEPENDENCY_PENDING`. Migration for memberships and sessions is not written (RLS design needs an ADR).
+  - **F, workflows:** W13, W15, W31, W32, W33, W34 are wired end to end:
+    - routers `/sandbox/v1/seo-diagnostics|journeys|subscriptions|tenancy|monitoring|certification`;
+    - analysis, preparation and dry-run only, website HOLD, commercial inputs PENDING_OWNER;
+    - W34 checklists never produce acceptance evidence.
+    - W25 blocked: no W25 handlers; T50/T51 gated.
+  - **G, frontend:** pages `/continuity`, `/lifecycle`, `/budget`, `/readiness`, `/media`, `/session` (+ `/auth/callback`, auth BFF), `/memory`.
+    - Shared loading, empty, error and unavailable states; nav updated.
+    - Lane-local types in `src/contracts/pending.ts`; replacing them with generated types is a follow-up.
+  - **H, brand memory (migration 0012_memory_embeddings; lane number 0013 relinearized):**
+    - chunking and embedding jobs, a synthetic hashing embedder (real embeddings DISABLED);
+    - scoped search with ranking, exact and near duplicates, feedback, learning;
+    - PROPOSED-only optimization proposals, revocation and TTL, an evaluation dataset;
+    - model output UNVERIFIED until independent human approval.
+    - Read router `/sandbox/v1/memory/*`.
+- **Integration fixes (main):**
+  - `dev.sh` backup now fails closed. With Docker down it had written a 0-byte dump and moved LATEST; the bad backup is kept as `INVALID-empty-dump-20261220T062354Z`.
+  - Migrations relinearized: 0010 → 0011 → 0012.
+  - Additive merge resolution in `app.py`, `planner.py` and `skills.py`.
+  - W06 WhatsApp plan digests recomputed. A field diff shows only two rejection-reason texts changed; routing is unchanged.
+  - Connected nav test: Brand Memory is now a link (intended).
+  - Nav label "Budget Overview" → "Budget & Limits": it collided with "Overview".
+- **Verified (AI-run, laptop):**
+  - `./dev.sh test backend` **1452 passed / 0 failed** (was 1114).
+  - `./dev.sh test frontend` **214/214** (was 163).
+  - `./dev.sh test integration` **43/43**.
+  - contracts ok×3; security 0 findings; migration round trip ok (single head 0012).
+  - Services 6/6 OK; readyz ready.
+  - DB `bn_sandbox_dev` at **0012_memory_embeddings**, migrated after backup `20261220T070537Z` (also `20261220T062506Z`). Audit 1373 rows, valid.
+  - Zero: publish_records, provider_requests, spend_limits, non-synthetic reservations, staging usage records and authorizations, real embeddings, non-synthetic approvals.
+  - `config check` valid; real-enabled flag false; OpenAI key absent.
+- **Owner decisions needed:**
+  1. ADR-0028…0034 (all PROPOSED).
+  2. Routing for roles that own no step (A07, A30, A31 outside W15, A49, A56, A59, A60).
+  3. The `cryptography` pin.
+  4. IdP vendor, issuer, client, audience, role maps, redirect allowlist, timeouts, MFA.
+  5. The `account_owner` authorizer role, model ids and prices, the USD-to-microcredit conversion, the $5 staging cap.
+  6. Commercial plans, payment and invoice policy.
+  7. Media profiles, voices, rights registry, s3 store.
+  8. Platform enablement (Instagram, Facebook, X, Telegram).
+  9. Embedding model and dimension.
+  10. Whether W25 preparation may run before T47.
+- **Next task:** none. Batch boundary; wait for the owner's instruction.
+
+## Checkpoint #31 (2026-12-20, laptop: Batch 7 accelerated product completion and end-to-end execution, 8 lanes; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; every item still needs a named independent human reviewer.
+- **Base and branch:** `79cb776` on `development/batch4-laptop`. Eight lanes ran in `bn-worktrees/b7-*` (branches `batch7/*`, base `1eabe12` = dependency pins) and were merged centrally; contracts regenerated once (`7235942`).
+- **Dependencies (`1eabe12`, versions selected by compatibility + OSV check, no known vulnerabilities):** `cryptography==51.0.0` (Apache-2.0 OR BSD-3), `pillow==13.0.0` (MIT-CMU); dev-only `imageio-ffmpeg==0.8.2` (bundled GPLv3 FFmpeg 9.0.2, sandbox rendering only, excluded from production images via `--no-dev`).
+- **Counts (registry `counts()`, live):** executable roles **61/65** (was 55), capabilities **124/185** (was 116), workflows with executable steps **34/34** (W25 preparation only). Caveats: 7 of lane D's 8 new capabilities run only under PROPOSED routing proposals that are OFF by default; lane C added no new executable pairs (it connected existing media capabilities to render pipelines).
+- **Lanes:**
+  - **A, OpenAI execution:** the 12 model tasks reach the gateway (strict provider schema; the raw `$defs` schema was refused by the gateway, so no task could ever reach an adapter before). Purpose routing for the 10 requested purposes with `DOCS_READ_UNVERIFIED` candidates (developers.openai.com read 2026-12-20 by an AI agent; owner verification pending). `/sandbox/v1/staging-eval/*` + `scripts/staging_eval.py`; evaluation reports (quality, schema validity, latency, tokens, cost, failure class). Two-request smoke plan prepared; readiness `ready_for_real_run=false` with 8 missing items. **No real request was made; authorized cap 0.**
+  - **B, authentication:** cryptography-backed JWS verification, issuer-origin discovery/JWKS/token exchange, migration `0013_identity` (users, tenant_memberships, auth_sessions, SECURITY DEFINER `auth_session_lookup`), `__Host-bn_session` cookie, CSRF Origin allowlist, rotate, logout (incl. everywhere), privileged-role MFA. Loopback-IdP end-to-end test (real RSA): login → cookie → authorized call → cross-tenant 403 → approver without MFA 403 → with MFA GO → rotate → logout → 401. No production IdP configured; dev auth refused in staging/production.
+  - **C, media rendering:** `media/render/` (Pillow images, FFmpeg H.264/AAC video with libass subtitles, synthetic audio beds), render API under `/sandbox/v1/creative`, scoped download with checksum header, `scripts/render_samples.py`. Shorts 1080x1920, long-form 1920x1080, static PNG/JPEG, thumbnails, W10 slides, SRT/VTT. All labelled synthetic sandbox layouts; publish BLOCKED.
+  - **D, agents and routing:** A49, A56–A60 (W21 advisory reviews), A57/A58, A15 C057, A08 C009 (`unanswered_questions` only; `UNKNOWN_NO_INDEX` without an index). Routing proposals `RP-W21-DOMAIN-PROMPT-REVIEW`, `RP-W08-W09-DESCRIPTION-REFERENCES` (PROPOSED, OFF). Not executable: A07, A30, A31, A32.
+  - **E, W25 + registries:** W25 steps 1–5 run (step 5 HELD for a human), step 6 request only (HELD; T50 pending T47), step 7 BLOCKED (T51). Consent/destination/link-rule registries (migration `0014_registries`), deny by default; W15 consumes them; W34 known ids T00–T51 + ADR ids.
+  - **F, brain ↔ memory:** retrieval adapter, embedding spaces (migration `0015_memory_spaces`), memory evidence in W12/W09/W08; only approved human-origin knowledge supports claims. Only the synthetic 64-dim space is usable.
+  - **G, frontend:** generated types (pending.ts keeps memory rows only), signed-in shell + sign-out, `/runs`, Central Brain plan in Content Studio, media preview/download and Render panel, BFF session-cookie principal.
+  - **H, end-to-end:** `scenarios/` + `scripts/run_scenarios.py`: WhatsApp, Shorts, long-form, static — all COMPLETED_WITH_HOLDS (stage 13 HELD everywhere; long-form stage 8 HELD on encoding QA); negative checks pass (no financial content verified, no publish, no spend).
+- **Integration fixes:** R16-02 self-approval gap on Central Brain runs (`43ff0aa`); migration chain relinearized + 0013 downgrade order (`cc33bbe`); strict schema for every provider-mode task (`eea7432`); scenario no-spend check as a baseline delta (`318a6cf`); Brain execution payloads emit echoed `*_at` timestamps in the wire form and the console treats step outputs / result count maps as typed payloads; `dev.sh` gives the sandbox backend a local media store (`.local/media`, git-ignored; explicit `BN_MEDIA_STORE_DIR` wins); Render panel disabled with a reason when the store is not configured; two connected spec bugs (eager skip message, unsupported-intent input).
+- **Tests (final):** backend **1630 passed / 0 failed**, frontend offline **229/229**, connected integration **51 passed / 1 skipped** (asset preview before any stored asset), contracts ok (no drift), security 0 findings, migrations round trip ok (single head `0015_memory_spaces`).
+- **DB:** backup `.local/backups/20261220T085555Z` (sha256 OK, `pg_restore --list` valid) before migrating `bn_sandbox_dev` 0012 → **0015_memory_spaces**. Audit chain valid (1718 rows). Zero: publish_records, provider_requests, spend_limits, staging_usage_records, staging_eval_authorizations, non-synthetic reservations/ledger/approvals/usage/embeddings.
+- **Owner decisions:** ADR-0028–0040 (PROPOSED); routing proposals; IdP (vendor, issuer, client, role maps, MFA values, timeouts, membership admin); OpenAI model ids, prices, FX and the $5 cap + authorizer role; FFmpeg GPL production licensing and font licence; brand profile/palette; YouTube profiles, voices, object store (S3); embedding model; `alembic_version` read grant for W25 step 3; a rights registry.
+- **Next:** waiting for the owner. Do not start another infrastructure batch automatically.
+
+## Checkpoint #32 (2026-12-20, laptop: Batch 8 final core product completion and demonstration readiness, 6 lanes; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; every item still needs a named independent human reviewer. Nothing is live-validated or formally accepted.
+- **Base and branch:** `ec1f30b` on `development/batch4-laptop`; lanes in `bn-worktrees/b8-*` (branches `batch8/b8-*`) merged centrally; migrations relinearized 0016 → 0017 → 0018; contracts regenerated once (`fc2a26a`).
+- **Counts (registry `counts()`, live):** executable roles **61/65** (A07, A30, A31, A32 blocked: own no step / need native data / W12 step 6 unreachable while publishing is OFF), capabilities **135/185** (+11 W13/W15 format variants, lane E), workflows with executable steps **34/34** (W25 preparation only). Remaining 50 capabilities: `docs/sandbox/REMAINING_REQUIREMENTS.md|csv` (31 disabled platforms, 5 website, publishing/live, supporting roles, C019 routing, C101 not started).
+- **Lanes:**
+  - **A, OpenAI readiness:** official docs re-read 2026-12-20 (URLs/quotes in `docs/sandbox/B8_A_openai_verification.md`, AI_DOCS_READ, owner verification pending); template `config/openai_models.example.json`; gateway cost fix (rate units were ignored: 1000× overstatement for `1k_tokens` rates); cached/reasoning/cache-write usage; purpose routing in `configure_gateway`; `./dev.sh openai readiness [--db] [--human]` (11 checks, exit 0/2) + `smoke-plan`; 12-step owner activation sequence. Speech blocked (TTS models deprecated, shutdown 2027-01-06; replacement needs a Realtime adapter); image cost unbounded without a per-image ceiling.
+  - **B, claims pipeline:** `claims_b8b` inside W12/W09/W08/W06 claims steps: extraction, evidence retrieval, claim-to-source mapping, unsupported/contradiction detection, compliance assist, evaluation, revision proposals (never applied), duplicate detection. 9 labelled fixtures (accurate, prediction, guaranteed return, misleading promotion, injection in brief and memory, fabricated sources, contradiction, brand-policy violation). Model assist OFF by default; verified count always 0.
+  - **C, media:** long-form encode fixed (root cause: per-frame still decoding made full renders too slow, so a 20 s sample failed C063 duration; now full 125.8 s renders, C063 PASS); carousel (slides, contact sheet, slideshow), voiceover preparation (placeholder bed labelled NOT a voice), subtitle sync checks, W06 render, gateway-only image generation, S3-compatible store (SigV4, MockTransport-tested), `0016_media_assets` lifecycle; FFmpeg production licensing options documented (`B8_C_ffmpeg_licensing.md`); Aileron CC0 per dotcolon.net.
+  - **D, auth administration:** `/sandbox/v1/admin/*` memberships, roles, removal, account status, sessions and revocation, denied-login audit, MFA re-check per request, `/auth/v1/readiness`; `0017_identity_admin`; loopback dev OIDC provider + `./dev.sh idp up|stop|status|env|seed`; `/admin` page.
+  - **E, capabilities:** 11 W13/W15 variants; analytics/feedback interfaces (disabled, synthetic fixtures); `RP-W21-DOMAIN-PROMPT-REVIEW` ON in the dev profile only (RC4 Q01), always OFF in staging/production; `0018_revision_read` (SECURITY DEFINER `bn_schema_revision()`), W25 step 3 reports the real revision; ADR id list fix.
+  - **F, demo:** synthetic "Demo Brand (SYNTHETIC)"; `./dev.sh demo init|run|list`; 5 demos × 14 stages; `/demo` page with previews/downloads; asset-preview connected test now creates its own synthetic asset (no skip).
+- **Integration fixes:** `dev.sh` conflicts (demo/openai/idp blocks); claims test expected pairs 124 → 135; long-form scenario renders in full; `./dev.sh openai readiness --db` gets the sandbox DB env; auth-admin spec objective (unsupported intent / no approved knowledge are correct holds); secret-scan allowlist entry for the AWS-published SigV4 example key.
+- **Demonstrations (persistent DB, synthetic):** `.local/demo/runs/20261220T104301Z-cb4aef/` — whatsapp W06, shorts W09, longform W08, static W10, carousel W10: stages 1–13 PASS, stage 14 HELD (W18 refuses synthetic-only evidence) in all five. Long-form MP4 1920x1080 125.8 s H.264/AAC; Shorts 1080x1920 50.6 s. Sample set `.local/demo/media/batch8/` (32/32 verified); Batch 7 samples preserved in `.local/demo/media/batch7/`.
+- **Auth demonstration (connected, dev IdP):** tenant admin sign-in with MFA → operator request → independent MFA approval (self-approval refused) → admin revoke → logout: `auth-admin.spec.ts` 2/2.
+- **Tests (final):** backend **1805 passed / 0 failed**, frontend offline **233/233**, connected integration **54 passed / 0 skipped**, contracts ok, security 0 findings, migrations round trip ok (single head `0018_revision_read`), production images built locally, not deployed or pushed (`brain-nexus-backend:7aa7793` 532 MB, `brain-nexus-frontend:7aa7793` 386 MB); the backend image has no FFmpeg (dev-only imageio-ffmpeg excluded), so video rendering there reports RENDERER_UNAVAILABLE until a production FFmpeg licence is chosen. Unverified: base images were pulled by tag (`python:3.12-slim-bookworm`, `node:24-bookworm-slim`), not pinned by digest as ADR-0027 requires for release builds; no image scan; no deployment target.
+- **DB:** backups `.local/backups/20261220T093957Z` and `20261220T102011Z` (sha256 OK, 51 TABLE DATA) before migrating `bn_sandbox_dev` 0015 → **0018_revision_read**. Audit chain valid (2299 rows). Zero publish_records, provider_requests, spend_limits, staging usage/authorizations; zero non-synthetic reservations/ledger/approvals/usage/embeddings; all recent approvals `approver_human=false` (synthetic). OpenAI readiness NOT READY (12 missing; no root `.env`, key absent).
+- **Owner decisions:** ADR-0028–0044 (PROPOSED); routing proposals and A07/A30/A31 placement; Google SEO capability disposition (TICKET_MAPPING marks it PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED; lane E variants analyse caller-supplied records only); IdP vendor/issuer/client/MFA values/role maxima; OpenAI ids/prices, µcr conversion, $5 cap, authorizer and independent billing approver; FFmpeg/H.264 licence, retention, libass; claims thresholds and `BN_CLAIMS_MODEL_ASSIST`; embedding dimension; demo brand visibility in `/media`.
+- **Next:** stop after Batch 8 (owner instruction). Do not start another infrastructure cycle.
+
+## Checkpoint #33 (2026-12-21, laptop: Final accelerated completion mission, Batch 9, 6 lanes; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; every item still needs a named independent human reviewer. Nothing is live-validated or formally accepted.
+- **Base and branch:** `4c9027e` on `development/batch4-laptop` (local only, not pushed); lanes in `bn-worktrees/b9-*` (branches `batch9/b9-*`) merged centrally; one migration `0019_billing_approval`; contracts regenerated once (`d3bc2ae`); integration fixes `157e580`, `7fd02f7`.
+- **Counts (registry `counts()`, live):** executable roles **61/65** (A07, A30, A31, A32 blocked by external authorization), capabilities **137/185** (+A16 C019 W11 `claim_ledger`, +A33 C101 W15 `whatsapp_invite` fail-closed), workflows with executable steps **34/34**. All 48 remaining capabilities are classified in `docs/sandbox/REMAINING_REQUIREMENTS.md|csv` (none technically incomplete: disabled by scope, blocked by external authorization, or pending formal acceptance).
+- **Lanes:**
+  - **1, OpenAI activation:** `prepare_provider_config.py` wrote the git-ignored `.local/providers.json` / `provider_gateway.json` (AI_DOCS_READ, owner_verified false, adapter disabled); append-only `provider_activation_records` (0019, forced RLS, total ≤ $5, expiry ≤ 7 days); human-only CLI `./dev.sh openai owner-verify|authorize|billing-approve|go|revoke|kill|status` (TTY + typed code, refuses agent/CI markers, independence of operator/authorizer/billing approver); image ceilings; smoke auto-revoke. Choices: text/structured `gpt-6-luna`, reasoning/research `gpt-6.2-sol`, embeddings `text-embedding-3-small`, image `gpt-image-2.6-flare` (no published per-image price → COST_UNKNOWN until an owner ceiling), speech none (TTS shutdown 2027-01-06; Realtime adapter not built). `docs/sandbox/B9_1_openai_activation.md`.
+  - **2, capabilities:** C019, C101, W10/W11 claims wiring, deterministic semantic claim mapping, google_seo isolation proof tests (pending acceptance), ADR id fix, classified remaining-requirements matrix. Unreachable handlers reported: A19 C028, A20 C025, A21 C029/C032, A22 C063, A43 C030 have no runtime entry point.
+  - **3, AI content production:** `/sandbox/v1/production/stages|runs|runs/{id}|runs/{id}/advance`; 19 stages (research → optimization proposals) for whatsapp/shorts/longform/static/carousel, in-process calls with the caller's credentials, per-stage provenance; mock answers fail task schemas → deterministic fallback (labelled, never "AI output").
+  - **4, media:** FFmpeg caps/licence policy (`lgpl_only` default; `h264_mf` on this host), provider image/speech ingest, voiced video, templates, retention + lifecycle sweep, thumbnail/compose routes.
+  - **5, frontend:** generated admin types, IdP loopback fix, media panels, read-only staging readiness on `/providers`, dev-principal switch (demo brand in `/media`), `/production` page.
+  - **6, security/deploy:** image-layout REPO_ROOT fix, RLS catalog test, deploy safety, backup-before-migrate, restore drill, audit verify, base images and CI actions pinned by digest/SHA, migration lock timeout, `SECURITY_VERIFICATION.md`, `DEPLOYMENT.md`.
+- **Integration fixes:** demo-token key in `load_sandbox_env`; `scenarios/demo.py` REPO_ROOT in the image layout; media creative routes use the configured gateway; paged approvals/receipts (`Api.all_items`) in production runs and demos; `useSandbox` never shows a previous scope's data; `/runs` exempts production-run stage payloads from the snake_case check; production stage 5 holds `TOPIC_ALREADY_PLANNED` and takes the next free calendar slot; specs page approvals and plan a unique topic; ADR-0045..0049 PROPOSED.
+- **Demonstrations (persistent DB, synthetic):** `.local/demo/runs/20261220T181228Z-2807e6/`: whatsapp W06, shorts W09, longform W08, static W10, carousel W10 → stages 1–13 PASS, 14 HELD (synthetic evidence) in all five. Shorts MP4 1080x1920 50.2 s, long-form 1920x1080 125.4 s, H.264/AAC, full decode 0 errors; 42/42 manifest hashes match; previews (inline) and downloads (attachment) through `/api/demo/runs/...` byte-identical; traversal refused (400). Known limitation: the demo media route ignores Range requests (always 200 full file).
+- **Tests (final code):** backend **1973 passed / 0 failed**, frontend offline **248/248**, connected integration **59 passed / 0 failed / 0 skipped** (dev IdP), contracts ok, secret scan 0 findings, production images `brain-nexus-backend:7fd02f7` (532 MB) and `brain-nexus-frontend:7fd02f7` (386 MB) built from digest-pinned bases (not pushed, not deployed; backend image import smoke ok with `--network none`). Not done: image vulnerability scan (docker scout needs a login); orjson 3.13.0 PYSEC-2026-4403..4406 has no fixed release (transitive).
+- **DB:** backup `.local/backups/20261220T170844Z` (sha256 OK) before migrating `bn_sandbox_dev` → **0019_billing_approval** (single head). Audit chain valid (3441 rows). publish_records 0; spend_limits 0; staging usage/authorizations 0; provider_activation_records 0; provider_requests 27, all `mock`, synthetic, charge NONE; non-synthetic reservations 0; approvals with a human approver 0.
+- **OpenAI evaluation:** NOT EXECUTED. Technical readiness complete; `./dev.sh openai readiness --db --human` NOT READY only on human records (owner verification, provider authorization, independent billing approval, GO) and the run-time flag. Authorized cap remains 0; no real request was ever sent.
+- **Next:** stop (owner instruction: no further broad batch). Human actions are listed in `TASK_QUEUE.md`.
+
+## Checkpoint #34 (2026-12-21, laptop: final development completion mission, 7 lanes + central integration; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or formally accepted; every item needs a named independent human reviewer.
+- **Base and branch:** `b48eb85` → `development/batch4-laptop` (local only, not pushed). Lanes `final/fm-1..7` in `bn-worktrees/fm-*`. Reference package verified byte-identical (sha256 `19ae96c8…7497`) to `reference/current_handoff`.
+- **Counts (registry + `tools/h0/build_traceability.py`):** **64/65** roles, **141/185** capabilities, 34/34 workflows with executable steps; every counted triple has a runtime entry point (sweep test, unreachable 0). A07/A30/A31 (C010 C055 C061 C095) run only as PROPOSED opt-in advisory routing annexes (OFF by default). A32 blocked (W12 step 6 needs publication confirmation + authorized feedback). Traceability: `docs/sandbox/TRACEABILITY_MATRIX.csv|md` (1217 rows, 0 technically incomplete).
+- **Lanes:** fm-1 routing proposals + runtime-path sweep + traceability; fm-2 Realtime speech adapter (`gpt-realtime-2.1-mini`), strict cost bounds (UTF-8 byte input bound; image ×1000 overstatement fixed), 429 quota / Retry-After, `openai reconcile`, docs re-verified 2026-12-21, `OPENAI_ACTIVATION_GUIDE.md`; fm-3 schema-valid mock answers through the real validation path, purpose routing, production-run `activity` + per-stage `provenance.origin`, recovery endpoint, agent-selection id fix; fm-4 media capabilities through the StepEngine (6 handlers incl. A20 C025 W10 via `/render/thumbnail/concepts`), HTTP Range 206/416, loudness, delivery codec profiles (VP9/AV1 WebM options); fm-5 WhatsApp/YouTube connectors (migration `0021_platform_connectors`, manual work orders + verified synthetic receipts, OAuth prep with exchange disabled, vault refs, deny proofs for IG/FB/X/Telegram/google_seo, website pending); fm-6 action matrix for 37 routes, Range in BFF, registries/usage/media/platform/production panels, role-aware controls; fm-7 tracing refusal, MFA floor, post-restore session revocation, image hardening (trixie backend, no package managers), local Trivy scan, deploy templates, `websockets==17.4` declared.
+- **Integration fixes:** media requests carry routing purpose/quality and Realtime-bounded units; `reconcile` forwarding; purpose tags on legacy brief/draft and embeddings; `/platforms` single connection error; provider readiness `read_at` RFC 3339; connected wire check over all 36 pages (found the `/providers` defect); token-shaped test fixtures built at runtime; ADR-0050..0055 PROPOSED.
+- **Demonstrations:** `.local/demo/runs/20261220T202002Z-e617d4/` 5 scenarios × 14 stages (1–13 PASS, 14 HELD synthetic evidence); long-form 1920x1080 125.8 s, Shorts 1080x1920 50.6 s, 0 decode errors, 42/42 hashes; Range 206/416 via `/api/demo`. Production runs on the demo brand (5 pipelines): 14–15 stages PASS, waiting at stage 16 for an independent human approval (not decided; nothing published).
+- **Tests:** backend complete regression **2231 passed + 2 intended expected-value updates (re-run: pass) = 2233/0**; later edits verified by targeted tests; frontend offline **267/267**; connected integration **95 passed / 0 failed / 0 skipped** (dev IdP); contracts ok; secret scan 0; migrations round trip ok (single head 0021); production images `brain-nexus-backend:9e68584` (525 MB) / `brain-nexus-frontend:9e68584` (386 MB) built from digest-pinned bases, deploy templates refuse missing variables, Trivy 0.77.0: 0 fixable findings, OS-layer residuals without upstream fix documented.
+- **DB:** backup `.local/backups/20261220T195650Z` (sha256 OK) → migrated `bn_sandbox_dev` to **0021_platform_connectors**; audit chain valid (5688 rows). publish_records 0; real provider requests 0 (139 mock, charge NONE); spend_limits 0; activation records 0; non-synthetic reservations 0; human approvers 0; platform work orders sent 0; live channels 0.
+- **OpenAI:** technically ready; `.local/providers.json` regenerated (speech → Realtime). Readiness NOT READY only on human records (owner-verify, authorize, independent billing-approve, GO) + run-time flag. Evaluation NOT executed; cap 0.
+- **Next:** none technical without an external decision. Human actions in `TASK_QUEUE.md` and `docs/sandbox/OPENAI_ACTIVATION_GUIDE.md`.

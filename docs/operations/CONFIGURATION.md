@@ -1,0 +1,181 @@
+# Configuration and secrets (all environments)
+
+Status: sandbox, pre-T00. Production HOLD · live publishing OFF · paid provider execution OFF · real spend cap 0.
+
+The same code and the same container images run in every environment. Only the injected configuration differs.
+
+## 1. One configuration layer
+
+| Piece | Role |
+|---|---|
+| `apps/backend/src/brain_nexus/config/environment.py` | The only loader. It resolves `BN_ENV`, reads files (development only), applies precedence and records sources. |
+| `apps/backend/src/brain_nexus/config/settings.py` | Typed settings (`Settings`, `RuntimeConfig`). Validates at startup and **fails closed**. Errors name keys, never values. |
+| `python -m brain_nexus.config.check` (`./dev.sh config check`) | Verification. Reports names, sources, validity and credential *presence*. Never prints a value; makes no network call and no DB connection. |
+
+**Precedence (highest first):**
+1. Explicit runtime environment variables. These include what `./dev.sh` exports and what the platform or secret manager injects.
+2. The root `.env`, in **development only**.
+3. Legacy local files, in **development only**:
+   - `.local/provider.env` (Batch 5);
+   - `infra/compose/.env`, of which only the Postgres admin keys are read.
+4. Safe, non-secret defaults (loopback development addresses).
+
+Empty values count as unset. Values from files are exported only for names the runtime environment has not set.
+A file can never switch a process to staging or production: the root `.env` may only say `BN_ENV=development`.
+
+**Separate on purpose:**
+- **Secrets** live only in the environment.
+- **Provider model routing and rates** (`BN_PROVIDER_CONFIG`) and **gateway policy** (`BN_PROVIDER_GATEWAY_CONFIG`) are non-secret files.
+- **Spending authorization** is a DB row (`spend_limits`) approved by an independent billing approver.
+- **Approvals** are DB records.
+
+None of these can be granted through configuration.
+
+**The one exception:** the watchdog (T22) is an independent process with no application imports. It reads only `BN_WATCHDOG_PROBE_HOSTS` itself.
+
+## 2. Differences between environments
+
+| | development | staging | production |
+|---|---|---|---|
+| `BN_ENV` | `development` (alias `dev`, the default) | `staging` | `production` |
+| Files read | root `.env`, `.local/provider.env`, `infra/compose/.env`, `.local/sandbox.env` (via `./dev.sh`) | **none** | **none** |
+| Secrets come from | local git-ignored files | the platform or secret manager (env injection or `env_file` outside the repo) | same as staging |
+| Defaults for addresses | loopback (`127.0.0.1`) | none: every value in §3 marked *deployed* is required | none, and **loopback is refused** |
+| Database | `bn_sandbox_dev` (persistent, never reset by tests) | `BN_DB_NAME` (persistent) | `BN_DB_NAME` (persistent) |
+| AuthN | static dev tokens (`BN_PROTO_DEV_TOKENS`) | **refused** (dev tokens forbidden); identity provider PENDING | **refused**; identity provider PENDING |
+| Refused when set | n/a | `BN_PROTO_DEV_TOKENS`, `BN_TEST_PG_DISPOSABLE`, `BN_COMPOSE_ENV_FILE`, `BN_SANDBOX_RESET_CONFIRMED` | same, plus `BN_PROVIDER_REAL_ENABLED` other than `0` |
+| Real provider calls | gateway-gated (cap 0) | gateway-gated; needs an approved staged spend limit and a named GO | HOLD |
+| Live publishing | refused | refused | refused (`BN_LIVE_PUBLISHING` truthy → startup error) |
+
+`test` is for automated tests only. It uses the disposable `bn_proto_test` and reads only the throwaway cluster file named by `BN_COMPOSE_ENV_FILE`.
+
+## 3. Variable reference
+
+S = secret (never logged, never returned by the API, never in an image, document or fixture). *Deployed* = required in staging and production.
+
+### Backend (API, in-process Temporal worker, migrations)
+
+| Variable | S | Deployed | Meaning |
+|---|---|---|---|
+| `BN_ENV` | | yes | `development` \| `staging` \| `production` \| `test` |
+| `BN_PG_HOST` | | yes | PostgreSQL host (development default `127.0.0.1`) |
+| `BN_PG_PORT` | | yes | PostgreSQL port (development falls back to `POSTGRES_PORT`, then 5432) |
+| `BN_DB_NAME` | | yes | Application database (staging/production only; development is fixed to `bn_sandbox_dev`) |
+| `BN_DB_OWNER_ROLE` | | yes | NOLOGIN owner role that owns the tables and runs DDL |
+| `BN_DB_APP_ROLE` | | yes | LOGIN application role (NOSUPERUSER, NOBYPASSRLS; forced RLS) |
+| `BN_PROTO_APP_PASSWORD` | S | yes | Password of the application role |
+| `BN_PROTO_AUDIT_HMAC_KEY` | S | yes | Audit-chain HMAC key, hex, ≥ 32 bytes |
+| `BN_PROTO_AUDIT_KEY_ID` | | yes | Audit key identifier (`dev-*` refused when deployed); rotate by introducing a new id |
+| `POSTGRES_USER` | | migrations | Admin/migration login. **Only** in the migration job's environment, never in the API's. |
+| `POSTGRES_PASSWORD` | S | migrations | Admin/migration password (same rule) |
+| `POSTGRES_DB` | | migrations | Maintenance database of the cluster |
+| `POSTGRES_PORT` | | | Legacy development port (from `infra/compose/.env`) |
+| `BN_TEMPORAL_TARGET` | | yes | Temporal frontend `host:port` (development `127.0.0.1:7233`) |
+| `BN_TEMPORAL_NAMESPACE` | | yes | Temporal namespace (development `brain-nexus-dev`) |
+| `BN_OBJECTSTORE_ENDPOINT` | | yes | S3-compatible endpoint `host:port` (development `127.0.0.1:3900`) |
+| `BN_WATCHDOG_URL` | | yes | Watchdog status URL used by system health (development `http://127.0.0.1:8090/`) |
+| `BN_WATCHDOG_STATE` | | | Watchdog SQLite state path (read-only for the API; gates W24 resume) |
+| `BN_BACKUP_DIR` | | | Backup location the W27 Guardian checks. Unset = MISSING, so W27 holds (owner decision) |
+| `BN_SANDBOX_STATE_FILE` | | | Sandbox API process-state JSON (development) |
+| `BN_MEDIA_STORE_DIR` | | | Local content-addressed media store for rendered/uploaded assets (development). Unset means the asset and render routes return 503; `./dev.sh backend` sets `.local/media` unless the variable is given |
+| `BN_PROTO_SYNTHETIC_CAP` | | | Synthetic mock credit allowance (not money) |
+| `BN_PROTO_REGULATED_PROPERTIES` | | | JSON list of regulated property slugs (ADR-0020, proposed) |
+| `BN_PROTO_DEV_TOKENS` | S | refused | Development/test bearer-token table (JSON). Generated by `./dev.sh`; never in staging/production |
+| `BN_LIVE_PUBLISHING` | | | Must be unset or false everywhere (Production HOLD) |
+| `BN_CONFIG_FILES` | | | `0` disables the root `.env` and `.local/provider.env` (test harness and CI) |
+| `BN_COMPOSE_ENV_FILE` | | refused | Path of a compose env file (throwaway test cluster, or a non-default dev file) |
+| `BN_TEST_PG_DISPOSABLE` | | refused | `1` only on a throwaway test cluster (destructive test setup) |
+
+### Provider gateway and OpenAI
+
+| Variable | S | Deployed | Meaning |
+|---|---|---|---|
+| `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
+| `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else. Changing it alone never spends. |
+| `BN_PROVIDER_CONFIG` | | | Model routes and owner-verified rates, non-secret JSON (default `.local/providers.json`; template `apps/backend/config/providers.example.json`) |
+| `BN_PROVIDER_GATEWAY_CONFIG` | | | Gateway policy and registry-decision overrides, non-secret JSON (default `.local/provider_gateway.json`) |
+
+The gateway also requires all of the following. None of them is configuration:
+- the registry decision `APPROVED`;
+- an independently approved `spend_limits` row with staged limits and `purpose='staging_evaluation'`;
+- the W29 staged-usage mode;
+- a named human GO.
+
+### External tracing (refused; FM-7)
+
+| Variable | S | Meaning |
+|---|---|---|
+| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service and serialize through `orjson` (PYSEC-2026-4403..4406). The deploy compose pins them to `false`. |
+| `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY` | S | Must not be present at all (startup refuses; the name is reported, never the value). |
+
+### Deployment templates (staging and production; FM-7)
+
+Ordinary configuration needs no source change. Everything is injected from files outside the repository:
+
+| Template (committed, no values) | Real file (outside the repo) | Holds |
+|---|---|---|
+| `infra/deploy/deploy.env.example` / `deploy.production.env.example` | `/etc/brain-nexus/deploy.env` | Compose variables: image digests, addresses, file paths |
+| `infra/deploy/backend.config.env.example` | `BN_BACKEND_CONFIG_FILE` | Non-secret backend settings: `BN_OIDC_*`, `BN_AUTH_*`, `BN_BACKUP_DIR`, `BN_PROTO_REGULATED_PROPERTIES` |
+| `infra/deploy/secrets/app.env.example` | `BN_APP_SECRETS_FILE` | `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, the OIDC client secret named by `BN_OIDC_CLIENT_SECRET_REF`, later `OPENAI_API_KEY` |
+| `infra/deploy/secrets/migration.env.example` | `BN_MIGRATION_SECRETS_FILE` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only) |
+| `infra/deploy/secrets/frontend.env.example` | `BN_FRONTEND_SECRETS_FILE` | `BN_SANDBOX_API_TOKEN` |
+| `infra/deploy/secrets/db-server.env.example`, `temporal.env.example` | bundled profiles only | server bootstrap / persistence settings |
+
+The compose `environment:` block always wins over these files (addresses, `BN_PROVIDER_REAL_ENABLED=0`, tracing off).
+Staging/production also refuse an MFA policy (`BN_OIDC_MFA_PRIVILEGED_ROLES`) that drops any default privileged role
+(`account_owner`, `approver`, `billing_approver`, `sandbox_approver`, `tenant_admin`); the list may only grow.
+Validate both templates: `./dev.sh deploy check` (= `tools/ci/deploy_check.sh`).
+
+### Watchdog (independent process)
+
+| Variable | S | Meaning |
+|---|---|---|
+| `BN_WATCHDOG_PROBE_HOSTS` | | Comma list of internal host names the watchdog may probe besides loopback (deployment: `backend,frontend`) |
+| `BN_WATCHDOG_PORT` | | Local status port used by `./dev.sh` (default 8090). The container uses `--host 0.0.0.0 --port 8090` on the private network. |
+
+### Frontend (Next.js; server-side unless `NEXT_PUBLIC_`)
+
+| Variable | S | Meaning |
+|---|---|---|
+| `BN_SANDBOX_API_BASE` | | Backend base URL for the BFF (loopback, or an allow-listed internal host) |
+| `BN_SANDBOX_API_ALLOWED_HOSTS` | | Comma list of internal backend host names the BFF may call (deployment: `backend`) |
+| `BN_SANDBOX_API_TOKEN` | S | Backend bearer token. **Server-only**, never `NEXT_PUBLIC_*`, never sent to the browser. |
+| `BN_API_MODE` | | `connected-sandbox` or offline mock |
+| `NEXT_PUBLIC_BN_API_MODE` | | Public mode flag (inlined into the bundle; never a secret) |
+| `NEXT_PUBLIC_BN_API_BASE` | | Public base for `live-local` mode (loopback only; never a secret) |
+| `BN_PROTO_NAMED_APPROVER` | | Named human approver display (PENDING H0) |
+| `BN_NEXT_DIST_DIR` | | Alternative build directory (tests build into `.next-test`) |
+| `BN_NEXT_OUTPUT` | | `standalone` in container builds only |
+
+**Rule:** a `NEXT_PUBLIC_*` name must never contain KEY, TOKEN, SECRET, PASSWORD, PRIVATE or CREDENTIAL. `tools/ci/secret_scan.py` enforces this.
+
+### Local development only (`./dev.sh`)
+
+| Variable | S | Meaning |
+|---|---|---|
+| `BN_BACKEND_PORT` | | Backend port (default 8000) |
+| `BN_FRONTEND_PORT` | | Frontend port (default 3100) |
+| `BN_CI_PG_PORT` | | Port of the throwaway test Postgres (default 55432) |
+| `BN_CI_TEMPORAL_PORT` | | Port of the throwaway test Temporal (default 57233) |
+| `BN_SANDBOX_APP_PASSWORD`, `BN_SANDBOX_AUDIT_KEY`, `BN_SANDBOX_AUDIT_KEY_ID`, `BN_SANDBOX_TOKEN`, `BN_SANDBOX_APPROVER_TOKEN` | S | Generated once into `.local/sandbox.env` by `./dev.sh sandbox init`. `./dev.sh` maps them to the `BN_PROTO_*` names at runtime. Never printed. |
+
+## 4. Secure API key setup (development)
+
+```bash
+cp .env.example .env                      # once; .env is git-ignored
+git check-ignore -v .env                  # must report .gitignore:.env
+```
+
+1. Open `.env` **in an editor** and paste the key after `OPENAI_API_KEY=`. Do not use `echo`, `export` or `set` with the key (shell history). Do not `cat` the file, do not paste the key into chat, and never commit it.
+2. Keep `BN_PROVIDER_REAL_ENABLED=0`.
+3. Verify presence without printing the key and without any API request:
+
+   ```bash
+   ./dev.sh config check                     # "provider": {"credential": "present", "credential_source": "runtime"|"root .env", ...}
+   apps/backend/.venv/Scripts/python.exe apps/backend/scripts/provider_smoke.py --dry-run   # network_calls: 0
+   ```
+
+4. **Rotation:** replace the value in `.env` (development) or in the secret manager (staging/production) and restart the process. No code change is needed. Revoke the old key at the provider.
+5. **Migration:** an existing `.local/provider.env` keeps working as a lower-precedence legacy source. Move the key into the root `.env`, then delete the old file yourself. Tooling never overwrites or prints an existing credential.
+
+**Staging and production:** inject `OPENAI_API_KEY` from the secret manager into the backend's `env_file` (`BN_APP_SECRETS_FILE`), never into the frontend. The value stays unused until every gateway gate passes.

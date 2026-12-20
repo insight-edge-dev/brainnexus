@@ -20,10 +20,13 @@ export interface SandboxState<T> {
 
 export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<SandboxState<T>>({
+  // `src` records which loader produced the state: data fetched for a previous scope (e.g. another brand) is never
+  // shown under the new one; it reads as loading until the new loader settles (Batch 9 integration finding).
+  const [state, setState] = useState<SandboxState<T> & { src: () => Promise<T> }>({
     status: mode === "connected-sandbox" ? "loading" : "idle",
     data: null,
     error: null,
+    src: loader,
   });
 
   useEffect(() => {
@@ -31,7 +34,7 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
     let cancelled = false;
     loader().then(
       (data) => {
-        if (!cancelled) setState({ status: "ok", data, error: null });
+        if (!cancelled) setState({ status: "ok", data, error: null, src: loader });
       },
       (err: unknown) => {
         if (cancelled) return;
@@ -39,7 +42,7 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
           err instanceof SandboxApiError
             ? { message: err.message, error_code: err.errorCode, correlation_id: err.correlationId, retryable: err.retryable, status: err.status }
             : { message: err instanceof Error ? err.message : "Unknown error", error_code: "UNKNOWN", correlation_id: null, retryable: false, status: 0 };
-        setState({ status: "error", data: null, error: e });
+        setState({ status: "error", data: null, error: e, src: loader });
       },
     );
     return () => {
@@ -48,14 +51,17 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
   }, [mode, loader, attempt]);
 
   const retry = useCallback(() => {
-    setState({ status: "loading", data: null, error: null });
+    setState((s) => ({ status: "loading", data: null, error: null, src: s.src }));
     setAttempt((n) => n + 1);
   }, []);
   /** Re-fetch while keeping the current data on screen (no loading flash). */
   const refresh = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
-  return { state, retry, refresh };
+  const { src, ...current } = state;
+  const view: SandboxState<T> =
+    mode === "connected-sandbox" && src !== loader ? { status: "loading", data: null, error: null } : current;
+  return { state: view, retry, refresh };
 }
 
 export function useRetryAll(...retries: (() => void)[]) {

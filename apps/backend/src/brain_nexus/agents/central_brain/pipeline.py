@@ -195,6 +195,18 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         from brain_nexus.agents.central_brain.analytics_pipeline import analytics_context
 
         return analytics_context(brain, p, req), None
+    if req.research is not None:  # Batch 4 lane E: W02/W03
+        from brain_nexus.agents.central_brain.research_pipeline import research_context
+
+        return research_context(brain, p, req), None
+    if req.guardian is not None:  # Batch 5 lane E: W27/W28
+        from brain_nexus.agents.central_brain.guardian_pipeline import guardian_context
+
+        return guardian_context(brain, p, req), None
+    if req.b6f is not None:  # Batch 6 lane F: W13/W15/W31-W34
+        from brain_nexus.agents.central_brain.b6f_pipeline import b6f_context
+
+        return b6f_context(brain, p, req), None
     return (), None
 
 

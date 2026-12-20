@@ -107,7 +107,7 @@ def build_router(svc: SandboxService) -> APIRouter:
             prior = svc._check_idem(p, "approval_decision", key, body_hash)
             if prior is not None:
                 return JSONResponse(status_code=prior[0], content=prior[1])
-            result = svc.decide_approval(p, approval_id, body)
+            result = svc.decide_approval(p, approval_id, body, correlation_id=corr(request))
             svc._save_idem(p, "approval_decision", key, body_hash, 200, result)
             return JSONResponse(status_code=200, content=result)
 

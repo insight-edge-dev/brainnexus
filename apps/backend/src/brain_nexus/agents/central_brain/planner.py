@@ -241,6 +241,72 @@ STEP_ACTIONS.update({
     ("W18", 6): "Experiment record: not run -> inconclusive; no untested rule promotion",
     ("W18", 7): "Procedural memory update proposal: this brand only; nothing written",
 })
+# Batch 4 lane E: W02 historical backfill and W03 live signal monitoring (platform/channel "research", shared
+# operations only). A05 owns W02 steps 2 and 6 (C005 builds the seasonal source/window backfill queue; C001 the
+# evergreen demand baseline); the other owners map several capabilities, so each step is pinned to the one that
+# produces its spec output (A06 C002 candidate trend signal, A08 C008 audience context, A11 C015 opportunity).
+PLATFORM_LABELS["research"] = set()
+WORKFLOW_FOR.update({(IntentKind.HISTORICAL_BACKFILL, "research"): "W02",
+                     (IntentKind.LIVE_SIGNAL_MONITORING, "research"): "W03"})
+STEP_CAPABILITY.update({("W02", 2): "C005", ("W02", 6): "C001", ("W03", 1): "C002", ("W03", 3): "C008",
+                        ("W03", 4): "C015"})
+STEP_ACTIONS.update({
+    ("W02", 1): "Source authorization record: no scraping, rank checks or assumed paid connector; gaps route to W04",
+    ("W02", 2): "Backfill queue by source/window: 12-24 months demand, 30-90 days content where available (no hard gate)",
+    ("W02", 3): "Raw manifests + fetch provenance: bounded retries; delayed/unavailable/failed never zero; no secrets",
+    ("W02", 4): "Validated records and coverage map: never infer history from today's counters; missing stays MISSING",
+    ("W02", 5): "Searchable approved evidence and exclusions registry: Telegram reporting-only; nothing written",
+    ("W02", 6): "Demand baseline and research brief: Day 1 is not held for missing backfill",
+    ("W03", 1): "Candidate trend signal: entitled polling targets only; duplicates and expired signals set aside",
+    ("W03", 2): "Verified trend dossier or pending evidence: no unverified claim as fact; conflicts held",
+    ("W03", 3): "Audience context: aggregate, consented signals only; no sensitive profiling",
+    ("W03", 4): "Opportunity with rationale and expiry: no auto-publish; no unsupported ranking claim",
+    ("W03", 5): "Queued opportunity with SLA and dependencies: risk overrides urgency; human approval",
+})
+
+# Batch 5 lane E: W27 NEXUS Guardian & business continuity and W28 digital asset & provider lifecycle (platform/
+# channel "guardian", shared operations only). Each step maps exactly one V4C capability, whose owner is named only
+# in the capability record; A47 owns W27 steps 1, 3 and 5 and A45 W28 steps 1 and 2, so every step is pinned.
+PLATFORM_LABELS["guardian"] = set()
+WORKFLOW_FOR.update({(IntentKind.BUSINESS_CONTINUITY, "guardian"): "W27",
+                     (IntentKind.ASSET_LIFECYCLE, "guardian"): "W28"})
+STEP_CAPABILITY.update({("W27", 1): "V4C01", ("W27", 2): "V4C02", ("W27", 3): "V4C03", ("W27", 4): "V4C04",
+                        ("W27", 5): "V4C05", ("W28", 1): "V4C06", ("W28", 2): "V4C07", ("W28", 3): "V4C08",
+                        ("W28", 4): "V4C09"})
+STEP_ACTIONS.update({
+    ("W27", 1): "Provider error classification: 429 quota no retry; Retry-After honoured; ambiguous never duplicated",
+    ("W27", 2): "Credit runway and billing health: stale/unknown not green; low runway alerts; no recharge",
+    ("W27", 3): "Independent watchdog and incident fan-out: outage detected; missed ack escalates; duplicates suppressed",
+    ("W27", 4): "Provider failover and safe recovery: affected lanes degraded; unauthorized fallback held; no bypass",
+    ("W27", 5): "Backup, DR and security incidents: checksums and restore receipt verified; P0 if unverified",
+    ("W28", 1): "Digital asset and renewal inventory: expired blocked; unknown flagged; notice until renewal evidence",
+    ("W28", 2): "TLS, DNS and endpoint availability: recorded observations only; unhealthy CTA blocks publishing",
+    ("W28", 3): "Credential, permission and subscription lifecycle: revoked halts lane; no expansion or downgrade",
+    ("W28", 4): "Capacity and silent failures: overload isolated; stale distinguished from true zero; no false green",
+})
+
+# Batch 4 lane D: W06 on YouTube. A step pin keyed by (workflow, step) cannot tell a WhatsApp entry from a YouTube
+# one, so a W06 variant of a YouTube capability (A15 C021/C058, A28 C027) would also be routed for WhatsApp. Two
+# additive tables fix that deterministically: a platform-scoped variant is invisible to any other platform (the
+# rejection reads exactly as before it existed), and a platform (+format) pin overrides the (workflow, step) pin.
+# A step listed in FORMAT_PINNED_STEPS needs a pin for the request's format; any other format has no capability.
+PLATFORM_SCOPED_VARIANTS: dict[tuple[str, str, str], frozenset[str]] = {
+    ("A15", "C021", "W06"): frozenset({"youtube"}), ("A15", "C058", "W06"): frozenset({"youtube"}),
+    ("A28", "C027", "W06"): frozenset({"youtube"})}
+PLATFORM_STEP_CAPABILITY: dict[tuple[str, int, str, str | None], str] = {
+    ("W06", 3, "youtube", "short_video"): "C021",  # W09 short script (vertical Short)
+    ("W06", 3, "youtube", "long_video"): "C058",  # W08 chaptered long-form script
+    ("W06", 5, "youtube", None): "C023",  # creative package: holds until an owner-approved YouTube profile exists
+    ("W06", 6, "youtube", None): "C027"}  # YouTube metadata publish candidate (W08/W09 handler)
+FORMAT_PINNED_STEPS: frozenset[tuple[str, int, str]] = frozenset({("W06", 3, "youtube")})
+
+
+def platform_pin(workflow_id: str, index: int, platform: str, fmt: str | None) -> str | None:
+    """(workflow, step, platform, format) pin, then (workflow, step, platform); None when neither exists."""
+    return (PLATFORM_STEP_CAPABILITY.get((workflow_id, index, platform, fmt))
+            or PLATFORM_STEP_CAPABILITY.get((workflow_id, index, platform, None)))
+
+
 CREATIVE_FORMATS = ("static_post", "carousel")  # W10 (same values as skills_creative.CREATIVE_FORMATS)
 LONGFORM_FORMATS = ("long_video",)  # W08 long-form YouTube video (specifications only)
 
@@ -291,7 +357,8 @@ class Planner:
                                   f"no executable workflow for {intent.intent.value} on {obj.platform} in V1")
         return wf
 
-    def route(self, workflow_id: str, index: int, role_id: str, platform: str) -> RoutingDecision:
+    def route(self, workflow_id: str, index: int, role_id: str, platform: str,
+              fmt: str | None = None) -> RoutingDecision:
         reg = self.registry
         labels = PLATFORM_LABELS.get(platform, set()) | ALWAYS_LABELS
         rejected: list[RejectedCandidate] = []
@@ -312,6 +379,14 @@ class Planner:
                                                          f"{list(reg.declared_workflows(role_id, cid))} "
                                                          f"only, not {workflow_id}"))
                 continue
+            scoped = PLATFORM_SCOPED_VARIANTS.get((role_id, cid, workflow_id))  # Batch 4 lane D
+            if scoped is not None and platform not in scoped:  # invisible here: same reason as if it did not exist
+                seen = [w for w in reg.declared_workflows(role_id, cid)
+                        if platform in PLATFORM_SCOPED_VARIANTS.get((role_id, cid, w), frozenset({platform}))]
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
+                                                  reason=f"implementation is declared for {seen} only, "
+                                                         f"not {workflow_id}"))
+                continue
             if not reg.executable_pair(role_id, cid):
                 rejected.append(RejectedCandidate(role_id=role_id, capability_id=cid,
                                                   reason="not authorized by the sandbox execution policy"))
@@ -321,6 +396,13 @@ class Planner:
                         "mock provider only; real spend cap 0", "agent output cannot grant permissions",
                         "no delegation: receivers are assigned by the planner only"]
         pin = STEP_CAPABILITY.get((workflow_id, index))
+        pin = platform_pin(workflow_id, index, platform, fmt) or pin  # Batch 4 lane D: platform pin first
+        if pin is None and (workflow_id, index, platform) in FORMAT_PINNED_STEPS:  # Batch 4 lane D
+            for _, other in eligible:
+                rejected.append(RejectedCandidate(role_id=role_id, capability_id=other,
+                                                  reason=f"format {fmt!r} has no {workflow_id} {platform} variant "
+                                                         f"for step {index}"))
+            eligible = []
         if pin is not None:
             for _, other in eligible:
                 if other != pin:
@@ -367,7 +449,7 @@ class Planner:
         prev_exec: str | None = None
         blocked = False
         for st in wf.steps:
-            r = self.route(wf_id, st.index, st.owner_id, obj.platform)
+            r = self.route(wf_id, st.index, st.owner_id, obj.platform, obj.format)
             sid = f"s{st.index}"
             if blocked:
                 disp = StepDisposition.NOT_REACHED
@@ -494,6 +576,17 @@ class Planner:
                 reasons=("a named independent human reviews every price change; no price activates automatically",
                          "synthetic test credits only: no billing, payment, invoice, top-up or commercial price",
                          "creator cannot approve itself (R16-02)"))
+        elif wf_id in ("W27", "W28"):  # Batch 5 lane E
+            approval = ApprovalRequirement(
+                level="sandbox_review", approver_role="sandbox_approver", risk=risk,
+                reasons=("a named independent human reviews every continuity and lifecycle evidence record",
+                         "nothing is retried, restored, recharged, switched, renewed, probed or published",
+                         "creator cannot approve itself (R16-02)"))
+        elif wf_id in B6F_APPROVAL_REASONS:  # Batch 6 lane F (table defined in the lane F block below)
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=B6F_APPROVAL_REASONS[wf_id] + ("creator cannot approve itself (R16-02)",))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
@@ -616,3 +709,181 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
     if plan.plan_sha256 is not None and plan.plan_sha256 != plan_digest(plan):
         errors.append("plan digest mismatch (tampered or stale plan)")
     return ValidationResult(valid=not errors, errors=tuple(errors))
+
+
+# Batch 6 lane C: research format variants. A W02/W03 request whose format names a variant routes that step to the
+# variant capability (same typed input and output as the default, see skills_b6c_research); every other format keeps
+# the (workflow, step) pin. The plan carries no format, so validate_plan accepts, for these steps only, exactly the
+# declared variant capabilities in place of the pin; every other check is unchanged.
+from brain_nexus.agents.central_brain.skills_b6c_research import FORMAT_VARIANTS as _B6C_FORMAT_VARIANTS  # noqa: E402
+
+for (_w, _i), _by_format in _B6C_FORMAT_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, "research", _fmt)] = _cid
+STEP_PIN_ALTERNATIVES: dict[tuple[str, int], frozenset[str]] = {
+    k: frozenset(v.values()) for k, v in _B6C_FORMAT_VARIANTS.items()}
+_validate_plan_before_b6c = validate_plan
+
+
+def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationResult:  # noqa: F811
+    """As before; a step running a declared format variant of its pinned capability is not a pin violation."""
+    res = _validate_plan_before_b6c(plan, registry)
+    if res.valid:
+        return res
+    allowed = {f"{s.step_id}: step is pinned to {STEP_CAPABILITY[(plan.workflow_id, s.workflow_step_index)]}"
+               for s in plan.steps
+               if s.capability_id in STEP_PIN_ALTERNATIVES.get((plan.workflow_id, s.workflow_step_index), ())
+               and (plan.workflow_id, s.workflow_step_index) in STEP_CAPABILITY}
+    errors = tuple(e for e in res.errors if e not in allowed)
+    return ValidationResult(valid=not errors, errors=errors)
+# Batch 6 lane C: editorial format variants on platforms enabled in the sandbox (skills_b6c_editorial). A variant
+# runs on its platform only, for its format only; VARIANT_DEFAULTS tells the service to build the variant's inputs
+# exactly as for the default capability.
+EDITORIAL_FORMAT_VARIANTS: dict[tuple[str, int, str], dict[str, str]] = {
+    ("W12", 2, "whatsapp"): {"opening_hook": "C020"},
+}
+VARIANT_DEFAULTS: dict[tuple[str, str], str] = {("W12", "C020"): "C096"}
+for (_w, _i, _p), _by_format in EDITORIAL_FORMAT_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, _p, _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# Batch 6 lane C: A17 C078 (Google / Search) would outrank the cross-platform C014 at W11 step 1 on platform
+# "article"; the step is pinned to C014 (today's selection) and C078 runs only for format "glossary".
+STEP_CAPABILITY[("W11", 1)] = "C014"
+EDITORIAL_FORMAT_VARIANTS[("W11", 1, "article")] = {"glossary": "C078"}
+VARIANT_DEFAULTS[("W11", "C078")] = "C014"
+PLATFORM_STEP_CAPABILITY[("W11", 1, "article", "glossary")] = "C078"
+STEP_PIN_ALTERNATIVES[("W11", 1)] = STEP_PIN_ALTERNATIVES.get(("W11", 1), frozenset()) | {"C078"}
+# Batch 6 lane F: W13 organic SEO (platform "seo": Google / Search; analysis and preparation only, nothing published
+# or deployed to a site), W15 audience journey & CTA (platform "journey": first-party measurement planning only),
+# W31-W33 commercial (platform "commercial": sandbox calculations, inputs PENDING_OWNER) and W34 final engineering
+# certification (platform "release": checklists only; T19/T47/T50/T51/T48 stay PENDING). Every step is pinned to the
+# one mapped capability that produces its spec output. W15 step 6 (A29) is prepare-only: C040 with the idempotency
+# store only (route/CTA reference lock; never the publishing adapter, never a submission).
+PLATFORM_LABELS.update({"seo": {"Google / Search"}, "journey": {"Own Website / First-party"}, "commercial": set(),
+                        "release": set()})
+STEP_CAPABILITY.update({
+    ("W13", 1): "C064", ("W13", 2): "C068", ("W13", 3): "C070", ("W13", 4): "C077", ("W13", 5): "O41",
+    ("W13", 6): "C079",
+    ("W15", 1): "C043", ("W15", 2): "C013", ("W15", 3): "C121", ("W15", 4): "O41", ("W15", 5): "C122",
+    ("W15", 6): "C040", ("W15", 7): "C127",
+    ("W31", 1): "V4C19", ("W31", 2): "V4C20", ("W31", 3): "V4C21",
+    ("W32", 1): "V4C22", ("W32", 2): "V4C23", ("W32", 3): "V4C24",
+    ("W33", 1): "V4C25", ("W33", 2): "V4C26", ("W33", 3): "V4C27",
+    ("W34", 1): "V4C30", ("W34", 2): "V4C28", ("W34", 3): "V4C28", ("W34", 4): "V4C28", ("W34", 5): "V4C28",
+    ("W34", 6): "V4C29"})
+PREPARE_ONLY_STEPS[("W15", 6)] = ("C040", frozenset({"idempotency store"}))
+B6F_PLATFORM = {"W13": "seo", "W15": "journey", "W31": "commercial", "W32": "commercial", "W33": "commercial",
+                "W34": "release"}
+# Batch 6 lane D: the media capabilities (A19 C028, A20 C025, A21 C029/C032, A22 C063, A43 C030) are mapped to
+# steps that already have a routed capability. Without a pin the route would change (a lower capability id or an
+# exact platform match would win), so the current step outputs are pinned explicitly; the new capabilities run from
+# the media API. setdefault: an existing pin is never overridden.
+for _k, _c in {("W08", 3): "C052", ("W08", 4): "C031", ("W08", 5): "C056", ("W08", 7): "C039",
+               ("W09", 3): "C051", ("W09", 4): "C031", ("W09", 5): "C056", ("W09", 7): "C039",
+               ("W10", 3): "C024", ("W10", 4): "C033", ("W10", 6): "C034", ("W12", 4): "C034",
+               ("W26", 2): "C034"}.items():
+    STEP_CAPABILITY.setdefault(_k, _c)
+# Batch 6 lane F (end-to-end wiring): structured W13/W15/W31-W34 requests and their approval reasons.
+WORKFLOW_FOR.update({(IntentKind.SEO_DIAGNOSTICS, "seo"): "W13", (IntentKind.AUDIENCE_JOURNEY, "journey"): "W15",
+                     (IntentKind.SUBSCRIPTION_ENTITLEMENTS, "commercial"): "W31",
+                     (IntentKind.SAAS_TENANCY, "commercial"): "W32",
+                     (IntentKind.MULTIVERSE_MONITORING, "commercial"): "W33",
+                     (IntentKind.ENGINEERING_CERTIFICATION, "release"): "W34"})
+B6F_APPROVAL_REASONS: dict[str, tuple[str, ...]] = {
+    "W13": ("a named independent human approves the SEO action scope; website scope is HOLD: nothing is deployed "
+            "to a site, crawled, rank-checked, sent as outreach or published",),
+    "W15": ("a named independent human approves every CTA version; regulated destinations need a qualified human",
+            "nothing is tagged live, scheduled or published; the route reference is only locked (prepare-only)"),
+    "W31": ("plans, caps, grace, payment gateway and invoice policy are PENDING_OWNER: sandbox calculation only",
+            "nothing is billed, charged, minted or invoiced"),
+    "W32": ("a named independent human reviews isolation, onboarding and privacy evidence",
+            "nothing is onboarded, exported, deleted or published"),
+    "W33": ("a named independent human reviews monitoring evidence; actions are review requests only",
+            "no optimization is promoted or applied"),
+    "W34": ("T19/T47/T50/T51/T48 stay PENDING for independent human gates: this run never produces acceptance "
+            "evidence, authorizes a release, sets a live label or enables billing",),
+}
+# Batch 7 lane D: A08 C009 unanswered-question mining, a W03 step 3 format variant of the pinned C008 (RC4
+# roleMappings (A08, C009, W03); workflows[W03].steps[2] owner A08). Routed only for format "unanswered_questions";
+# every other format keeps the C008 pin, so default W03 plans are unchanged.
+PLATFORM_STEP_CAPABILITY[("W03", 3, "research", "unanswered_questions")] = "C009"
+STEP_PIN_ALTERNATIVES[("W03", 3)] = STEP_PIN_ALTERNATIVES.get(("W03", 3), frozenset()) | {"C009"}
+# Batch 7 lane D: A15 C057 description and references at W08/W09 step 1 (skills_b7d_description). Implementing C057
+# would make it outrank C058/C021 (same YouTube platform, lower id), so today's selection is pinned explicitly
+# (setdefault). C057 runs only when the PROPOSED, default-OFF proposal RP-W08-W09-DESCRIPTION-REFERENCES is enabled;
+# it returns a superset of the same script contract, so its inputs are C058's/C021's (VARIANT_DEFAULTS).
+from brain_nexus.config.routing_proposals import enabled_proposals as _b7d_enabled  # noqa: E402
+
+_B7D_C057_STEPS = {("W08", 1): "C058", ("W09", 1): "C021"}
+_B7D_C057_FMT = "b7d:proposal:C057"  # internal pin key; a request format is never honoured as this key
+for (_w, _i), _c in _B7D_C057_STEPS.items():
+    STEP_CAPABILITY.setdefault((_w, _i), _c)
+    STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {"C057"}
+    VARIANT_DEFAULTS[(_w, "C057")] = _c
+    PLATFORM_STEP_CAPABILITY[(_w, _i, "youtube", _B7D_C057_FMT)] = "C057"
+_b7d_route_before = Planner.route
+
+
+def _b7d_route(self: Planner, workflow_id: str, index: int, role_id: str, platform: str,
+               fmt: str | None = None) -> RoutingDecision:
+    if fmt == _B7D_C057_FMT:
+        fmt = None
+    if ((workflow_id, index) in _B7D_C057_STEPS and platform == "youtube"
+            and "RP-W08-W09-DESCRIPTION-REFERENCES" in _b7d_enabled()):
+        fmt = _B7D_C057_FMT
+    return _b7d_route_before(self, workflow_id, index, role_id, platform, fmt)
+
+
+Planner.route = _b7d_route  # type: ignore[method-assign]
+# Batch 7 lane E: W25 launch gate & production readiness (platform "release", like W34; preparation only). Each step
+# is pinned to its one mapped W25 capability. Steps 6 (go/no-go request; T50 GO absent) and 7 (T51 canary, BLOCKED)
+# never record a GO or enable anything; every W25 run ends HELD for an independent named human.
+STEP_CAPABILITY.update({("W25", 1): "C042", ("W25", 2): "O46", ("W25", 3): "O47", ("W25", 4): "C050",
+                        ("W25", 5): "O41", ("W25", 6): "O01", ("W25", 7): "C045"})
+B6F_PLATFORM["W25"] = "release"
+WORKFLOW_FOR[(IntentKind.LAUNCH_READINESS, "release")] = "W25"
+B6F_APPROVAL_REASONS["W25"] = (
+    "T19/T47/T50/T51 stay PENDING: steps 1-5 are candidate evidence for an independent reviewer, step 6 is a "
+    "go/no-go request only (T50 needs an authorized named human after T47) and step 7 (the T51 canary) is BLOCKED",
+    "nothing is deployed, enabled, flagged, published or released")
+# Batch 8 lane E: W13/W15 format variants (skills_b8e_seo, skills_b8e_journey). A W13/W15 request whose format names a
+# variant routes exactly one step to the variant capability (RC4 roleMappings (role, capability, W13|W15) for the
+# step's owner); every other format keeps the Batch 6 pins, so default plans select the same capabilities. W15
+# ("journey") also admits the enabled YouTube and WhatsApp Channels labels, because the journey spans those channels
+# (C059/C060/C062/C103); Instagram/Facebook/X/Telegram labels stay excluded, so their capabilities never route.
+from brain_nexus.agents.central_brain.skills_b8e_journey import FORMAT_VARIANTS as _B8E_JOURNEY_VARIANTS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b8e_seo import FORMAT_VARIANTS as _B8E_SEO_VARIANTS  # noqa: E402
+
+PLATFORM_LABELS["journey"] = PLATFORM_LABELS["journey"] | {"YouTube", "WhatsApp Channels"}
+for (_w, _i), _by_format in {**_B8E_SEO_VARIANTS, **_B8E_JOURNEY_VARIANTS}.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+
+# Batch 9 lane 2: W11 step 3 keeps C038 by default (C019 would otherwise win on the lower id); A16 C019 runs only for
+# an article request with format ``claim_ledger`` and receives C038's inputs. W15 step 1: A33 C101 for the journey
+# format ``whatsapp_invite`` (RC4 roleMappings (A16, C019, W11) and (A33, C101, W15); step owners A16 / A33).
+from brain_nexus.agents.central_brain.skills_b9b_journey import FORMAT_VARIANTS as _B9B_JOURNEY_VARIANTS  # noqa: E402
+
+STEP_CAPABILITY.setdefault(("W11", 3), "C038")
+EDITORIAL_FORMAT_VARIANTS[("W11", 3, "article")] = {"claim_ledger": "C019"}
+VARIANT_DEFAULTS[("W11", "C019")] = "C038"
+PLATFORM_STEP_CAPABILITY[("W11", 3, "article", "claim_ledger")] = "C019"
+STEP_PIN_ALTERNATIVES[("W11", 3)] = STEP_PIN_ALTERNATIVES.get(("W11", 3), frozenset()) | {"C019"}
+for (_w, _i), _by_format in _B9B_JOURNEY_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# end Batch 9 lane 2
+
+# Final mission fm-4-media: the media pipeline runs the Batch 6 lane D media capabilities as one-step plans through
+# the StepEngine (media/render/capability_runtime.py), at the workflow step their role owns. Each is declared a pin
+# alternative of exactly that step so the engine's validate_plan accepts the one-step plan; routing is unchanged
+# (nothing is added to PLATFORM_STEP_CAPABILITY, so no workflow plan selects them and every plan digest is unchanged).
+for (_w, _i), _cids in {("W08", 3): {"C028"}, ("W09", 3): {"C028"}, ("W08", 4): {"C029", "C032"},
+                        ("W09", 4): {"C029", "C032"}, ("W08", 5): {"C025"}, ("W09", 5): {"C025"},
+                        ("W10", 3): {"C025"}, ("W08", 7): {"C063"}, ("W09", 7): {"C063"}, ("W10", 6): {"C030"},
+                        ("W26", 2): {"C030"}}.items():
+    STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | frozenset(_cids)
+# end Final mission fm-4-media

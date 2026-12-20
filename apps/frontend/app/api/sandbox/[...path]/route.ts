@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sameOrigin } from "../../../../src/lib/bff-origin";
+import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
+import { proxyRange } from "../../../../src/lib/http-range";
 
 /**
  * Same-origin BFF proxy for Connected Sandbox Mode.
  * The backend bearer token is read from a server-only env var (never NEXT_PUBLIC_*)
- * and is never sent to the browser. Only loopback backends are allowed.
+ * and is never sent to the browser. Only loopback backends are allowed, plus internal service host names listed
+ * explicitly in the server-only BN_SANDBOX_API_ALLOWED_HOSTS (e.g. "backend" on a private container network).
  */
-const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+const BASE = /^http:\/\/([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:\d{1,5})?$/;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const SEGMENT = /^[A-Za-z0-9_.-]+$/;
 
+function allowedHosts(): Set<string> {
+  const extra = (process.env.BN_SANDBOX_API_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(h));
+  return new Set([...LOOPBACK_HOSTS, ...extra]);
+}
+
 function backendBase(): string | null {
-  const base = (process.env.BN_SANDBOX_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
-  return LOOPBACK.test(base) ? base : null;
+  const base = (process.env.BN_SANDBOX_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "").toLowerCase();
+  const m = BASE.exec(base);
+  return m && allowedHosts().has(m[1]) ? base : null;
 }
 
 function unavailable(message: string, status: number, code: string): NextResponse {
@@ -33,10 +47,19 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   const base = backendBase();
   if (!base) {
-    return unavailable("BN_SANDBOX_API_BASE must be a loopback http URL.", 503, "CONFIG_ERROR");
+    return unavailable(
+      "BN_SANDBOX_API_BASE must be a loopback http URL or an internal host listed in BN_SANDBOX_API_ALLOWED_HOSTS.",
+      503,
+      "CONFIG_ERROR",
+    );
   }
-  const token = process.env.BN_SANDBOX_API_TOKEN;
-  if (!token) {
+  // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
+  // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
+  const session = req.cookies.get("__Host-bn_session")?.value;
+  // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
+  // labels fall back to the default token). Each token is pinned to its own scope by the backend.
+  const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
+  if (!token && !session) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
       503,
@@ -47,16 +70,31 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const incoming = new URL(req.url);
   target.search = incoming.search;
 
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    accept: "application/json",
-  };
+  // Binary media reads (asset bytes, inline previews) accept any type; every other call is JSON.
+  const binary = req.method === "GET" && ["download", "content", "preview"].includes(path[path.length - 1]);
+  const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
+  if (session) {
+    headers.cookie = `__Host-bn_session=${session}`;
+    const origin = sameOrigin(req);
+    if (origin) headers.origin = origin;
+  } else {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
+  // FM-6: media seeking. The Range header is forwarded on binary reads; a backend that already answers 206/416 is
+  // passed through, and a full 200 is sliced here (the proxy buffers the body anyway) so <video>/<audio> can seek.
+  const range = binary ? req.headers.get("range") : null;
+  if (range) headers.Range = range;
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
-  let body: string | undefined;
-  if (req.method === "POST" || req.method === "PUT") {
+  let body: string | ArrayBuffer | undefined;
+  // FM-6 pass 2: POST /creative/assets is a raw-bytes upload (no JSON body in the contract); forward the bytes as-is.
+  const rawUpload = req.method === "POST" && path.length === 2 && path[0] === "creative" && path[1] === "assets";
+  if (rawUpload) {
+    headers["content-type"] = "application/octet-stream";
+    body = await req.arrayBuffer();
+  } else if (req.method === "POST" || req.method === "PUT") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }
@@ -69,6 +107,20 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     };
     const resCid = res.headers.get("x-correlation-id");
     if (resCid) outHeaders["X-Correlation-ID"] = resCid;
+    outHeaders["X-Content-Type-Options"] = "nosniff";
+    if (!outHeaders["content-type"].toLowerCase().startsWith("application/json")) {
+      // Media bytes served same-origin: never executable as a document (an SVG opened directly runs no script).
+      outHeaders["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+      const disp = res.headers.get("content-disposition");
+      if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
+      if (binary) {
+        outHeaders["Accept-Ranges"] = "bytes";
+        outHeaders["Cache-Control"] = "private, no-store, no-transform";
+        const out = proxyRange(res.status, res.headers.get("content-range"), data, range);
+        if (out.contentRange) outHeaders["Content-Range"] = out.contentRange;
+        return new NextResponse(out.body, { status: out.status, headers: outHeaders });
+      }
+    }
     return new NextResponse(data, { status: res.status, headers: outHeaders });
   } catch {
     return unavailable(
