@@ -1,0 +1,105 @@
+"""B9-6: catalog-wide tenant isolation proof (throwaway DB at head).
+
+Enumerates EVERY table in the public schema (so tables added by any later migration are covered automatically)
+and asserts: RLS enabled AND forced, at least one policy, every policy's USING and WITH CHECK carry the tenant
+predicate, the table has a ``tenant_id`` column, and the application role can neither TRUNCATE (bypasses RLS) nor
+own any table. The only exemptions are listed below with a reason; an exempt table pins the app role's exact privileges.
+"""
+
+from sqlalchemy import text
+
+from brain_nexus.config.settings import APP_ROLE, OWNER_ROLE
+
+TENANT_PREDICATE = "current_setting('app.tenant_id'"
+
+# Documented exemptions (no tenant data). Adding an entry here needs a reviewer-visible reason. Value: (reason,
+# the exact privilege set the app role may hold on it).
+RLS_EXEMPT = {
+    "alembic_version": ("migration bookkeeping (schema revision only); no tenant data", set()),
+    "kill_switches": ("operator-wide fail-closed switches (global/tenant/provider/platform/worker); the app may only "
+                      "READ them, changes are owner/operator actions", {"SELECT"}),
+}
+# Reviewed policies that legitimately do not use the tenant predicate (0013 identity). Value: (cmd, roles that the
+# policy applies to, a fragment that must be in USING). Anything else without the tenant predicate fails.
+POLICY_EXCEPTIONS = {
+    # Identity rows are cross-tenant by nature: a user sees itself (issuer+subject claim) or users that share a
+    # membership visible to it (tenant_memberships is itself tenant-predicated). Inserts only for its own identity.
+    ("users", "users_visible"): ("ALL", "{public}", "current_setting('app.oidc_subject'"),
+    # Session lookup by token digest, restricted to the OWNER role (used only via the SECURITY DEFINER function
+    # auth_session_lookup); the app role can never use this policy.
+    ("auth_sessions", "auth_sessions_digest_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.session_digest"),
+}
+TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships"}
+
+
+def _tables(c) -> dict[str, tuple[bool, bool, str]]:
+    return {r[0]: (r[1], r[2], r[3]) for r in c.execute(text(
+        "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner)"
+        " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')")).all()}
+
+
+def test_every_table_has_forced_rls_or_a_documented_exemption(admin_engine):
+    with admin_engine.connect() as c:
+        tables = _tables(c)
+    assert len(tables) >= 40, sorted(tables)  # sanity: the catalog query really sees the schema
+    missing = sorted(t for t, (rls, force, _o) in tables.items() if t not in RLS_EXEMPT and not (rls and force))
+    assert missing == [], f"tables without ENABLE+FORCE ROW LEVEL SECURITY: {missing}"
+    assert set(RLS_EXEMPT) <= set(tables), "stale exemption entries"
+
+
+def test_every_rls_table_has_tenant_column_and_tenant_predicate_policies(admin_engine):
+    with admin_engine.connect() as c:
+        tables = _tables(c)
+        cols = {r[0] for r in c.execute(text(
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND column_name = 'tenant_id'")).all()}
+        pols: dict[str, list[tuple]] = {}
+        for t, name, roles, qual, check, cmd in c.execute(text(
+                "SELECT tablename, policyname, roles::text, qual, with_check, cmd FROM pg_policies"
+                " WHERE schemaname = 'public'")).all():
+            pols.setdefault(t, []).append((name, roles, qual, check, cmd))
+    problems = []
+    for t in sorted(set(tables) - set(RLS_EXEMPT)):
+        if t not in cols and t not in TENANT_COLUMN_EXEMPT:
+            problems.append(f"{t}: no tenant_id column")
+        if not pols.get(t):
+            problems.append(f"{t}: RLS without any policy")
+        for name, roles, qual, check, cmd in pols.get(t, []):
+            exc = POLICY_EXCEPTIONS.get((t, name))
+            if exc is not None:
+                if (cmd, roles) != exc[:2] or exc[2] not in (qual or ""):
+                    problems.append(f"{t}.{name}: reviewed exception changed ({cmd}, {roles}, {qual!r})")
+                continue
+            # A permissive policy without the tenant predicate would OR-widen visibility across tenants.
+            if cmd in ("ALL", "SELECT", "UPDATE", "DELETE") and (qual is None or TENANT_PREDICATE not in qual):
+                problems.append(f"{t}.{name}: USING lacks the tenant predicate ({qual!r})")
+            if cmd in ("ALL", "INSERT", "UPDATE") and check is not None and TENANT_PREDICATE not in check:
+                problems.append(f"{t}.{name}: WITH CHECK lacks the tenant predicate ({check!r})")
+    assert problems == [], "\n".join(problems)
+
+
+def test_app_role_owns_nothing_cannot_truncate_and_exempt_tables_are_ungranted(admin_engine):
+    with admin_engine.connect() as c:
+        tables = _tables(c)
+        truncatable = [t for t in tables if c.execute(
+            text("SELECT has_table_privilege(:r, :t, 'TRUNCATE')"), {"r": APP_ROLE, "t": f"public.{t}"}).scalar()]
+        exempt_grants = {t: {p for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+                             if c.execute(text("SELECT has_table_privilege(:r, :t, :p)"),
+                                          {"r": APP_ROLE, "t": f"public.{t}", "p": p}).scalar()}
+                         for t in RLS_EXEMPT}
+    assert {o for (_r, _f, o) in tables.values()} == {OWNER_ROLE}
+    assert truncatable == [], f"TRUNCATE bypasses RLS; app role holds it on {truncatable}"
+    assert exempt_grants == {t: allowed for t, (_why, allowed) in RLS_EXEMPT.items()}, exempt_grants
+
+
+def test_security_definer_functions_are_owned_by_owner_role_and_pin_search_path(admin_engine):
+    # SECURITY DEFINER runs as the owner (bypassing nothing: the owner is NOBYPASSRLS and RLS is forced), but an
+    # unpinned search_path would let a caller shadow objects. Every such function must pin it.
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT p.proname, pg_get_userbyid(p.proowner), coalesce(array_to_string(p.proconfig, ','), '')"
+            " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE n.nspname = 'public' AND p.prosecdef")).all()
+    bad = [r for r in rows if r[1] != OWNER_ROLE or "search_path=" not in r[2]]
+    assert bad == [], bad
