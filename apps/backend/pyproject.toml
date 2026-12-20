@@ -14,10 +14,13 @@ dependencies = [
   "langchain-core==1.9.0",
   "uvicorn==0.55.0",
   "openai==3.63.0",
+  "cryptography==51.0.0",  # B7: OIDC JWS (RSA/EC) signature verification only; Apache-2.0 OR BSD-3-Clause
+  "pillow==13.0.0",  # B7: deterministic local image rendering (PNG/JPEG); MIT-CMU
 ]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "httpx==0.29.0"]
+# imageio-ffmpeg bundles a GPL FFmpeg binary: sandbox/local rendering only, never in the production image (--no-dev)
+dev = ["pytest==9.2.0", "httpx==0.29.0", "imageio-ffmpeg==0.8.2"]
 
 [tool.uv]
 package = false
