@@ -113,7 +113,9 @@ function Lookup({ offline }: { offline: boolean }) {
     <section className="card" data-testid="media-lookup">
       <div className="card-head">
         <div>
-          <h2>Look up an asset</h2>
+          <h2>
+            Look up an asset <SyntheticLabel />
+          </h2>
           <p>Reads one asset&apos;s metadata under the authenticated tenant and brand scope (another brand&apos;s asset is refused by the backend).</p>
         </div>
       </div>

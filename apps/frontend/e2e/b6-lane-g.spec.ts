@@ -1,0 +1,230 @@
+/**
+ * Batch 6 lane G offline checks: /continuity (W27), /lifecycle (W28), /budget, /readiness, /media, /session, /memory,
+ * the shared absent-endpoint mapping, the Guardian observation parser, and that every new offline fixture is synthetic
+ * and wire-valid. No test talks to a backend: every /api/sandbox request is aborted and recorded.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { validateWire } from "../src/contracts/validate";
+import { parseObservations } from "../src/lib/guardian-client";
+import { absentReason } from "../src/lib/optional";
+import { SandboxApiError } from "../src/lib/sandbox-client";
+import * as BUDGET from "../src/mock/budget";
+import * as GUARDIAN from "../src/mock/guardian";
+import * as READINESS from "../src/mock/readiness";
+import * as SESSION from "../src/mock/session";
+
+async function noBackend(page: Page): Promise<string[]> {
+  const calls: string[] = [];
+  await page.route("**/api/sandbox/**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  return calls;
+}
+
+/** Labels a control must never carry on these pages (no approval/gate bypass, no enable/charge, no token entry). */
+const FORBIDDEN = /approve|reject|acknowledge|reset|restore|recharge|renew|apply|publish|activate|enable|disable|charge|top.?up|purchase|buy|raise|sign.?in as|impersonat|token|bypass|\bgo\b/i;
+
+async function noForbiddenControls(page: Page) {
+  await expect(page.locator("main").getByRole("button", { name: FORBIDDEN })).toHaveCount(0);
+  await expect(page.locator("main").getByRole("link", { name: FORBIDDEN })).toHaveCount(0);
+  await expect(page.locator('main input[type="password"]')).toHaveCount(0);
+}
+
+test.describe("guardian consoles offline", () => {
+  test("/continuity: W27 run HELD with P0, backend summary, no effects, submit disabled, no backend call", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/continuity");
+    await expect(page.locator("h1")).toHaveText("Business Continuity");
+    await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
+    const run = page.getByTestId("guardian-run");
+    await expect(run).toHaveCount(1);
+    await expect(run).toHaveAttribute("data-status", "HELD");
+    await expect(run.getByTestId("guardian-detail")).toHaveAttribute("data-guardian-status", "P0_OPEN");
+    await expect(run.getByTestId("guardian-p0")).toContainText("P0 open (3)");
+    await expect(run.getByTestId("run-stop-reason")).toContainText("P0 unverified");
+    await expect(run.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
+    for (const f of await run.getByTestId("guardian-effect").all()) await expect(f).toHaveAttribute("data-value", "false");
+    await expect(run.getByTestId("guardian-section")).toHaveCount(5);
+    await expect(run.getByTestId("guardian-summary")).toContainText("nothing is retried, restored, recharged or published");
+    await expect(page.getByTestId("guardian-submit")).toBeDisabled();
+    await expect(page.getByTestId("guardian-observations")).toBeDisabled();
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("/lifecycle: one run pending an independent human, one HELD for no observations", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/lifecycle");
+    await expect(page.locator("h1")).toHaveText("Asset & Provider Lifecycle");
+    await expect(page.getByTestId("guardian-console")).toHaveAttribute("data-workflow", "W28");
+    const pending = page.locator('[data-testid="guardian-run"][data-status="AWAITING_APPROVAL"]');
+    await expect(pending).toHaveCount(1);
+    await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
+    await expect(pending.getByTestId("approval-link")).toContainText("This page cannot approve");
+    await expect(pending.getByTestId("guardian-section")).toHaveCount(4);
+    const held = page.locator('[data-testid="guardian-run"][data-status="HELD"]');
+    await expect(held.getByTestId("run-stop-reason")).toContainText("nothing to evidence");
+    await expect(held.getByTestId("guardian-summary")).toContainText("No summary was produced");
+    await expect(held.getByTestId("guardian-report")).toHaveCount(0);
+    await expect(page.getByTestId("guardian-form")).toHaveAttribute("data-workflow", "W28");
+    await expect(page.getByTestId("guardian-submit")).toBeDisabled();
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("observation parser: only this workflow's arrays of objects within the contract limits", () => {
+    expect(parseObservations("W27", "")).toEqual({ ok: true, value: {} });
+    expect(parseObservations("W27", '{"provider_events": [{"kind": "x"}]}')).toEqual({ ok: true, value: { provider_events: [{ kind: "x" }] } });
+    const bad = (wf: "W27" | "W28", raw: string) => {
+      const r = parseObservations(wf, raw);
+      return r.ok ? "" : r.errors.join(" | ");
+    };
+    expect(bad("W27", "{not json")).toContain("not valid JSON");
+    expect(bad("W27", "[]")).toContain("must be a JSON object");
+    expect(bad("W27", '{"assets": []}')).toContain('unknown key "assets"');
+    expect(bad("W28", '{"assets": [1]}')).toContain("array of objects");
+    expect(bad("W27", JSON.stringify({ billing: Array.from({ length: 11 }, () => ({})) }))).toContain("at most 10");
+    expect(bad("W28", '{"brand_id": "b"}')).toContain("unknown key");
+  });
+});
+
+test.describe("budget, readiness, media, session, memory offline", () => {
+  test("/budget: real execution DISABLED, real cap and real spend shown as 0, synthetic credits labelled", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/budget");
+    await expect(page.locator("h1")).toHaveText("Budget & Usage");
+    await expect(page.getByTestId("budget-real-execution")).toHaveAttribute("data-state", "DISABLED");
+    for (const id of ["budget-real-cap", "budget-usage-cap", "budget-real-spend"]) {
+      await expect(page.getByTestId(id)).toHaveAttribute("data-state", "ZERO");
+      await expect(page.getByTestId(id)).toHaveText("0 µcr");
+    }
+    await expect(page.getByTestId("budget-denied")).toHaveText("0");
+    const syn = page.getByTestId("budget-synthetic");
+    await expect(syn.getByTestId("synthetic-label")).toBeVisible();
+    await expect(syn).toContainText("Not money, not spend");
+    await expect(page.getByTestId("budget-wallet-granted")).toHaveAttribute("data-value", String(1_000_000));
+    await expect(page.getByTestId("budget-wallet-billed")).toHaveText("Unknown");
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("/readiness: rule-based routing, executable vs blocked with reason, missing per-workflow API named", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/readiness");
+    await expect(page.locator("h1")).toHaveText("AI Execution & Readiness");
+    await expect(page.getByTestId("ai-real-execution")).toHaveAttribute("data-state", "DISABLED");
+    await expect(page.getByTestId("ai-routing")).toHaveText("deterministic_rules_v1");
+    await expect(page.getByTestId("ai-llm-reasoning")).toHaveText("No (rule based)");
+    await expect(page.locator('[data-testid="agent-row"][data-executable="true"]')).toHaveCount(2);
+    const blocked = page.locator('[data-testid="agent-row"][data-executable="false"]');
+    await expect(blocked).toHaveCount(2);
+    for (const b of await blocked.all()) await expect(b.getByTestId("agent-reason")).not.toHaveText("Executable");
+    await expect(page.locator('[data-testid="agent-row"][data-role="A41"]').getByTestId("agent-missing")).toHaveText("C045");
+    await expect(page.locator('[data-testid="brain-execution"][data-status="HELD"]').getByTestId("execution-reason")).toContainText("No observations");
+    await expect(page.getByTestId("workflow-status-unavailable").getByTestId("api-unavailable-contract")).toContainText("/sandbox/v1/brain/workflows");
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("/media: list API absent state names the needed contract; no invented asset; lookup disabled offline", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/media");
+    await expect(page.locator("h1")).toHaveText("Media Library");
+    await expect(page.getByTestId("media-library")).toHaveAttribute("data-available", "false");
+    await expect(page.getByTestId("media-unavailable")).toContainText("not available in this build");
+    await expect(page.getByTestId("media-unavailable").getByTestId("api-unavailable-contract")).toContainText("GET /sandbox/v1/media");
+    await expect(page.getByTestId("media-asset")).toHaveCount(0);
+    await expect(page.locator("main img")).toHaveCount(0);
+    await expect(page.getByTestId("media-asset-id")).toBeDisabled();
+    await expect(page.getByTestId("media-lookup-submit")).toBeDisabled();
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("/session: principal and scopes shown, external IdP PENDING, no bypass or token entry", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/session");
+    await expect(page.locator("h1")).toHaveText("Session & Sign-in");
+    await expect(page.getByTestId("session-actor")).toHaveText("sample-operator");
+    await expect(page.getByTestId("session-roles")).toHaveText("brand_editor");
+    await expect(page.getByTestId("session-scope")).toHaveCount(1);
+    await expect(page.getByTestId("session-idp")).toHaveAttribute("data-state", "PENDING");
+    await expect(page.getByTestId("session-method")).toContainText("Offline Demo Mode");
+    await expect(page.locator("main input, main textarea, main select")).toHaveCount(0);
+    await expect(page.locator("main button")).toHaveCount(0);
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("/memory: per-brand summary from /brands; memory item API absent and named", async ({ page }) => {
+    const calls = await noBackend(page);
+    await page.goto("/memory");
+    await expect(page.locator("h1")).toHaveText("Brand Memory");
+    await expect(page.getByTestId("memory-brand")).toHaveCount(1);
+    await expect(page.getByTestId("memory-count")).toHaveText("0");
+    await expect(page.getByTestId("memory-unavailable").getByTestId("api-unavailable-contract")).toContainText("/memory");
+    await noForbiddenControls(page);
+    expect(calls).toEqual([]);
+  });
+
+  test("nav: new consoles are linked; Brand Memory is no longer a planned placeholder", async ({ page }) => {
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    for (const href of ["/continuity", "/lifecycle", "/budget", "/readiness", "/media", "/session", "/memory"]) {
+      await expect(nav.locator(`a[href="${href}"]`)).toHaveCount(1);
+    }
+  });
+});
+
+test.describe("shared states and fixtures", () => {
+  test("absentReason: only a route-level 404/405 means 'endpoint absent'; domain errors stay errors", () => {
+    expect(absentReason(new SandboxApiError("Not Found", 404, "HTTP_404", null, false), "media list")).toContain("no media list endpoint (HTTP 404)");
+    expect(absentReason(new SandboxApiError("x", 405, "HTTP_405", null, false), "media list")).toContain("HTTP 405");
+    expect(absentReason(new SandboxApiError("brand not found", 404, "NOT_FOUND", "c", false), "media list")).toBeNull();
+    expect(absentReason(new SandboxApiError("down", 503, "BACKEND_UNAVAILABLE", null, true), "media list")).toBeNull();
+    expect(absentReason(new Error("x"), "media list")).toBeNull();
+  });
+
+  test("offline mode renders the bundled sample through the shared gate, never a connection error", async ({ page }) => {
+    await noBackend(page);
+    for (const path of ["/continuity", "/budget", "/readiness", "/session", "/memory", "/media"]) {
+      await page.goto(path);
+      await expect(page.getByTestId("connection-error")).toHaveCount(0);
+      await expect(page.getByTestId("loading-state")).toHaveCount(0);
+    }
+  });
+
+  test("every new offline fixture is synthetic and wire-valid", () => {
+    const modules = { BUDGET, GUARDIAN, READINESS, SESSION };
+    const bad: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      if (!v || typeof v !== "object") return;
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+        if (k === "synthetic" && x !== true) bad.push(`${path}.${k}=${String(x)}`);
+        walk(x, `${path}.${k}`);
+      }
+    };
+    let n = 0;
+    for (const [mod, exports] of Object.entries(modules)) {
+      for (const [name, value] of Object.entries(exports as Record<string, unknown>)) {
+        if (typeof value !== "object" || value === null) continue;
+        n++;
+        walk(value, `${mod}.${name}`);
+        expect((value as { synthetic?: unknown }).synthetic, `${mod}.${name}`).toBe(true);
+        expect(validateWire(value), `${mod}.${name}`).toEqual({ ok: true });
+      }
+    }
+    expect(n).toBe(6);
+    expect(bad).toEqual([]);
+    // Real providers carry a zero cap and zero real spend; nothing in the guardian samples claims an effect.
+    for (const p of BUDGET.MOCK_SPEND.providers.filter((x) => x.kind === "real")) {
+      expect(p.cap_microcredits).toBe(0);
+      expect(p.consumed_microcredits).toBe(0);
+    }
+    for (const r of [...GUARDIAN.MOCK_CONTINUITY_RUNS.items, ...GUARDIAN.MOCK_LIFECYCLE_RUNS.items]) {
+      expect([r.probed, r.restored, r.recharged, r.applied, r.published]).toEqual([false, false, false, false, false]);
+    }
+  });
+});
