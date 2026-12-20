@@ -33,6 +33,7 @@ from brain_nexus.sandbox.credit_router import build_credit_router
 from brain_nexus.sandbox.analytics_router import build_analytics_router
 from brain_nexus.sandbox.research_router import build_research_router  # Batch 4 lane E
 from brain_nexus.sandbox.guardian_router import build_guardian_routers  # Batch 5 lane E
+from brain_nexus.sandbox.media_router import build_media_router  # Batch 6 lane D
 from brain_nexus.sandbox.security_router import build_security_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
@@ -131,6 +132,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_providers_router(sandbox))  # Batch 5 lane A: provider gateway health
     for _r in build_guardian_routers(sandbox):  # Batch 5 lane E: W27 /continuity, W28 /lifecycle
         app.include_router(_r)
+    app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
 
     @app.get("/healthz")
     def healthz() -> dict:
