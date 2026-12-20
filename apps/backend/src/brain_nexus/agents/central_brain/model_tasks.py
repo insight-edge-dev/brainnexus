@@ -189,6 +189,8 @@ class ModelTaskResult(BaseModel):
     prompt: AssembledPrompt
     synthetic: bool
     evals: tuple[EvalRecord, ...] = ()
+    # Batch 6 lane B: what the output guard stripped/refused (paths + rule ids only, never output text).
+    guard_findings: tuple[str, ...] = ()
 
     @property
     def repairs_used(self) -> int:
@@ -322,8 +324,16 @@ def _deterministic(task: ModelTask, binding: TaskBinding | None, prompt: Assembl
     return res.model_copy(update={"evals": run_evals(task, res, hooks)})
 
 
+# Batch 6 lane B: optional output guard + semantic checks (additive; default None = Batch 5 behaviour).
+# ``sanitize(raw_json) -> (cleaned_json | None, findings)``: strips authority-bearing fields before schema validation;
+# ``None`` refuses the answer. ``checks(output) -> errors``: deterministic semantic validation after the schema.
+OutputSanitizer = Callable[[Any], tuple[Any, list[str]]]
+OutputChecks = Callable[[BaseModel], list[str]]
+
+
 def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel],
-                   hooks: dict[str, EvalHook] | None = None) -> ModelTaskResult:
+                   hooks: dict[str, EvalHook] | None = None, sanitize: OutputSanitizer | None = None,
+                   checks: OutputChecks | None = None) -> ModelTaskResult:
     """Run one typed task on the step runtime ``rt`` (needs ``rt.binding`` and ``rt.handle`` for provider mode).
 
     A runtime without a binding (unit-test fakes, legacy runtimes) runs deterministically. Raises
@@ -351,6 +361,7 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
     model_id: str | None = None
     synthetic = False
     errors: list[str] = []
+    findings: list[str] = []
     for n in range(task.repair_budget + 1):
         req = ProviderRequest(
             idempotency_key=_key(binding, task, n), correlation_id=binding.correlation_id,
@@ -377,17 +388,38 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
         if resp.idempotency_key != req.idempotency_key:
             errors = ["$: response does not match the request idempotency key"]
         else:
-            out, errors = validate_output(task, resp, allowed)
+            cleaned_resp: ProviderResponse | None = resp
+            if sanitize is not None:  # Batch 6 lane B: output guard before schema validation
+                raw: Any = resp.output_json
+                if raw is None and resp.output_text is not None:
+                    try:
+                        raw = json.loads(resp.output_text)
+                    except ValueError:
+                        raw = None
+                if raw is not None:
+                    cleaned, found = sanitize(raw)
+                    findings.extend(f"attempt{n}:{f}" for f in found)
+                    cleaned_resp = (None if cleaned is None else
+                                    resp.model_copy(update={"output_json": cleaned, "output_text": None}))
+            if cleaned_resp is None:
+                out, errors = None, ["$: answer refused by the output guard (authority-bearing content)"]
+            else:
+                out, errors = validate_output(task, cleaned_resp, allowed)
+                if out is not None and checks is not None:
+                    errors = list(checks(out))
+                    out = None if errors else out
             if out is not None:
                 attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="valid"))
                 res = ModelTaskResult(task=task, output=out, fallback_used=False, fallback_reason=None,
                                       mode=binding.mode, provider_id=binding.provider_id, model_id=model_id,
-                                      attempts=tuple(attempts), usage=usage, prompt=prompt, synthetic=synthetic)
+                                      attempts=tuple(attempts), usage=usage, prompt=prompt, synthetic=synthetic,
+                                      guard_findings=tuple(findings))
                 return res.model_copy(update={"evals": run_evals(task, res, hooks)})
         attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="invalid", detail="; ".join(errors[:3])[:300]))
         messages = list(prompt.messages) + [repair_message(errors)]
-    return _deterministic(task, binding, prompt, fb, "OUTPUT_INVALID_AFTER_REPAIRS", tuple(attempts), usage,
-                          model_id, synthetic, hooks)
+    res = _deterministic(task, binding, prompt, fb, "OUTPUT_INVALID_AFTER_REPAIRS", tuple(attempts), usage,
+                         model_id, synthetic, hooks)
+    return res.model_copy(update={"guard_findings": tuple(findings)}) if findings else res
 
 
 def evidence_from_points(points: Any, *, tenant_id: str, brand_id: str | None, provenance: dict[str, str] | None = None
@@ -413,5 +445,5 @@ def digest(obj: Any) -> str:
 
 
 __all__ = ["Claim", "EVAL_HOOKS", "EvalRecord", "ExecuteHandle", "MAX_REPAIR_BUDGET", "ModelTask", "ModelTaskRecord",
-           "ModelTaskResult", "TaskBinding", "UsageTotal", "evidence_from_points", "provenance_errors",
+           "ModelTaskResult", "OutputChecks", "OutputSanitizer", "TaskBinding", "UsageTotal", "evidence_from_points", "provenance_errors",
            "run_evals", "run_model_task", "scope_of", "validate_output"]

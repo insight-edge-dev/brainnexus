@@ -43,6 +43,7 @@ from brain_nexus.sandbox.pipeline_router import build_pipeline_router
 from brain_nexus.sandbox.article_router import build_article_router
 from brain_nexus.sandbox.watchdog_router import build_watchdog_router
 from brain_nexus.sandbox.providers_router import build_providers_router  # Batch 5 lane A
+from brain_nexus.agents.central_brain.intelligence.router import build_brain_intelligence_router  # Batch 6 lane B
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -133,6 +134,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     for _r in build_guardian_routers(sandbox):  # Batch 5 lane E: W27 /continuity, W28 /lifecycle
         app.include_router(_r)
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
+    app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
 
     @app.get("/healthz")
     def healthz() -> dict:
