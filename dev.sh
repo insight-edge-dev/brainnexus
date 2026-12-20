@@ -444,6 +444,18 @@ cmd_stop() {
   [ "$any" = 1 ] || say "nothing to stop (no PID files in .run/). Infra keeps running; use ./dev.sh infra stop."
 }
 
+# ---- Batch 8 lane A: OpenAI staging readiness (never sends a request, never prints a secret) ----------------------
+# ./dev.sh openai readiness [--db] [--human]   consolidated readiness of the first controlled evaluation (exit 0/2)
+# ./dev.sh openai smoke-plan                   the two-request plan with worst case (never sends)
+cmd_openai() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    readiness|smoke-plan) (cd "$ROOT" && PYTHONPATH="$BACKEND/src" "$p" "$BACKEND/scripts/staging_eval.py" "$@") ;;
+    *) die "usage: ./dev.sh openai readiness [--db] [--human] | smoke-plan" ;;
+  esac
+}
+# ---- end Batch 8 lane A --------------------------------------------------------------------------------------------
+
 case "${1:-help}" in
   up) cmd_up ;;
   setup) cmd_setup ;;
@@ -461,5 +473,6 @@ case "${1:-help}" in
   sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
   help|-h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+  openai) shift; cmd_openai "$@" ;;   # Batch 8 lane A
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac

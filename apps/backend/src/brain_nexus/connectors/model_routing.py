@@ -389,8 +389,8 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
         if op is Operation.IMAGE:
             warns.append("cost bound: the gateway bounds image cost only with a per-image rate (unit 'image'); "
                          "token-priced image output is refused as COST_UNKNOWN")
-            warns.append("verify that the chosen image model accepts response_format=b64_json; set "
-                         "providers.openai.image_response_format to null to omit the parameter")
+            warns.append("response_format is unsupported for GPT image models (Images API reference, AI-read "
+                         "2026-12-20): keep providers.openai.image_response_format null")
         if purpose == "economical_generation":
             warns.append("economical_generation also serves structured asks: the routed model must support strict "
                          "structured outputs (json_schema)")

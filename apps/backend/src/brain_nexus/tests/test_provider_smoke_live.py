@@ -36,6 +36,7 @@ def smoke(monkeypatch, tmp_path):
     monkeypatch.setenv("BN_ENV", "dev")
     monkeypatch.setenv("BN_PROVIDER_REAL_ENABLED", "1")
     monkeypatch.setenv(KEY_ENV, FAKE_KEY)
+    monkeypatch.setenv("BN_STAGING_EVAL_DIR", str(tmp_path / "reports"))  # Batch 8 lane A: live runs save a report
     return mod
 
 

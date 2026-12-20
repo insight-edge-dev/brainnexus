@@ -125,6 +125,8 @@ class OpenAIAdapterConfig:
     image_response_format: str | None = "b64_json"   # None if the configured image model rejects the parameter
     image_detail: str = "auto"                 # input_image ``detail``
     max_asset_bytes: int = 20 * 1024 * 1024    # multimodal input size bound
+    # Batch 8 lane A: model id -> reasoning effort sent on TEXT/STRUCTURED requests (None = parameter omitted).
+    text_reasoning_effort: dict[str, str] | None = None
 
 
 def _default_client_factory(**kwargs: Any) -> Any:  # pragma: no cover - only reachable in an approved real run
@@ -377,6 +379,16 @@ class OpenAIAdapter:
             if effort not in self._literals["reasoning_effort"]:
                 raise ProviderError(ErrorKind.INVALID_REQUEST, "reasoning_effort not accepted by the installed SDK")
             kwargs["reasoning"] = {"effort": effort}
+        else:
+            # Batch 8 lane A: current text models reason by default (gpt-6-luna default effort "medium", docs) and
+            # reasoning tokens count against max_output_tokens: a small TEXT/STRUCTURED budget can end "incomplete"
+            # before any visible output. The owner configures a per-model effort (e.g. "none") for these operations.
+            effort = request.options.get("reasoning_effort") or (self.config.text_reasoning_effort or {}).get(
+                request.model_id or "")
+            if effort is not None:
+                if effort not in self._literals["reasoning_effort"]:
+                    raise ProviderError(ErrorKind.INVALID_REQUEST, "reasoning_effort not accepted by the installed SDK")
+                kwargs["reasoning"] = {"effort": effort}
 
         def call():
             return self._client.responses.create(**kwargs)
@@ -384,7 +396,7 @@ class OpenAIAdapter:
         def finish(resp: Any, latency_ms: int) -> ProviderResponse:
             ref = _safe(getattr(resp, "_request_id", None)) or _safe(getattr(resp, "id", None))
             u = getattr(resp, "usage", None)
-            usage = Usage(input_units=getattr(u, "input_tokens", None), output_units=getattr(u, "output_tokens", None))
+            usage = responses_usage(u)
             charge = ChargeStatus.CONFIRMED if u is not None else ChargeStatus.POSSIBLE
             status = getattr(resp, "status", None)
             err = getattr(resp, "error", None)
@@ -576,7 +588,7 @@ def adapter_config_from(data: dict[str, Any], *, provider_id: str = "openai") ->
     if not isinstance(sec, dict):
         raise ValueError(f"provider config has no section for {provider_id}")
     allowed = {"enabled", "api_key_env", "base_url", "default_timeout_s", "connect_timeout_s", "store_responses",
-               "image_response_format", "image_detail"}
+               "image_response_format", "image_detail", "text_reasoning_effort"}
     if set(sec) - allowed:
         raise ValueError("provider config section has unknown keys")
     kw: dict[str, Any] = {k: sec[k] for k in sec if k != "api_key_env" and sec[k] is not None}
@@ -585,5 +597,30 @@ def adapter_config_from(data: dict[str, Any], *, provider_id: str = "openai") ->
         kw["image_response_format"] = None
     if not isinstance(kw.get("enabled", False), bool):
         raise ValueError("enabled must be a boolean")
+    tre = kw.get("text_reasoning_effort")
+    if tre is not None and (not isinstance(tre, dict) or not all(
+            isinstance(k, str) and k and isinstance(v, str) and v for k, v in tre.items())):
+        raise ValueError("text_reasoning_effort must map model ids to effort strings")
     return OpenAIAdapterConfig(provider_id=provider_id, api_key_ref=SecretRef(env_var=sec.get("api_key_env") or "OPENAI_API_KEY"),
                                **kw)
+
+
+# =====================================================================================================================
+# Batch 8 lane A: usage mapping with cached-input, cache-write and reasoning detail
+# =====================================================================================================================
+def _int_or_none(v: Any) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def responses_usage(u: Any) -> Usage:
+    """``Usage`` from an SDK ``ResponseUsage`` (``openai/types/responses/response_usage.py`` in openai==3.63.0:
+    ``input_tokens``, ``input_tokens_details.cached_tokens|cache_write_tokens``, ``output_tokens``,
+    ``output_tokens_details.reasoning_tokens``). Absent detail = ``None`` (not 0)."""
+    if u is None:
+        return Usage(input_units=None, output_units=None)
+    ind, outd = getattr(u, "input_tokens_details", None), getattr(u, "output_tokens_details", None)
+    return Usage(input_units=_int_or_none(getattr(u, "input_tokens", None)),
+                 output_units=_int_or_none(getattr(u, "output_tokens", None)),
+                 cached_input_units=_int_or_none(getattr(ind, "cached_tokens", None)),
+                 cache_write_units=_int_or_none(getattr(ind, "cache_write_tokens", None)),
+                 reasoning_units=_int_or_none(getattr(outd, "reasoning_tokens", None)))

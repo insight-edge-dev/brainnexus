@@ -232,9 +232,20 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
     gw.route_resolver = lambda r: model_routing.resolve(r, routes, rates)
     gw.rates = rates
     rc = EXIT_OK
+    results: list[dict[str, Any]] = []  # Batch 8 lane A: persisted as a kind="smoke" evaluation report
+    real_before = int(getattr(gw, "real_calls", {}).get(PROVIDER, 0))
     for req in smoke_requests(args.tenant, run_id):
         outcome = gw.execute(principal, scope, req)
         resp, err = getattr(outcome, "response", None), getattr(outcome, "error", None)
+        results.append({"operation": req.operation.value, "ok": resp is not None,
+                        "model_id": getattr(resp, "model_id", None),
+                        "usage": resp.usage.model_dump() if resp is not None else None,
+                        "latency_ms": getattr(resp, "latency_ms", None),
+                        "error_kind": getattr(getattr(err, "kind", None), "value", None),
+                        "charge": getattr(getattr(err, "charge", None), "value", None),
+                        "reason": getattr(outcome, "reason", None),
+                        "request_ref": getattr(resp, "provider_request_ref", None)
+                        or getattr(err, "provider_request_ref", None)})
         line: dict[str, Any] = {"event": "result", "operation": req.operation.value,
                                 "decision": getattr(getattr(outcome, "decision", None), "value", None),
                                 "reason": getattr(outcome, "reason", None)}
@@ -249,7 +260,24 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
         emit(line)
         if rc != EXIT_OK:
             break  # never continue after a failure (uncertain charges are reconciled, not retried)
+    save_smoke_report(args, run_id, results, int(getattr(gw, "real_calls", {}).get(PROVIDER, 0)) - real_before)
     return rc
+
+
+def save_smoke_report(args: Any, run_id: str, results: list[dict[str, Any]], real_calls: int) -> None:
+    """Batch 8 lane A: write the live smoke outcome into the evaluation report store (BN_STAGING_EVAL_DIR), so it is
+    listed by ``GET /sandbox/v1/staging-eval/evaluations`` next to the brain-task reports."""
+    from brain_nexus.connectors import staging_eval as se  # noqa: PLC0415
+
+    try:
+        rep = se.smoke_report(tenant=args.tenant, actor=args.actor, run_id=run_id,
+                              max_microcredits=args.max_microcredits, results=results, real_provider_calls=real_calls)
+        se.ReportStore(se.report_dir(os.environ)).save(rep)
+        emit({"event": "report", "report_id": rep.report_id, "status": rep.status,
+              "cost_microcredits": rep.aggregate.cost_microcredits, "cost_status": rep.aggregate.cost_status,
+              "real_provider_calls": real_calls, "evidence_eligible": rep.evidence_eligible})
+    except Exception as e:  # noqa: BLE001 - the run already happened; never hide it, never crash on reporting
+        emit({"event": "report-failed", "error": type(e).__name__})
 
 
 def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbox DB; never run in tests

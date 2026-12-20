@@ -52,13 +52,16 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
     data = model_routing.load_config(cfg)
     routes = model_routing.routes_from(data)
     rates = model_routing.rates_from(data)
+    purpose_routes = model_routing.purpose_routes_from(data)  # Batch 8 lane A
     gw.rates = {**gw.rates, **rates}
-    real_providers = {r.provider_id for r in routes}
+    real_providers = {r.provider_id for r in routes} | {p.provider_id for p in purpose_routes}
 
     def resolver(request: ProviderRequest) -> ProviderRequest:
         if request.provider_id not in real_providers:
             return request
-        return model_routing.resolve(request, routes, rates)
+        # Batch 8 lane A: options["purpose"] routes to an OWNER_VERIFIED purpose route (budget-aware), else the
+        # generic (operation, complexity) rule; the purpose option never reaches an adapter.
+        return model_routing.resolve_purpose(request, purpose_routes, routes, rates)
 
     gw.route_resolver = resolver
     if "openai" in real_providers:

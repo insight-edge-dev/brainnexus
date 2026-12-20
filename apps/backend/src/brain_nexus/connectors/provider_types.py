@@ -126,6 +126,12 @@ class Usage(BaseModel):
     output_units: int | None = None
     cost_microcredits: int | None = None   # None = UNKNOWN (never 0 by default)
     cost_status: Literal["KNOWN", "ESTIMATED", "UNKNOWN"] = "UNKNOWN"
+    # Batch 8 lane A: provider-reported detail. Both are SUBSETS of the totals above (OpenAI Responses usage:
+    # ``input_tokens_details.cached_tokens`` is part of ``input_tokens``; ``output_tokens_details.reasoning_tokens``
+    # is part of ``output_tokens`` and is billed as output). ``None`` = not reported.
+    cached_input_units: Annotated[int, Field(ge=0)] | None = None
+    cache_write_units: Annotated[int, Field(ge=0)] | None = None   # ``input_tokens_details.cache_write_tokens``
+    reasoning_units: Annotated[int, Field(ge=0)] | None = None
 
 
 class ProviderResponse(BaseModel):
@@ -241,6 +247,10 @@ class RateSnapshot(BaseModel):
     input_microcredits_per_unit: int | None
     output_microcredits_per_unit: int | None
     source: Literal["SYNTHETIC", "OWNER_VERIFIED", "PENDING_OWNER"]
+    # Batch 8 lane A: optional discounted rate for provider-cached input units. ``None`` = cached input is costed at
+    # the full input rate (an upper bound, never an under-estimate). Reasoning units are billed at the output rate.
+    cached_input_microcredits_per_unit: int | None = None
+    cache_write_microcredits_per_unit: int | None = None  # prompt-cache writes; None + reported writes = UNKNOWN cost
 
 
 @runtime_checkable

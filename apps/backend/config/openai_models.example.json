@@ -1,0 +1,474 @@
+{
+  "schema": "brain_nexus.openai_models_verification/v1",
+  "_comment": "AI-read from official OpenAI docs on 2026-12-20 (web fetch of public pages only; no API call). NOT owner-verified, NOT approved. Nothing here is read by any gate or router. The owner re-checks each figure on the official pages, then copies model ids and rates into the git-ignored .local/providers.json with source OWNER_VERIFIED and their own verified_at. Rates assume 1 microcredit = 1e-6 USD (PROPOSED; conversion PENDING_OWNER), unit 1k_tokens (rounded up per bucket), Standard tier, short context (<=272K input tokens).",
+  "verified_at": "2026-12-20",
+  "verification": "AI_DOCS_READ",
+  "owner_approved": false,
+  "microcredit_usd_proposed": "0.000001",
+  "sdk": {
+    "package": "openai",
+    "installed": "3.63.0",
+    "latest_on_pypi": "3.74.1 (released 2026-12-18)",
+    "requires_python": ">=3.10",
+    "source_url": "https://pypi.org/project/openai/",
+    "verified_at": "2026-12-20",
+    "verification": "AI_DOCS_READ",
+    "owner_approved": false,
+    "compatibility": "3.63.0 exposes every parameter/field the adapter uses (introspected): responses.create(reasoning.effort none..max, text.format json_schema strict), ResponseUsage.input_tokens_details.cached_tokens|cache_write_tokens, output_tokens_details.reasoning_tokens, embeddings dimensions, images.generate quality incl. xhigh|max, output_format. No upgrade required."
+  },
+  "purposes": [
+    {
+      "purpose": "economical_generation",
+      "operation": "text",
+      "complexity": "simple",
+      "recommended_model_id": "gpt-6-luna",
+      "alternatives": [
+        "gpt-5.6-luna"
+      ],
+      "rationale": "cheapest listed current text model with structured outputs; send reasoning effort none (text_reasoning_effort) so small budgets are not consumed by reasoning",
+      "usd_per_1m": {
+        "input": "0.10",
+        "cached_input": "0.01",
+        "cache_write": "0.125",
+        "output": "0.50"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "structured_output",
+      "operation": "structured",
+      "complexity": "standard",
+      "recommended_model_id": "gpt-6-luna",
+      "alternatives": [
+        "gpt-6.2-sol"
+      ],
+      "rationale": "strict json_schema supported",
+      "usd_per_1m": {
+        "input": "0.10",
+        "cached_input": "0.01",
+        "cache_write": "0.125",
+        "output": "0.50"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "creative_direction",
+      "operation": "structured",
+      "complexity": "standard",
+      "recommended_model_id": "gpt-6-luna",
+      "alternatives": [
+        "gpt-6.2-sol"
+      ],
+      "rationale": "advisory creative briefs; strict json_schema",
+      "usd_per_1m": {
+        "input": "0.10",
+        "cached_input": "0.01",
+        "cache_write": "0.125",
+        "output": "0.50"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "financial_claim_extraction",
+      "operation": "structured",
+      "complexity": "standard",
+      "recommended_model_id": "gpt-6.2-sol",
+      "alternatives": [
+        "gpt-6-luna"
+      ],
+      "rationale": "higher-stakes extraction; model output is never verification (claims stay UNVERIFIED); evaluate luna first if quality suffices",
+      "usd_per_1m": {
+        "input": "2.00",
+        "cached_input": "0.10",
+        "cache_write": "2.50",
+        "output": "10.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "compliance_assistance",
+      "operation": "structured",
+      "complexity": "standard",
+      "recommended_model_id": "gpt-6.2-sol",
+      "alternatives": [
+        "gpt-6-luna"
+      ],
+      "rationale": "advisory only: the deterministic compliance gate decides",
+      "usd_per_1m": {
+        "input": "2.00",
+        "cached_input": "0.10",
+        "cache_write": "2.50",
+        "output": "10.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "advanced_reasoning",
+      "operation": "reasoning",
+      "complexity": "complex",
+      "recommended_model_id": "gpt-6.2-sol",
+      "alternatives": [
+        "gpt-6.3-astra"
+      ],
+      "rationale": "cheapest current reasoning-capable model with structured outputs; astra (4x price) only after an owner decision; sol rejects effort none",
+      "usd_per_1m": {
+        "input": "2.00",
+        "cached_input": "0.10",
+        "cache_write": "2.50",
+        "output": "10.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "research_planning",
+      "operation": "reasoning",
+      "complexity": "complex",
+      "recommended_model_id": "gpt-6.2-sol",
+      "alternatives": [
+        "gpt-6.3-astra"
+      ],
+      "rationale": "as advanced_reasoning",
+      "usd_per_1m": {
+        "input": "2.00",
+        "cached_input": "0.10",
+        "cache_write": "2.50",
+        "output": "10.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "embeddings",
+      "operation": "embedding",
+      "complexity": "simple",
+      "recommended_model_id": "text-embedding-3-small",
+      "alternatives": [
+        "text-embedding-3-large"
+      ],
+      "rationale": "0.02 USD/1M; dimension decision pending (64 sandbox vs 1536 default)",
+      "usd_per_1m": {
+        "input": "0.02"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": null
+    },
+    {
+      "purpose": "image_generation",
+      "operation": "image",
+      "complexity": "standard",
+      "recommended_model_id": "gpt-image-2.6-flare",
+      "alternatives": [
+        "gpt-image-2.6-sunburst",
+        "gpt-image-2.5-flare"
+      ],
+      "rationale": "'Use gpt-image-2.6-flare for quick iterations' (API reference)",
+      "usd_per_1m": {
+        "text_input": "5.00",
+        "text_cached_input": "1.25",
+        "image_input": "8.00",
+        "image_cached_input": "2.00",
+        "image_output": "30.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": "TECHNICAL: no published per-image price for 2.6 and output is token-priced; the gateway bounds image cost only with a per-image rate -> COST_UNKNOWN until the owner sets a conservative per-image ceiling rate (unit 'image') from the official calculator"
+    },
+    {
+      "purpose": "speech_generation",
+      "operation": "speech",
+      "complexity": "standard",
+      "recommended_model_id": null,
+      "alternatives": [],
+      "rationale": "no current model for /v1/audio/speech",
+      "usd_per_1m": null,
+      "source_url": "https://developers.openai.com/api/docs/guides/text-to-speech",
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false,
+      "route_status": "PENDING_OWNER",
+      "blocker": "EXTERNAL+TECHNICAL: tts-1, tts-1-hd, gpt-4o-mini-tts (all snapshots) deprecated, shutdown 2027-01-06; documented replacement gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech' (Realtime API only, not implemented by the adapter). Route stays unconfigured."
+    }
+  ],
+  "models": {
+    "gpt-6-luna": {
+      "usd_per_1m": {
+        "input": "0.10",
+        "cached_input": "0.01",
+        "cache_write": "0.125",
+        "output": "0.50"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/pricing"
+      ],
+      "facts": [
+        "Responses/Chat Completions/Batch supported; structured outputs supported; reasoning effort none|low|medium(default)|high|xhigh|max",
+        "context 1,050,000 (max input 922,000), max output 128,000",
+        "no deprecation notice",
+        "above 272,000 input tokens Long rates apply (0.20/0.02/0.75)"
+      ],
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-6-luna",
+        "version": "docs-2026-12-20",
+        "unit": "1k_tokens",
+        "input_microcredits_per_unit": 100,
+        "cached_input_microcredits_per_unit": 10,
+        "cache_write_microcredits_per_unit": 125,
+        "output_microcredits_per_unit": 500,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    },
+    "gpt-6.2-sol": {
+      "usd_per_1m": {
+        "input": "2.00",
+        "cached_input": "0.10",
+        "cache_write": "2.50",
+        "output": "10.00"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+        "https://developers.openai.com/api/docs/pricing"
+      ],
+      "facts": [
+        "Responses/Chat Completions/Batch; structured outputs supported; reasoning tokens supported; the API rejects reasoning effort none",
+        "context 1,050,000, max output 128,000",
+        "no deprecation notice",
+        "Long rates 4.00/0.20/15.00"
+      ],
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-6.2-sol",
+        "version": "docs-2026-12-20",
+        "unit": "1k_tokens",
+        "input_microcredits_per_unit": 2000,
+        "cached_input_microcredits_per_unit": 100,
+        "cache_write_microcredits_per_unit": 2500,
+        "output_microcredits_per_unit": 10000,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    },
+    "gpt-6.3-astra": {
+      "usd_per_1m": {
+        "input": "8.00",
+        "cached_input": "0.40",
+        "cache_write": "10.00",
+        "output": "40.00"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+        "https://developers.openai.com/api/docs/pricing"
+      ],
+      "facts": [
+        "flagship reasoning model; structured outputs supported; effort low|medium|high|xhigh|max",
+        "not in the openai==3.63.0 ChatModel literal list (model is passed as a string; accepted by the SDK type)",
+        "no deprecation notice"
+      ],
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-6.3-astra",
+        "version": "docs-2026-12-20",
+        "unit": "1k_tokens",
+        "input_microcredits_per_unit": 8000,
+        "cached_input_microcredits_per_unit": 400,
+        "cache_write_microcredits_per_unit": 10000,
+        "output_microcredits_per_unit": 40000,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    },
+    "text-embedding-3-small": {
+      "usd_per_1m": {
+        "input": "0.02"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+        "https://developers.openai.com/api/docs/guides/embeddings",
+        "https://developers.openai.com/api/docs/pricing"
+      ],
+      "facts": [
+        "default dimension 1536, max input 8192 tokens; v3 models can be shortened with the dimensions parameter",
+        "sandbox memory_embeddings is vector(64): use dimensions=64 (quality UNVERIFIED) or migrate to 1536 (owner decision)",
+        "no deprecation notice"
+      ],
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "text-embedding-3-small",
+        "version": "docs-2026-12-20",
+        "unit": "1k_tokens",
+        "input_microcredits_per_unit": 20,
+        "cached_input_microcredits_per_unit": null,
+        "cache_write_microcredits_per_unit": null,
+        "output_microcredits_per_unit": 0,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    },
+    "gpt-image-2.6-flare": {
+      "usd_per_1m": {
+        "text_input": "5.00",
+        "text_cached_input": "1.25",
+        "image_input": "8.00",
+        "image_cached_input": "2.00",
+        "image_output": "30.00"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+        "https://developers.openai.com/api/reference/resources/images/methods/generate",
+        "https://developers.openai.com/api/docs/guides/image-generation"
+      ],
+      "facts": [
+        "v1/images/generations and v1/images/edits only",
+        "API reference: response_format is 'Unsupported for GPT image models, which always return base64-encoded images' -> image_response_format null",
+        "quality low|medium|high|xhigh|max|auto; sizes auto, 1024x1024, 1536x1024, 1024x1536 (custom WxH multiples of 16)",
+        "no per-image price published for 2.6 (calculator only); token-priced output"
+      ],
+      "proposed_rate_snapshot": null,
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    },
+    "gpt-image-2.6-sunburst": {
+      "usd_per_1m": {
+        "text_input": "5.00",
+        "text_cached_input": "1.25",
+        "image_input": "8.00",
+        "image_cached_input": "2.00",
+        "image_output": "30.00"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+      ],
+      "facts": [
+        "same token prices as flare; 'for fine detail' / editing precision"
+      ],
+      "proposed_rate_snapshot": null,
+      "verified_at": "2026-12-20",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
+    }
+  },
+  "deprecations_checked": {
+    "source_url": "https://developers.openai.com/api/docs/deprecations",
+    "verified_at": "2026-12-20",
+    "verification": "AI_DOCS_READ",
+    "entries": [
+      {
+        "models": [
+          "tts-1",
+          "tts-1-hd",
+          "gpt-4o-mini-tts",
+          "gpt-4o-mini-tts-2025-03-20",
+          "gpt-4o-mini-tts-2025-12-15"
+        ],
+        "notice": "2026-10-01",
+        "shutdown": "2027-01-06",
+        "replacement": "gpt-realtime-2.1-mini"
+      },
+      {
+        "models": [
+          "gpt-image-2",
+          "gpt-image-2-2026-04-21"
+        ],
+        "notice": "2026-11-10",
+        "shutdown": "2027-02-10",
+        "replacement": "gpt-image-2.6-sunburst or gpt-image-2.6-flare"
+      },
+      {
+        "models": [
+          "gpt-image-1"
+        ],
+        "notice": "2026-04-22",
+        "shutdown": "2026-10-23",
+        "replacement": "gpt-image-2.5-sunburst or gpt-image-2.5-flare"
+      },
+      {
+        "models": [
+          "gpt-5.4-nano",
+          "gpt-5.4-nano-2026-03-17"
+        ],
+        "notice": "2026-10-01",
+        "shutdown": "2027-04-01",
+        "replacement": "gpt-6-luna"
+      },
+      {
+        "models": [
+          "gpt-4o-mini",
+          "gpt-4.1-mini"
+        ],
+        "notice": "2026-10-14",
+        "shutdown": "2027-01-14",
+        "replacement": "gpt-6-luna"
+      },
+      {
+        "models": [
+          "gpt-5-mini",
+          "gpt-5-nano"
+        ],
+        "notice": "2026-06-11",
+        "shutdown": "2026-12-11 (PASSED)",
+        "replacement": "gpt-6.1-terra / gpt-6-luna"
+      }
+    ],
+    "none_for": [
+      "gpt-6-luna",
+      "gpt-6.2-sol",
+      "gpt-6.3-astra",
+      "gpt-image-2.6-flare",
+      "gpt-image-2.6-sunburst",
+      "text-embedding-3-small",
+      "text-embedding-3-large"
+    ]
+  }
+}
