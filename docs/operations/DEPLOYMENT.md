@@ -10,7 +10,10 @@ Status: sandbox, pre-T00. **Production is on HOLD**: T19 staging → T47 indepen
 | `apps/frontend/Dockerfile` | Multi-stage `npm ci` and Next.js `standalone` build. Runs as non-root `node`, with a `HEALTHCHECK`. No secrets at build time. |
 | `.dockerignore` (root) | An **allowlist** build context, so `.env`, `.local/`, `reference/`, keys, logs and backups can never enter an image. |
 | `infra/deploy/compose.yml` | Single-host staging/production template. Profiles: `migrate`, `bundled-db`, `bundled-temporal`. |
-| `infra/deploy/deploy.env.example` | The non-secret deployment variables. Image digests and secret-file *paths* only. |
+| `infra/deploy/deploy.env.example`, `deploy.production.env.example` | The non-secret staging / production deployment variables. Image digests and file *paths* only. |
+| `infra/deploy/backend.config.env.example`, `infra/deploy/secrets/*.env.example` | Non-secret backend settings (IdP, sessions, backup dir) and value-free secret-file templates (FM-7) |
+| `tools/ci/deploy_check.sh` | `docker compose config` of both templates, all profiles, plus a negative check (`./dev.sh deploy check`) |
+| `tools/ci/image_scan.sh` | Offline Trivy scan of local images (digest-pinned scanner, public DB only; no login, no upload) |
 | `infra/watchdog/deploy.json` | Watchdog targets on the private network (`backend`, `frontend`) |
 | `scripts/deploy_db.py` | Non-destructive `status`, `provision` and `migrate` for staging/production. Refuses development and test. |
 
@@ -82,7 +85,7 @@ Staging and production use the **same images**. Only `deploy.env` and the secret
 | Environment | Backup | Restore |
 |---|---|---|
 | development | `./dev.sh sandbox backup`: `pg_dump -Fc` plus state file, SHA256SUMS verified, `.local/backups/<UTC>/` | `pg_restore` into a **new** database, verify, then switch. `./dev.sh sandbox reset` only on explicit owner request. |
-| staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status` and an audit-chain check, then repoint `BN_PG_HOST` and restart. |
+| staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status`, `deploy_db.py audit-verify` and **`deploy_db.py post-restore --confirm-restored`** (revokes every session still active in the restored copy, so a revoked session or membership can never come back; FM-7), then repoint `BN_PG_HOST` and restart. Re-apply any kill switch engaged and any provider key revoked after the backup was taken (provider revocation is at the provider, not in the DB). |
 
 **Restore drill (B9-6):** `python scripts/restore_verify.py --backup DIR [--expect-status status.json] [--json]`
 (dev: `--latest`). It verifies checksums, restores into a NEW throwaway `--network none` container (never an existing
@@ -108,10 +111,10 @@ Volumes are named `brain-nexus-<env>-*` and are never removed by any command her
 ## 7. Remaining infrastructure blockers (not done in this batch)
 
 1. **Identity provider for staging and production.** Static dev tokens are refused outside development and test, so the API refuses to start there until an authenticator is specified and implemented. This is deliberate and fail-closed.
-2. **T01 image lock review.** Base-image digests (Dockerfile defaults) and CI action SHAs are pinned (B9-6, `SECURITY_VERIFICATION.md`); the lock itself needs review, and image CVE scanning needs an approved scanner account (Docker Scout requires login).
+2. **T01 image lock review.** Base-image digests (Dockerfile defaults) and CI action SHAs are pinned (B9-6); FM-7 moved the backend to Debian 13 slim and scans locally with Trivy (`tools/ci/image_scan.sh`, no account). The lock and the residual unfixed OS findings need review (`SECURITY_VERIFICATION.md`).
 3. **Temporal production topology** (T13), and an object-storage provider plus the Garage licence review (T01).
 4. **First-time database provisioning on managed PostgreSQL.** This needs a DBA review of roles, forced RLS and grants. `deploy_db.py provision` mirrors the sandbox bootstrap.
 5. **Alerting channel for the watchdog** (B-13: mock sinks only); **backup storage and retention** policy; the reverse proxy, domain and certificate.
-6. Container images were built and inspected locally in B9-6 (non-root, healthchecks, no secret files, fail-closed start). The open `orjson` advisory (no fixed release) and `scenarios/demo.py` container-path defect are listed in `SECURITY_VERIFICATION.md`.
-7. **FFmpeg licensing** for any media rendering in images (dev uses GPLv3 `imageio-ffmpeg`; not in the production image).
+6. Container images were built, started read-only and scanned locally in FM-7 (non-root, healthchecks, no secret files, fail-closed start, `/livez` 200 and `/readyz` 503 without dependencies). The `orjson` advisories (no upstream fix) need an owner decision on the `meteorjson` replacement (`SECURITY_VERIFICATION.md`).
+7. **FFmpeg licensing** for any media rendering in images (dev uses GPLv3 `imageio-ffmpeg`; not in the production image). No FFmpeg build stage was added: an LGPL-only build (no `--enable-gpl`/`--enable-nonfree`, no x264/x265/fdk-aac) is technically possible, but which codecs the product needs and the patent/licence position are an **owner decision** (T01 licence review).
 8. **Formal gates:** T19 staging authorization, T47 independent gate, T50 named human GO, T51 single canary.

@@ -101,6 +101,31 @@ The gateway also requires all of the following. None of them is configuration:
 - the W29 staged-usage mode;
 - a named human GO.
 
+### External tracing (refused; FM-7)
+
+| Variable | S | Meaning |
+|---|---|---|
+| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service and serialize through `orjson` (PYSEC-2026-4403..4406). The deploy compose pins them to `false`. |
+| `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY` | S | Must not be present at all (startup refuses; the name is reported, never the value). |
+
+### Deployment templates (staging and production; FM-7)
+
+Ordinary configuration needs no source change. Everything is injected from files outside the repository:
+
+| Template (committed, no values) | Real file (outside the repo) | Holds |
+|---|---|---|
+| `infra/deploy/deploy.env.example` / `deploy.production.env.example` | `/etc/brain-nexus/deploy.env` | Compose variables: image digests, addresses, file paths |
+| `infra/deploy/backend.config.env.example` | `BN_BACKEND_CONFIG_FILE` | Non-secret backend settings: `BN_OIDC_*`, `BN_AUTH_*`, `BN_BACKUP_DIR`, `BN_PROTO_REGULATED_PROPERTIES` |
+| `infra/deploy/secrets/app.env.example` | `BN_APP_SECRETS_FILE` | `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, the OIDC client secret named by `BN_OIDC_CLIENT_SECRET_REF`, later `OPENAI_API_KEY` |
+| `infra/deploy/secrets/migration.env.example` | `BN_MIGRATION_SECRETS_FILE` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only) |
+| `infra/deploy/secrets/frontend.env.example` | `BN_FRONTEND_SECRETS_FILE` | `BN_SANDBOX_API_TOKEN` |
+| `infra/deploy/secrets/db-server.env.example`, `temporal.env.example` | bundled profiles only | server bootstrap / persistence settings |
+
+The compose `environment:` block always wins over these files (addresses, `BN_PROVIDER_REAL_ENABLED=0`, tracing off).
+Staging/production also refuse an MFA policy (`BN_OIDC_MFA_PRIVILEGED_ROLES`) that drops any default privileged role
+(`account_owner`, `approver`, `billing_approver`, `sandbox_approver`, `tenant_admin`); the list may only grow.
+Validate both templates: `./dev.sh deploy check` (= `tools/ci/deploy_check.sh`).
+
 ### Watchdog (independent process)
 
 | Variable | S | Meaning |

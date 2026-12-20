@@ -25,3 +25,47 @@ Machine checks, not independent review. Nothing was deployed, pushed or logged i
 - CI actions pinned to commit SHAs (checkout v4.4.0 `11d5960a…`, setup-python v5.6.0 `a26af69b…`, setup-node v4.4.0 `49933ea5…`; GitHub API tag refs, lightweight tags). Newer majors (v7) exist: upgrade deliberately.
 - Advisory lookup (deps.dev v3 + OSV, GET by public package name/version, 2026-12-20): direct runtime deps (12 PyPI, 3 npm) and key transitive (starlette, h11, httpx, httpcore, protobuf, urllib3, requests, pyyaml, langsmith): **no advisory**.
 - **Open finding:** `orjson 3.13.0` (transitive via `langsmith` / `langgraph-sdk`; not imported by BRAIN NEXUS code): PYSEC-2026-4403/4404/4405/4406 (key collision, heap overflows in `dumps`, use-after-free in `loads`); OSV lists **no fixed release**. Action: upgrade as soon as a fixed release exists (dependency change needs a reviewed PR); keep LangSmith tracing off. Full transitive `pip-audit`/`npm audit` remain the CI `dependencies` job (needs `BN_PIP_AUDIT_VERSION`).
+
+# FM-7 update (2026-12-21; sandbox, pre-T00)
+
+Machine checks, not independent review. Nothing deployed, pushed or logged in; no provider called; images built and
+scanned locally under lane tags (`brain-nexus-*:fm7-*`).
+
+## Verified (targeted tests; throwaway DB on lane ports)
+- 303 + 45 DB-backed tests green: authZ, approval separation/self-approval, OIDC login/router/e2e, DB session store,
+  activation records (0019), gateway (cap 0, kill switches), RLS incl. the catalog-wide FORCE-RLS proof over every
+  table through `0019_billing_approval`, restore drill, deploy safety, identity admin, watchdog.
+- **New controls:** external tracing (LangSmith/LangChain flags or keys) refused at startup in every environment;
+  staging/production refuse an MFA policy that exempts a default privileged role; `deploy_db.py post-restore
+  --confirm-restored` revokes every session still active in a restored copy (QA501-Q07-03 "never resurrects revoked
+  trust": proven by `test_fm7_restore_trust.py`; kill switches / provider keys revoked after the backup must still
+  be re-applied by the operator).
+- Image start with dummy, non-secret env files (`--read-only --cap-drop ALL --network none`): no IdP →
+  `IDP_DECISION_PENDING`; tracing → refused; `BN_LIVE_PUBLISHING` → refused; production + real provider → HOLD;
+  dev tokens → refused; reduced MFA list → refused; full static OIDC config → starts, `/livez` 200, `/readyz` 503
+  (no DB/Temporal/object store), Docker health `healthy`. Frontend starts read-only as uid 1000, `GET /` 200.
+- Deploy templates: `tools/ci/deploy_check.sh` validates staging and production templates (all profiles) and
+  proves refusal without a required variable.
+
+## Container vulnerability scan (Trivy 0.77.0, `aquasec/trivy@sha256:6c905f47…2a36`, offline image tar, public DB)
+| Image | Before (B9 base) | After FM-7 |
+|---|---|---|
+| backend | Debian 12: 383 OS (2 CRITICAL, 77 HIGH), pip 6 MEDIUM/LOW, 1 HIGH cargo | Debian 13 (`python:3.12-slim-trixie@sha256:d3483490…0c14`): 202 OS (0 CRITICAL, 51 HIGH), **0 fixable**; pip removed; 1 HIGH cargo accepted (below) |
+| frontend | Debian 12: 213 OS (1 CRITICAL, 9 HIGH); npm-bundled tar/glob/minimatch 22 HIGH + 6 MEDIUM (all fixable) | Same OS (Debian 13 node image scanned worse: 50 HIGH); npm/npx/corepack/yarn removed → **0 Node findings** |
+
+Residual risk: no OS finding has a Debian fix (status affected / fix_deferred / will_not_fix). The frontend CRITICAL
+CVE-2023-45853 is zlib's minizip (unused; Node bundles its own zlib). Backend sqlite/util-linux findings need local
+SQL/CLI use; the only SQLite user is the watchdog with fixed queries. Accepted: CVE-2026-18140 (aws-smithy-json in
+temporalio's Rust bridge; affects smithy-rs generated servers, none here) in `tools/ci/trivyignore`, review by
+2027-01-31 or upgrade temporalio. CI runs `tools/ci/image_scan.sh` (fails on any fixable HIGH/CRITICAL).
+
+## orjson PYSEC-2026-4403..4406 (verified from OSV + Trail of Bits advisory, 2026-12-21)
+Affected 2.0.10 … 3.13.0 (latest); **no fixed upstream release** (maintainer unresponsive). Pulled in by
+`langgraph-sdk` (hard import; `langgraph.runtime` imports it, so orjson cannot simply be excluded: simulated absence
+breaks `import langgraph.graph`) and `langsmith` (optional, has a json fallback). BRAIN NEXUS code never imports
+orjson/langgraph_sdk/langsmith/RemoteGraph (AST test). Reachable only through LangSmith tracing (now refused) or the
+LangGraph remote client (unused). **Mitigation option (owner decision):** Trail of Bits' drop-in fork
+`meteorjson[orjson]==3.13.0` (+ `meteorjson-orjson==0.1.0`) with `[tool.uv] exclude-dependencies = ["orjson"]`;
+`uv lock` resolves it (orjson removed) only with a per-package `exclude-newer-package` override (published
+2026-12-09, younger than the ADR-0014 14-day rule) and the fork is maintained only until 2027-05-31. Runtime
+behaviour of the shim was NOT verified in this lane.

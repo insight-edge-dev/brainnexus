@@ -162,3 +162,9 @@ jobs:
         run: |
           if docker run --rm --entrypoint python brain-nexus-backend:ci -c "from brain_nexus.config.settings import load_settings; load_settings()"; then
             echo "expected a configuration error"; exit 1; fi
+      - name: Backend image refuses external tracing even with full configuration (FM-7)
+        run: |
+          if docker run --rm -e LANGSMITH_TRACING=true --entrypoint python brain-nexus-backend:ci -c "from brain_nexus.config.settings import load_settings; load_settings()" 2>&1 | grep -q "external tracing is not authorized"; then :; else
+            echo "expected the tracing refusal"; exit 1; fi
+      - name: Image vulnerability scan (offline Trivy, digest-pinned; public DB only; fails on FIXABLE HIGH/CRITICAL)
+        run: tools/ci/image_scan.sh brain-nexus-backend:ci brain-nexus-frontend:ci

@@ -13,12 +13,13 @@ if [ -z "$out" ]; then out="$(mktemp -d)"; cleanup=1; fi
 mkdir -p "$out"; trap '[ $cleanup -eq 1 ] && rm -rf "$out"; rm -f "$out"/*.tar' EXIT
 w="$out"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$out")"
 PY="$(command -v python3 || command -v python)"
+IGNORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; command -v cygpath >/dev/null 2>&1 && IGNORE_DIR="$(cygpath -m "$IGNORE_DIR")"
 rc=0
 for img in "$@"; do
   name="$(printf '%s' "$img" | tr '/:@' '___')"
   docker save -o "$out/$name.tar" "$img"
-  MSYS_NO_PATHCONV=1 docker run --rm --network bridge -v bn-trivy-cache:/root/.cache/trivy -v "$w:/scan" "$TRIVY_IMAGE" \
-    image --input "/scan/$name.tar" --scanners vuln --timeout 30m --format json --output "/scan/$name.json" --quiet
+  MSYS_NO_PATHCONV=1 docker run --rm --network bridge -v bn-trivy-cache:/root/.cache/trivy -v "$w:/scan" \
+    -v "$IGNORE_DIR:/cfg:ro" "$TRIVY_IMAGE" image --ignorefile /cfg/trivyignore --input "/scan/$name.tar" --scanners vuln --timeout 30m --format json --output "/scan/$name.json" --quiet
   rm -f "$out/$name.tar"
   "$PY" -I - "$out/$name.json" "$img" <<'EOF' || rc=1
 import collections, json, sys
