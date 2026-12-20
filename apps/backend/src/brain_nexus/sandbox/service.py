@@ -435,6 +435,16 @@ class SandboxService:
                                                           "the content needs a new draft and review")
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
+            # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the
+            # human who requested the run is resolved server-side from the execution and can never decide it either,
+            # whatever roles that actor also holds (found by the B7 lane H scenario harness).
+            if subject.startswith("brain:"):
+                exec_id = subject.split(":", 2)[1] if subject.count(":") >= 1 else ""
+                if _is_uuid(exec_id):
+                    requester = conn.execute(text(
+                        "SELECT actor_id FROM brain_executions WHERE execution_id=:e"), {"e": uuid.UUID(exec_id)}).scalar()
+                    if is_self_decision(requester, p.actor_id):
+                        raise _SelfDecisionRefused(dict(row))
             if row["decision"] != "PENDING":  # GO/REJECTED are final; only W26 policy revokes (system action)
                 raise SandboxError(409, "ALREADY_DECIDED", f"this approval is already {row['decision']}")
             if "signal" in subject.lower():
