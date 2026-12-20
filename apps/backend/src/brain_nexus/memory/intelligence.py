@@ -30,7 +30,7 @@ from sqlalchemy.engine import Connection
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
-from brain_nexus.core.contracts import ErrorCode, EventStatus
+from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import (
     Embedder,
@@ -259,9 +259,9 @@ class MemoryIntelligence:
             "property_id": r["property_id"], "verification": ver,
             "verified_financial_knowledge": r["domain"] == "financial" and ver == "VERIFIED",
             "provenance": {"source_kind": r["source_kind"], "source_ref": r["source_ref"], "actor_id": r["actor_id"],
-                           "created_at": r["created_at"].isoformat(), "approval_state": r["approval"],
+                           "created_at": format_utc(r["created_at"]), "approval_state": r["approval"],
                            "origin": r["origin"], "model_id": r["model_id"],
-                           "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None},
+                           "expires_at": format_utc(r["expires_at"]) if r["expires_at"] else None},
             "synthetic": bool(r["synthetic"] or r["embedding_synthetic"]),
         }
 
