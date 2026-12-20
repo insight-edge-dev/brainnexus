@@ -20,7 +20,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+import json
+
+from brain_nexus.media.render import engine as _engine  # Batch 9 lane 4: encoder selection
 from brain_nexus.media.render.engine import FONT_FILE, FONT_NAME, RenderError, run_ffmpeg, write_font_dir
+from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
 MAX_SCENES = 400
 
@@ -94,7 +98,12 @@ def render_timeline(tl: VideoTimeline, workdir: Path, *, out_name: str = "render
              f"pad={tl.width}:{tl.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={tl.fps},"
              f"trim=end_frame={frames_total},setpts=PTS-STARTPTS,format=yuv420p[vc]"]
     last = "vc"
-    if tl.srt and tl.burn_in:
+    # Batch 9 lane 4: the H.264 encoder comes from the capability probe (BN_MEDIA_H264_ENCODERS / licence policy);
+    # RendererUnavailable when none is usable. Burn-in needs the libass ``subtitles`` filter: without it the captions
+    # ship as sidecars only and render_info.json says so.
+    enc = _engine.h264_encoder()
+    burn = bool(tl.srt and tl.burn_in and _engine.capabilities().subtitle_burn_in)
+    if burn:
         (workdir / "subs.srt").write_text(tl.srt, encoding="utf-8")
         write_font_dir(workdir / "fonts")
         # libass scales SRT styles against PlayResY=288: convert pixel sizes to that space
@@ -108,7 +117,7 @@ def render_timeline(tl: VideoTimeline, workdir: Path, *, out_name: str = "render
     dur = f"{tl.duration_ms / 1000:.3f}"
     args += ["-filter_complex", ";".join(parts), "-map", f"[{last}]", "-map", f"{n}:a",
              "-af", f"apad,atrim=0:{dur}", "-t", dur,
-             "-c:v", "libx264", "-preset", tl.preset, "-tune", "stillimage", "-crf", str(tl.crf), "-profile:v", "high",
+             *encoder_args(enc, width=tl.width, height=tl.height, fps=tl.fps, crf=tl.crf, preset=tl.preset),
              "-pix_fmt", "yuv420p", "-r", str(tl.fps), "-g", str(tl.fps * 2), "-threads", str(tl.threads),
              "-c:a", "aac", "-b:a", f"{tl.audio_bitrate_k}k", "-ar", "48000", "-ac", "2",
              "-movflags", "+faststart", "-map_metadata", "-1", "-map_chapters", "-1",
@@ -117,7 +126,16 @@ def render_timeline(tl: VideoTimeline, workdir: Path, *, out_name: str = "render
     out = workdir / out_name
     if not out.is_file() or out.stat().st_size == 0:
         raise RenderError("ffmpeg produced no output")
+    (workdir / f"{out_name}.render_info.json").write_text(json.dumps(
+        {"h264_encoder": enc, "subtitles_burned_in": burn,
+         "subtitle_burn_in_skipped": bool(tl.srt and tl.burn_in and not burn)}), encoding="utf-8")
     return out
+
+
+def render_info(mp4: Path) -> dict:
+    """Encoder / burn-in facts written next to a ``render_timeline`` output (Batch 9 lane 4)."""
+    p = mp4.parent / f"{mp4.name}.render_info.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
 
 def poster_frame(mp4: Path, *, at_ms: int = 0, out_name: str = "poster.png") -> Path:
@@ -130,7 +148,9 @@ def low_res_preview(mp4: Path, *, max_side: int = 360, out_name: str = "preview.
     # Batch 8 lane C: setsar=1 keeps square pixels (the rounded -2 side otherwise gave e.g. 360x202 with a 1012:1011
     # SAR, so the container's display size read 359x202 instead of the encoded 360x202)
     vf = f"scale='if(gt(iw,ih),{_even(max_side)},-2)':'if(gt(iw,ih),-2,{_even(max_side)})',setsar=1"
-    run_ffmpeg(["-y", "-i", mp4.name, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
+    enc = _engine.h264_encoder()  # Batch 9 lane 4
+    run_ffmpeg(["-y", "-i", mp4.name, "-vf", vf,
+                *encoder_args(enc, width=max_side, height=max_side, fps=30, crf=30, still=False),
                 "-pix_fmt", "yuv420p", "-threads", "1", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
                 "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
                 out_name], cwd=mp4.parent)
@@ -141,5 +161,5 @@ def clean_workdir(workdir: Path) -> None:
     shutil.rmtree(workdir, ignore_errors=True)
 
 
-__all__ = ["FONT_FILE", "MAX_SCENES", "TimelineScene", "VideoTimeline", "clean_workdir", "low_res_preview",
+__all__ = ["render_info", "FONT_FILE", "MAX_SCENES", "TimelineScene", "VideoTimeline", "clean_workdir", "low_res_preview",
            "poster_frame", "render_timeline"]

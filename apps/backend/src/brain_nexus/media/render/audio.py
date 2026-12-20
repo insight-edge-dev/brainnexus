@@ -101,13 +101,19 @@ def _check_rights(a: AudioInput, as_of: str, use: str) -> None:
 
 def assemble(*, out: Path, duration_ms: int, voice: AudioInput | None = None, music: AudioInput | None = None,
              as_of: str, use: str = "youtube", duck: bool = True, normalize: bool = True,
-             music_gain_db: float = -6.0) -> AssembleResult:
-    """Mix voice and music to a stereo 48 kHz WAV of exactly ``duration_ms``. At least one input is required."""
+             music_gain_db: float = -6.0, allow_uncleared_provider_voice: bool = False) -> AssembleResult:
+    """Mix voice and music to a stereo 48 kHz WAV of exactly ``duration_ms``. At least one input is required.
+
+    Batch 9 lane 4: ``allow_uncleared_provider_voice`` lets a *provider-generated* voice whose rights are still UNKNOWN
+    be mixed into an internal preview. Every output derived from it stays licence UNKNOWN => publish BLOCKED; music and
+    every other source still need CLEARED rights (or are synthetic)."""
     if voice is None and music is None:
         raise RenderError("assemble needs a voice or a music input")
     for a in (voice, music):
         if a is not None:
-            _check_rights(a, as_of, use)
+            if not (allow_uncleared_provider_voice and a is voice and a.provenance.source == "provider_generated"
+                    and a.provenance.license_status in ("UNKNOWN", "PENDING")):
+                _check_rights(a, as_of, use)
             if a.path.parent != out.parent:
                 raise RenderError("audio inputs must be staged in the output working directory")
     dur = f"{duration_ms / 1000:.3f}"

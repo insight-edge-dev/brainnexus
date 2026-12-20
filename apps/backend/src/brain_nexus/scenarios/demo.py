@@ -33,7 +33,8 @@ from brain_nexus.scenarios.api import Api, ApiError, Identity
 from brain_nexus.scenarios.records import ScenarioReport, StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, STAGES, ScenarioRunner
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
+_HERE = Path(__file__).resolve()  # image layout (/app/src/brain_nexus/...) has no parents[5] (B9-6 finding)
+REPO_ROOT = _HERE.parents[5] if _HERE.parents[4].name == "apps" else _HERE.parents[3]
 EXAMPLE_CONFIG = REPO_ROOT / "apps" / "backend" / "config" / "demo" / "demo_brand.example.json"
 LOCAL_CONFIG = REPO_ROOT / ".local" / "demo" / "demo_brand.json"
 DEFAULT_RUNS_DIR = REPO_ROOT / ".local" / "demo" / "runs"

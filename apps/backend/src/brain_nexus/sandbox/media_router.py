@@ -48,6 +48,9 @@ from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
 from brain_nexus.media import s3_store  # Batch 8 lane C
 from brain_nexus.media.render import production  # Batch 8 lane C
+from brain_nexus.media import retention as media_retention  # Batch 9 lane 4
+from brain_nexus.media import templates as media_templates  # Batch 9 lane 4
+from brain_nexus.media.render import ffmpeg_caps, production_b9  # Batch 9 lane 4
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -188,11 +191,12 @@ class LifecycleBody(_Body):
     reason: str | None = Field(default=None, max_length=500)
 
 
-_PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt"})
+_PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt",
+                          "audio/mpeg"})  # audio/mpeg: Batch 9 lane 4 (provider speech)
 
 
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "audio/wav": "wav", "text/vtt": "vtt",
-        "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif"}
+        "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif", "audio/mpeg": "mp3"}
 
 
 def _download_mime(info_mime: str | None, data: bytes) -> str:
@@ -449,12 +453,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def _registered(p: Principal, b: str, bundle: render.RenderBundle) -> render.RenderBundle:
         """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE)."""
         st, be = store(), _backend()
+        pol, _ = media_retention.load_policy(p.scope.tenant_id)  # Batch 9 lane 4: per-tenant retention
         for a in bundle.assets:
             rec = st.head(p.scope.tenant_id, b, a.asset_sha256)
             key = (st._obj_keys(p.scope.tenant_id, b, a.asset_sha256)[0] if be == "s3"
                    else f"{p.scope.tenant_id}/{b}/objects/{a.asset_sha256[:2]}/{a.asset_sha256}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                                actor_human=p.human, use="any")
+                                actor_human=p.human, use="any",
+                                retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
+                                                            source=rec.provenance.source))
         return bundle
 
     def _gateway(submit: bool) -> Any:
@@ -568,7 +575,49 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         return {"expired": registry().expire_due(p.scope.tenant_id, b), "synthetic": True}
 
+    # ---- Batch 9 lane 4: FFmpeg capabilities, brand templates, thumbnail composition, retention ----------------
+    @r.get("/renderer/capabilities", response_model=M.RendererCapabilitiesResponse)
+    def renderer_capabilities(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        svc.principal(authorization)
+        return {"capabilities": render_engine.capabilities(),
+                "env": {"ffmpeg_path": ffmpeg_caps.FFMPEG_PATH_ENV, "licence_policy": ffmpeg_caps.LICENSE_POLICY_ENV,
+                        "h264_encoders": ffmpeg_caps.ENCODERS_ENV, "renderer_switch": render_engine.RENDERER_ENV}}
+
+    @r.get("/templates", response_model=M.TemplatesResponse)
+    def list_templates(brand_id: str | None = Query(default=None),
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _, b = scope(authorization, brand_id)
+        return media_templates.list_templates(b)
+
+    @r.post("/render/thumbnail/compose", response_model=render.RenderBundle)
+    def thumbnail_compose(body: ThumbnailComposeBody, request: Request,
+                          authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _registered(p, b, production_b9.compose_thumbnail(
+            _ctx(p, b, request), headline=body.headline, variant=body.variant, base_sha256=body.base_asset_sha256,
+            template_id=body.template_id, image_format=body.image_format))
+
+    @r.get("/retention", response_model=M.RetentionPolicyResponse)
+    def retention_policy(brand_id: str | None = Query(default=None),
+                         authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, _ = scope(authorization, brand_id)
+        pol, errs = media_retention.load_policy(p.scope.tenant_id)
+        return {"policy": pol, "policy_errors": errs}
+
+    @r.post("/lifecycle/sweep", response_model=M.RetentionSweepResponse)
+    def lifecycle_sweep(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return media_retention.sweep(registry(), p.scope.tenant_id, b)
+
     return r
+
+
+class ThumbnailComposeBody(_Body):  # Batch 9 lane 4
+    headline: str = Field(min_length=1, max_length=200)
+    variant: Literal["16:9", "9:16"]
+    base_asset_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    template_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    image_format: Literal["png", "jpeg"] = "jpeg"
 
 
 __all__ = ["STORE_ENV", "build_media_router"]

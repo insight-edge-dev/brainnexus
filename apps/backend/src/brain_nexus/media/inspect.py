@@ -44,7 +44,7 @@ class MediaInfo(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    format: Literal["png", "jpeg", "gif", "svg", "wav", "mp4", "unknown"]
+    format: Literal["png", "jpeg", "gif", "svg", "wav", "mp4", "mp3", "unknown"]  # mp3: Batch 9 lane 4
     mime_type: str | None
     kind: Literal["image", "audio", "video", "unknown"]
     byte_size: int = Field(ge=0)
@@ -266,6 +266,9 @@ _SNIFF = (
     (lambda b: b[:4] == b"RIFF" and b[8:12] == b"WAVE", "wav", "audio/wav", "audio", _wav),
     (lambda b: b[4:8] == b"ftyp", "mp4", "video/mp4", "video", _mp4),
     (lambda b: _SVG_ROOT.search(b[:65536]) is not None, "svg", "image/svg+xml", "image", _svg),
+    # Batch 9 lane 4: provider speech (MP3). Header only: the duration is measured after decoding with FFmpeg.
+    (lambda b: b[:3] == b"ID3" or (len(b) > 1 and b[0] == 0xFF and b[1] & 0xE0 == 0xE0 and b[1] & 0x06 != 0),
+     "mp3", "audio/mpeg", "audio", lambda b: {}),
 )
 
 

@@ -470,5 +470,32 @@
       "text-embedding-3-small",
       "text-embedding-3-large"
     ]
+  },
+  "reverification_b9": {
+    "verified_at": "2026-12-20",
+    "verification": "AI_DOCS_READ",
+    "owner_approved": false,
+    "by": "Batch 9 lane 1 (web fetch of public pages only; no API call)",
+    "result": "no change to any model id or Standard short-context price used by the generated config",
+    "source_urls": [
+      "https://developers.openai.com/api/docs/pricing",
+      "https://developers.openai.com/api/docs/models",
+      "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+      "https://developers.openai.com/api/docs/deprecations",
+      "https://developers.openai.com/api/docs/guides/text-to-speech",
+      "https://developers.openai.com/api/docs/guides/image-generation",
+      "https://pypi.org/project/openai/"
+    ],
+    "facts": [
+      "cache writes have two retentions: 30m (luna 0.125, sol 2.50, astra 10.00) and 12h (luna 0.25, sol 5.00, astra 20.00) USD/1M; the rate snapshots use the 30m price -> a 12h write would be under-priced: keep prompt-cache retention at the default (30m) or record the 12h rate",
+      "text-embedding-3-large 0.13 USD/1M (small 0.02)",
+      "images: gpt-image-2.6-sunburst/-flare and 2.5-sunburst/-flare share token prices (text in 5.00, cached 1.25; image in 8.00, cached 2.00, out 30.00; Batch half); no per-image table and no output-tokens-per-size table for any current image model ('Select a model, quality, and size to estimate output tokens and image output cost' -> calculator only)",
+      "speech: 'the Audio API speech endpoint supports GPT-4o mini TTS, tts-1, and tts-1-hd'; 'The tts-1, tts-1-hd, and gpt-4o-mini-tts models are deprecated and will shut down on January 6, 2027'; gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech'; 'For new integrations, use the Realtime API'; tts-1 15.00 / tts-1-hd 30.00 USD per 1M characters; voices alloy ash ballad coral echo fable nova onyx sage shimmer verse marin cedar; formats mp3 opus aac flac wav pcm",
+      "long context: 'Above 272,000 input tokens, Long rates apply to all input and output tokens in that request'; regional processing +10% for models released on or after 2026-03-05",
+      "SDK: openai 3.74.1 latest on PyPI (Python 3.10+); installed 3.63.0 covers every parameter used (Batch 8 introspection); no upgrade required"
+    ]
   }
 }

@@ -98,6 +98,7 @@ load_sandbox_env() {
     k="${line%%=*}"
     case "$k" in BN_SANDBOX_APP_PASSWORD|BN_SANDBOX_AUDIT_KEY|BN_SANDBOX_AUDIT_KEY_ID|BN_SANDBOX_TOKEN) export "$k=${line#*=}" ;;
       BN_SANDBOX_APPROVER_TOKEN) export "$k=${line#*=}" ;;  # Batch 5 lane E: synthetic approver (optional)
+      BN_SANDBOX_DEMO_TOKEN) export "$k=${line#*=}" ;;  # Batch 9: demo-brand development token (optional)
       *) die "unexpected key '$k' in $SANDBOX_ENV" ;; esac
   done <"$SANDBOX_ENV"
   : "${BN_SANDBOX_APP_PASSWORD:?missing in .local/sandbox.env}" "${BN_SANDBOX_AUDIT_KEY:?missing in .local/sandbox.env}"
@@ -133,7 +134,18 @@ with open(sys.argv[1], "a", encoding="utf-8", newline="\n") as f:
     f.write("BN_SANDBOX_APPROVER_TOKEN=" + secrets.token_urlsafe(32) + "\n")' "$SANDBOX_ENV")
   say "added a synthetic approver token to $SANDBOX_ENV (value not shown)"
 }
-dev_tokens_json() { # operator token [synthetic approver token] -> BN_PROTO_DEV_TOKENS JSON (never printed)
+# Batch 9: a third development token pinned to the SYNTHETIC demo brand (never tenant-wide; value never printed).
+ensure_demo_token() {
+  [ -f "$SANDBOX_ENV" ] || return 0
+  grep -q '^BN_SANDBOX_DEMO_TOKEN=' "$SANDBOX_ENV" && return 0
+  local p; p="$(py)"
+  (umask 077; "$p" -I -c '
+import secrets, sys
+with open(sys.argv[1], "a", encoding="utf-8", newline="\n") as f:
+    f.write("BN_SANDBOX_DEMO_TOKEN=" + secrets.token_urlsafe(32) + "\n")' "$SANDBOX_ENV")
+  say "added a demo-brand development token to $SANDBOX_ENV (value not shown)"
+}
+dev_tokens_json() { # operator token [synthetic approver token] [demo-brand token] -> BN_PROTO_DEV_TOKENS JSON (never printed)
   local p; p="$(py)"
   "$p" -I -c '
 import json, sys
@@ -142,6 +154,9 @@ t = {sys.argv[1]: {"actor_id": "sandbox-operator", "roles": ["publisher", "sandb
 if len(sys.argv) > 2 and sys.argv[2]:
     t[sys.argv[2]] = {"actor_id": "sandbox-synthetic-approver", "roles": ["sandbox_approver"], "human": False,
                       "tenant_id": "tenant-synthetic-1", "brand_id": "brand-synthetic-a", "property_id": None}
+if len(sys.argv) > 3 and sys.argv[3]:
+    t[sys.argv[3]] = {"actor_id": "sandbox-demo-operator", "roles": ["publisher", "brand_editor"],
+                      "tenant_id": "tenant-synthetic-1", "brand_id": "brand-demo-synthetic", "property_id": None}
 print(json.dumps(t))' "$@"
 }
 
@@ -209,9 +224,10 @@ cmd_backend() {
   sandbox_db require || die "sandbox database not ready (see above)"
   local p; p="$(py)"
   ensure_approver_token  # Batch 5 lane E
+  ensure_demo_token  # Batch 9
   load_sandbox_env
   mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
-  local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}")"  # Batch 5 lane E
+  local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}" "${BN_SANDBOX_DEMO_TOKEN:-}")"  # Batch 5 lane E + Batch 9 demo
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
@@ -225,12 +241,17 @@ cmd_backend() {
 
 cmd_build() { (cd "$FRONTEND" && BN_NEXT_DIST_DIR=.next npx next build); }
 
+# Batch 9: server-only label -> token map for the console's development principal switch (labels only reach the browser).
+frontend_principals_json() {
+  [ -n "${BN_SANDBOX_DEMO_TOKEN:-}" ] || { echo ""; return 0; }
+  "$(py)" -I -c 'import json,sys; print(json.dumps({"demo-brand": sys.argv[1]}))' "$BN_SANDBOX_DEMO_TOKEN"
+}
 cmd_frontend() {
   port_busy "$FRONTEND_PORT" && die "port $FRONTEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   load_sandbox_env
   [ -f "$FRONTEND/.next/BUILD_ID" ] || cmd_build
   BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
-    BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" \
+    BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"
   wait_http "http://127.0.0.1:$FRONTEND_PORT/" 60 || die "frontend did not come up; see .run/frontend.log"
   record_listener frontend "$FRONTEND_PORT"
@@ -518,6 +539,29 @@ cmd_idp() {
 }
 [ "${1:-}" = idp ] && { shift; cmd_idp "$@"; exit $?; }
 # ---- end Batch 8 lane D ----
+# ---- Batch 9 lane 1: OpenAI activation (config generation + genuine human records; never sends a request) ----
+# ./dev.sh openai prepare-config [--force]   generate .local/providers.json + .local/provider_gateway.json (AI_DOCS_READ)
+# ./dev.sh openai owner-verify|authorize|billing-approve|go ...   HUMAN ONLY: interactive terminal + typed phrase
+# ./dev.sh openai revoke --what ALL --reason "..."   ./dev.sh openai kill --reason "..."   ./dev.sh openai status
+# ./dev.sh openai smoke --live ...           the authorized two-request run (main only, after the human records)
+cmd_openai_b91() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    prepare-config) shift; with_backend_env "$p" scripts/prepare_provider_config.py "$@" ;;
+    owner-verify|authorize|billing-approve|go)
+      # Git Bash (mintty) gives Python no console: use winpty only when a human terminal is attached.
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" scripts/openai_activation.py "$@"
+      else
+        with_backend_env "$p" scripts/openai_activation.py "$@"
+      fi ;;
+    revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py "$@" ;;
+    smoke) with_backend_env "$p" scripts/staging_eval.py "$@" ;;
+    *) cmd_openai "$@" ;;
+  esac
+}
+[ "${1:-}" = openai ] && { shift; cmd_openai_b91 "$@"; exit $?; }
+# ---- end Batch 9 lane 1 ----
 
 case "${1:-help}" in
   up) cmd_up ;;

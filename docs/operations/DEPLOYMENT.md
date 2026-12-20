@@ -84,6 +84,13 @@ Staging and production use the **same images**. Only `deploy.env` and the secret
 | development | `./dev.sh sandbox backup`: `pg_dump -Fc` plus state file, SHA256SUMS verified, `.local/backups/<UTC>/` | `pg_restore` into a **new** database, verify, then switch. `./dev.sh sandbox reset` only on explicit owner request. |
 | staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status` and an audit-chain check, then repoint `BN_PG_HOST` and restart. |
 
+**Restore drill (B9-6):** `python scripts/restore_verify.py --backup DIR [--expect-status status.json] [--json]`
+(dev: `--latest`). It verifies checksums, restores into a NEW throwaway `--network none` container (never an existing
+database), reports row counts/digests, revision, FORCE RLS and every audit chain (HMAC when `BN_PROTO_AUDIT_HMAC_KEY`
+and `BN_PROTO_AUDIT_KEY_ID` are in the operator's environment, otherwise linkage only), compares with the status
+captured at backup time, and removes the container. Exit 0 = verified. Capture the expected status with
+`sandbox_db.py status --json` (dev) when the backup is taken.
+
 Before relying on backups:
 - run a restore drill and record a W27 restore receipt;
 - set `BN_BACKUP_DIR` (an owner decision), so the Guardian can see backup freshness.
@@ -101,8 +108,10 @@ Volumes are named `brain-nexus-<env>-*` and are never removed by any command her
 ## 7. Remaining infrastructure blockers (not done in this batch)
 
 1. **Identity provider for staging and production.** Static dev tokens are refused outside development and test, so the API refuses to start there until an authenticator is specified and implemented. This is deliberate and fail-closed.
-2. **Base-image digests and action SHAs** (T01 image lock). The Dockerfiles take digests as build arguments; CI references actions by tag.
+2. **T01 image lock review.** Base-image digests (Dockerfile defaults) and CI action SHAs are pinned (B9-6, `SECURITY_VERIFICATION.md`); the lock itself needs review, and image CVE scanning needs an approved scanner account (Docker Scout requires login).
 3. **Temporal production topology** (T13), and an object-storage provider plus the Garage licence review (T01).
 4. **First-time database provisioning on managed PostgreSQL.** This needs a DBA review of roles, forced RLS and grants. `deploy_db.py provision` mirrors the sandbox bootstrap.
 5. **Alerting channel for the watchdog** (B-13: mock sinks only); **backup storage and retention** policy; the reverse proxy, domain and certificate.
-6. **Container builds have not been run locally** in this batch, because no base images were cached and pulls were not needed for validation. CI builds them (`containers` job). `./dev.sh deploy check --build` builds locally.
+6. Container images were built and inspected locally in B9-6 (non-root, healthchecks, no secret files, fail-closed start). The open `orjson` advisory (no fixed release) and `scenarios/demo.py` container-path defect are listed in `SECURITY_VERIFICATION.md`.
+7. **FFmpeg licensing** for any media rendering in images (dev uses GPLv3 `imageio-ffmpeg`; not in the production image).
+8. **Formal gates:** T19 staging authorization, T47 independent gate, T50 named human GO, T51 single canary.

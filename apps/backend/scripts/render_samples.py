@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from brain_nexus.media.render import pipelines as P  # noqa: E402
 from brain_nexus.media.render import production as X  # noqa: E402  (Batch 8 lane C)
+from brain_nexus.media.render import production_b9 as X9  # noqa: E402  (Batch 9 lane 4)
+from brain_nexus.media.render import engine as E  # noqa: E402  (Batch 9 lane 4)
 from brain_nexus.media.render import samples  # noqa: E402
 from brain_nexus.media.store import LocalAssetStore  # noqa: E402
 
@@ -77,7 +79,13 @@ def main() -> int:
         "voiceover": X.prepare_voiceover(ctx, segments=X.segments_from_shots(sb9.shots), workflow_id="W09",
                                          task_id="vo-demo-w09"),
     }
-    manifest: dict[str, object] = {"synthetic": True, "publish": "BLOCKED", "bundles": {}}
+    # Batch 9 lane 4: a template thumbnail composed over a stored (locally rendered, synthetic) image. No provider
+    # sample is produced here: a locally made file is never labelled provider-generated.
+    base = next(x for x in bundles["static_png"].assets if x.role == "static_creative").asset_sha256
+    bundles["thumbnail_template"] = X9.compose_thumbnail(ctx, headline="Compound interest", variant="16:9",
+                                                         base_sha256=base)
+    manifest: dict[str, object] = {"synthetic": True, "publish": "BLOCKED", "bundles": {},
+                                   "renderer_capabilities": E.capabilities().model_dump(mode="json")}
     for name, b in bundles.items():
         files = []
         for asset in b.assets:

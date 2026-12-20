@@ -1,7 +1,8 @@
 # BRAIN NEXUS continuous integration. Verification only: there is NO deploy job and no automatic deployment.
 # Databases are disposable service containers created per run; CI never reaches a development, staging or
 # production database. No secrets are required or used (provider keys are never configured in CI).
-# Third-party actions are referenced by major tag; pin them to full commit SHAs at the T01 lock (PENDING).
+# Actions are pinned to full commit SHAs (resolved 2026-12-20 from the GitHub API tag refs; lightweight tags; B9-6).
+# Newer majors exist (checkout/setup-python/setup-node v7): upgrade deliberately and re-resolve the SHAs.
 name: ci
 
 on:
@@ -30,8 +31,8 @@ jobs:
     name: secret scan and ignore rules
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - run: python -I tools/ci/secret_scan.py .
 
@@ -53,8 +54,8 @@ jobs:
       BN_TEST_PG_DISPOSABLE: "1"
       BN_PG_HOST: 127.0.0.1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - name: Temporal dev server (disposable)
         run: |
@@ -83,10 +84,10 @@ jobs:
     name: frontend typecheck, lint, build, offline e2e, contract validation
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: apps/frontend/package-lock.json }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - name: Install
         run: |
@@ -110,10 +111,10 @@ jobs:
     name: dependency security audit
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version: "${{ env.NODE_VERSION }}" }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - name: npm audit (runtime dependencies)
         working-directory: apps/frontend
@@ -130,7 +131,7 @@ jobs:
     name: container build verification (no push) and deploy template validation
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Validate infra/deploy/compose.yml with the committed templates
         run: ./dev.sh deploy check
       - name: Build images from the repository root (allowlist build context; nothing is pushed)
@@ -144,6 +145,19 @@ jobs:
             if docker run --rm --entrypoint sh "$img" -c 'find / -xdev \( -name ".env" -o -name "*.env" -o -path "*/.local/*" \) 2>/dev/null | grep -v "^/proc" | head -1' | grep -q .; then
               echo "$img contains an env file or .local state"; exit 1; fi
           done
+      - name: Backend image imports every application module (container layout has no apps/ level; B9-6)
+        run: |
+          docker run --rm -e BN_ENV=staging --entrypoint python brain-nexus-backend:ci -c '
+          import importlib, pkgutil, brain_nexus
+          names = [m.name for m in pkgutil.walk_packages(brain_nexus.__path__, "brain_nexus.") if ".tests" not in m.name]
+          bad = []
+          for n in names:
+              try:
+                  importlib.import_module(n)
+              except Exception as e:
+                  bad.append(f"{n}: {type(e).__name__}: {e}")
+          print(len(names), "modules;", "\n".join(bad) or "all import")
+          raise SystemExit(1 if bad else 0)'
       - name: Backend image refuses to start without injected configuration (fail closed)
         run: |
           if docker run --rm --entrypoint python brain-nexus-backend:ci -c "from brain_nexus.config.settings import load_settings; load_settings()"; then

@@ -54,6 +54,13 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
     rates = model_routing.rates_from(data)
     purpose_routes = model_routing.purpose_routes_from(data)  # Batch 8 lane A
     gw.rates = {**gw.rates, **rates}
+    # Batch 9 lane 1: the real path also needs the named-human activation records (owner verification of THIS
+    # config file, provider approval, GO) and bounds image requests by the configured per-image ceilings.
+    import hashlib
+
+    gw.activation_required = True
+    gw.provider_config_sha256 = hashlib.sha256(cfg.read_bytes()).hexdigest()
+    ceilings = model_routing.image_ceilings_from(data)
     real_providers = {r.provider_id for r in routes} | {p.provider_id for p in purpose_routes}
 
     def resolver(request: ProviderRequest) -> ProviderRequest:
@@ -61,7 +68,12 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
             return request
         # Batch 8 lane A: options["purpose"] routes to an OWNER_VERIFIED purpose route (budget-aware), else the
         # generic (operation, complexity) rule; the purpose option never reaches an adapter.
-        return model_routing.resolve_purpose(request, purpose_routes, routes, rates)
+        routed = model_routing.resolve_purpose(request, purpose_routes, routes, rates)
+        if (why := model_routing.image_ceiling_problem(routed, ceilings, rates)) is not None:  # Batch 9 lane 1
+            from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
+
+            raise ProviderError(ErrorKind.NOT_AUTHORIZED, why)
+        return routed
 
     gw.route_resolver = resolver
     if "openai" in real_providers:

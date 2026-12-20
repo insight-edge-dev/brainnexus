@@ -2,16 +2,23 @@
 
   python scripts/deploy_db.py status      # current revision vs head (read-only)
   python scripts/deploy_db.py provision   # create missing roles / database / extension / grants (keeps existing)
-  python scripts/deploy_db.py migrate     # alembic upgrade head (forward-only; never drops data)
+  python scripts/deploy_db.py migrate --backup-dir DIR
+                                          # alembic upgrade head (forward-only; never drops data). REFUSED unless
+                                          # DIR is a verified pre-migration backup (SHA256SUMS + one pg_dump -Fc,
+                                          # younger than BN_PREMIGRATE_BACKUP_MAX_AGE_MINUTES, default 180)
+  python scripts/deploy_db.py audit-verify  # every tenant's HMAC audit chain (read-only; exit 2 if invalid)
 
 Refuses BN_ENV=development|test (use ./dev.sh sandbox ... and the test harness). Needs the migration-only admin
 credentials (POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB) in its own environment; the API never gets them.
-Take and verify a backup before ``migrate`` (docs/operations/DEPLOYMENT.md). Prints names and revisions only.
+Backup-before-migrate is ENFORCED (B9-6); BN_PREMIGRATE_BACKUP_DIR may stand in for --backup-dir. Migrations are
+forward-only (an unknown/newer database revision is refused) and run with lock_timeout (BN_MIGRATION_LOCK_TIMEOUT,
+default 5s in staging/production). Prints names, revisions and checksums only.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,19 +26,50 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from brain_nexus.config.environment import DEPLOYED  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
-from brain_nexus.infra import bootstrap  # noqa: E402
+from brain_nexus.core import audit  # noqa: E402
+from brain_nexus.infra import bootstrap, deploy_safety  # noqa: E402
 
 
-def head_revision() -> str:
+def _script():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     cfg = Config(str(bootstrap.BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(bootstrap.BACKEND_ROOT / "migrations"))
-    heads = ScriptDirectory.from_config(cfg).get_heads()
+    return ScriptDirectory.from_config(cfg)
+
+
+def head_revision() -> str:
+    heads = _script().get_heads()
     if len(heads) != 1:
         raise SystemExit(f"refusing: migrations have {len(heads)} heads")
     return heads[0]
+
+
+def ancestors_of_head() -> set[str]:
+    return {r.revision for r in _script().walk_revisions("base", "heads")}
+
+
+def _arg(argv: list[str], flag: str) -> str | None:
+    return argv[argv.index(flag) + 1] if flag in argv and argv.index(flag) + 1 < len(argv) else None
+
+
+def audit_verify(s) -> dict:
+    keys = {s.audit_key_id: s.audit_hmac_key} if s.audit_hmac_key else {}
+    if not keys:
+        raise SystemExit("audit-verify needs BN_PROTO_AUDIT_HMAC_KEY / BN_PROTO_AUDIT_KEY_ID (app secrets file)")
+    chains: dict[str, list[dict]] = {}
+    with bootstrap._admin_conn(s, s.db.name) as conn, conn.cursor() as cur:
+        cur.execute("SELECT tenant_id, chain_index, event, prev_hash, record_hash, key_id FROM audit_log"
+                    " ORDER BY tenant_id, chain_index")
+        for t, i, e, p, h, k in cur.fetchall():
+            chains.setdefault(t, []).append({"tenant_id": t, "chain_index": i, "event": e, "prev_hash": p,
+                                             "record_hash": h, "key_id": k})
+    out = {}
+    for t, rows in chains.items():
+        ok, reason = audit.verify_chain_keys(rows, keys)
+        out[t] = {"rows": len(rows), "valid": ok, "reason": reason}
+    return out
 
 
 def main(argv: list[str]) -> int:
@@ -50,11 +88,35 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"environment": s.env, "database": s.db.name, "created": created}))
         return 0
     if cmd == "migrate":
-        head_revision()
+        head = head_revision()
+        before = bootstrap.current_revision(s)
+        try:
+            deploy_safety.forward_only(before, head, ancestors_of_head())
+        except RuntimeError as e:
+            raise SystemExit(str(e)) from None
+        if before == head:
+            print(json.dumps({"environment": s.env, "database": s.db.name, "current": before, "migrated": False}))
+            return 0
+        backup_dir = _arg(argv, "--backup-dir") or os.environ.get("BN_PREMIGRATE_BACKUP_DIR")
+        if not backup_dir:
+            raise SystemExit("BACKUP_REQUIRED: migrate needs --backup-dir DIR (or BN_PREMIGRATE_BACKUP_DIR) holding a "
+                             "verified pre-migration pg_dump; see docs/operations/DEPLOYMENT.md")
+        max_age = float(os.environ.get("BN_PREMIGRATE_BACKUP_MAX_AGE_MINUTES")
+                        or deploy_safety.DEFAULT_PREMIGRATE_MAX_AGE_MINUTES)
+        try:
+            b = deploy_safety.verify_backup_dir(backup_dir, max_age_minutes=max_age)
+        except deploy_safety.BackupRefused as e:
+            raise SystemExit(f"refusing to migrate: {e}") from None
         bootstrap.migrate(s)
-        print(json.dumps({"environment": s.env, "database": s.db.name, "current": bootstrap.current_revision(s)}))
+        print(json.dumps({"environment": s.env, "database": s.db.name, "from": before,
+                          "current": bootstrap.current_revision(s), "migrated": True,
+                          "backup": {"dump": b.dump.name, "sha256": b.dump_sha256, "age_minutes": b.age_minutes}}))
         return 0
-    raise SystemExit("usage: deploy_db.py status|provision|migrate")
+    if cmd == "audit-verify":
+        chains = audit_verify(s)
+        print(json.dumps({"environment": s.env, "database": s.db.name, "audit_chains": chains}))
+        return 0 if all(c["valid"] for c in chains.values()) else 2
+    raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify")
 
 
 if __name__ == "__main__":
