@@ -580,6 +580,9 @@ def adapter_config_from(data: dict[str, Any], *, provider_id: str = "openai") ->
     if set(sec) - allowed:
         raise ValueError("provider config section has unknown keys")
     kw: dict[str, Any] = {k: sec[k] for k in sec if k != "api_key_env" and sec[k] is not None}
+    # Batch 7 lane A: an explicit null omits ``response_format`` (for image models that reject the parameter).
+    if "image_response_format" in sec and sec["image_response_format"] is None:
+        kw["image_response_format"] = None
     if not isinstance(kw.get("enabled", False), bool):
         raise ValueError("enabled must be a boolean")
     return OpenAIAdapterConfig(provider_id=provider_id, api_key_ref=SecretRef(env_var=sec.get("api_key_env") or "OPENAI_API_KEY"),

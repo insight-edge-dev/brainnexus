@@ -224,7 +224,7 @@ CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER
 _PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED"})
 # Request operations a purpose route may serve (a reasoning-capable structured route also serves REASONING asks).
 _COMPATIBLE: dict[Operation, frozenset[Operation]] = {
-    Operation.TEXT: frozenset({Operation.TEXT}),
+    Operation.TEXT: frozenset({Operation.TEXT, Operation.STRUCTURED}),  # economical structured generation
     Operation.STRUCTURED: frozenset({Operation.STRUCTURED, Operation.REASONING}),
     Operation.REASONING: frozenset({Operation.REASONING, Operation.STRUCTURED}),
     Operation.IMAGE: frozenset({Operation.IMAGE}),
@@ -386,6 +386,17 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
                     sd = _date(c.shutdown_date)
                     if c.model_id == pr.model_id and sd is not None and sd <= now:
                         warns.append(f"routed model {pr.model_id} is past its documented shutdown date")
+        if op is Operation.IMAGE:
+            warns.append("cost bound: the gateway bounds image cost only with a per-image rate (unit 'image'); "
+                         "token-priced image output is refused as COST_UNKNOWN")
+            warns.append("verify that the chosen image model accepts response_format=b64_json; set "
+                         "providers.openai.image_response_format to null to omit the parameter")
+        if purpose == "economical_generation":
+            warns.append("economical_generation also serves structured asks: the routed model must support strict "
+                         "structured outputs (json_schema)")
+        if op is Operation.SPEECH:
+            warns.append("cost bound: the gateway bounds speech cost only with a per-character rate (unit "
+                         "'character'); token-priced speech output is refused as COST_UNKNOWN")
         status = "NOT_CONFIGURED" if pr is None else ("OWNER_VERIFIED" if pr.usable else "PENDING_OWNER")
         rows.append({
             "purpose": purpose, "operation": op.value, "complexity": (pr.complexity if pr else cx).value,
