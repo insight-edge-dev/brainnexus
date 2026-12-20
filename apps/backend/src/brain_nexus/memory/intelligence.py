@@ -42,6 +42,7 @@ from brain_nexus.memory.embeddings import (
     vec_literal,
 )
 from brain_nexus.memory.ranking import rank, verification
+from brain_nexus.memory.spaces import require_usable  # Batch 7 lane F: embedding spaces
 
 SOURCE_KINDS = frozenset({"brand_document", "content", "feedback_note", "research", "manual", "import"})
 ORIGINS = frozenset({"human", "model", "system"})
@@ -167,15 +168,20 @@ class MemoryIntelligence:
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed silently
             batch, state, reason = None, "FAILED", type(e).__name__
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            if batch is not None:  # Batch 7 lane F: the vectors' space must be registered and usable
+                try:
+                    require_usable(conn, batch.embedder_id, len(batch.vectors[0]), batch.synthetic)
+                except EmbeddingRefused as e:
+                    batch, state, reason = None, "REFUSED", e.reason
             for n, (cid, jid, _) in enumerate(new):
                 if batch is not None:
                     conn.execute(text(
                         "INSERT INTO memory_embeddings (embedding_id, tenant_id, brand_id, chunk_id, job_id,"
-                        " embedder_id, dim, embedding, synthetic, of_record) VALUES (:e, :t, :b, :c, :j, :m, :d,"
-                        " CAST(:v AS vector), :s, false)"),
+                        " embedder_id, space_id, dim, embedding, synthetic, of_record) VALUES (:e, :t, :b, :c, :j,"
+                        " :m, :m, :d, CAST(:v AS vector), :s, false)"),
                         {"e": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": cid, "j": jid,
-                         "m": batch.embedder_id, "d": len(batch.vectors[n]), "v": vec_literal(batch.vectors[n]),
-                         "s": batch.synthetic})
+                         "m": batch.embedder_id, "d": len(batch.vectors[n]),
+                         "v": vec_literal(batch.vectors[n], len(batch.vectors[n])), "s": batch.synthetic})
                 conn.execute(text("UPDATE memory_embedding_jobs SET state=:s, reason=:r WHERE job_id=:j"),
                              {"s": state, "r": reason, "j": jid})
         return [{"job_id": str(j), "chunk_id": str(c), "state": state, "reason": reason} for c, j, _ in new]
@@ -233,9 +239,10 @@ class MemoryIntelligence:
 
     # ---- retrieval ----------------------------------------------------------------------------------------------
     def _candidates(self, conn: Connection, p: Principal, brand_id: str, qvec: list[float], limit: int,
-                    now: datetime, domain: str | None) -> list[dict[str, Any]]:
+                    now: datetime, domain: str | None, synthetic: bool = True) -> list[dict[str, Any]]:
+        require_usable(conn, self.embedder.embedder_id, len(qvec), synthetic)  # Batch 7 lane F: one space only
         where = _LIVE
-        params: dict[str, Any] = {"b": brand_id, "now": now, "prop": p.scope.property_id, "q": vec_literal(qvec),
+        params: dict[str, Any] = {"b": brand_id, "now": now, "prop": p.scope.property_id, "q": vec_literal(qvec, len(qvec)),
                                   "m": self.embedder.embedder_id, "n": limit}
         if domain is not None:
             where += " AND c.domain = :dm"
@@ -273,9 +280,10 @@ class MemoryIntelligence:
         if not 1 <= k <= 50:
             raise ValueError("k must be 1..50")
         at = now or self.clock()
-        qvec = self.embedder.embed([query]).vectors[0]
+        qb = self.embedder.embed([query])
+        qvec = qb.vectors[0]
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain)
+            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain, qb.synthetic)
         if verified_only:
             cands = [c for c in cands if verification(c["approval"]) == "VERIFIED"]
         return [self._present(r) for r in rank(cands, at, k)]
@@ -292,15 +300,17 @@ class MemoryIntelligence:
         Quarantined content is included (duplicate checks are not knowledge retrieval); revoked is not."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         nh = sha256(normalize(candidate))
-        qvec = self.embedder.embed([candidate]).vectors[0]
+        qb = self.embedder.embed([candidate])
+        qvec = qb.vectors[0]
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            require_usable(conn, self.embedder.embedder_id, len(qvec), qb.synthetic)  # Batch 7 lane F
             rows = conn.execute(text(
                 "SELECT c.chunk_id, c.normalized_sha256, c.source_ref, (e.embedding <=> CAST(:q AS vector)) AS d"
                 " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.embedder_id = :m"
                 " WHERE c.brand_id = :b AND (c.property_id IS NULL OR c.property_id = :prop)"
                 " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
                 " ORDER BY d, c.chunk_id LIMIT 50"),
-                {"q": vec_literal(qvec), "m": self.embedder.embedder_id, "b": brand_id,
+                {"q": vec_literal(qvec, len(qvec)), "m": self.embedder.embedder_id, "b": brand_id,
                  "prop": p.scope.property_id}).mappings().all()
         exact = [{"chunk_id": str(r["chunk_id"]), "source_ref": r["source_ref"]} for r in rows
                  if r["normalized_sha256"] == nh]

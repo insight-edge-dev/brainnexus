@@ -1224,3 +1224,131 @@ def _b6c_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx
 
 
 CentralBrain._build_inputs = _b6c_build_inputs  # type: ignore[method-assign]
+
+
+# Batch 7 lane F: the Central Brain reads brand memory intelligence (memory.retrieval). The context engine adds one
+# ``memory_evidence`` item for whatsapp/youtube objectives when the brand has relevant memory (absent otherwise, so
+# context hashes and step inputs are unchanged for an empty memory). W12/W09/W08 step builders additionally see the
+# evidence's claim-support items (human-approved, non-model, non-content chunks only) appended to ``topic_knowledge``
+# as ``mem:<chunk_id>`` points, so drafts cite them and the reviewer resolves their provenance. At finalize the draft
+# is checked against prior content chunks, recorded as a quarantined model-origin content chunk (PENDING, never
+# knowledge) and the result gains a ``memory_evidence`` summary (ids, hashes, usage, duplicates, grounding).
+from brain_nexus.agents.central_brain.contracts import ContextItem as _B7FContextItem  # noqa: E402
+from brain_nexus.agents.central_brain.contracts import ContextStatus as _B7FContextStatus  # noqa: E402
+from brain_nexus.agents.central_brain.contracts import Trust as _B7FTrust  # noqa: E402
+from brain_nexus.memory.embeddings import normalize as _b7f_norm  # noqa: E402
+from brain_nexus.memory.intelligence import MemoryIntelligence as _B7FMemoryIntelligence  # noqa: E402
+from brain_nexus.memory.retrieval import BrainMemoryRetrieval as _B7FRetrieval  # noqa: E402
+from brain_nexus.memory.retrieval import claim_points as _b7f_claim_points  # noqa: E402
+
+B7F_WORKFLOWS = frozenset({"W12", "W09", "W08"})
+B7F_DRAFT_MODEL_ID = "provider:mock (synthetic sandbox draft)"  # provenance of the sandbox mock provider's output
+
+_b7f_post_init_before = CentralBrain.__post_init__
+
+
+def _b7f_post_init(self: CentralBrain) -> None:
+    _b7f_post_init_before(self)
+    self.memory_retrieval = _B7FRetrieval(self.db)
+    self.memory_intelligence = _B7FMemoryIntelligence(self.db, self.settings)
+    self.context_engine.memory_retrieval = self.memory_retrieval
+
+
+def b7f_with_memory_knowledge(ctx: ExecutionContext) -> ExecutionContext:
+    """``ctx`` with the evidence's claim-support chunks appended to ``topic_knowledge`` (existing items first;
+    a chunk whose normalized text equals an existing item is not added twice). Unchanged without evidence."""
+    ev = ctx.get("memory_evidence")
+    pts = _b7f_claim_points(ev.value if ev else None)
+    if not pts:
+        return ctx
+    tk = ctx.get("topic_knowledge")
+    existing = list((tk.value or []) if tk else [])
+    seen = {_b7f_norm(k.get("content") or "") for k in existing}
+    vals = existing + [p for p in pts if _b7f_norm(p["content"]) not in seen]
+    new = _B7FContextItem(key="topic_knowledge", status=_B7FContextStatus.AVAILABLE if vals else
+                          _B7FContextStatus.MISSING, value=vals or None,
+                          source=(tk.source if tk else "db:memory_items") + "+db:memory_chunks",
+                          trust=_B7FTrust.TRUSTED, ref_ids=tuple(k["item_id"] for k in vals))
+    items = tuple(new if i.key == "topic_knowledge" else i for i in ctx.items) if tk else ctx.items + (new,)
+    return ctx.model_copy(update={"items": items})
+
+
+_b7f_build_inputs_before = CentralBrain._build_inputs
+
+
+def _b7f_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    if plan.workflow_id in B7F_WORKFLOWS:
+        ctx = b7f_with_memory_knowledge(ctx)
+    return _b7f_build_inputs_before(self, plan, step_id, ctx, obj, prior)
+
+
+def b7f_result_summary(ev: dict[str, Any], result: dict[str, Any], draft_duplicates: list[dict[str, Any]],
+                       draft_chunk_ids: list[str]) -> dict[str, Any]:
+    """What a W12/W09/W08 result shows about the memory it used (ids + hashes; no chunk text)."""
+    claims = list(result.get("claims") or [])
+    mem_ids = {f"mem:{c}" for c in ev.get("claim_support_ids", [])}
+    cited = sorted({s for c in claims for s in (c.get("support") or []) if s in mem_ids})
+    material = [c for c in claims if c.get("status") != "NO_MATERIAL_CLAIM"]
+    return {
+        "version": ev.get("version"), "evidence_sha256": ev.get("evidence_sha256"), "query_sha256": ev.get("query_sha256"),
+        "space_id": (ev.get("space") or {}).get("space_id"),
+        "items": [{"chunk_id": i["chunk_id"], "content_sha256": i["content_sha256"], "usage": i["usage"],
+                   "verification": i["verification"], "domain": i["domain"], "score": i["score"],
+                   "origin": i["provenance"]["origin"], "source_ref": i["provenance"]["source_ref"],
+                   "verified_financial_knowledge": i["verified_financial_knowledge"]} for i in ev.get("items", [])],
+        "claim_support_ids": sorted(mem_ids), "cited_memory_ids": cited,
+        "prior_content_duplicates": {"objective": ev.get("prior_content_duplicates", []), "draft": draft_duplicates},
+        "learning": ev.get("learning", []), "proposals": ev.get("proposals", []),
+        "quality": {**(ev.get("quality") or {}), "material_claims": len(material),
+                    "material_claims_citing_memory": sum(1 for c in material
+                                                         if set(c.get("support") or []) & mem_ids),
+                    "unsupported_claims": sum(1 for c in claims if c.get("status") == "UNSUPPORTED")},
+        "draft_memory_chunk_ids": draft_chunk_ids, "draft_memory_state": "PENDING_QUARANTINED_MODEL_ORIGIN",
+        "synthetic": True,
+    }
+
+
+_b7f_finalize_before = CentralBrain.finalize
+
+
+def _b7f_finalize(self: CentralBrain, execution_id: str, tenant_id: str, brand_id: str, status: str,
+                  failure: dict | None, outputs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    out = _b7f_finalize_before(self, execution_id, tenant_id, brand_id, status, failure, outputs)
+    if out.get("status") != "AWAITING_APPROVAL":
+        return out
+    row = self._row(tenant_id, brand_id, execution_id)
+    if row.get("spec_workflow_id") not in B7F_WORKFLOWS:
+        return out
+    ev = next((i.get("value") for i in (row.get("context") or {}).get("items", [])
+               if i.get("key") == "memory_evidence"), None)
+    result = dict(row.get("result") or {})
+    if not ev or not result.get("payload") or "memory_evidence" in result:  # no evidence, or already done (retry)
+        return out
+    agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}),
+                      scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
+    draft_dups = self.memory_retrieval.similar_content(agent, brand_id, result["payload"])
+    obj = NormalizedObjective.model_validate(row["normalized"])
+    ing = self.memory_intelligence.ingest(
+        agent, brand_id, result["payload"], source_kind="content",
+        source_ref=f"brain:{execution_id}:{result.get('payload_sha256', '')[:16]}", origin="model",
+        model_id=B7F_DRAFT_MODEL_ID, trusted=False, property_id=row["property_id"],
+        domain="financial" if obj.intent.domain.startswith("finance.") else "general",
+        tags=tuple(topic_tags(obj.keywords)[:8]))
+    summary = b7f_result_summary(ev, result, draft_dups, [str(c) for c in ing.chunk_ids])
+    result["memory_evidence"] = summary
+    with self.db.scoped(tenant_id, brand_id) as conn:
+        conn.execute(text("UPDATE brain_executions SET result=CAST(:r AS jsonb), updated_at=now()"
+                          " WHERE execution_id=:e AND status='AWAITING_APPROVAL'"),
+                     {"r": json.dumps(result, default=str), "e": row["execution_id"]})
+    self.store.record(tenant_id, brand_id, execution_id, "memory",
+                      {"memory_evidence_sha256": summary["evidence_sha256"],
+                       "claim_support_ids": summary["claim_support_ids"], "cited_memory_ids": summary["cited_memory_ids"],
+                       "draft_duplicates": len(draft_dups), "draft_memory_chunk_ids": summary["draft_memory_chunk_ids"]})
+    return out
+
+
+CentralBrain.__post_init__ = _b7f_post_init  # type: ignore[method-assign]
+CentralBrain._build_inputs = _b7f_build_inputs  # type: ignore[method-assign]
+CentralBrain.finalize = _b7f_finalize  # type: ignore[method-assign]
+# end Batch 7 lane F
