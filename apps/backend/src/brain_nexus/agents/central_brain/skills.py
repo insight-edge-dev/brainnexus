@@ -509,3 +509,17 @@ from brain_nexus.agents.central_brain.skills_media_b6 import MEDIA_B6_IMPLEMENTA
 IMPLEMENTATIONS = IMPLEMENTATIONS + MEDIA_B6_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in MEDIA_B6_IMPLEMENTATIONS)
+# Batch 7 lane D: Prompt Intelligence supporting reviews (skills_b7d_prompt_review): A49 O49 and A56..A60 O56..O60,
+# declared for W21 only (roleMappings); they own no step and run only through the PROPOSED, default-OFF routing
+# proposal RP-W21-DOMAIN-PROMPT-REVIEW (config/routing_proposals.py), never as plan steps.
+from brain_nexus.agents.central_brain.skills_b7d_prompt_review import B7D_PROMPT_REVIEW_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_PROMPT_REVIEW_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_PROMPT_REVIEW_IMPLEMENTATIONS)
+# Batch 7 lane D: A08 C009 unanswered-question mining (skills_b7d_research; W03 step 3 format variant of C008).
+from brain_nexus.agents.central_brain.skills_b7d_research import B7D_RESEARCH_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_RESEARCH_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_RESEARCH_IMPLEMENTATIONS)

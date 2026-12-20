@@ -804,3 +804,8 @@ B6F_APPROVAL_REASONS: dict[str, tuple[str, ...]] = {
     "W34": ("T19/T47/T50/T51/T48 stay PENDING for independent human gates: this run never produces acceptance "
             "evidence, authorizes a release, sets a live label or enables billing",),
 }
+# Batch 7 lane D: A08 C009 unanswered-question mining, a W03 step 3 format variant of the pinned C008 (RC4
+# roleMappings (A08, C009, W03); workflows[W03].steps[2] owner A08). Routed only for format "unanswered_questions";
+# every other format keeps the C008 pin, so default W03 plans are unchanged.
+PLATFORM_STEP_CAPABILITY[("W03", 3, "research", "unanswered_questions")] = "C009"
+STEP_PIN_ALTERNATIVES[("W03", 3)] = STEP_PIN_ALTERNATIVES.get(("W03", 3), frozenset()) | {"C009"}

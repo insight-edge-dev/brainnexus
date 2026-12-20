@@ -196,5 +196,6 @@ def test_declared_acceptance_tests_exist():
                            "test_cb_b6c_research", "test_cb_b6c_editorial",  # Batch 6 lane C
                            "test_cb_b6f_commercial", "test_cb_b6f_journey",  # Batch 6 lane F
                                                       "test_cb_w06_youtube",  # Batch 4 lane D
-                           "test_media_b6_skills"}, t  # Batch 6 lane D
+                           "test_media_b6_skills",  # Batch 6 lane D
+                           "test_cb_b7d_prompt_review", "test_cb_b7d_research"}, t  # Batch 7 lane D
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t
