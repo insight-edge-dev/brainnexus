@@ -12,8 +12,7 @@ import { readSession, type ReadSession } from "./session-reader";
 /** The backend reason when an identity provider is not configured (lane E core/oidc IDP_DECISION_PENDING). */
 export const IDP_PENDING_TEXT = "Sign-in unavailable: identity provider decision pending";
 
-/** `strict: false` (session bodies only): lane B extends the session; its new fields are read tolerantly (session-reader). */
-async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fetchImpl: typeof fetch = fetch, strict = true): Promise<T> {
+async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fetchImpl: typeof fetch = fetch): Promise<T> {
   let res: Response;
   try {
     res = await fetchImpl(`/api/auth/${name}`, {
@@ -21,7 +20,8 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
       headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
-      credentials: "same-origin",
+      // Same-origin BFF; the browser adds its Origin to POSTs (backend CSRF allowlist for cookie sessions).
+      credentials: "include",
     });
   } catch {
     throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
@@ -39,7 +39,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
     const msg = typeof o.message === "string" && o.message ? o.message : `Request failed with HTTP ${res.status}`;
     throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true);
   }
-  const v = strict ? validateWire(json) : { ok: true as const, errors: [] as string[] };
+  const v = validateWire(json);
   if (!v.ok) throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
   return json as T;
 }
@@ -67,7 +67,7 @@ export const authApi = {
   },
   session: async (fetchImpl?: typeof fetch): Promise<SessionResult> => {
     try {
-      return { state: "SIGNED_IN", session: parse(await call<unknown>("GET", "session", undefined, fetchImpl, false)) };
+      return { state: "SIGNED_IN", session: parse(await call<unknown>("GET", "session", undefined, fetchImpl)) };
     } catch (e) {
       if (e instanceof SandboxApiError && e.status === 401) return { state: "SIGNED_OUT", reason: e.message };
       const r = absentReason(e, "auth session");
@@ -76,8 +76,11 @@ export const authApi = {
     }
   },
   login: (body: LoginStartRequest) => call<LoginStartResponse>("POST", "login", body),
-  callback: async (body: CallbackRequest) => parse(await call<unknown>("POST", "callback", body, undefined, false)),
-  logout: () => call<LogoutResponse>("POST", "logout", {}),
+  callback: async (body: CallbackRequest) => parse(await call<unknown>("POST", "callback", body)),
+  /** `everywhere`: revoke every session of this actor in this tenant (backend `?everywhere=true`). */
+  logout: (everywhere = false) => call<LogoutResponse>("POST", everywhere ? "logout?everywhere=true" : "logout", {}),
+  /** New opaque session cookie for the same session and deadline (POST /auth/v1/session/rotate). */
+  rotate: async () => parse(await call<unknown>("POST", "session/rotate", {})),
 };
 
 /** Only an https identity-provider URL is ever navigated to (never javascript:, data: or http:). */

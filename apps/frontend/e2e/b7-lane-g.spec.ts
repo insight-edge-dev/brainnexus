@@ -5,9 +5,9 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { validateWire } from "../src/contracts/validate";
-import { assetDownloadUrl, previewKind } from "../src/lib/creative-client";
+import { assetDownloadUrl, findStepOutput, previewKind } from "../src/lib/creative-client";
 import { heldReasons, parseRunInput, readOutcomes, readPlan } from "../src/lib/runs-client";
-import { formatRemaining, readMfa, readSession, sessionDisplayName } from "../src/lib/session-reader";
+import { formatRemaining, mfaRequiredHeld, readMfa, readSession, sessionDisplayName } from "../src/lib/session-reader";
 import * as RUNS from "../src/mock/runs";
 
 async function noBackend(page: Page): Promise<string[]> {
@@ -112,42 +112,35 @@ test.describe("shell sign-in and media offline", () => {
 });
 
 test.describe("lane G helpers", () => {
-  test("readSession: generated base shape; user, memberships and MFA read tolerantly; unknown stays UNKNOWN", () => {
+  test("readSession: generated SessionView; optional user, memberships, MFA fields; absent stays not reported", () => {
     const base = readSession(BASE_SESSION);
     expect(base.mfa).toBe("UNKNOWN");
     expect(base.user).toBeNull();
     expect(base.memberships).toBeNull();
+    expect(base.mfa_required_roles).toEqual([]);
     expect(sessionDisplayName(base)).toBe("sample-actor");
     const ext = readSession({
       ...BASE_SESSION,
-      user: { display_name: "Sample Person", user_id: "user-1", access_token: "never-read" },
-      memberships: [{ tenant_id: "tenant-synthetic-1", roles: ["sandbox_approver"], status: "ACTIVE" }, { roles: ["x"] }],
-      mfa: { verified: true, method: "totp" },
+      roles: ["sandbox_approver"],
+      user: { user_id: "user-1", issuer: "https://idp.example.invalid", access_token: "never-read" },
+      memberships: [{ tenant_id: "tenant-synthetic-1", brand_id: null, property_id: null, roles: ["sandbox_approver"], kind: "internal", current: true }, { roles: ["x"] }],
+      mfa: false,
+      amr: ["pwd"],
+      acr: null,
+      mfa_required_roles: ["sandbox_approver"],
       id_token: "never-read",
     });
-    expect(ext.user).toEqual({ display_name: "Sample Person", user_id: "user-1" });
-    expect(ext.memberships).toEqual([{ tenant_id: "tenant-synthetic-1", brand_id: null, roles: ["sandbox_approver"], status: "ACTIVE" }]);
-    expect(ext.mfa).toBe("VERIFIED");
-    expect(ext.mfa_method).toBe("totp");
+    expect(ext.user).toEqual({ user_id: "user-1", issuer: "https://idp.example.invalid" });
+    expect(ext.memberships).toEqual([{ tenant_id: "tenant-synthetic-1", brand_id: null, property_id: null, roles: ["sandbox_approver"], kind: "internal", current: true }]);
+    expect(ext.mfa).toBe("NOT_VERIFIED");
+    expect(mfaRequiredHeld(ext)).toEqual(["sandbox_approver"]);
     expect(JSON.stringify(ext)).not.toContain("never-read");
-    expect(sessionDisplayName(ext)).toBe("Sample Person");
-    // An e-mail-shaped display name is not shown; the user id is used instead.
-    expect(sessionDisplayName(readSession({ ...BASE_SESSION, user: { name: "a@example.invalid", sub: "user-2" } }))).toBe("user-2");
+    expect(sessionDisplayName(ext)).toBe("user-1");
+    expect(readSession({ ...BASE_SESSION, mfa: true }).mfa).toBe("VERIFIED");
+    // amr alone is not interpreted as MFA: only the backend's declared boolean counts.
+    expect(readMfa({ amr: ["otp"] })).toBe("UNKNOWN");
     expect(() => readSession({ actor_id: "x" })).toThrow();
     expect(() => readSession(null)).toThrow();
-  });
-
-  test("readMfa variants", () => {
-    expect(readMfa({ mfa: true }).state).toBe("VERIFIED");
-    expect(readMfa({ mfa: false }).state).toBe("NOT_VERIFIED");
-    expect(readMfa({ mfa: "REQUIRED" }).state).toBe("NOT_VERIFIED");
-    expect(readMfa({ mfa: "satisfied" }).state).toBe("VERIFIED");
-    expect(readMfa({ mfa: "something-else" }).state).toBe("UNKNOWN");
-    expect(readMfa({ mfa: { satisfied: false } }).state).toBe("NOT_VERIFIED");
-    expect(readMfa({ mfa: { state: "VERIFIED" } }).state).toBe("VERIFIED");
-    expect(readMfa({ amr: ["pwd", "otp"] }).state).toBe("VERIFIED");
-    expect(readMfa({ amr: ["pwd"] }).state).toBe("NOT_VERIFIED");
-    expect(readMfa({}).state).toBe("UNKNOWN");
     expect(formatRemaining(0)).toBe("expired");
     expect(formatRemaining(1800)).toBe("30m");
     expect(formatRemaining(3900)).toBe("1h 5m");
@@ -183,6 +176,11 @@ test.describe("lane G helpers", () => {
     expect(assetDownloadUrl("brand-synthetic-a", sha)).toBe(`/api/sandbox/creative/assets/${sha}/download?brand_id=brand-synthetic-a`);
     expect(assetDownloadUrl("brand-synthetic-a", "../etc")).toBeNull();
     expect(assetDownloadUrl("", sha)).toBeNull();
+    const sb = { storyboard_sha256: "x", shots: [] };
+    expect(findStepOutput([{ output: { a: 1 } }, { output: sb }], "storyboard")).toEqual(sb);
+    expect(findStepOutput([{ output: { nested: sb } }], "storyboard")).toEqual(sb);
+    expect(findStepOutput([{ output: sb }], "captions")).toBeNull();
+    expect(findStepOutput(null, "storyboard")).toBeNull();
   });
 
   test("new fixtures are synthetic and wire-valid", () => {

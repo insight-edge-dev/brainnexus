@@ -789,3 +789,26 @@ test("media: an asset preview renders only for a reported image/video type, othe
     await expect(p.locator("img, video")).toHaveCount(0);
   }
 });
+
+test("media: a static creative renders locally, previews and downloads, and stays publish BLOCKED (not provider-generated)", async ({ page }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill("Integration render (synthetic)");
+  const submit = page.getByTestId("render-submit");
+  test.skip(await submit.isDisabled(), `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("render-publish")).toHaveText("BLOCKED");
+  await expect(r).toContainText("no provider generated any image, video or voice");
+  if ((await r.getAttribute("data-status"))?.startsWith("RENDERED")) {
+    const a = r.getByTestId("render-asset").first();
+    await expect(a).toHaveAttribute("data-publish", "BLOCKED");
+    await expect(a.getByTestId("render-download")).toBeVisible();
+    if (/^image\/(png|jpeg)$/.test((await a.getAttribute("data-mime")) ?? "")) await expect(a.getByTestId("render-preview-image")).toBeVisible();
+  }
+  expect(external).toEqual([]);
+});

@@ -55,3 +55,22 @@ and in Content Studio, media preview gating); not run here.
 
 ## Rollback
 `git revert` the lane G commits; no backend, schema, contract or dependency change is involved.
+
+## Follow-up (after merging `development/batch4-laptop` @ 39a24cd: lanes B, C, F, H)
+- Types: `pending.ts` creative block deleted; all `/creative/*` and `/auth/v1/*` types are generated. `pending.ts` keeps
+  only the memory row shapes (`MemoryList.items` still untyped). `src/lib/session-reader.ts` now reads the generated
+  `SessionView` (`user{user_id, issuer}`, `memberships{…, kind, current}`, `mfa: boolean`, `acr`, `amr`,
+  `mfa_required_roles`); MFA is VERIFIED/NOT_VERIFIED only from the declared `mfa` boolean, otherwise UNKNOWN.
+- Generator fix (`scripts/gen_api.mjs`): schema names are sanitized to TS identifiers (Pydantic's split models
+  `Provenance-Output`, `Cue-Input` produced an unparsable `generated.ts`). Main must regenerate with this script.
+- Auth: session panel adds Sign out everywhere (`POST /auth/v1/logout?everywhere=true`, shows `revoked_sessions`) and
+  Rotate session (`POST /auth/v1/session/rotate`). BFFs forward the browser `Origin` only when it equals the frontend's
+  own origin; the sandbox BFF now sends the `__Host-bn_session` cookie (acting as the signed-in user) instead of the dev
+  token when a session cookie exists. Client fetches use `credentials: "include"`.
+- `/media` Render panel: static creative, thumbnail, and video (storyboard/captions taken from a W09/W08 Central Brain
+  execution's step outputs) via `POST /creative/render/{static,thumbnail,video}`; renderer status from
+  `GET /creative/renderer`. Results show status, reason, per-asset preview (`<img>` PNG/JPEG/GIF/WebP, `<video>`
+  MP4/WebM by the backend-reported MIME), download, `publish: BLOCKED`, SYNTHETIC and "rendered locally, not
+  provider-generated". Disabled offline with a visible reason.
+- Tests: tsc/eslint clean, build OK, offline Playwright **229 passed** (the two session-reader unit tests merged into
+  one for the generated shape: −1; the /media offline test extended). +1 connected test (static render).

@@ -9,7 +9,7 @@
  * POST logout. Roles are display only. This page has no sign-in bypass, role switch, impersonation or token entry.
  */
 import { useState } from "react";
-import { formatRemaining, type MfaState } from "../../lib/session-reader";
+import { formatRemaining, mfaRequiredHeld, type MfaState } from "../../lib/session-reader";
 import { useShellStatus } from "../shell/ShellStatus";
 import type { ApiMode } from "../../lib/mode";
 import type { AuthStatus } from "../../contracts/generated";
@@ -55,13 +55,8 @@ function SignedIn({ r }: { r: SessionResult }) {
         <>
           <dt>Signed-in user</dt>
           <dd data-testid="auth-user">
-            {s.user.display_name ?? "No display name"}
-            {s.user.user_id ? (
-              <>
-                {" "}
-                (<code>{s.user.user_id}</code>)
-              </>
-            ) : null}
+            <code>{s.user.user_id}</code>
+            {s.user.issuer ? <span className="muted"> · issuer {s.user.issuer}</span> : null}
           </dd>
         </>
       )}
@@ -80,7 +75,13 @@ function SignedIn({ r }: { r: SessionResult }) {
       <dt>Multi-factor authentication</dt>
       <dd data-testid="auth-mfa" data-state={s.mfa}>
         <span className={`badge ${s.mfa === "VERIFIED" ? "badge-ok" : "badge-warn"}`}>{s.mfa}</span> {MFA_TEXT[s.mfa]}
-        {s.mfa_method ? ` (${s.mfa_method})` : ""}
+        {s.amr.length ? ` · methods: ${s.amr.join(", ")}` : ""}
+        {s.acr ? ` · assurance ${s.acr}` : ""}
+      </dd>
+      <dt>Roles needing MFA</dt>
+      <dd data-testid="auth-mfa-required">
+        {s.mfa_required_roles.length ? s.mfa_required_roles.join(", ") : "None reported"}
+        {mfaRequiredHeld(s).length > 0 && s.mfa !== "VERIFIED" ? <strong> · you hold {mfaRequiredHeld(s).join(", ")}: sign in with MFA to use them</strong> : null}
       </dd>
       <dt>Expires</dt>
       <dd data-testid="auth-expiry">
@@ -103,7 +104,8 @@ function SignedIn({ r }: { r: SessionResult }) {
                   </>
                 ) : null}{" "}
                 · {m.roles.length ? m.roles.join(", ") : "no roles"}
-                {m.status ? ` · ${m.status}` : ""}
+                {` · ${m.kind}`}
+                {m.current ? " · current" : ""}
               </li>
             ))}
           </ul>
@@ -137,12 +139,27 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
       setBusy(false);
     }
   }
-  async function signOut() {
+  async function rotate() {
     setBusy(true);
     setError(null);
     try {
-      const r = await authApi.logout();
-      setNote(r.revoked ? "Session revoked." : "No active session was found.");
+      await authApi.rotate();
+      setNote("Session cookie rotated: the previous cookie no longer works; the deadline is unchanged.");
+      session.refresh();
+      shell.refreshAuth();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function signOut(everywhere = false) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await authApi.logout(everywhere);
+      const n = r.revoked_sessions ?? (r.revoked ? 1 : 0);
+      setNote(r.revoked ? `Signed out: ${n} session${n === 1 ? "" : "s"} revoked.` : "No active session was found.");
       session.refresh();
       shell.refreshAuth();
       const url = safeIdpUrl(r.logout_url);
@@ -197,8 +214,14 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
           <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={signIn} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
             <Icon name="user" size={14} /> Sign in with identity provider
           </button>
-          <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={signOut} data-testid="auth-sign-out">
+          <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={() => signOut(false)} data-testid="auth-sign-out">
             Sign out
+          </button>
+          <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={() => signOut(true)} data-testid="auth-sign-out-everywhere">
+            Sign out everywhere
+          </button>
+          <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={rotate} data-testid="auth-rotate">
+            Rotate session
           </button>
         </div>
         {note && <Notice tone="ok">{note}</Notice>}

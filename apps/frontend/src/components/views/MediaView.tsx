@@ -28,7 +28,7 @@ import {
   type RightsCheckResponse,
   type StoredAsset,
   type SubtitleCheckResponse,
-} from "../../contracts/pending";
+} from "../../lib/creative-client";
 import { creativeApi, isSha256, nowUtcMs, previewKind, probeDownload, publishLabel, type DownloadProbe, type StoreResult } from "../../lib/creative-client";
 import type { Optional } from "../../lib/optional";
 import { sandboxApi } from "../../lib/sandbox-client";
@@ -36,6 +36,7 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatInt, humanize, shortId } from "../../lib/format";
 import { MOCK_CREATIVE_ASSETS, MOCK_CREATIVE_PROFILES, MOCK_CREATIVE_VALIDATE } from "../../mock/creative";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { RenderPanel } from "./MediaRender";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -213,7 +214,7 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
           Headers only ({i.inspected_by}); not decoded or played (playback tested: false)
         </dd>
         <dt>Problems</dt>
-        <dd>{i.problems.length ? i.problems.join("; ") : "None recorded"}</dd>
+        <dd>{(i.problems ?? []).length ? (i.problems ?? []).join("; ") : "None recorded"}</dd>
         <dt>Provenance</dt>
         <dd>
           {humanize(a.provenance.source)} · licence {a.provenance.license_status}
@@ -531,6 +532,7 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                   serves the file; the header inspection itself does not decode or play media (playback tested: false).
                 </span>
               </Notice>
+              <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} />
               <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
                 <div data-testid="media-library-state" data-state={r.state}>
                   <Library r={r} brand={brand} offline={offline} />

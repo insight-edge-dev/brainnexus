@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sameOrigin } from "../../../../src/lib/bff-origin";
 
 /**
  * Same-origin BFF proxy for Connected Sandbox Mode.
@@ -50,8 +51,11 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       "CONFIG_ERROR",
     );
   }
+  // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
+  // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
+  const session = req.cookies.get("__Host-bn_session")?.value;
   const token = process.env.BN_SANDBOX_API_TOKEN;
-  if (!token) {
+  if (!token && !session) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
       503,
@@ -64,10 +68,14 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 
   // Binary media reads (asset bytes) accept any type; every other call is JSON.
   const binary = req.method === "GET" && ["download", "content"].includes(path[path.length - 1]);
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    accept: binary ? "*/*" : "application/json",
-  };
+  const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
+  if (session) {
+    headers.cookie = `__Host-bn_session=${session}`;
+    const origin = sameOrigin(req);
+    if (origin) headers.origin = origin;
+  } else {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
   const idem = req.headers.get("idempotency-key");
