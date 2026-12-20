@@ -21,7 +21,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_s
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
-from brain_nexus.sandbox.auth_router import build_default_auth_router  # Batch 6 lane E
+# Batch 7 lane B: /auth/v1 is mounted by sandbox.auth_router.install_auth (imported in create_app)
 from brain_nexus.sandbox.calendar_router import build_calendar_router
 from brain_nexus.sandbox.context_router import build_context_router
 from brain_nexus.sandbox.evidence_router import build_evidence_router
@@ -68,6 +68,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                authn: DevTokenAuthenticator | None = None) -> FastAPI:
     settings = settings or load_settings()
     db = db or Database(settings.app_dsn())
+    # Batch 7 lane B: staging/production never build dev tokens; principals come from the session cookie only.
+    from brain_nexus.config.environment import DEPLOYED as _B7B_DEPLOYED, canonical_env as _b7b_env
+    from brain_nexus.sandbox.auth_router import RefuseBearerAuthenticator, install_auth
+    if authn is None and _b7b_env(settings.env) in _B7B_DEPLOYED:
+        authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
 
@@ -138,7 +143,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
-    app.include_router(build_default_auth_router())  # Batch 6 lane E: /auth/v1 (OIDC foundation; IdP PENDING)
+    install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
 

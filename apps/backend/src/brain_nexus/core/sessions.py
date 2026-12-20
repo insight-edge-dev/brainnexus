@@ -10,7 +10,8 @@
 * ``SessionAuthenticator`` exposes the same ``authenticate(authorization) -> Principal`` shape as
   ``core.authz.DevTokenAuthenticator`` so routers do not change.
 
-The store is process-local. A multi-process deployment needs the ``auth_sessions`` table (reported schema need).
+``SessionStore`` is process-local (DB-free tests). Batch 7 lane B: ``core.identity_store.DbSessionStore`` is the
+same interface on the ``auth_sessions`` table (migration 0013) and is what the app uses when a database is wired.
 """
 
 from __future__ import annotations
@@ -48,6 +49,13 @@ class SessionRecord:
     auth_method: str  # "oidc" | "dev_token"
     issuer: str | None = None
     subject: str | None = field(default=None, repr=False)
+    # batch 7 lane B
+    acr: str | None = None
+    amr: tuple[str, ...] = ()
+    mfa: bool = False
+    user_id: str | None = None
+    membership_id: str | None = None
+    row_id: str | None = None  # DB row of the current token (rotation chain); None in memory
 
     def idle_expires_at(self) -> float:
         return self.last_seen_at + self.idle_timeout_s
@@ -60,7 +68,10 @@ class SessionRecord:
                 "audience": "client" if "client_viewer" in p.roles else "internal",
                 "human": p.human, "auth_method": self.auth_method,
                 "idle_expires_in_s": max(0, int(self.idle_expires_at() - now)),
-                "absolute_expires_in_s": max(0, int(self.absolute_expires_at - now))}
+                "absolute_expires_in_s": max(0, int(self.absolute_expires_at - now)),
+                # batch 7 lane B
+                "mfa": self.mfa, "acr": self.acr, "amr": list(self.amr),
+                "user": ({"user_id": self.user_id, "issuer": self.issuer} if self.user_id else None)}
 
 
 class SessionError(AuthError):
@@ -69,13 +80,17 @@ class SessionError(AuthError):
         self.reason = reason
 
 
+def check_timeouts(idle_timeout_s: int, absolute_timeout_s: int) -> None:
+    if not 60 <= idle_timeout_s <= MAX_IDLE_S:
+        raise ValueError(f"idle timeout must be between 60 and {MAX_IDLE_S} seconds")
+    if not idle_timeout_s <= absolute_timeout_s <= MAX_ABSOLUTE_S:
+        raise ValueError(f"absolute timeout must be between the idle timeout and {MAX_ABSOLUTE_S} seconds")
+
+
 class SessionStore:
     def __init__(self, *, idle_timeout_s: int = DEFAULT_IDLE_S, absolute_timeout_s: int = DEFAULT_ABSOLUTE_S,
                  clock: Callable[[], float] = time.time):
-        if not 60 <= idle_timeout_s <= MAX_IDLE_S:
-            raise ValueError(f"idle timeout must be between 60 and {MAX_IDLE_S} seconds")
-        if not idle_timeout_s <= absolute_timeout_s <= MAX_ABSOLUTE_S:
-            raise ValueError(f"absolute timeout must be between the idle timeout and {MAX_ABSOLUTE_S} seconds")
+        check_timeouts(idle_timeout_s, absolute_timeout_s)
         self.idle_timeout_s = idle_timeout_s
         self.absolute_timeout_s = absolute_timeout_s
         self.clock = clock
@@ -89,7 +104,8 @@ class SessionStore:
             del self._by_digest[d]
 
     def create(self, principal: Principal, *, auth_method: str, issuer: str | None = None,
-               subject: str | None = None) -> tuple[str, SessionRecord]:
+               subject: str | None = None, acr: str | None = None, amr: tuple[str, ...] = (), mfa: bool = False,
+               user_id: str | None = None, membership_id: str | None = None) -> tuple[str, SessionRecord]:
         if auth_method not in ("oidc", "dev_token"):
             raise ValueError("unknown auth method")
         now = self.clock()
@@ -97,7 +113,8 @@ class SessionStore:
         rec = SessionRecord(session_id=secrets.token_hex(12), principal=principal, created_at=now,
                             last_seen_at=now, absolute_expires_at=now + self.absolute_timeout_s,
                             idle_timeout_s=self.idle_timeout_s, auth_method=auth_method, issuer=issuer,
-                            subject=subject)
+                            subject=subject, acr=acr, amr=tuple(amr), mfa=mfa, user_id=user_id,
+                            membership_id=membership_id)
         with self._lock:
             self._purge(now)
             self._by_digest[_digest(token)] = rec
@@ -141,17 +158,25 @@ class SessionStore:
         with self._lock:
             return self._by_digest.pop(_digest(token), None) is not None
 
-    def revoke_actor(self, actor_id: str) -> int:
+    def revoke_actor(self, actor_id: str, *, tenant_id: str | None = None, by: str | None = None) -> int:
         with self._lock:
-            dead = [d for d, r in self._by_digest.items() if r.principal.actor_id == actor_id]
+            dead = [d for d, r in self._by_digest.items() if r.principal.actor_id == actor_id
+                    and (tenant_id is None or r.principal.scope.tenant_id == tenant_id)]
             for d in dead:
                 del self._by_digest[d]
             return len(dead)
 
-    def active_count(self) -> int:
+    def active_count(self, tenant_id: str | None = None) -> int:
         with self._lock:
             self._purge(self.clock())
-            return len(self._by_digest)
+            return sum(1 for r in self._by_digest.values()
+                       if tenant_id is None or r.principal.scope.tenant_id == tenant_id)
+
+    def memberships_view(self, rec: SessionRecord) -> list[dict]:  # batch 7 lane B (DB store lists real rows)
+        p = rec.principal
+        return [{"tenant_id": p.scope.tenant_id, "brand_id": p.scope.brand_id, "property_id": p.scope.property_id,
+                 "roles": sorted(p.roles), "kind": "client" if "client_viewer" in p.roles else "internal",
+                 "current": True}]
 
 
 class SessionAuthenticator:
@@ -172,5 +197,5 @@ class SessionAuthenticator:
         return self.store.validate(cookie_value).principal
 
 
-__all__ = ["DEFAULT_IDLE_S", "DEFAULT_ABSOLUTE_S", "MAX_IDLE_S", "MAX_ABSOLUTE_S", "SESSION_COOKIE",
+__all__ = ["check_timeouts", "DEFAULT_IDLE_S", "DEFAULT_ABSOLUTE_S", "MAX_IDLE_S", "MAX_ABSOLUTE_S", "SESSION_COOKIE",
            "SessionRecord", "SessionError", "SessionStore", "SessionAuthenticator"]
