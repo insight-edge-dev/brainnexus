@@ -1172,3 +1172,23 @@ class CentralBrain:
                         "created_at": ts(e["created_at"])} for e in row.get("events", [])] if include_events else [],
             "created_at": ts(row["created_at"]), "updated_at": ts(row["updated_at"]), "synthetic": True,
         }
+
+
+# Batch 6 lane C: a format variant (planner.VARIANT_DEFAULTS) receives exactly the inputs its default capability
+# would receive; the builders see the default capability ID in the variant's place (author lookups included).
+from brain_nexus.agents.central_brain.planner import VARIANT_DEFAULTS as _B6C_VARIANT_DEFAULTS  # noqa: E402
+
+_b6c_build_inputs_before = CentralBrain._build_inputs
+
+
+def _b6c_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    subs = {s.step_id: _B6C_VARIANT_DEFAULTS[(plan.workflow_id, s.capability_id)] for s in plan.steps
+            if (plan.workflow_id, s.capability_id) in _B6C_VARIANT_DEFAULTS}
+    if subs:
+        plan = plan.model_copy(update={"steps": tuple(
+            s.model_copy(update={"capability_id": subs[s.step_id]}) if s.step_id in subs else s for s in plan.steps)})
+    return _b6c_build_inputs_before(self, plan, step_id, ctx, obj, prior)
+
+
+CentralBrain._build_inputs = _b6c_build_inputs  # type: ignore[method-assign]

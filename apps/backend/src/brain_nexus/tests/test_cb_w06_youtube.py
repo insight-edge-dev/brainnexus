@@ -33,8 +33,11 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 
 # Digest of the full WhatsApp W06 plan (minus its random plan_id and the digest over it) produced by the code at
 # 7729602, before this change: WhatsApp routing must stay byte-for-byte identical.
-WHATSAPP_PLAN_DIGEST = {False: "b118477d2bd1c83bade08267a9ce61dbf846d0acb8f055372b73526cdaabb128",
-                        True: "44a3668f4ac7bebac8b90577d580f1af15a87ad115d22a8b4e16256ce20f2c9c"}
+# Batch 6 lane C: the only change is step 3's rejection reason for A15 C020 (now implemented, as a W12 format
+# variant): "'Opening hook' has no sandbox implementation" -> "implementation is declared for ['W12'] only, not W06".
+# Routing is unchanged. Before: False b118477d...cdaabb128, True 44a3668f...256ce20f2c9c.
+WHATSAPP_PLAN_DIGEST = {False: "3f2a43a373af2cb0602b55c6a80bc802456c80bf86011da75eb2fa4dde2bb511",
+                        True: "914378b658bd66f917c93292e6d943c4bbffa6dd099feb4b0e1d73f1fe94d9ec"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

@@ -64,7 +64,11 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # A09 C047 / A48 C035; W03 3 new (A06 C002, A08 C008, A11 C015; pinned) + W03 variants of A09 C047 / A03 O03
     # Batch 5 lane E: W27 5 new (A47 V4C01 V4C03 V4C05, A45 V4C02, A03 V4C04) and W28 4 new (A45 V4C06 V4C07,
     # A46 V4C08, A63 V4C09); every step pinned; no new role (all five roles were already executable)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 83
+    # Batch 6 lane C: 4 new research format variants (A05 C003 C004 at W02 step 6, A06 C006 at W03 step 1, A11 C007
+    # at W03 step 4); routed only for their format; no new role
+    # Batch 6 lane C: A15 C020 opening hook (W12 step 2 format variant of C096, whatsapp only); no new role
+    # Batch 6 lane C: A17 C078 glossary brief (W11 step 1 format variant of C014, article only); no new role
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 89
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -132,7 +136,7 @@ def test_implemented_but_unauthorized_is_not_executable():
     ("A14", "C018", "W99", "registry.unknown_workflow"),
     ("A14", None, "W12", "registry.unknown_capability"),
     ("A14", "C018", "W08", "registry.unmapped"),
-    ("A15", "C020", "W12", "registry.not_implemented"),
+    ("A15", "C089", "W12", "registry.not_implemented"),  # Batch 6 lane C: was A15 C020 (now a W12 format variant)
     ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
 ])
 def test_authorize_step_denies(reg, role, cap, wf, policy):

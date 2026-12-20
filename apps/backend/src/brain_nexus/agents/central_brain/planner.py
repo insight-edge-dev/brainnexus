@@ -704,3 +704,48 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
     if plan.plan_sha256 is not None and plan.plan_sha256 != plan_digest(plan):
         errors.append("plan digest mismatch (tampered or stale plan)")
     return ValidationResult(valid=not errors, errors=tuple(errors))
+
+
+# Batch 6 lane C: research format variants. A W02/W03 request whose format names a variant routes that step to the
+# variant capability (same typed input and output as the default, see skills_b6c_research); every other format keeps
+# the (workflow, step) pin. The plan carries no format, so validate_plan accepts, for these steps only, exactly the
+# declared variant capabilities in place of the pin; every other check is unchanged.
+from brain_nexus.agents.central_brain.skills_b6c_research import FORMAT_VARIANTS as _B6C_FORMAT_VARIANTS  # noqa: E402
+
+for (_w, _i), _by_format in _B6C_FORMAT_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, "research", _fmt)] = _cid
+STEP_PIN_ALTERNATIVES: dict[tuple[str, int], frozenset[str]] = {
+    k: frozenset(v.values()) for k, v in _B6C_FORMAT_VARIANTS.items()}
+_validate_plan_before_b6c = validate_plan
+
+
+def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationResult:  # noqa: F811
+    """As before; a step running a declared format variant of its pinned capability is not a pin violation."""
+    res = _validate_plan_before_b6c(plan, registry)
+    if res.valid:
+        return res
+    allowed = {f"{s.step_id}: step is pinned to {STEP_CAPABILITY[(plan.workflow_id, s.workflow_step_index)]}"
+               for s in plan.steps
+               if s.capability_id in STEP_PIN_ALTERNATIVES.get((plan.workflow_id, s.workflow_step_index), ())
+               and (plan.workflow_id, s.workflow_step_index) in STEP_CAPABILITY}
+    errors = tuple(e for e in res.errors if e not in allowed)
+    return ValidationResult(valid=not errors, errors=errors)
+# Batch 6 lane C: editorial format variants on platforms enabled in the sandbox (skills_b6c_editorial). A variant
+# runs on its platform only, for its format only; VARIANT_DEFAULTS tells the service to build the variant's inputs
+# exactly as for the default capability.
+EDITORIAL_FORMAT_VARIANTS: dict[tuple[str, int, str], dict[str, str]] = {
+    ("W12", 2, "whatsapp"): {"opening_hook": "C020"},
+}
+VARIANT_DEFAULTS: dict[tuple[str, str], str] = {("W12", "C020"): "C096"}
+for (_w, _i, _p), _by_format in EDITORIAL_FORMAT_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, _p, _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# Batch 6 lane C: A17 C078 (Google / Search) would outrank the cross-platform C014 at W11 step 1 on platform
+# "article"; the step is pinned to C014 (today's selection) and C078 runs only for format "glossary".
+STEP_CAPABILITY[("W11", 1)] = "C014"
+EDITORIAL_FORMAT_VARIANTS[("W11", 1, "article")] = {"glossary": "C078"}
+VARIANT_DEFAULTS[("W11", "C078")] = "C014"
+PLATFORM_STEP_CAPABILITY[("W11", 1, "article", "glossary")] = "C078"
+STEP_PIN_ALTERNATIVES[("W11", 1)] = STEP_PIN_ALTERNATIVES.get(("W11", 1), frozenset()) | {"C078"}
