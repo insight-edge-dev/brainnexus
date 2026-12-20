@@ -229,10 +229,16 @@ class SandboxService:
         """Authenticate. A client principal (``client_viewer``; the most restrictive role wins, as in W19) may
         only use endpoints that opt in with ``client_ok`` (its context and the approved W19 cockpit view):
         every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
-        try:
-            p = self.authn.authenticate(authorization)
-        except AuthError as e:
-            raise SandboxError(401, e.code.value, e.message) from e
+        # ---- Batch 7 lane B: session-cookie principal resolution (staging/production: session only) ----
+        from brain_nexus.sandbox.auth_router import session_principal
+
+        p = session_principal(self, authorization)
+        # ---- end Batch 7 lane B ----
+        if p is None:
+            try:
+                p = self.authn.authenticate(authorization)
+            except AuthError as e:
+                raise SandboxError(401, e.code.value, e.message) from e
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
         return p

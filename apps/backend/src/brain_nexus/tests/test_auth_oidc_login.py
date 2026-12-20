@@ -75,10 +75,12 @@ def env():
     return auth, ex, clock
 
 
-def _login(auth, ex, *, sub="sub-alice", groups=("bn-publishers",), requested=T):
+def _login(auth, ex, *, sub="sub-alice", groups=("bn-publishers",), requested=T, amr=None):
     start = auth.begin_login(REDIRECT, requested)
     ex.authorize(start.authorization_url)
     ex.claims = {"sub": sub, "groups": list(groups)}
+    if amr is not None:  # batch 7 lane B: privileged roles need MFA evidence (MfaPolicy)
+        ex.claims["amr"] = list(amr)
     return auth.complete_login(state=start.state, code="code-1", redirect_uri=REDIRECT)
 
 
@@ -195,7 +197,7 @@ def test_tenant_or_role_claims_are_ignored(env):
 
 def test_roles_are_claim_map_intersected_with_membership(env):
     auth, ex, _ = env
-    p, _ = _login(auth, ex, sub="sub-bob", groups=("bn-publishers", "bn-approvers"))
+    p, _ = _login(auth, ex, sub="sub-bob", groups=("bn-publishers", "bn-approvers"), amr=("mfa",))
     assert p.roles == frozenset({"sandbox_approver"})  # membership does not allow publisher
     with pytest.raises(OidcError) as ei:
         _login(auth, ex, sub="sub-bob", groups=("unmapped-group",))
@@ -239,14 +241,14 @@ def test_access_token_authentication_requires_membership(env):
 # ---- separation of operator and approver ----------------------------------------------------------------
 def test_operator_cannot_approve_own_item(env):
     auth, ex, _ = env
-    alice, _ = _login(auth, ex, groups=("bn-publishers", "bn-approvers"))
+    alice, _ = _login(auth, ex, groups=("bn-publishers", "bn-approvers"), amr=("mfa",))
     assert alice.roles == frozenset({"publisher", "sandbox_approver"})
     with pytest.raises(AuthError) as ei:
         authorize_approval(alice, operator_id="actor-alice")
     assert "SELF_APPROVAL" in ei.value.message and ei.value.code == ErrorCode.FORBIDDEN
     with pytest.raises(AuthError):
         authorize_approval(alice, operator_id="actor-bob", author_id="actor-alice")
-    bob, _ = _login(auth, ex, sub="sub-bob", groups=("bn-approvers",))
+    bob, _ = _login(auth, ex, sub="sub-bob", groups=("bn-approvers",), amr=("mfa",))
     authorize_approval(bob, operator_id="actor-alice", author_id="actor-alice")  # distinct identity: allowed
 
 
@@ -373,13 +375,15 @@ def test_test_only_verifier_refused_when_deployed(env_name):
                                  verifier=TestOnlyRs256Verifier())
 
 
-def test_deployed_with_idp_uses_fail_closed_verifier():
+def test_deployed_with_idp_uses_real_verifier():
+    # batch 7 lane B: cryptography is pinned, so the default verifier is the real one (was: fail-closed stub).
     idp = FakeIdp.shared()
     auth = oidc.build_authenticator(_src("staging", _full_env(idp)), memberships=_memberships())
-    assert isinstance(auth.verifier, oidc.UnavailableSignatureVerifier)
+    assert isinstance(auth.verifier, oidc.CryptographySignatureVerifier) and auth.verifier.test_only is False
+    assert auth.tokens.validate_id_token(idp.mint(), nonce="n-1")["sub"] == "sub-alice"
     with pytest.raises(OidcError) as ei:
-        auth.tokens.validate_id_token(idp.mint(), nonce="n-1")
-    assert ei.value.reason == oidc.CRYPTO_DEPENDENCY_PENDING
+        auth.tokens.validate_id_token(idp.mint(key=idp.other), nonce="n-1")
+    assert ei.value.reason == oidc.BAD_SIGNATURE
 
 
 @pytest.mark.parametrize("env_name", ["staging", "production", "STAGING"])
