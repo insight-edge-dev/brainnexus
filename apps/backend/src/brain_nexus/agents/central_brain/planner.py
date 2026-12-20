@@ -749,3 +749,24 @@ EDITORIAL_FORMAT_VARIANTS[("W11", 1, "article")] = {"glossary": "C078"}
 VARIANT_DEFAULTS[("W11", "C078")] = "C014"
 PLATFORM_STEP_CAPABILITY[("W11", 1, "article", "glossary")] = "C078"
 STEP_PIN_ALTERNATIVES[("W11", 1)] = STEP_PIN_ALTERNATIVES.get(("W11", 1), frozenset()) | {"C078"}
+# Batch 6 lane F: W13 organic SEO (platform "seo": Google / Search; analysis and preparation only, nothing published
+# or deployed to a site), W15 audience journey & CTA (platform "journey": first-party measurement planning only),
+# W31-W33 commercial (platform "commercial": sandbox calculations, inputs PENDING_OWNER) and W34 final engineering
+# certification (platform "release": checklists only; T19/T47/T50/T51/T48 stay PENDING). Every step is pinned to the
+# one mapped capability that produces its spec output. W15 step 6 (A29) is prepare-only: C040 with the idempotency
+# store only (route/CTA reference lock; never the publishing adapter, never a submission).
+PLATFORM_LABELS.update({"seo": {"Google / Search"}, "journey": {"Own Website / First-party"}, "commercial": set(),
+                        "release": set()})
+STEP_CAPABILITY.update({
+    ("W13", 1): "C064", ("W13", 2): "C068", ("W13", 3): "C070", ("W13", 4): "C077", ("W13", 5): "O41",
+    ("W13", 6): "C079",
+    ("W15", 1): "C043", ("W15", 2): "C013", ("W15", 3): "C121", ("W15", 4): "O41", ("W15", 5): "C122",
+    ("W15", 6): "C040", ("W15", 7): "C127",
+    ("W31", 1): "V4C19", ("W31", 2): "V4C20", ("W31", 3): "V4C21",
+    ("W32", 1): "V4C22", ("W32", 2): "V4C23", ("W32", 3): "V4C24",
+    ("W33", 1): "V4C25", ("W33", 2): "V4C26", ("W33", 3): "V4C27",
+    ("W34", 1): "V4C30", ("W34", 2): "V4C28", ("W34", 3): "V4C28", ("W34", 4): "V4C28", ("W34", 5): "V4C28",
+    ("W34", 6): "V4C29"})
+PREPARE_ONLY_STEPS[("W15", 6)] = ("C040", frozenset({"idempotency store"}))
+B6F_PLATFORM = {"W13": "seo", "W15": "journey", "W31": "commercial", "W32": "commercial", "W33": "commercial",
+                "W34": "release"}
