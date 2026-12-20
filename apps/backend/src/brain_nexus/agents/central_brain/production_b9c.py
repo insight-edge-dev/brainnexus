@@ -792,12 +792,14 @@ class _Ctx:
         rec.reason = f"advisory scores {scores} ({prov['kind']}); never a gate or an approval"
         return prov
 
+    def _all_items(self, path: str) -> list[dict[str, Any]]:
+        return self.api.all_items(path, self.who)  # every page (Batch 9 integration)
+
     # 16 -----------------------------------------------------------------------------------------------------------
     @_needs("approval_id")
     def s_approval(self, rec: StageRecord) -> dict[str, Any]:
         aid = self.st["approval_id"]
-        code, items = self.api.get("/sandbox/v1/approvals", self.who)
-        item = next((i for i in self.api.ok(code, items, 200)["items"] if i["approval_id"] == aid), None)
+        item = next((i for i in self._all_items("/sandbox/v1/approvals") if i["approval_id"] == aid), None)
         if item is None:
             raise ApiError("expectation failed: the run's approval is visible in scope")
         rec.evidence = {"approval_id": aid, "decision": item.get("decision"), "asset_hash": item.get("asset_hash"),
@@ -826,8 +828,7 @@ class _Ctx:
     @_needs("approval", "entry", "run")
     def s_scheduling(self, rec: StageRecord) -> dict[str, Any]:
         self.runner._s10_schedule(self.spec, self.st, rec)
-        code, lst = self.api.get("/sandbox/v1/receipts", self.who)
-        got = [i for i in self.api.ok(code, lst, 200)["items"] if i.get("asset_sha256") == self.st["payload_sha256"]]
+        got = [i for i in self._all_items("/sandbox/v1/receipts") if i.get("asset_sha256") == self.st["payload_sha256"]]
         rec.evidence["receipts"] = [{"receipt_id": g["receipt_id"], "delivery": g["delivery"],
                                      "synthetic": g["synthetic"]} for g in got]
         if any(g["delivery"] != "SANDBOX_NO_EXTERNAL_CALL" or not g["synthetic"] for g in got):
@@ -863,8 +864,7 @@ class _Ctx:
         if w16["status"] == "HELD":
             raise _Held(f"W16 HELD: {w16['failure']}", rec.evidence)
         if w16.get("approval_id"):
-            code, items = self.api.get("/sandbox/v1/approvals", self.who)
-            item = next((i for i in self.api.ok(code, items, 200)["items"]
+            item = next((i for i in self._all_items("/sandbox/v1/approvals")
                          if i["approval_id"] == w16["approval_id"]), None)
             dec = (item or {}).get("decision")
             rec.evidence["report_decision"] = dec

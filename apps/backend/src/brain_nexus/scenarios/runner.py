@@ -444,8 +444,7 @@ class ScenarioRunner:
 
     def _s9_approval(self, spec, st, rec):
         aid = st["full"]["approval_id"]
-        code, items = self.api.get("/sandbox/v1/approvals", self.approver)
-        item = next((i for i in self.api.ok(code, items, 200)["items"] if i["approval_id"] == aid), None)
+        item = next((i for i in self.api.all_items("/sandbox/v1/approvals", self.approver) if i["approval_id"] == aid), None)
         _expect(item is not None and item["decision"] == "PENDING", "pending approval visible to the approver")
         _expect(item["asset_hash"] == st["full"]["result"]["payload_sha256"], "approval bound to the exact hash")
         early_code, early = self._schedule(spec, st)
@@ -511,8 +510,7 @@ class ScenarioRunner:
     def _s11_receipt(self, spec, st, rec):
         r = st.get("receipt")
         _expect(r is not None, "the approval produced a sandbox receipt")
-        code, lst = self.api.get("/sandbox/v1/receipts", self.author)
-        items = self.api.ok(code, lst, 200)["items"]
+        items = self.api.all_items("/sandbox/v1/receipts", self.author)
         got = next((i for i in items if i["receipt_id"] == r["receipt_id"]), None)
         _expect(got is not None, "receipt listed")
         _expect(got["delivery"] == "SANDBOX_NO_EXTERNAL_CALL" and got["synthetic"] is True, "synthetic receipt")
@@ -541,8 +539,8 @@ class ScenarioRunner:
         _expect(w16["spec_workflow_id"] == "W16" and w16.get("applied") is False, "W16 report, nothing applied")
         sod = None
         if w16.get("approval_id"):
-            code, items = self.api.get("/sandbox/v1/approvals", self.approver)
-            item = next(i for i in self.api.ok(code, items, 200)["items"] if i["approval_id"] == w16["approval_id"])
+            item = next(i for i in self.api.all_items("/sandbox/v1/approvals", self.approver)
+                        if i["approval_id"] == w16["approval_id"])
             body = {"decision": "approve", "asset_hash": item["asset_hash"], "note": "B7-H scenario W16"}
             sc, sb = self.api.post(f"/sandbox/v1/approvals/{w16['approval_id']}/decision", submitter, body)
             _expect(sc in (403, 409), "the submitter cannot decide its own report")
@@ -621,8 +619,7 @@ class ScenarioRunner:
         def check(d: dict[str, Any]) -> bool:
             code, h = self.api.get("/sandbox/v1/system/health", self.author)
             h = self.api.ok(code, h, 200)
-            code, rc = self.api.get("/sandbox/v1/receipts", self.author)
-            rc = [r for r in self.api.ok(code, rc, 200)["items"] if r.get("brand_id") == self.brand_id]
+            rc = [r for r in self.api.all_items("/sandbox/v1/receipts", self.author) if r.get("brand_id") == self.brand_id]
             sched = st.get("schedule") or {}
             d.update({"production": h.get("production"), "live_publishing": h.get("live_publishing"),
                       "schedule_published": sched.get("published"), "receipts": len(rc),
