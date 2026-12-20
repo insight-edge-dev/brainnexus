@@ -70,6 +70,9 @@ def topic_tags(keywords: tuple[str, ...]) -> tuple[str, ...]:
 @dataclass
 class ContextEngine:
     db: Database
+    # Batch 7 lane F: optional brand-memory retrieval adapter (``memory.retrieval.BrainMemoryRetrieval``). None (the
+    # default) or an empty/irrelevant memory leaves the assembled context byte-identical to before.
+    memory_retrieval: Any = None
 
     def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
         """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
@@ -199,6 +202,16 @@ class ContextEngine:
         items.append(ContextItem(key="available_capabilities", status=ContextStatus.AVAILABLE,
                                  value=workflow_capabilities, source="registry:pinned_snapshot", trust=Trust.SYSTEM))
         items.extend(extra_items)
+        if self.memory_retrieval is not None and obj.platform in PLANNING_PLATFORMS:  # Batch 7 lane F
+            ev = self.memory_retrieval.evidence(
+                mp, scope.brand_id or "", topic=obj.intent.topic, keywords=obj.keywords,
+                tags=topic_tags(obj.keywords), objective_text=obj.text,
+                financial=obj.intent.domain.startswith("finance."), screen=_instruction_like)
+            if ev is not None:
+                dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
+                items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
+                                         source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
+                                         ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))
         if dropped:
             items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
                                      value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},
