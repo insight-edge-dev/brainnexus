@@ -19,11 +19,14 @@ What this module decides, deterministically (never an LLM, never the browser):
   only ever hold client roles; a principal holding any client role loses every internal role (most restrictive
   wins, matching ``skills_cockpit.audience_for``). Email / email domain is never used for authorization.
 
-Signature verification needs an asymmetric-crypto primitive. The backend environment has none installed
-(no ``cryptography``/``PyJWT``/``authlib``) and this lane may not add dependencies, so the shipped verifier
-(``UnavailableSignatureVerifier``) refuses every token with ``CRYPTO_DEPENDENCY_PENDING``: fail closed. Tests inject
-a test-only verifier backed by an in-test key pair; a verifier flagged ``test_only`` is refused outside
-development/test. The wanted dependency is recorded in ``docs/sandbox/B6_E_auth.md``.
+Signature verification (batch 7 lane B): ``CryptographySignatureVerifier`` (pinned ``cryptography``; RS*/PS*/ES*)
+is the default verifier. ``UnavailableSignatureVerifier`` (refuses everything, ``CRYPTO_DEPENDENCY_PENDING``) is used
+only if that import fails: fail closed. A verifier flagged ``test_only`` is refused outside development/test.
+
+Network I/O (batch 7 lane B) is limited to the configured issuer's origin: discovery, JWKS (``jwks_uri``; cached,
+refreshed on an unknown ``kid`` at most once per interval) and the token endpoint, all through ``httpx`` with
+bounded timeouts, no redirects and size caps. Tests inject an ``httpx`` transport (MockTransport / loopback IdP).
+Privileged roles (``MfaPolicy``) are stripped unless the ID token proves MFA via configured ``acr``/``amr`` values.
 """
 
 from __future__ import annotations
@@ -65,6 +68,14 @@ REDIRECT_NOT_ALLOWED = "REDIRECT_NOT_ALLOWED"
 NO_MEMBERSHIP = "NO_MEMBERSHIP"
 NO_ROLES = "NO_ROLES"
 TEST_VERIFIER_FORBIDDEN = "TEST_VERIFIER_FORBIDDEN"
+JWKS_UNAVAILABLE = "JWKS_UNAVAILABLE"  # batch 7 lane B
+TOKEN_EXCHANGE_FAILED = "TOKEN_EXCHANGE_FAILED"
+CLIENT_SECRET_UNAVAILABLE = "CLIENT_SECRET_UNAVAILABLE"
+DISCOVERY_FAILED = "DISCOVERY_FAILED"
+ORIGIN_NOT_ALLOWED = "ORIGIN_NOT_ALLOWED"
+MAX_HTTP_BYTES = 64 * 1024
+DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner"})
+DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).
 ASYMMETRIC_ALGS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"})
@@ -216,6 +227,11 @@ class OidcConfig:
     leeway_s: int = 60
     max_token_age_s: int = 3600
     client_secret_ref: str | None = None  # vault reference name only; never a value
+    # batch 7 lane B
+    jwks_uri: str | None = None  # same origin as the issuer; used when no static JWKS is configured
+    mfa: "MfaPolicy" = field(default_factory=lambda: MfaPolicy())
+    http_timeout_s: float = 5.0
+    jwks_cache_s: int = 300
 
     def __post_init__(self) -> None:
         if not self.issuer or not self.client_id:
@@ -232,15 +248,28 @@ class OidcConfig:
         if not self.redirect_allowlist:
             raise ConfigError("BN_OIDC_REDIRECT_ALLOWLIST must list at least one exact redirect URI")
         keys = self.jwks.get("keys") if isinstance(self.jwks, Mapping) else None
-        if not isinstance(keys, list) or not keys:
-            raise ConfigError("BN_OIDC_JWKS must be a JWKS object with at least one key")
+        if self.jwks_uri and not keys:
+            if not same_origin(self.jwks_uri, self.issuer):
+                raise ConfigError("BN_OIDC_JWKS_URI must be on the issuer's origin")
+        elif not isinstance(keys, list) or not keys:
+            raise ConfigError("BN_OIDC_JWKS (or BN_OIDC_JWKS_URI) must be a JWKS object with at least one key")
+        if not 0.5 <= self.http_timeout_s <= 30:
+            raise ConfigError("BN_OIDC_HTTP_TIMEOUT_S must be between 0.5 and 30")
+        if not 30 <= self.jwks_cache_s <= 86400:
+            raise ConfigError("BN_OIDC_JWKS_CACHE_S must be between 30 and 86400")
+        if not same_origin(self.token_endpoint, self.issuer):
+            raise ConfigError("BN_OIDC_TOKEN_ENDPOINT must be on the issuer's origin")
 
 
 ENV_KEYS = ("BN_OIDC_ISSUER", "BN_OIDC_CLIENT_ID", "BN_OIDC_AUTHORIZATION_ENDPOINT", "BN_OIDC_TOKEN_ENDPOINT",
             "BN_OIDC_REDIRECT_ALLOWLIST", "BN_OIDC_ROLE_CLAIM", "BN_OIDC_ROLE_MAP", "BN_OIDC_CLIENT_ROLE_MAP",
             "BN_OIDC_JWKS", "BN_OIDC_ALLOWED_ALGS", "BN_OIDC_API_AUDIENCE", "BN_OIDC_END_SESSION_ENDPOINT",
             "BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST", "BN_OIDC_SCOPES", "BN_OIDC_LEEWAY_S",
-            "BN_OIDC_MAX_TOKEN_AGE_S", "BN_OIDC_CLIENT_SECRET_REF")
+            "BN_OIDC_MAX_TOKEN_AGE_S", "BN_OIDC_CLIENT_SECRET_REF",
+            # batch 7 lane B
+            "BN_OIDC_JWKS_URI", "BN_OIDC_DISCOVERY", "BN_OIDC_HTTP_TIMEOUT_S", "BN_OIDC_JWKS_CACHE_S",
+            "BN_OIDC_MFA_PRIVILEGED_ROLES", "BN_OIDC_MFA_ACR_VALUES", "BN_OIDC_MFA_AMR_VALUES",
+            "BN_AUTH_SESSION_IDLE_S", "BN_AUTH_SESSION_ABSOLUTE_S", "BN_AUTH_ALLOWED_ORIGINS")
 
 
 def _json_setting(src: ConfigSources, key: str, default: Any) -> Any:
@@ -260,14 +289,24 @@ def _role_table(obj: Any, key: str) -> dict[str, frozenset[str]]:
     return {k: frozenset(v) for k, v in obj.items()}
 
 
-def load_oidc_config(src: ConfigSources) -> OidcConfig | None:
-    """Build the OIDC config from the resolved sources. ``None`` when no issuer is configured (IdP pending)."""
+def load_oidc_config(src: ConfigSources, *, discovered: Mapping[str, Any] | None = None) -> OidcConfig | None:
+    """Build the OIDC config from the resolved sources. ``None`` when no issuer is configured (IdP pending).
+
+    ``discovered`` (validated discovery metadata, see ``fetch_discovery``) only fills endpoints that are not
+    configured explicitly; explicit configuration always wins."""
     if not src.get("BN_OIDC_ISSUER"):
         return None
+    disc = dict(discovered or {})
+    def _get(key: str, meta: str | None = None) -> str | None:
+        return src.get(key) or (disc.get(meta) if meta else None)
     loopback_ok = not src.deployed
-    missing = [k for k in ("BN_OIDC_CLIENT_ID", "BN_OIDC_AUTHORIZATION_ENDPOINT", "BN_OIDC_TOKEN_ENDPOINT",
-                           "BN_OIDC_REDIRECT_ALLOWLIST", "BN_OIDC_ROLE_CLAIM", "BN_OIDC_JWKS")
-               if not src.get(k)]
+    missing = [k for k, meta in (("BN_OIDC_CLIENT_ID", None),
+                                 ("BN_OIDC_AUTHORIZATION_ENDPOINT", "authorization_endpoint"),
+                                 ("BN_OIDC_TOKEN_ENDPOINT", "token_endpoint"),
+                                 ("BN_OIDC_REDIRECT_ALLOWLIST", None), ("BN_OIDC_ROLE_CLAIM", None))
+               if not _get(k, meta)]
+    if not src.get("BN_OIDC_JWKS") and not _get("BN_OIDC_JWKS_URI", "jwks_uri"):
+        missing.append("BN_OIDC_JWKS")
     if missing:
         raise ConfigError(f"OIDC is partially configured; missing: {', '.join(missing)}")
     redirects = _json_setting(src, "BN_OIDC_REDIRECT_ALLOWLIST", [])
@@ -280,19 +319,30 @@ def load_oidc_config(src: ConfigSources) -> OidcConfig | None:
             raise ConfigError(f"{key} must be a JSON list of strings")
     for u in [*redirects, *post_logout]:
         _https_url(u, "redirect allowlist entry", allow_http_loopback=loopback_ok)
-    end_session = src.get("BN_OIDC_END_SESSION_ENDPOINT") or None
+    end_session = _get("BN_OIDC_END_SESSION_ENDPOINT", "end_session_endpoint") or None
     jwks = _json_setting(src, "BN_OIDC_JWKS", None)
+    jwks_uri = None if jwks else _get("BN_OIDC_JWKS_URI", "jwks_uri")
     try:
         leeway = int(src.get("BN_OIDC_LEEWAY_S", "60"))
         max_age = int(src.get("BN_OIDC_MAX_TOKEN_AGE_S", "3600"))
+        timeout = float(src.get("BN_OIDC_HTTP_TIMEOUT_S", "5"))
+        cache_s = int(src.get("BN_OIDC_JWKS_CACHE_S", "300"))
     except ValueError:
-        raise ConfigError("BN_OIDC_LEEWAY_S / BN_OIDC_MAX_TOKEN_AGE_S must be integers") from None
+        raise ConfigError("BN_OIDC_LEEWAY_S / BN_OIDC_MAX_TOKEN_AGE_S / BN_OIDC_HTTP_TIMEOUT_S / "
+                          "BN_OIDC_JWKS_CACHE_S must be numbers") from None
+    mfa_lists = {}
+    for key, default in (("BN_OIDC_MFA_PRIVILEGED_ROLES", sorted(DEFAULT_PRIVILEGED_ROLES)),
+                         ("BN_OIDC_MFA_ACR_VALUES", []), ("BN_OIDC_MFA_AMR_VALUES", sorted(DEFAULT_MFA_AMR))):
+        val = _json_setting(src, key, default)
+        if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
+            raise ConfigError(f"{key} must be a JSON list of non-empty strings")
+        mfa_lists[key] = frozenset(val)
     return OidcConfig(
         issuer=_https_url(src.get("BN_OIDC_ISSUER"), "BN_OIDC_ISSUER", allow_http_loopback=loopback_ok),
         client_id=src.get("BN_OIDC_CLIENT_ID"),
-        authorization_endpoint=_https_url(src.get("BN_OIDC_AUTHORIZATION_ENDPOINT"),
+        authorization_endpoint=_https_url(_get("BN_OIDC_AUTHORIZATION_ENDPOINT", "authorization_endpoint"),
                                           "BN_OIDC_AUTHORIZATION_ENDPOINT", allow_http_loopback=loopback_ok),
-        token_endpoint=_https_url(src.get("BN_OIDC_TOKEN_ENDPOINT"), "BN_OIDC_TOKEN_ENDPOINT",
+        token_endpoint=_https_url(_get("BN_OIDC_TOKEN_ENDPOINT", "token_endpoint"), "BN_OIDC_TOKEN_ENDPOINT",
                                   allow_http_loopback=loopback_ok),
         redirect_allowlist=frozenset(redirects),
         role_mapping=RoleMapping(
@@ -310,6 +360,12 @@ def load_oidc_config(src: ConfigSources) -> OidcConfig | None:
         leeway_s=leeway,
         max_token_age_s=max_age,
         client_secret_ref=src.get("BN_OIDC_CLIENT_SECRET_REF") or None,
+        jwks_uri=(_https_url(jwks_uri, "BN_OIDC_JWKS_URI", allow_http_loopback=loopback_ok) if jwks_uri else None),
+        mfa=MfaPolicy(privileged_roles=mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"],
+                      acr_values=mfa_lists["BN_OIDC_MFA_ACR_VALUES"],
+                      amr_values=mfa_lists["BN_OIDC_MFA_AMR_VALUES"]),
+        http_timeout_s=timeout,
+        jwks_cache_s=cache_s,
     )
 
 
@@ -320,17 +376,27 @@ def _rsa_bits(jwk: Mapping[str, Any]) -> int:
 
 
 class TokenValidator:
-    def __init__(self, config: OidcConfig, verifier: SignatureVerifier, *, clock: Callable[[], float] = time.time):
+    def __init__(self, config: OidcConfig, verifier: SignatureVerifier, *, clock: Callable[[], float] = time.time,
+                 jwks_source: "RemoteJwks | None" = None):
         self.config = config
         self.verifier = verifier
         self.clock = clock
+        self.jwks_source = jwks_source  # batch 7 lane B: remote JWKS (only when no static JWKS is configured)
+
+    def _keys(self, kid: str) -> list[Any]:
+        static = self.config.jwks.get("keys") if isinstance(self.config.jwks, Mapping) else None
+        if static:
+            return list(static)
+        if self.jwks_source is None:
+            raise OidcError(JWKS_UNAVAILABLE, "no signing keys are configured")
+        return self.jwks_source.keys(kid)
 
     def _select_key(self, header: Mapping[str, Any]) -> Mapping[str, Any]:
         alg = header.get("alg")
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise OidcError(UNKNOWN_KEY, "token header must name a key id")
-        matches = [k for k in self.config.jwks.get("keys", []) if isinstance(k, dict) and k.get("kid") == kid]
+        matches = [k for k in self._keys(kid) if isinstance(k, dict) and k.get("kid") == kid]
         if len(matches) != 1:
             raise OidcError(UNKNOWN_KEY, "no unique configured key for the token's key id")
         jwk = matches[0]
@@ -451,6 +517,8 @@ class Membership:
     kind: str = "internal"  # "internal" | "client"
     human: bool = True
     active: bool = True
+    membership_id: str | None = None  # batch 7 lane B: DB row ids (None for in-memory rows)
+    user_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in ("internal", "client"):
@@ -464,7 +532,7 @@ class Membership:
 
 
 class MembershipStore(Protocol):
-    def memberships_for(self, issuer: str, subject: str) -> list[Membership]: ...
+    def memberships_for(self, issuer: str, subject: str, *, tenant_id: str | None = None) -> list[Membership]: ...
 
 
 class InMemoryMembershipStore:
@@ -478,19 +546,50 @@ class InMemoryMembershipStore:
         with self._lock:
             self._rows.append(m)
 
-    def memberships_for(self, issuer: str, subject: str) -> list[Membership]:
+    def memberships_for(self, issuer: str, subject: str, *, tenant_id: str | None = None) -> list[Membership]:
         with self._lock:
-            return [m for m in self._rows if m.active and m.issuer == issuer and m.subject == subject]
+            return [m for m in self._rows if m.active and m.issuer == issuer and m.subject == subject
+                    and (tenant_id is None or m.tenant_id == tenant_id)]
 
 
-def principal_from_claims(claims: Mapping[str, Any], *, issuer: str, mapping: RoleMapping,
-                          memberships: MembershipStore, requested: Scope) -> Principal:
-    """Claims -> principal. Requires exactly one active server-side membership for the requested scope."""
+@dataclass(frozen=True)
+class MfaPolicy:
+    """Batch 7 lane B. Privileged roles survive only when the ID token proves MFA: its ``acr`` is one of
+    ``acr_values`` or its ``amr`` list contains one of ``amr_values``. Otherwise they are stripped (not refused:
+    the user keeps their other roles)."""
+
+    privileged_roles: frozenset[str] = DEFAULT_PRIVILEGED_ROLES
+    acr_values: frozenset[str] = frozenset()
+    amr_values: frozenset[str] = DEFAULT_MFA_AMR
+
+    def satisfied(self, claims: Mapping[str, Any]) -> bool:
+        acr = claims.get("acr")
+        if isinstance(acr, str) and acr in self.acr_values:
+            return True
+        amr = claims.get("amr")
+        return isinstance(amr, list) and any(isinstance(a, str) and a in self.amr_values for a in amr)
+
+
+@dataclass(frozen=True)
+class Resolution:
+    principal: Principal
+    membership: Membership
+    mfa: bool
+    stripped_roles: frozenset[str]
+    acr: str | None
+    amr: tuple[str, ...]
+
+
+def resolve_claims(claims: Mapping[str, Any], *, issuer: str, mapping: RoleMapping, memberships: MembershipStore,
+                   requested: Scope, mfa: MfaPolicy | None = None) -> Resolution:
+    """Claims -> principal + the membership used. Requires exactly one active server-side membership for the
+    requested scope; roles = mapped claims AND membership roles, minus privileged roles without MFA."""
     sub = claims.get("sub")
     if not isinstance(sub, str) or not sub:
         raise OidcError(MISSING_CLAIM, "token must carry a subject")
-    rows = [m for m in memberships.memberships_for(issuer, sub)
-            if (m.tenant_id, m.brand_id, m.property_id) == (requested.tenant_id, requested.brand_id,
+    rows = [m for m in memberships.memberships_for(issuer, sub, tenant_id=requested.tenant_id)
+            if m.issuer == issuer and m.subject == sub and m.active
+            and (m.tenant_id, m.brand_id, m.property_id) == (requested.tenant_id, requested.brand_id,
                                                               requested.property_id)]
     if len(rows) != 1:
         raise OidcError(NO_MEMBERSHIP, "no server-side membership for the requested scope", ErrorCode.FORBIDDEN)
@@ -499,11 +598,26 @@ def principal_from_claims(claims: Mapping[str, Any], *, issuer: str, mapping: Ro
     if m.kind == "client":
         roles &= CLIENT_ROLES
     roles = restrict_client_roles(roles)
+    mfa_ok = bool(mfa and mfa.satisfied(claims))
+    stripped: frozenset[str] = frozenset()
+    if mfa is not None and not mfa_ok:
+        stripped = roles & mfa.privileged_roles
+        roles = roles - stripped
     if not roles:
         raise OidcError(NO_ROLES, "no permitted role for this membership", ErrorCode.FORBIDDEN)
-    return Principal(actor_id=m.actor_id, roles=roles,
-                     scope=Scope(tenant_id=m.tenant_id, brand_id=m.brand_id, property_id=m.property_id),
-                     human=m.human)
+    acr = claims.get("acr") if isinstance(claims.get("acr"), str) else None
+    amr_raw = claims.get("amr")
+    amr = tuple(a for a in amr_raw if isinstance(a, str))[:16] if isinstance(amr_raw, list) else ()
+    p = Principal(actor_id=m.actor_id, roles=roles,
+                  scope=Scope(tenant_id=m.tenant_id, brand_id=m.brand_id, property_id=m.property_id), human=m.human)
+    return Resolution(principal=p, membership=m, mfa=mfa_ok, stripped_roles=stripped, acr=acr, amr=amr)
+
+
+def principal_from_claims(claims: Mapping[str, Any], *, issuer: str, mapping: RoleMapping,
+                          memberships: MembershipStore, requested: Scope, mfa: MfaPolicy | None = None) -> Principal:
+    """Claims -> principal. Requires exactly one active server-side membership for the requested scope."""
+    return resolve_claims(claims, issuer=issuer, mapping=mapping, memberships=memberships, requested=requested,
+                          mfa=mfa).principal
 
 
 # ---- authorization code + PKCE login ---------------------------------------------------------------------
@@ -558,18 +672,22 @@ class OidcAuthenticator:
 
     def __init__(self, config: OidcConfig, *, memberships: MembershipStore,
                  verifier: SignatureVerifier | None = None, exchanger: TokenExchanger | None = None,
-                 env: str | None = None, clock: Callable[[], float] = time.time):
+                 env: str | None = None, clock: Callable[[], float] = time.time,
+                 jwks_source: "RemoteJwks | None" = None):
         import os
 
         self.env = canonical_env(env if env is not None else os.environ.get("BN_ENV"))
-        self.verifier = verifier or UnavailableSignatureVerifier()
+        self.verifier = verifier or default_verifier()
         if getattr(self.verifier, "test_only", True) and self.env in DEPLOYED:
             raise ConfigError(f"{TEST_VERIFIER_FORBIDDEN}: a test-only signature verifier is refused in {self.env}")
         self.config = config
         self.memberships = memberships
         self.exchanger = exchanger or PendingTokenExchanger()
         self.clock = clock
-        self.tokens = TokenValidator(config, self.verifier, clock=clock)
+        if jwks_source is None and config.jwks_uri and not config.jwks.get("keys"):
+            jwks_source = RemoteJwks(config.jwks_uri, config.issuer, timeout_s=config.http_timeout_s,
+                                     cache_s=config.jwks_cache_s, clock=clock)
+        self.tokens = TokenValidator(config, self.verifier, clock=clock, jwks_source=jwks_source)
         self._pending: dict[str, LoginTransaction] = {}
         self._lock = threading.Lock()
 
@@ -602,6 +720,10 @@ class OidcAuthenticator:
         return match
 
     def complete_login(self, *, state: str, code: str, redirect_uri: str) -> tuple[Principal, dict[str, Any]]:
+        res, claims = self.complete_login_detail(state=state, code=code, redirect_uri=redirect_uri)
+        return res.principal, claims
+
+    def complete_login_detail(self, *, state: str, code: str, redirect_uri: str) -> tuple[Resolution, dict[str, Any]]:
         tx = self._take_transaction(state)
         if redirect_uri != tx.redirect_uri:
             raise OidcError(REDIRECT_NOT_ALLOWED, "redirect URI differs from the login transaction",
@@ -612,9 +734,9 @@ class OidcAuthenticator:
                                          redirect_uri=tx.redirect_uri, code_verifier=tx.code_verifier,
                                          client_id=self.config.client_id)
         claims = self.tokens.validate_id_token(tokens.id_token, nonce=tx.nonce)
-        principal = principal_from_claims(claims, issuer=self.config.issuer, mapping=self.config.role_mapping,
-                                          memberships=self.memberships, requested=tx.requested)
-        return principal, claims
+        res = resolve_claims(claims, issuer=self.config.issuer, mapping=self.config.role_mapping,
+                             memberships=self.memberships, requested=tx.requested, mfa=self.config.mfa)
+        return res, claims
 
     # -- bearer access tokens (API clients) -------------------------------------------------------------
     def authenticate_access_token(self, authorization: str | None, requested: Scope) -> Principal:
@@ -625,7 +747,7 @@ class OidcAuthenticator:
             raise OidcError(MALFORMED_TOKEN, "malformed authorization header")
         claims = self.tokens.validate_access_token(parts[1])
         return principal_from_claims(claims, issuer=self.config.issuer, mapping=self.config.role_mapping,
-                                     memberships=self.memberships, requested=requested)
+                                     memberships=self.memberships, requested=requested, mfa=self.config.mfa)
 
     # -- logout -----------------------------------------------------------------------------------------
     def logout_url(self, post_logout_redirect_uri: str | None = None) -> str | None:
@@ -642,16 +764,275 @@ class OidcAuthenticator:
 
 def build_authenticator(src: ConfigSources, *, memberships: MembershipStore,
                         verifier: SignatureVerifier | None = None,
-                        exchanger: TokenExchanger | None = None) -> OidcAuthenticator | None:
+                        exchanger: TokenExchanger | None = None,
+                        transport: Any = None, environ: Mapping[str, str] | None = None,
+                        clock: Callable[[], float] = time.time) -> OidcAuthenticator | None:
     """Startup hook. Deployed environments without an IdP refuse to start authentication; dev/test get ``None``
-    (they keep the dev-token authenticator, which itself refuses to exist outside development/test)."""
-    cfg = load_oidc_config(src)
+    (they keep the dev-token authenticator, which itself refuses to exist outside development/test).
+
+    Batch 7 lane B: ``BN_OIDC_DISCOVERY=true`` fetches the issuer's discovery document (same origin only) to fill
+    endpoints that are not configured explicitly; the default exchanger is ``HttpxTokenExchanger`` and the JWKS is
+    fetched from ``jwks_uri`` when no static ``BN_OIDC_JWKS`` is configured. ``transport`` is an ``httpx``
+    transport used for every one of those requests (tests: MockTransport or a loopback test IdP)."""
+    discovered = None
+    if src.get("BN_OIDC_ISSUER") and (src.get("BN_OIDC_DISCOVERY") or "").lower() in ("1", "true", "yes"):
+        try:
+            timeout = float(src.get("BN_OIDC_HTTP_TIMEOUT_S", "5"))
+        except ValueError:
+            raise ConfigError("BN_OIDC_HTTP_TIMEOUT_S must be a number") from None
+        discovered = fetch_discovery(src.get("BN_OIDC_ISSUER"), transport=transport, timeout_s=timeout)
+    cfg = load_oidc_config(src, discovered=discovered)
     if cfg is None:
         if src.deployed:
             raise ConfigError(f"{IDP_DECISION_PENDING}: {src.env} cannot start authentication: no identity "
                               "provider is configured (owner decision pending; dev tokens are forbidden here)")
         return None
-    return OidcAuthenticator(cfg, memberships=memberships, verifier=verifier, exchanger=exchanger, env=src.env)
+    jwks_source = None
+    if cfg.jwks_uri and not cfg.jwks.get("keys"):
+        jwks_source = RemoteJwks(cfg.jwks_uri, cfg.issuer, transport=transport, timeout_s=cfg.http_timeout_s,
+                                 cache_s=cfg.jwks_cache_s, clock=clock)
+    if exchanger is None:
+        exchanger = HttpxTokenExchanger(cfg, transport=transport, environ=environ)
+    return OidcAuthenticator(cfg, memberships=memberships, verifier=verifier, exchanger=exchanger, env=src.env,
+                             clock=clock, jwks_source=jwks_source)
+
+
+# ---- Batch 7 lane B: real signature verification + issuer-origin HTTP (JWKS, discovery, token exchange) -------
+def same_origin(url: str, issuer: str) -> bool:
+    a, b = urlsplit(url), urlsplit(issuer)
+    try:
+        return (a.scheme, (a.hostname or "").lower(), a.port) == (b.scheme, (b.hostname or "").lower(), b.port) \
+            and bool(a.hostname)
+    except ValueError:
+        return False
+
+
+class CryptographySignatureVerifier:
+    """JWS verification with the pinned ``cryptography`` package. Key *selection* and every refusal (alg allowlist,
+    kid, kty/crv/use/alg/key_ops, RSA >= 2048, no private members) happen in ``TokenValidator`` before this runs;
+    this only builds the public key from the JWK and verifies. Anything malformed verifies as False."""
+
+    test_only = False
+    _HASH_BITS = ("256", "384", "512")
+
+    def supported_algs(self) -> frozenset[str]:
+        return ASYMMETRIC_ALGS
+
+    def verify(self, alg: str, jwk: Mapping[str, Any], signing_input: bytes, signature: bytes) -> bool:
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
+
+        if alg not in ASYMMETRIC_ALGS or alg[2:] not in self._HASH_BITS:
+            return False
+        h = {"256": hashes.SHA256, "384": hashes.SHA384, "512": hashes.SHA512}[alg[2:]]()
+        try:
+            if alg[:2] in ("RS", "PS"):
+                if jwk.get("kty") != "RSA":
+                    return False
+                n = int.from_bytes(b64url_decode(str(jwk.get("n", ""))), "big")
+                e = int.from_bytes(b64url_decode(str(jwk.get("e", ""))), "big")
+                if e < 3 or e % 2 == 0 or n.bit_length() < MIN_RSA_BITS:
+                    return False
+                key = rsa.RSAPublicNumbers(e, n).public_key()
+                if len(signature) != (key.key_size + 7) // 8:
+                    return False
+                pad = padding.PKCS1v15() if alg[:2] == "RS" else \
+                    padding.PSS(mgf=padding.MGF1(h), salt_length=h.digest_size)  # RFC 7518 3.5
+                key.verify(signature, signing_input, pad, h)
+                return True
+            if alg[:2] == "ES":
+                curve = {"P-256": ec.SECP256R1, "P-384": ec.SECP384R1, "P-521": ec.SECP521R1}.get(str(jwk.get("crv")))
+                if jwk.get("kty") != "EC" or curve is None or jwk.get("crv") != EC_CURVE_FOR_ALG[alg]:
+                    return False
+                c = curve()
+                size = (c.key_size + 7) // 8
+                xb, yb = b64url_decode(str(jwk.get("x", ""))), b64url_decode(str(jwk.get("y", "")))
+                if len(xb) != size or len(yb) != size or len(signature) != 2 * size:
+                    return False
+                key = ec.EllipticCurvePublicNumbers(int.from_bytes(xb, "big"), int.from_bytes(yb, "big"),
+                                                    c).public_key()  # raises ValueError if not on the curve
+                r, s = int.from_bytes(signature[:size], "big"), int.from_bytes(signature[size:], "big")
+                key.verify(utils.encode_dss_signature(r, s), signing_input, ec.ECDSA(h))
+                return True
+        except (InvalidSignature, UnsupportedAlgorithm, ValueError, TypeError, OidcError):
+            return False
+        return False
+
+
+def default_verifier() -> SignatureVerifier:
+    """``CryptographySignatureVerifier`` when the pinned dependency imports; otherwise fail closed."""
+    try:
+        import cryptography.hazmat.primitives.asymmetric.rsa  # noqa: F401
+    except ImportError:  # pragma: no cover - the dependency is pinned
+        return UnavailableSignatureVerifier()
+    return CryptographySignatureVerifier()
+
+
+def _http_client(transport: Any, timeout_s: float):
+    import httpx
+
+    return httpx.Client(transport=transport, timeout=httpx.Timeout(timeout_s), follow_redirects=False,
+                        trust_env=False, headers={"Accept": "application/json", "User-Agent": "brain-nexus-oidc"})
+
+
+def _json_body(resp: Any, reason: str, what: str) -> dict[str, Any]:
+    raw = resp.content
+    if len(raw) > MAX_HTTP_BYTES:
+        raise OidcError(reason, f"{what} response is too large")
+    try:
+        obj = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise OidcError(reason, f"{what} response is not JSON") from None
+    if not isinstance(obj, dict):
+        raise OidcError(reason, f"{what} response is not a JSON object")
+    return obj
+
+
+def _get_json(url: str, issuer: str, *, transport: Any, timeout_s: float, reason: str, what: str) -> dict[str, Any]:
+    import httpx
+
+    if not same_origin(url, issuer):
+        raise OidcError(ORIGIN_NOT_ALLOWED, f"{what} URL is not on the issuer's origin")
+    try:
+        with _http_client(transport, timeout_s) as c:
+            resp = c.get(url)
+    except httpx.HTTPError:
+        raise OidcError(reason, f"{what} request failed") from None
+    if resp.status_code != 200:
+        raise OidcError(reason, f"{what} answered HTTP {resp.status_code}")
+    return _json_body(resp, reason, what)
+
+
+def fetch_discovery(issuer: str, *, transport: Any = None, timeout_s: float = 5.0) -> dict[str, Any]:
+    """OpenID Provider metadata from ``{issuer}/.well-known/openid-configuration``. The document's ``issuer`` must
+    equal the configured issuer exactly and every endpoint used must be on the issuer's origin."""
+    url = issuer.rstrip("/") + "/.well-known/openid-configuration"
+    try:
+        meta = _get_json(url, issuer, transport=transport, timeout_s=timeout_s, reason=DISCOVERY_FAILED,
+                         what="discovery")
+    except OidcError as e:
+        raise ConfigError(f"{DISCOVERY_FAILED}: {e.message}") from None
+    if meta.get("issuer") != issuer:
+        raise ConfigError(f"{DISCOVERY_FAILED}: discovery issuer differs from the configured issuer")
+    out: dict[str, Any] = {}
+    for k in ("authorization_endpoint", "token_endpoint", "jwks_uri", "end_session_endpoint"):
+        v = meta.get(k)
+        if v is None:
+            continue
+        if not isinstance(v, str) or not same_origin(v, issuer):
+            raise ConfigError(f"{DISCOVERY_FAILED}: {k} is not on the issuer's origin")
+        out[k] = v
+    if "S256" not in (meta.get("code_challenge_methods_supported") or ["S256"]):
+        raise ConfigError(f"{DISCOVERY_FAILED}: the provider does not support PKCE S256")
+    return out
+
+
+class RemoteJwks:
+    """JWKS fetched from ``jwks_uri`` (issuer origin only). Cached for ``cache_s``; an unknown ``kid`` triggers one
+    refresh at most every ``min_refresh_s`` (key rotation without letting tokens drive unbounded fetches). A failed
+    refresh keeps the previous keys. Private/symmetric key members are dropped."""
+
+    def __init__(self, jwks_uri: str, issuer: str, *, transport: Any = None, timeout_s: float = 5.0,
+                 cache_s: int = 300, min_refresh_s: int = 30, clock: Callable[[], float] = time.time):
+        if not same_origin(jwks_uri, issuer):
+            raise ConfigError("BN_OIDC_JWKS_URI must be on the issuer's origin")
+        self.jwks_uri, self.issuer = jwks_uri, issuer
+        self.transport, self.timeout_s = transport, timeout_s
+        self.cache_s, self.min_refresh_s, self.clock = cache_s, min_refresh_s, clock
+        self._keys: list[dict[str, Any]] | None = None
+        self._fetched_at = 0.0
+        self._attempted_at = -1e18
+        self.fetches = 0
+        self._lock = threading.Lock()
+
+    def _refresh(self) -> None:
+        now = self.clock()
+        self._attempted_at = now
+        self.fetches += 1
+        doc = _get_json(self.jwks_uri, self.issuer, transport=self.transport, timeout_s=self.timeout_s,
+                        reason=JWKS_UNAVAILABLE, what="JWKS")
+        keys = doc.get("keys")
+        if not isinstance(keys, list) or len(keys) > 50:
+            raise OidcError(JWKS_UNAVAILABLE, "JWKS document has no key list")
+        self._keys = [k for k in keys if isinstance(k, dict) and not ({"d", "p", "q", "k"} & set(k))]
+        self._fetched_at = now
+
+    def keys(self, kid: str) -> list[dict[str, Any]]:
+        with self._lock:
+            now = self.clock()
+            stale = self._keys is None or now - self._fetched_at >= self.cache_s
+            unknown = self._keys is not None and not any(k.get("kid") == kid for k in self._keys)
+            if stale or (unknown and now - self._attempted_at >= self.min_refresh_s):
+                try:
+                    self._refresh()
+                except OidcError:
+                    if self._keys is None:
+                        raise
+            return list(self._keys or [])
+
+
+_SECRET_REF_RE = __import__("re").compile(r"^[A-Z][A-Z0-9_]{2,63}$")
+
+
+class HttpxTokenExchanger:
+    """Authorization-code + PKCE exchange at the configured token endpoint (issuer origin only).
+
+    Public client (no secret) by default. A confidential client names an environment variable in
+    ``BN_OIDC_CLIENT_SECRET_REF`` (indirection; the value is read at call time, sent only as HTTP Basic
+    ``client_secret_basic`` and never logged, stored or echoed). Errors never include the response body."""
+
+    def __init__(self, config: OidcConfig, *, transport: Any = None, environ: Mapping[str, str] | None = None):
+        import os
+
+        if not same_origin(config.token_endpoint, config.issuer):
+            raise ConfigError("BN_OIDC_TOKEN_ENDPOINT must be on the issuer's origin")
+        ref = config.client_secret_ref
+        if ref is not None and (not _SECRET_REF_RE.match(ref) or ref.startswith("BN_OIDC_")):
+            raise ConfigError("BN_OIDC_CLIENT_SECRET_REF must name an environment variable (not a BN_OIDC_* key)")
+        self.config = config
+        self.transport = transport
+        self._environ = environ if environ is not None else os.environ
+        self.calls = 0
+
+    def __repr__(self) -> str:
+        return f"HttpxTokenExchanger(token_endpoint={self.config.token_endpoint!r}, confidential={self.confidential})"
+
+    @property
+    def confidential(self) -> bool:
+        return self.config.client_secret_ref is not None
+
+    def exchange(self, *, token_endpoint: str, code: str, redirect_uri: str, code_verifier: str,
+                 client_id: str) -> TokenSet:
+        import httpx
+        from urllib.parse import quote
+
+        if token_endpoint != self.config.token_endpoint or not same_origin(token_endpoint, self.config.issuer):
+            raise OidcError(ORIGIN_NOT_ALLOWED, "token endpoint is not the configured one")
+        data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
+                "code_verifier": code_verifier, "client_id": client_id}
+        auth = None
+        if self.confidential:
+            secret = self._environ.get(self.config.client_secret_ref or "")
+            if not secret:
+                raise OidcError(CLIENT_SECRET_UNAVAILABLE, "the configured client secret reference is not set")
+            auth = httpx.BasicAuth(quote(client_id, safe=""), quote(secret, safe=""))  # RFC 6749 2.3.1
+        self.calls += 1
+        try:
+            with _http_client(self.transport, self.config.http_timeout_s) as c:
+                resp = c.post(token_endpoint, data=data, auth=auth)
+        except httpx.HTTPError:
+            raise OidcError(TOKEN_EXCHANGE_FAILED, "token endpoint request failed") from None
+        if resp.status_code != 200:
+            raise OidcError(TOKEN_EXCHANGE_FAILED, f"token endpoint answered HTTP {resp.status_code}")
+        body = _json_body(resp, TOKEN_EXCHANGE_FAILED, "token endpoint")
+        if str(body.get("token_type", "")).lower() != "bearer":
+            raise OidcError(TOKEN_EXCHANGE_FAILED, "token endpoint returned an unexpected token type")
+        id_token = body.get("id_token")
+        if not isinstance(id_token, str) or not id_token:
+            raise OidcError(TOKEN_EXCHANGE_FAILED, "token endpoint returned no ID token")
+        access = body.get("access_token")
+        return TokenSet(id_token=id_token, access_token=access if isinstance(access, str) else None)
 
 
 __all__ = [n for n in dir() if n.isupper() and not n.startswith("_")] + [
@@ -659,4 +1040,7 @@ __all__ = [n for n in dir() if n.isupper() and not n.startswith("_")] + [
     "OidcConfig", "load_oidc_config", "TokenValidator", "Membership", "MembershipStore", "InMemoryMembershipStore",
     "principal_from_claims", "LoginTransaction", "LoginStart", "TokenSet", "TokenExchanger",
     "PendingTokenExchanger", "pkce_challenge", "validate_redirect", "OidcAuthenticator", "build_authenticator",
-    "b64url_decode", "b64url_encode"]
+    "b64url_decode", "b64url_encode",
+    # batch 7 lane B
+    "MfaPolicy", "Resolution", "resolve_claims", "CryptographySignatureVerifier", "default_verifier",
+    "same_origin", "fetch_discovery", "RemoteJwks", "HttpxTokenExchanger"]
