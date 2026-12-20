@@ -67,7 +67,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # Batch 6 lane C: 4 new research format variants (A05 C003 C004 at W02 step 6, A06 C006 at W03 step 1, A11 C007
     # at W03 step 4); routed only for their format; no new role
     # Batch 6 lane C: A15 C020 opening hook (W12 step 2 format variant of C096, whatsapp only); no new role
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 88
+    # Batch 6 lane C: A17 C078 glossary brief (W11 step 1 format variant of C014, article only); no new role
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 89
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05

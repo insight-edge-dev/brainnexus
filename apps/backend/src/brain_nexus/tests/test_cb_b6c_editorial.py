@@ -151,3 +151,84 @@ def test_variant_input_substitution_is_scoped(reg):
     a = brain._build_inputs(plan, "s1", ctx, obj, {})
     assert a["topic"] and a["platform"] == "whatsapp"  # default plans are untouched
     assert pl.VARIANT_DEFAULTS[("W12", "C020")] == "C096"
+
+
+# ---- A17 C078 (W11 step 1, format "glossary") --------------------------------------------------------------
+from brain_nexus.agents.central_brain import article_pipeline as ap  # noqa: E402
+from brain_nexus.tests import test_cb_article_skills as at  # noqa: E402
+
+
+def _greq(**over):
+    return at._req(**over).model_copy(update={"format": "glossary"})
+
+
+def _gbrief(**over):
+    impl = ed.B6C_GLOSSARY_IMPLEMENTATIONS[0]
+    rt = FakeRT(impl.tools)
+    return impl.handler(rt, impl.input_model.model_validate(at._brief_in(**over))), rt
+
+
+def test_c078_glossary_terms_alphabetical_each_defined_by_one_item():
+    r, rt = _gbrief()
+    b = r.output
+    base = at._brief().output
+    assert r.status is ResultStatus.COMPLETED and b.hold_code is None
+    heads = [s.heading for s in b.outline]
+    assert heads == sorted(heads, key=str.lower) and set(heads) <= {k["title"] for k in at.KNOWLEDGE}
+    assert all(len(s.support_ids) == 1 and s.section_id.startswith("term-") for s in b.outline)
+    assert {s.support_ids[0] for s in b.outline} == {s.support_ids[0] for s in base.outline}  # same evidence set
+    assert b.knowledge == base.knowledge and ed.GLOSSARY_NOTE in b.style_notes
+    assert b.brief_sha256 != base.brief_sha256 and b.brief_id == f"akb-{b.brief_sha256[:16]}"
+    assert set(rt.used) == {"topic taxonomy", "knowledge graph", "source lineage"}
+    # requested sections keep the caller's order (no reordering of an explicit outline)
+    r2, _ = _gbrief(sections=("Stop-loss orders", "Risk per trade"))
+    assert [s.heading for s in r2.output.outline] == ["Stop-loss orders", "Risk per trade"]
+
+
+def test_c078_keeps_c014_gates():
+    thin, _ = _gbrief(knowledge=at.KNOWLEDGE[:1])
+    assert thin.status is ResultStatus.HELD and thin.output.hold_code == "MISSING_CONTEXT"
+    dup, _ = _gbrief(existing=({"item_id": "h9", "title": at.TITLE, "text": "earlier"},))
+    assert dup.status is ResultStatus.HELD and dup.output.hold_code == "DUPLICATE_PURPOSE"
+    other = at._k("x1", "Alpha term", "Another brand's definition of risk management.", brand="other")
+    r, _ = _gbrief(knowledge=at.KNOWLEDGE + (other,))
+    assert "x1" not in {k.item_id for k in r.output.knowledge}  # cross-brand item excluded
+    assert all(s.heading != "Alpha term" for s in r.output.outline)
+
+
+def test_c078_routing_only_for_glossary_on_article(reg):
+    p = Planner(reg)
+    plan = p.plan(normalize(at._req()), at._ctx(at._req()))
+    assert plan.steps[0].capability_id == "C014" and validate_plan(plan, reg).valid  # default unchanged
+    rej = {r.capability_id: r.reason for r in plan.steps[0].routing.rejected}
+    assert "step 1 output is produced by C014 (step pin)" in rej["C078"]
+    g = p.plan(normalize(_greq(sections=())), at._ctx(_greq(sections=())))
+    assert [s.capability_id for s in g.steps] == ["C078", "C065", "C038", "C066", "C067", "C036", "O41"]
+    assert validate_plan(g, reg).valid and reg.declared_workflows("A17", "C078") == ("W11",)
+    forged = g.model_copy(update={"steps": (g.steps[0].model_copy(update={"capability_id": "C099"}), *g.steps[1:]),
+                                  "plan_sha256": None})
+    assert not validate_plan(forged, reg).valid  # only the declared variant replaces the pin
+
+
+def test_c078_w11_chain_and_finalize(reg):
+    req = _greq(sections=())
+    base_ctx, obj = at._ctx(req), normalize(req)
+    limits = ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
+                         value={"format_limit_chars": 1000}, source="config", trust=Trust.SYSTEM)
+    ctx = base_ctx.model_copy(update={"items": (*base_ctx.items, limits)})  # as the context engine provides
+    plan = Planner(reg).plan(obj, ctx)
+    brain = _brain(reg)
+    prior: dict = {}
+    for s in plan.steps:
+        impl = reg.implementation(s.role_id, s.capability_id, "W11")
+        inputs = brain._build_inputs(plan, s.step_id, ctx, obj, prior)
+        res = impl.handler(FakeRT(impl.tools), impl.input_model.model_validate(inputs))
+        prior[s.step_id] = res.output.model_dump(mode="json")
+        assert res.status is not ResultStatus.HELD, (s.capability_id, res.warnings)
+    role_out = {s.role_id: prior[s.step_id] for s in plan.steps}
+    assert role_out["A15"]["brief_sha256"] == role_out["A17"]["brief_sha256"]
+    st, fields, _ = ap.finalize_w11(at.FakeBrain(), at.ROW, plan, role_out)
+    res = fields["result"]
+    assert st == "AWAITING_APPROVAL" and res["published"] is False and res["synthetic"] is True
+    assert res["distribution"]["website"]["publishing_enabled"] is False
+    assert set(res["evidence_ids"]) <= {k["item_id"] for k in at.KNOWLEDGE}

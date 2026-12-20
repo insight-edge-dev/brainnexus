@@ -483,3 +483,9 @@ B6C_EDITORIAL_IMPLEMENTATIONS = editorial_implementations(DraftInput, DraftOutpu
 IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_EDITORIAL_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B6C_EDITORIAL_IMPLEMENTATIONS)
+# Batch 6 lane C: A17 C078 glossary page brief (W11 step 1 format variant of C014, platform article only)
+from brain_nexus.agents.central_brain.skills_b6c_editorial import B6C_GLOSSARY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_GLOSSARY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_GLOSSARY_IMPLEMENTATIONS)

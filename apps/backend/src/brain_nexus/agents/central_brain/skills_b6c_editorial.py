@@ -107,4 +107,12 @@ def editorial_implementations(draft_input: type, draft_output: type,
     )
 
 
-__all__ = ["editorial_implementations", "opening_hook", "glossary_brief"]
+B6C_GLOSSARY_IMPLEMENTATIONS: tuple[Implementation, ...] = (
+    Implementation("A17", "C078", frozenset({"W11"}), BriefInput, BriefOutput,
+                   frozenset({"topic taxonomy", "knowledge graph", "source lineage"}), glossary_brief,
+                   (_t("test_c078_glossary_terms_alphabetical_each_defined_by_one_item"),
+                    _t("test_c078_keeps_c014_gates"), _t("test_c078_w11_chain_and_finalize")),
+                   "1.0.0-sandbox", platforms=frozenset({"Google / Search"}), uses_provider=False),
+)
+
+__all__ = ["editorial_implementations", "opening_hook", "glossary_brief", "B6C_GLOSSARY_IMPLEMENTATIONS"]

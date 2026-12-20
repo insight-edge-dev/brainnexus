@@ -742,3 +742,10 @@ for (_w, _i, _p), _by_format in EDITORIAL_FORMAT_VARIANTS.items():
     for _fmt, _cid in _by_format.items():
         PLATFORM_STEP_CAPABILITY[(_w, _i, _p, _fmt)] = _cid
         STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# Batch 6 lane C: A17 C078 (Google / Search) would outrank the cross-platform C014 at W11 step 1 on platform
+# "article"; the step is pinned to C014 (today's selection) and C078 runs only for format "glossary".
+STEP_CAPABILITY[("W11", 1)] = "C014"
+EDITORIAL_FORMAT_VARIANTS[("W11", 1, "article")] = {"glossary": "C078"}
+VARIANT_DEFAULTS[("W11", "C078")] = "C014"
+PLATFORM_STEP_CAPABILITY[("W11", 1, "article", "glossary")] = "C078"
+STEP_PIN_ALTERNATIVES[("W11", 1)] = STEP_PIN_ALTERNATIVES.get(("W11", 1), frozenset()) | {"C078"}
