@@ -36,8 +36,11 @@ def _beats(long: bool) -> tuple[Any, ...]:
              ("disclosure", "Educational content only. Not financial advice.")]
     if long:
         texts = texts[:1] + [(k, f"Part {i}: {t}") for i, (k, t) in enumerate(texts[1:4] * 2, start=1)] + texts[4:]
+    # Batch 8 lane C: long-form beats carry narration-length timing (>= 8 s each, ~72 s in total) so the full W08
+    # sample meets the PROPOSED long-form minimum (61 s); the Batch 7 script timed at ~32 s could never pass C063.
+    floor = 8.0 if long else 2.0
     return tuple(ScriptBeat(beat_id=f"b{i}", kind=k, text=t, support=("synthetic:sample",),
-                            est_seconds=round(max(2.0, len(t.split()) / 2.5), 1))
+                            est_seconds=round(max(floor, len(t.split()) / 2.5), 1))
                  for i, (k, t) in enumerate(texts, start=1))
 
 

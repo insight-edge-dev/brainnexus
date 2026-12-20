@@ -26,7 +26,9 @@ RENDERER_ENV = "BN_MEDIA_RENDERER"  # "off" disables FFmpeg rendering (productio
 DEFAULT_TIMEOUT_S = 180
 FONT_NAME = "Aileron"
 FONT_FILE = "bn-default-aileron.ttf"
-FONT_LICENSE = "Aileron Regular (dotcolon.net) bundled with Pillow 13.0.0; CC0 per Pillow docs (verify before production)"
+FONT_LICENSE = ("Aileron Regular (Sora Sagano, dotcolon.net) bundled with Pillow 13.0.0: CC0 1.0 per the designer's page "
+                "https://dotcolon.net/font/aileron/ (read 2026-12-20, Batch 8 lane C); Pillow's docs state no licence; "
+                "bundled file version not verified; owner licence review PENDING")
 FFMPEG_LICENSE = ("FFmpeg 9.0.2 GPLv3 build bundled by imageio-ffmpeg 0.8.2 (BSD-2 wrapper), includes libx264 (GPL) and "
                   "libass: SANDBOX ONLY; production needs a licensing decision (PENDING_OWNER)")
 

@@ -1,6 +1,11 @@
 """Render one of each local sandbox media artifact from SYNTHETIC inputs (Batch 7 lane C, sandbox, pre-T00).
 
-    python scripts/render_samples.py --out <dir> [--long-ms 8000] [--small]
+    python scripts/render_samples.py --out <dir> [--long-ms N] [--small] [--no-slideshow]
+
+Batch 8 lane C: renders the full synthetic demonstration set (WhatsApp W06 + W12 static, W10 static, W10 carousel
+with slideshow, YouTube Shorts, FULL-LENGTH long-form unless ``--long-ms`` asks for a sample, thumbnails, voiceover
+preparation) and writes ``verification.json``: every file re-read, sha256 recomputed, measured with ``ffmpeg -i``
+(video/audio) or Pillow (images), and checked for dimensions, codecs, duration and audio-track presence.
 
 Writes into ``<dir>`` (never the repository): static PNG + JPEG creative (WhatsApp dims), a W10 slide, 16:9 and 9:16
 thumbnails, a YouTube Shorts MP4 (9:16) and a short long-form sample MP4 (16:9), SRT/VTT sidecars, poster PNG and
@@ -21,17 +26,19 @@ os.environ.setdefault("BN_CONFIG_FILES", "0")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from brain_nexus.media.render import pipelines as P  # noqa: E402
+from brain_nexus.media.render import production as X  # noqa: E402  (Batch 8 lane C)
 from brain_nexus.media.render import samples  # noqa: E402
 from brain_nexus.media.store import LocalAssetStore  # noqa: E402
 
 EXT = {"image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "audio/wav": "wav", "application/x-subrip": "srt",
-       "text/vtt": "vtt"}
+       "text/vtt": "vtt", "application/json": "json"}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--long-ms", type=int, default=8000, help="duration of the long-form sample (ms)")
+    ap.add_argument("--long-ms", type=int, default=None, help="render a long-form SAMPLE of N ms (default: full)")
+    ap.add_argument("--no-slideshow", action="store_true", help="skip the carousel slideshow MP4")
     ap.add_argument("--small", action="store_true", help="render videos at 1/4 size (faster)")
     a = ap.parse_args()
     out: Path = a.out.resolve()
@@ -57,7 +64,18 @@ def main() -> int:
         "thumbnail_16x9": P.render_thumbnail_from_cover(ctx, cover8, fmt="long_video", workflow_id="W08"),
         "thumbnail_9x16": P.render_thumbnail_from_cover(ctx, cover9, fmt="short_video", workflow_id="W09"),
         "shorts": P.render_short_from_w09(ctx, sb9, cap9, dims=short_dims),
-        "longform_sample": P.render_longform_from_w08(ctx, sb8, cap8, dims=long_dims, max_duration_ms=a.long_ms),
+        ("longform_sample" if a.long_ms else "longform"): P.render_longform_from_w08(
+            ctx, sb8, cap8, dims=long_dims, max_duration_ms=a.long_ms),
+        # Batch 8 lane C: the rest of the demonstration set
+        "whatsapp_w06": X.render_w06_static(ctx, headline="Compound interest",
+                                            body="Interest is added to the balance each period.",
+                                            footer="Educational content only. Not financial advice."),
+        "whatsapp_w12": P.render_static_creative(ctx, headline="Compound interest", body="Time matters.",
+                                                 footer="Educational content only.", workflow_id="W12"),
+        "carousel": X.render_carousel(ctx, samples.w10_design("carousel"), slideshow=not a.no_slideshow,
+                                      slide_ms=2000, dims=(540, 540) if a.small else None),
+        "voiceover": X.prepare_voiceover(ctx, segments=X.segments_from_shots(sb9.shots), workflow_id="W09",
+                                         task_id="vo-demo-w09"),
     }
     manifest: dict[str, object] = {"synthetic": True, "publish": "BLOCKED", "bundles": {}}
     for name, b in bundles.items():
@@ -73,8 +91,53 @@ def main() -> int:
                                                          for r in b.capability_runs]}
         print(f"{name:16s} {b.status:22s} {', '.join(f['file'] for f in files)}")
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    ver = verify(out, manifest)
+    (out / "verification.json").write_text(json.dumps(ver, indent=2, sort_keys=True), encoding="utf-8")
+    print(f"verification: {ver['files_ok']}/{ver['files']} files OK -> {out / 'verification.json'}")
     bad = [n for n, b in bundles.items() if b.status in ("FAILED", "INPUT_INVALID", "RENDERER_UNAVAILABLE")]
-    return 1 if bad else 0
+    return 1 if bad or ver["files_ok"] != ver["files"] else 0
+
+
+def verify(out: Path, manifest: dict) -> dict:
+    """Re-read every written file: sha256, then Pillow (images) / ffmpeg -i (video, audio) against the manifest."""
+    import hashlib
+    import io
+
+    from PIL import Image
+
+    from brain_nexus.media.render import engine
+
+    rows, ok_n = [], 0
+    for name, b in manifest["bundles"].items():  # type: ignore[union-attr]
+        for f in b["files"]:
+            p = out / f["file"]
+            data = p.read_bytes()
+            r: dict = {"bundle": name, "file": f["file"], "mime_type": f["mime_type"],
+                       "sha256_ok": hashlib.sha256(data).hexdigest() == f["asset_sha256"], "issues": []}
+            if f["mime_type"].startswith("image/"):
+                im = Image.open(io.BytesIO(data))
+                im.verify()
+                r.update(measured={"width": im.width, "height": im.height, "format": im.format})
+                if (im.width, im.height) != (f["width"], f["height"]):
+                    r["issues"].append("dimensions differ from the manifest")
+            elif f["mime_type"] in ("video/mp4", "audio/wav") and engine.ffmpeg_path() is not None:
+                pi = engine.probe(p)
+                r.update(measured=pi.model_dump())
+                if f["mime_type"] == "video/mp4":
+                    if (pi.width, pi.height) != (f["width"], f["height"]):
+                        r["issues"].append("dimensions differ from the manifest")
+                    if pi.video_codec != "h264" or pi.pix_fmt != "yuv420p":
+                        r["issues"].append("video is not H.264 yuv420p")
+                    if pi.audio_codec != "aac":
+                        r["issues"].append("no AAC audio track")
+                if pi.duration_ms is None or f["duration_ms"] is None or abs(pi.duration_ms - f["duration_ms"]) > 100:
+                    r["issues"].append("duration differs from the manifest")
+            r["ok"] = r["sha256_ok"] and not r["issues"]
+            ok_n += r["ok"]
+            rows.append(r)
+    return {"synthetic": True, "publish": "BLOCKED", "files": len(rows), "files_ok": ok_n,
+            "bundle_status": {n: b["status"] for n, b in manifest["bundles"].items()},  # type: ignore[union-attr]
+            "measured_with": "sha256 + Pillow + ffmpeg -i (bundled dev-only FFmpeg)", "items": rows}
 
 
 if __name__ == "__main__":

@@ -45,6 +45,9 @@ from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
+from brain_nexus.media import s3_store  # Batch 8 lane C
+from brain_nexus.media.render import production  # Batch 8 lane C
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -139,6 +142,55 @@ class RenderW10Body(_Body):
     profile_key: ProfileKey = "whatsapp:static_post"
 
 
+# ---- Batch 8 lane C request bodies -----------------------------------------------------------------------
+class RenderCarouselBody(_Body):
+    design: DesignOutput
+    profile_key: Literal["whatsapp:carousel", "youtube:carousel"] = "whatsapp:carousel"
+    slideshow: bool = False
+    slide_ms: int = Field(default=3000, ge=1000, le=15_000)
+    width: int | None = Field(default=None, ge=64, le=1920, multiple_of=2)
+    height: int | None = Field(default=None, ge=64, le=1920, multiple_of=2)
+
+
+class RenderW06Body(_Body):
+    headline: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=600)
+    footer: str = Field(default="", max_length=300)
+    image_format: Literal["png", "jpeg"] = "png"
+
+
+class VoiceoverBody(_Body):
+    task_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    segments: list[subtitles.ScriptSegment] = Field(default_factory=list, max_length=500)
+    storyboard: StoryboardOutput | None = None
+    workflow_id: Literal["W06", "W08", "W09", "W10", "W12"] | None = None
+    voice_id: str | None = Field(default=None, max_length=100)
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+    submit: bool = False  # True: send through the provider gateway (mock answers; real refused). Default: prepare
+
+
+class SubtitleSyncBody(_Body):
+    text: str = Field(min_length=1, max_length=500_000)
+    format: Literal["srt", "vtt"]
+    media_duration_ms: int = Field(ge=1, le=86_400_000)
+    windows: list[tuple[int, int]] = Field(default_factory=list, max_length=2000)
+
+
+class ImageGenerateBody(_Body):
+    image: provider_tasks.ImageTask
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    submit: bool = False
+
+
+class LifecycleBody(_Body):
+    action: Literal["soft_delete", "restore", "request_purge"]
+    reason: str | None = Field(default=None, max_length=500)
+
+
+_PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt"})
+
+
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "audio/wav": "wav", "text/vtt": "vtt",
         "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif"}
 
@@ -174,6 +226,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
     def store() -> LocalAssetStore:
         root = os.environ.get(STORE_ENV)
+        # Batch 8 lane C: BN_MEDIA_STORE_BACKEND=s3 selects the S3-compatible store (Garage); local stays the default
+        if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3":
+            try:
+                return s3_store.store_from_env(root)  # type: ignore[return-value]
+            except (s3_store.S3StoreError, ValueError) as e:
+                raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
         if not root:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"{STORE_ENV} is not set (local store disabled)")
         return LocalAssetStore(root)
@@ -318,15 +376,16 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def render_static(body: RenderStaticBody, request: Request,
                       authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return render.render_static_creative(_ctx(p, b, request), headline=body.headline, body=body.body,
-                                             footer=body.footer, profile_key=body.profile_key,
-                                             image_format=body.image_format, workflow_id=body.workflow_id)
+        return _registered(p, b, render.render_static_creative(
+            _ctx(p, b, request), headline=body.headline, body=body.body, footer=body.footer,
+            profile_key=body.profile_key, image_format=body.image_format, workflow_id=body.workflow_id))
 
     @r.post("/render/w10", response_model=render.RenderBundle)
     def render_w10(body: RenderW10Body, request: Request,
                    authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return render.render_w10_design(_ctx(p, b, request), body.design, profile_key=body.profile_key)
+        return _registered(p, b, render.render_w10_design(_ctx(p, b, request), body.design,
+                                                          profile_key=body.profile_key))
 
     @r.post("/render/thumbnail", response_model=render.RenderBundle)
     def render_thumb(body: RenderThumbnailBody, request: Request,
@@ -356,11 +415,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         tr = tuple(t.model_dump(mode="json") for t in body.translations)
         ctx = _ctx(p, b, request)
         if body.format == "short_video":
-            return render.render_short_from_w09(ctx, body.storyboard, body.captions, translations=tr, dims=dims,
-                                                fps=body.fps, burn_in=body.burn_in)
-        return render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr, dims=dims,
-                                               fps=body.fps, burn_in=body.burn_in,
-                                               max_duration_ms=body.max_duration_ms)
+            return _registered(p, b, render.render_short_from_w09(ctx, body.storyboard, body.captions,
+                                                                  translations=tr, dims=dims, fps=body.fps,
+                                                                  burn_in=body.burn_in))
+        return _registered(p, b, render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr,
+                                                                 dims=dims, fps=body.fps, burn_in=body.burn_in,
+                                                                 max_duration_ms=body.max_duration_ms))
 
     @r.get("/assets/{sha}/download", response_class=Response,
            responses={200: {"description": "the stored bytes; X-Content-SHA256 carries the verified content hash",
@@ -378,6 +438,135 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
             "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    # ---- Batch 8 lane C: carousel, voiceover, subtitle sync, W06, image generation, previews, lifecycle -------
+    def registry() -> media_lifecycle.MediaAssetRegistry:
+        return media_lifecycle.MediaAssetRegistry(svc.db)
+
+    def _backend() -> Literal["local", "s3"]:
+        return "s3" if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3" else "local"
+
+    def _registered(p: Principal, b: str, bundle: render.RenderBundle) -> render.RenderBundle:
+        """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE)."""
+        st, be = store(), _backend()
+        for a in bundle.assets:
+            rec = st.head(p.scope.tenant_id, b, a.asset_sha256)
+            key = (st._obj_keys(p.scope.tenant_id, b, a.asset_sha256)[0] if be == "s3"
+                   else f"{p.scope.tenant_id}/{b}/objects/{a.asset_sha256[:2]}/{a.asset_sha256}")
+            registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
+                                actor_human=p.human, use="any")
+        return bundle
+
+    def _gateway(submit: bool) -> Any:
+        if not submit:
+            return None
+        from brain_nexus.connectors.provider_gateway import ProviderGateway
+
+        return ProviderGateway(svc.db, svc.settings)  # mock answers; every real provider is refused (cap 0)
+
+    @r.post("/render/carousel", response_model=render.RenderBundle)
+    def render_carousel(body: RenderCarouselBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        if (body.width is None) != (body.height is None):
+            raise SandboxError(422, "VALIDATION_FAILED", "width and height go together")
+        dims = (body.width, body.height) if body.width is not None and body.height is not None else None
+        return _registered(p, b, production.render_carousel(_ctx(p, b, request), body.design,
+                                                            profile_key=body.profile_key, slideshow=body.slideshow,
+                                                            slide_ms=body.slide_ms, dims=dims))
+
+    @r.post("/render/w06", response_model=render.RenderBundle)
+    def render_w06(body: RenderW06Body, request: Request,
+                   authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _registered(p, b, production.render_w06_static(_ctx(p, b, request), headline=body.headline,
+                                                              body=body.body, footer=body.footer,
+                                                              image_format=body.image_format))
+
+    @r.post("/voiceover/prepare", response_model=render.RenderBundle)
+    def voiceover_prepare(body: VoiceoverBody, request: Request,
+                          authorization: str | None = Header(default=None)) -> render.RenderBundle:
+        p, b = scope(authorization, body.brand_id, write=True)
+        if (body.storyboard is None) == (not body.segments):
+            raise SandboxError(422, "VALIDATION_FAILED", "give either segments or a storyboard")
+        segs = body.segments or production.segments_from_shots(body.storyboard.shots)  # type: ignore[union-attr]
+        ctx = _ctx(p, b, request)
+        ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
+        return _registered(p, b, production.prepare_voiceover(ctx, segments=segs, workflow_id=body.workflow_id,
+                                                              task_id=body.task_id, voice_id=body.voice_id,
+                                                              provider_id=body.provider_id, language=body.language))
+
+    @r.post("/subtitles/sync", response_model=M.SubtitleSyncResponse)
+    def subtitles_sync(body: SubtitleSyncBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        scope(authorization, body.brand_id)
+        cues, errs = subtitles.parse_subtitles(body.text, body.format)
+        if errs:
+            raise SandboxError(422, "VALIDATION_FAILED", "; ".join(errs)[:400])
+        win = [(w[0], w[1]) for w in body.windows] or None
+        return production.subtitle_sync_report(cues, media_duration_ms=body.media_duration_ms, windows=win)
+
+    @r.post("/image/generate", response_model=M.ImageGenerateResponse)
+    def image_generate(body: ImageGenerateBody, request: Request,
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
+        return production.generate_image(ctx, body.image, provider_id=body.provider_id)
+
+    @r.get("/assets/{sha}/preview", response_class=Response,
+           responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",
+                            "content": {m: {} for m in sorted(_PREVIEWABLE)}}})
+    def preview_asset(sha: str, brand_id: str | None = Query(default=None),
+                      authorization: str | None = Header(default=None)) -> Response:
+        p, b = scope(authorization, brand_id)
+        rec = _head(p, b, sha)
+        try:
+            data = store().get(p.scope.tenant_id, b, sha)
+        except AssetCorrupted as e:
+            raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
+        mime = _download_mime(rec.info.mime_type, data)
+        if mime not in _PREVIEWABLE:
+            raise SandboxError(415, "NOT_PREVIEWABLE", f"{mime} has no inline preview; use the download")
+        return Response(content=data, media_type=mime, headers={
+            "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
+            "Content-Disposition": "inline", "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+    def _lifecycle_view(p: Principal, b: str, sha: str) -> dict[str, Any]:
+        a = registry().get(p.scope.tenant_id, b, sha)
+        if a is None:
+            raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
+        return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
+                "publish": media_lifecycle.publish_eligibility(a), "physical_purge": "OWNER_OPERATION_PENDING",
+                "synthetic": True}
+
+    @r.get("/lifecycle", response_model=M.LifecycleListResponse)
+    def lifecycle_list(brand_id: str | None = Query(default=None),
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        return {"items": registry().list(p.scope.tenant_id, b), "store_backend": _backend(), "synthetic": True}
+
+    @r.get("/assets/{sha}/lifecycle", response_model=M.AssetLifecycleResponse)
+    def lifecycle_get(sha: str, brand_id: str | None = Query(default=None),
+                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        return _lifecycle_view(p, b, sha)
+
+    @r.post("/assets/{sha}/lifecycle", response_model=M.AssetLifecycleResponse)
+    def lifecycle_change(sha: str, body: LifecycleBody, authorization: str | None = Header(default=None)
+                         ) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        try:
+            registry().transition(p.scope.tenant_id, b, sha, body.action, actor_id=p.actor_id, actor_human=p.human,
+                                  reason=body.reason)
+        except media_lifecycle.LifecycleError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+        return _lifecycle_view(p, b, sha)
+
+    @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
+    def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return {"expired": registry().expire_due(p.scope.tenant_id, b), "synthetic": True}
 
     return r
 

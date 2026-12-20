@@ -1,0 +1,195 @@
+"""Media asset registry + storage lifecycle (migration ``0016_media_assets``; Batch 8 lane C, sandbox, pre-T00).
+
+Deterministic code decides every transition; the DB trigger enforces the same state machine:
+
+    (none) --REGISTERED--> ACTIVE --SOFT_DELETED--> SOFT_DELETED --RESTORED--> ACTIVE
+                           ACTIVE --EXPIRED-------> EXPIRED
+           SOFT_DELETED | EXPIRED --PURGE_REQUESTED--> PURGE_PENDING   (terminal; physical purge is an owner op)
+
+* ``register`` records an immutable ``media_assets`` row for a stored asset (idempotent per tenant/brand/sha256),
+  with the rights decision at registration. Unknown or synthetic rights are ``BLOCKED`` (DB CHECK as well).
+* ``expire_due`` marks ACTIVE assets whose ``expires_at`` has passed as EXPIRED (system actor allowed only here).
+* ``publish_eligibility`` = rights CLEARED (human approval still required) AND state ACTIVE AND not expired; anything
+  else is BLOCKED with the reasons. It never authorizes publication by itself (the publish gate decides).
+* Every table is brand scoped (FORCE RLS); a lookup under another brand finds nothing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from brain_nexus.infra.db import Database
+from brain_nexus.media.rights import rights_decision
+from brain_nexus.media.store import StoredAsset
+
+State = Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+Action = Literal["soft_delete", "restore", "request_purge"]
+DEFAULT_RETENTION_DAYS = 90  # sandbox default (configurable per call); production retention is PENDING_OWNER
+_ACTION = {"soft_delete": ("SOFT_DELETED", "SOFT_DELETED"), "restore": ("RESTORED", "ACTIVE"),
+           "request_purge": ("PURGE_REQUESTED", "PURGE_PENDING")}
+_ALLOWED_FROM = {"soft_delete": {"ACTIVE"}, "restore": {"SOFT_DELETED"}, "request_purge": {"SOFT_DELETED", "EXPIRED"}}
+
+
+class LifecycleError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+def _iso(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return str(v)
+
+
+class MediaAssetRegistry:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def register(self, tenant_id: str, brand_id: str, rec: StoredAsset, *, backend: Literal["local", "s3"],
+                 storage_key: str, actor_id: str, actor_human: bool, use: str = "any",
+                 retention_days: int = DEFAULT_RETENTION_DAYS, now: datetime | None = None) -> dict[str, Any]:
+        if not 1 <= retention_days <= 3650:
+            raise LifecycleError(422, "VALIDATION_FAILED", "retention_days must be 1..3650")
+        existing = self.get(tenant_id, brand_id, rec.sha256)
+        if existing is not None:
+            return {**existing, "duplicate": True}
+        now = now or datetime.now(timezone.utc)
+        prov = rec.provenance
+        synthetic = bool(prov.synthetic or prov.source == "synthetic" or prov.license_status == "SYNTHETIC")
+        lic = "SYNTHETIC" if synthetic else prov.license_status
+        d = rights_decision(rec.sha256, prov, use=use, as_of=_iso(now) or "")
+        rights = "CLEARED_PENDING_HUMAN" if d.publishable and lic == "CLEARED" else "BLOCKED"
+        aid = uuid.uuid4()
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            conn.execute(text(
+                "INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, mime_type, kind,"
+                " byte_size, width, height, duration_ms, label, source, license_status, synthetic, provenance,"
+                " rights_status, retention_days, expires_at, registered_by, registered_human) VALUES"
+                " (:a, :t, :b, :s, :be, :k, :m, :kind, :n, :w, :h, :d, :l, :src, :lic, :syn, CAST(:p AS jsonb), :r,"
+                " :ret, :exp, :by, :hu) ON CONFLICT (tenant_id, brand_id, sha256) DO NOTHING"),
+                {"a": aid, "t": tenant_id, "b": brand_id, "s": rec.sha256, "be": backend, "k": storage_key[:600],
+                 "m": rec.info.mime_type, "kind": rec.info.kind, "n": rec.byte_size, "w": rec.info.width,
+                 "h": rec.info.height, "d": rec.info.duration_ms, "l": rec.label[:200], "src": prov.source, "lic": lic,
+                 "syn": synthetic, "p": prov.model_dump_json(), "r": rights, "ret": retention_days,
+                 "exp": now + timedelta(days=retention_days), "by": actor_id[:200], "hu": actor_human})
+            row = conn.execute(text("SELECT asset_id FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=:s"),
+                               {"t": tenant_id, "b": brand_id, "s": rec.sha256}).first()
+            if row is not None and row[0] == aid:
+                self._event(conn, aid, tenant_id, brand_id, "REGISTERED", "ACTIVE", actor_id, actor_human,
+                            "stored and registered")
+        out = self.get(tenant_id, brand_id, rec.sha256)
+        assert out is not None
+        return {**out, "duplicate": row is not None and row[0] != aid}
+
+    @staticmethod
+    def _event(conn: Any, aid: Any, tenant_id: str, brand_id: str, event: str, state: str, actor_id: str,
+               actor_human: bool, reason: str | None) -> None:
+        conn.execute(text(
+            "INSERT INTO media_asset_events (event_id, asset_id, tenant_id, brand_id, event, state_after, actor_id,"
+            " actor_human, reason) VALUES (:e, :a, :t, :b, :ev, :st, :by, :hu, :r)"),
+            {"e": uuid.uuid4(), "a": aid, "t": tenant_id, "b": brand_id, "ev": event, "st": state, "by": actor_id[:200],
+             "hu": actor_human, "r": (reason or None) and reason[:500]})
+
+    _SELECT = (
+        "SELECT a.*, (SELECT e.state_after FROM media_asset_events e WHERE e.asset_id = a.asset_id"
+        " ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1) AS state FROM media_assets a")
+
+    @staticmethod
+    def _view(r: Any, now: datetime | None = None) -> dict[str, Any]:
+        now = now or datetime.now(timezone.utc)
+        exp = r["expires_at"]
+        return {"asset_id": str(r["asset_id"]), "sha256": r["sha256"], "brand_id": r["brand_id"],
+                "backend": r["backend"], "storage_key": r["storage_key"], "mime_type": r["mime_type"],
+                "kind": r["kind"], "byte_size": int(r["byte_size"]), "width": r["width"], "height": r["height"],
+                "duration_ms": r["duration_ms"], "label": r["label"], "source": r["source"],
+                "license_status": r["license_status"], "synthetic": bool(r["synthetic"]),
+                "provenance": r["provenance"], "rights_status": r["rights_status"],
+                "retention_days": int(r["retention_days"]), "expires_at": _iso(exp),
+                "expired_by_date": exp is not None and exp <= now, "state": r["state"] or "ACTIVE",
+                "registered_by": r["registered_by"], "registered_human": bool(r["registered_human"]),
+                "created_at": _iso(r["created_at"])}
+
+    def get(self, tenant_id: str, brand_id: str, sha: str) -> dict[str, Any] | None:
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            r = conn.execute(text(self._SELECT + " WHERE a.sha256 = :s"), {"s": sha}).mappings().first()
+        return None if r is None else self._view(r)
+
+    def list(self, tenant_id: str, brand_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            rows = conn.execute(text(self._SELECT + " ORDER BY a.created_at DESC LIMIT :l"),
+                                {"l": max(1, min(limit, 500))}).mappings().all()
+        return [self._view(r) for r in rows]
+
+    def history(self, tenant_id: str, brand_id: str, sha: str) -> list[dict[str, Any]]:
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            rows = conn.execute(text(
+                "SELECT e.* FROM media_asset_events e JOIN media_assets a ON a.asset_id = e.asset_id"
+                " WHERE a.sha256 = :s ORDER BY e.created_at, e.event_id"), {"s": sha}).mappings().all()
+        return [{"event_id": str(r["event_id"]), "event": r["event"], "state_after": r["state_after"],
+                 "actor_id": r["actor_id"], "actor_human": bool(r["actor_human"]), "reason": r["reason"],
+                 "created_at": _iso(r["created_at"])} for r in rows]
+
+    def transition(self, tenant_id: str, brand_id: str, sha: str, action: Action, *, actor_id: str,
+                   actor_human: bool, reason: str | None = None) -> dict[str, Any]:
+        if action not in _ACTION:
+            raise LifecycleError(422, "VALIDATION_FAILED", f"unknown lifecycle action {action!r}")
+        cur = self.get(tenant_id, brand_id, sha)
+        if cur is None:
+            raise LifecycleError(404, "NOT_FOUND", "asset is not registered in this brand")
+        if not actor_human and not cur["synthetic"]:
+            raise LifecycleError(403, "HUMAN_REQUIRED", "lifecycle changes of a non-synthetic asset need a human")
+        if cur["state"] not in _ALLOWED_FROM[action]:
+            raise LifecycleError(409, "ILLEGAL_TRANSITION", f"{action} is not allowed from {cur['state']}")
+        ev, st = _ACTION[action]
+        try:
+            with self.db.scoped(tenant_id, brand_id) as conn:
+                self._event(conn, uuid.UUID(cur["asset_id"]), tenant_id, brand_id, ev, st, actor_id, actor_human,
+                            reason)
+        except DBAPIError as e:  # the trigger is the backstop (e.g. a concurrent transition)
+            raise LifecycleError(409, "ILLEGAL_TRANSITION", "transition refused by the lifecycle guard") from e
+        out = self.get(tenant_id, brand_id, sha)
+        assert out is not None
+        return out
+
+    def expire_due(self, tenant_id: str, brand_id: str, *, actor_id: str = "system:media-retention",
+                   now: datetime | None = None) -> int:
+        now = now or datetime.now(timezone.utc)
+        n = 0
+        for a in self.list(tenant_id, brand_id, limit=500):
+            if a["state"] == "ACTIVE":
+                exp = datetime.fromisoformat(str(a["expires_at"]).replace("Z", "+00:00"))
+                if exp <= now:
+                    with self.db.scoped(tenant_id, brand_id) as conn:
+                        self._event(conn, uuid.UUID(a["asset_id"]), tenant_id, brand_id, "EXPIRED", "EXPIRED",
+                                    actor_id, False, "retention period elapsed")
+                    n += 1
+        return n
+
+
+def publish_eligibility(asset: dict[str, Any] | None) -> dict[str, Any]:
+    """BLOCKED unless rights are cleared (still pending a human), the asset is ACTIVE and inside its retention."""
+    reasons: list[str] = []
+    if asset is None:
+        return {"eligible": False, "status": "BLOCKED", "reasons": ["asset not registered (rights unknown)"],
+                "approval_effect": "NONE"}
+    if asset["rights_status"] != "CLEARED_PENDING_HUMAN":
+        reasons.append(f"rights {asset['rights_status']} (licence {asset['license_status']})")
+    if asset["synthetic"]:
+        reasons.append("synthetic sandbox asset: never publishable")
+    if asset["state"] != "ACTIVE":
+        reasons.append(f"lifecycle state {asset['state']}")
+    if asset["expired_by_date"]:
+        reasons.append("retention period elapsed")
+    return {"eligible": not reasons, "status": "BLOCKED" if reasons else "NEEDS_HUMAN_APPROVAL",
+            "reasons": reasons, "approval_effect": "NONE"}
+
+
+__all__ = ["DEFAULT_RETENTION_DAYS", "LifecycleError", "MediaAssetRegistry", "publish_eligibility"]
