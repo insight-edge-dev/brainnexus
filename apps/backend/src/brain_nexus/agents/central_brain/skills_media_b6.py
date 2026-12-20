@@ -3,8 +3,8 @@
 Six (role, capability) handlers on the ``brain_nexus.media`` primitives. Deterministic code only; no handler calls a
 provider (``uses_provider=False``), renders video/audio, or publishes. Each is registered for the spec workflows it
 is mapped to; the planner keeps the existing W08/W09/W10/W12/W26 step routes unchanged with explicit step pins
-(see the Batch 6 lane D block at the end of ``planner.py``), so these run from the media API, not in place of the
-existing step capabilities.
+(see the Batch 6 lane D block at the end of ``planner.py``): these are registered, tested and authorized pairs that
+no workflow plan routes to today; ``/sandbox/v1/creative`` exposes the same ``brain_nexus.media`` primitives.
 
 | Role | Capability | Workflows | Output |
 |---|---|---|---|
