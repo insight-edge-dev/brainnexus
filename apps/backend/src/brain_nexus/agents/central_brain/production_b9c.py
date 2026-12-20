@@ -36,6 +36,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -434,6 +435,8 @@ class ProductionCoordinator:
                     rec.evidence.update(h.evidence)
                 except ApiError as e:
                     s.status, s.reason = "FAILED", str(e)
+                except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
+                    s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
                 prov = prov or rec.evidence.pop("_provenance", None) or {}
                 s.provenance = {**DETERMINISTIC, **prov}
                 s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
@@ -500,8 +503,15 @@ def _knowledge(svc: Any, p: Any, brand: str) -> list[dict[str, str]]:
     for r in rows[:8]:
         content = str(r.get("content") or "").strip()
         if content:
-            out.append({"item_id": f"mem:{r.get('item_id')}", "text": content[:600]})
+            out.append({"item_id": str(r.get("item_id")), "text": content[:600],
+                        "source_ref": str(r.get("source_ref") or "")[:500]})
     return out
+
+
+def _hold_on_unavailable(code: int, body: Any) -> None:
+    """A media service that is not configured (e.g. no local media store) is an honest hold, not a defect."""
+    if code == 503 and isinstance(body, dict):
+        raise _Held(f"{body.get('error_code') or 'UNAVAILABLE'}: {body.get('message') or 'service unavailable'}")
 
 
 def _needs(*names: str) -> Callable[[Callable], Callable]:
@@ -524,10 +534,14 @@ class _Ctx:
     def _payload(self) -> str:
         return str(((self.st.get("full") or {}).get("result") or {}).get("payload") or "")
 
-    def _kn(self) -> list[dict[str, str]]:
+    def _kn_full(self) -> list[dict[str, str]]:
         if "knowledge" not in self.st:
             self.st["knowledge"] = _knowledge(self.co.svc, self.p, self.runner.brand_id)
         return self.st["knowledge"]
+
+    def _kn(self) -> list[dict[str, str]]:
+        """Knowledge points for the intelligence tasks (id + text only)."""
+        return [{"item_id": k["item_id"], "text": k["text"]} for k in self._kn_full()]
 
     def _task(self, rec: StageRecord, key: str, inp: dict[str, Any], name: str) -> tuple[dict[str, Any], dict]:
         out, prov = self.ai.run(key, inp)
@@ -635,15 +649,24 @@ class _Ctx:
     def s_evidence_matching(self, rec: StageRecord) -> dict[str, Any]:
         reports = [(s["capability_id"], (s.get("output") or {}).get("claims_pipeline"))
                    for s in self.st["full"].get("steps", []) if (s.get("output") or {}).get("claims_pipeline")]
-        if not reports:
-            raise _Held("CLAIMS_PIPELINE_REPORT_ABSENT: the run recorded no claims_b8b evidence matching report")
-        cap, rep = reports[-1]
+        origin = "run step"
+        if reports:
+            cap, rep = reports[-1]
+        else:  # e.g. W10: no claims step is wired; run the same deterministic pipeline on the generated copy
+            from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+
+            ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
+                   "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in self._kn_full()]
+            cap, origin = "production-stage-9", "production stage (no claims step in this workflow)"
+            rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
+                                      {"text": self._payload()[:20_000] or "(empty)", "evidence": ev},
+                                      role_id="A16", capability_id="C038").model_dump(mode="json")
         verdicts: dict[str, int] = {}
         for c in rep.get("claims", []):
             verdicts[c["verdict"]] = verdicts.get(c["verdict"], 0) + 1
         if any(c.get("independently_verified") for c in rep.get("claims", [])):
             raise ApiError("expectation failed: no claim independently verified by the pipeline")
-        rec.evidence = {"capability_id": cap, "mode": rep.get("mode"), "verdicts": verdicts,
+        rec.evidence = {"capability_id": cap, "report_origin": origin, "mode": rep.get("mode"), "verdicts": verdicts,
                         "sources": len(rep.get("sources", [])), "summary": rep.get("summary"),
                         "requires_human_approval": rep.get("requires_human_approval"),
                         "model_can_verify": rep.get("model_can_verify"), "report_sha256": rep.get("report_sha256")}
@@ -694,6 +717,7 @@ class _Ctx:
                 "image": {"task_id": f"prod-{self.runner.run_tag}-img", "brief": brief[:900], "width": w, "height": h,
                           "purpose": "thumbnail" if video else "feed_visual"}}
         code, r = self.api.post("/sandbox/v1/creative/image/generate", self.who, body)
+        _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)
         rec.evidence = {k: r.get(k) for k in ("task_id", "decision", "reason", "error_kind", "asset_is_mock",
                                               "presented_as", "provider_generated_pixels", "spec_sha256")}
@@ -724,6 +748,7 @@ class _Ctx:
         body = {"brand_id": self.runner.brand_id, "task_id": f"prod-{self.runner.run_tag}-vo", "storyboard": sb,
                 "workflow_id": self.spec.workflow_id, "provider_id": "openai" if real else "mock", "submit": True}
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
+        _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)
         tasks = list(r.get("provider_tasks") or [])
         rec.evidence = {"status": r.get("status"), "reason": r.get("reason"), "provider_tasks": tasks,

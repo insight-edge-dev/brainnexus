@@ -226,6 +226,7 @@ class StageAI:
             "model_id": p.model_route if kind == "real" else ("mock" if kind == "mock" else "deterministic"),
             "synthetic": kind != "real", "ai_generated": kind == "real",
             "fallback_used": p.fallback_used, "fallback_reason": note or p.fallback_reason,
+            "provider_attempted": (provider_id if rec is not None else None),
             "requests": responses, "provider_errors": rec.errors if rec is not None else [],
             "reservation": ({"reservation_id": str(rid), "provider_id": MOCK_PROVIDER, "units": units,
                              "units_used": int(getattr(inner, "used_units", 0) or 0)} if rid is not None else None),
