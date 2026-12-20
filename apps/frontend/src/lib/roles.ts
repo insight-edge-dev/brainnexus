@@ -13,6 +13,10 @@ export const ROLE_REQUIREMENTS = {
   registryAuthor: { anyOf: ["brand_editor", "publisher"], what: "Recording or revoking a registry entry" },
   /** publishing/registries/store.py REVIEWER_ROLE (human, never the author). */
   registryReviewer: { anyOf: ["sandbox_approver"], what: "Reviewing a registry entry" },
+  /** sandbox/platforms_router.py (fm-5): channel config, OAuth start, dispatch, receipts, requeue. */
+  platformPublisher: { anyOf: ["publisher"], what: "This platform action (config, OAuth, dispatch, receipt, requeue)" },
+  /** sandbox/platforms_router.py: work orders, cancel, imports. */
+  platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Creating or cancelling a work order or recording an import" },
 } as const;
 
 export type RoleRequirement = { anyOf: readonly string[]; what: string };

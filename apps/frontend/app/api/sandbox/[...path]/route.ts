@@ -88,8 +88,13 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   if (range) headers.Range = range;
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
-  let body: string | undefined;
-  if (req.method === "POST" || req.method === "PUT") {
+  let body: string | ArrayBuffer | undefined;
+  // FM-6 pass 2: POST /creative/assets is a raw-bytes upload (no JSON body in the contract); forward the bytes as-is.
+  const rawUpload = req.method === "POST" && path.length === 2 && path[0] === "creative" && path[1] === "assets";
+  if (rawUpload) {
+    headers["content-type"] = "application/octet-stream";
+    body = await req.arrayBuffer();
+  } else if (req.method === "POST" || req.method === "PUT") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }

@@ -12,6 +12,7 @@ import { platformLabel } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { APPROVED_SCOPE, platformCounts } from "../dashboard/sections";
+import { PlatformsOps } from "./PlatformsOps";
 
 const STATE_TEXT: Record<PlatformState, string> = {
   PLANNING_SCOPE_LIVE_OFF: "Planning scope / live OFF",
@@ -309,5 +310,12 @@ function ConnectedPlatforms() {
 }
 
 export function PlatformsView({ mode }: { mode: ApiMode }) {
-  return mode === "offline-demo" ? <OfflinePlatforms /> : <ConnectedPlatforms />;
+  return (
+    <>
+      {mode === "offline-demo" ? <OfflinePlatforms /> : <ConnectedPlatforms />}
+      <div className="mt-2">
+        <PlatformsOps mode={mode} />
+      </div>
+    </>
+  );
 }

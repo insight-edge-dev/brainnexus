@@ -45,6 +45,7 @@ import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ApiUnavailable, ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { MediaCatalog } from "./MediaCatalog";
+import { MediaTools } from "./MediaTools";
 
 const C = {
   assets: "GET /sandbox/v1/creative/assets",
@@ -645,6 +646,7 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                 </SectionState>
               </Card>
               <MediaCatalog mode={mode} brand={brand} />
+              <MediaTools key={brand} mode={mode} brand={brand} />
               <SubtitleTool brand={brand} offline={offline} />
               <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
             </div>

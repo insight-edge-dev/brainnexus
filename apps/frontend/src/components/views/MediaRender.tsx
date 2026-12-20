@@ -22,7 +22,7 @@ import { Notice } from "../ui/primitives";
 type Action = "static" | "thumbnail" | "video" | "carousel" | "voiceover";
 type Workflow = "W06" | "W08" | "W09" | "W10" | "W12";
 
-function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
+export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
   const url = assetDownloadUrl(brand, a.asset_sha256);
   const preview = assetPreviewUrl(brand, a.asset_sha256);
   const kind = previewKind(a.mime_type, a.mime_type);
