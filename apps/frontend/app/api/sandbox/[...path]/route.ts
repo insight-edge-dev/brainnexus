@@ -66,8 +66,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const incoming = new URL(req.url);
   target.search = incoming.search;
 
-  // Binary media reads (asset bytes) accept any type; every other call is JSON.
-  const binary = req.method === "GET" && ["download", "content"].includes(path[path.length - 1]);
+  // Binary media reads (asset bytes, inline previews) accept any type; every other call is JSON.
+  const binary = req.method === "GET" && ["download", "content", "preview"].includes(path[path.length - 1]);
   const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
   if (session) {
     headers.cookie = `__Host-bn_session=${session}`;

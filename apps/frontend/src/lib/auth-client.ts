@@ -83,12 +83,24 @@ export const authApi = {
   rotate: async () => parse(await call<unknown>("POST", "session/rotate", {})),
 };
 
-/** Only an https identity-provider URL is ever navigated to (never javascript:, data: or http:). */
-export function safeIdpUrl(u: string | null | undefined): string | null {
+/**
+ * The identity-provider URL to navigate to: https always; http only for a loopback IdP while this console itself runs
+ * on loopback (the development-only dev IdP, `./dev.sh idp up`). Never javascript:, data:, or a remote http: URL.
+ * Batch 9 lane 5: one rule for the session page, the shell and /admin (the session page refused the loopback dev IdP).
+ */
+export function safeIdpUrl(u: string | null | undefined, here: string = typeof window === "undefined" ? "" : window.location.href): string | null {
   if (!u) return null;
   try {
     const url = new URL(u);
-    return url.protocol === "https:" ? url.href : null;
+    if (url.protocol === "https:") return url.href;
+    const loop = (h: string) => h === "127.0.0.1" || h === "localhost" || h === "[::1]";
+    let self: URL | null = null;
+    try {
+      self = here ? new URL(here) : null;
+    } catch {
+      self = null;
+    }
+    return url.protocol === "http:" && loop(url.hostname) && !!self && loop(self.hostname) ? url.href : null;
   } catch {
     return null;
   }

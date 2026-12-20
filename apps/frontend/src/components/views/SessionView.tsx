@@ -132,7 +132,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
     try {
       const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenantId, brand_id: brandId });
       const url = safeIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned a non-https identity provider URL; not navigating.");
+      if (!url) throw new Error("The backend returned an identity provider URL that is neither https nor a loopback development IdP; not navigating.");
       window.location.assign(url);
     } catch (e) {
       setError(errText(e));

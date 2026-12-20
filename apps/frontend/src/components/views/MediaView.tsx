@@ -16,7 +16,7 @@
  */
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { BrandList } from "../../contracts/generated";
+import type { AssetLifecycleResponse, BrandList, LifecycleBody } from "../../contracts/generated";
 import {
   MEDIA_LICENSE_STATUSES,
   MEDIA_SOURCE_KINDS,
@@ -29,7 +29,7 @@ import {
   type StoredAsset,
   type SubtitleCheckResponse,
 } from "../../lib/creative-client";
-import { creativeApi, isSha256, nowUtcMs, previewKind, probeDownload, publishLabel, type DownloadProbe, type StoreResult } from "../../lib/creative-client";
+import { assetPreviewUrl, creativeApi, isSha256, nowUtcMs, previewKind, probeDownload, publishLabel, type DownloadProbe, type StoreResult } from "../../lib/creative-client";
 import type { Optional } from "../../lib/optional";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
@@ -129,6 +129,9 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
     );
   }
   const kind = probe?.state === "AVAILABLE" ? previewKind(a.info.mime_type, probe.contentType) : null;
+  // Inline display uses the preview route (Content-Disposition inline, image/video/audio/captions only); the link
+  // below keeps the download route.
+  const inline = assetPreviewUrl(brand, a.sha256) ?? "";
   return (
     <div className="stack" data-testid="asset-preview" data-state={probe?.state ?? "NOT_CHECKED"} data-kind={kind ?? "none"}>
       {!probe && (
@@ -145,14 +148,15 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
         <>
           {kind === "image" && (
             // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes; next/image would re-encode the stored artifact
-            <img src={probe.url} alt={a.label || `Asset ${shortId(a.sha256)}`} style={{ maxWidth: "100%", maxHeight: 360, objectFit: "contain" }} data-testid="asset-preview-image" />
+            <img src={inline} alt={a.label || `Asset ${shortId(a.sha256)}`} style={{ maxWidth: "100%", maxHeight: 360, objectFit: "contain" }} data-testid="asset-preview-image" />
           )}
           {kind === "video" && (
-            <video src={probe.url} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 360 }} data-testid="asset-preview-video" />
+            <video src={inline} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 360 }} data-testid="asset-preview-video" />
           )}
+          {kind === "audio" && <audio src={inline} controls preload="metadata" data-testid="asset-preview-audio" />}
           {!kind && (
             <p className="muted small" data-testid="asset-preview-none">
-              No inline preview: the content type ({probe.contentType ?? "not reported"}; record {a.info.mime_type ?? "not read"}) is not a raster image, MP4 or WebM, or the two disagree.
+              No inline preview: the content type ({probe.contentType ?? "not reported"}; record {a.info.mime_type ?? "not read"}) is not a raster image, MP4/WebM video or WAV audio, or the two disagree.
             </p>
           )}
           <p className="small">
@@ -190,6 +194,7 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
   return (
     <div className="stack" data-testid="asset-detail" data-sha={a.sha256}>
       <MediaPreview a={a} brand={brand} offline={offline} />
+      <AssetLifecycle sha={a.sha256} brand={brand} offline={offline} />
       <dl className="kv">
         <dt>Label</dt>
         <dd>{a.label || "None"}</dd>
@@ -266,6 +271,99 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
           )}
         </StoreState>
       ) : null}
+    </div>
+  );
+}
+
+const LIFECYCLE_ACTIONS: { action: LifecycleBody["action"]; label: string; when: AssetLifecycleResponse["asset"]["state"][] }[] = [
+  { action: "soft_delete", label: "Soft delete", when: ["ACTIVE"] },
+  { action: "restore", label: "Restore", when: ["SOFT_DELETED"] },
+  { action: "request_purge", label: "Request purge", when: ["ACTIVE", "SOFT_DELETED", "EXPIRED"] },
+];
+
+/**
+ * Batch 9: asset lifecycle (GET/POST /creative/assets/{sha}/lifecycle). The backend decides every transition and
+ * publish eligibility; a purge is only REQUESTED (physical purge is an owner operation). Disabled offline.
+ */
+function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; offline: boolean }) {
+  const [r, setR] = useState<StoreResult<AssetLifecycleResponse> | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function load() {
+    setBusy(true);
+    setError(null);
+    try {
+      setR(await creativeApi.lifecycle(brand, sha));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function change(action: LifecycleBody["action"]) {
+    setBusy(true);
+    setError(null);
+    try {
+      setR({ state: "OK", data: await creativeApi.lifecycleChange(sha, { action, brand_id: brand, reason: reason.trim() || null }, newKey()) });
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (offline) {
+    return (
+      <p className="muted small" data-testid="asset-lifecycle" data-state="OFFLINE">
+        Lifecycle (retention, soft delete, purge request) needs the backend media register (not available in Offline Demo Mode).
+      </p>
+    );
+  }
+  const d = r?.state === "OK" ? r.data : null;
+  return (
+    <div className="stack" data-testid="asset-lifecycle" data-state={d ? d.asset.state : (r?.state ?? "NOT_LOADED")}>
+      {!r && (
+        <div className="btn-row">
+          <button type="button" className="btn btn-sm" onClick={load} disabled={busy} data-testid="asset-lifecycle-load">
+            <Icon name="refresh" size={14} /> {busy ? "Loading…" : "Show lifecycle"}
+          </button>
+        </div>
+      )}
+      {r?.state === "UNAVAILABLE" && <Notice tone="warn">Lifecycle not available: {r.reason}.</Notice>}
+      {r?.state === "STORE_NOT_CONFIGURED" && <Notice tone="warn">Lifecycle not available: the media store is not configured ({r.message}).</Notice>}
+      {d && (
+        <>
+          <p className="small" style={{ margin: 0 }}>
+            State <strong data-testid="asset-lifecycle-state">{d.asset.state}</strong> · retention {formatInt(d.asset.retention_days)} days
+            {d.asset.expires_at ? ` (expires ${d.asset.expires_at})` : ""} · rights {d.asset.rights_status} · registered by {d.asset.registered_by}
+            {d.asset.registered_human ? "" : " (not human)"} · physical purge: {humanize(d.physical_purge ?? "OWNER_OPERATION_PENDING")}
+          </p>
+          <p className="small" style={{ margin: 0 }} data-testid="asset-lifecycle-publish" data-status={d.publish.status}>
+            Publish eligibility: <span className="badge badge-bad">{d.publish.status}</span> {d.publish.reasons.join("; ")}. Approval effect {d.publish.approval_effect}.
+          </p>
+          {d.history.length > 0 && (
+            <ul className="small muted" style={{ margin: 0 }}>
+              {d.history.map((h) => (
+                <li key={h.event_id}>
+                  {h.event} → {h.state_after} by {h.actor_id}
+                  {h.actor_human ? "" : " (not human)"}
+                  {h.created_at ? ` at ${h.created_at}` : ""}
+                  {h.reason ? `: ${h.reason}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+            <input aria-label="Lifecycle reason" placeholder="Reason (recorded)" className="input" maxLength={256} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} data-testid="asset-lifecycle-reason" />
+            {LIFECYCLE_ACTIONS.filter((x) => x.when.includes(d.asset.state)).map((x) => (
+              <button key={x.action} type="button" className="btn btn-sm" disabled={busy} onClick={() => change(x.action)} data-testid={`asset-lifecycle-${x.action}`}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {error && <Notice tone="bad">{error}</Notice>}
     </div>
   );
 }
@@ -528,8 +626,8 @@ export function MediaView({ mode }: { mode: ApiMode }) {
               <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <Notice tone="info" icon="info">
                 <span data-testid="media-render-scope">
-                  The library lists only files the backend actually stored. A preview is shown only for stored PNG/JPEG/GIF/WebP images and MP4/WebM videos once the backend
-                  serves the file; the header inspection itself does not decode or play media (playback tested: false).
+                  The library lists only files the backend actually stored. A preview is shown only for stored PNG/JPEG/GIF/WebP images, MP4/WebM videos and WAV audio once the
+                  backend serves the file; the header inspection itself does not decode or play media (playback tested: false).
                 </span>
               </Notice>
               <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />

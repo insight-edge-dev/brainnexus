@@ -6,7 +6,12 @@
  * publish or licence-grant function here. 503 MEDIA_STORE_NOT_CONFIGURED is a normal, honestly shown state.
  */
 import type {
+  AssetLifecycleResponse,
   AssetListResponse,
+  LifecycleBody,
+  LifecycleListResponse,
+  RenderCarouselBody,
+  VoiceoverBody,
   AssetValidateResponse,
   CreativeProfilesResponse,
   Provenance_Output,
@@ -68,6 +73,20 @@ export const creativeApi = {
   renderStatic: (body: RenderStaticBody, key: string) => sandboxPost<RenderBundle>("creative/render/static", body, key),
   renderThumbnail: (body: RenderThumbnailBody, key: string) => sandboxPost<RenderBundle>("creative/render/thumbnail", body, key),
   renderVideo: (body: RenderVideoBody, key: string) => sandboxPost<RenderBundle>("creative/render/video", body, key),
+  // Batch 9 lane 5 over Batch 8 lane C: carousel slides (+ optional slideshow) from a W10 design, and a voiceover
+  // prepared from script segments (submit=false: the speech provider task is data only; nothing is sent).
+  renderCarousel: (body: RenderCarouselBody, key: string) => sandboxPost<RenderBundle>("creative/render/carousel", body, key),
+  prepareVoiceover: (body: VoiceoverBody, key: string) => sandboxPost<RenderBundle>("creative/voiceover/prepare", { ...body, submit: false }, key),
+  /** Asset lifecycle register (retention, soft delete, purge request); the backend decides every transition. */
+  lifecycleList: (brandId: string) => storeGet<LifecycleListResponse>(`creative/lifecycle?${b(brandId)}`, "media lifecycle register"),
+  lifecycle: (brandId: string, sha: string) => {
+    if (!SHA.test(sha)) return Promise.reject(new SandboxApiError("Invalid asset hash.", 400, "VALIDATION_FAILED", null, false));
+    return storeGet<AssetLifecycleResponse>(`creative/assets/${sha}/lifecycle?${b(brandId)}`, "asset lifecycle");
+  },
+  lifecycleChange: (sha: string, body: LifecycleBody, key: string) => {
+    if (!SHA.test(sha)) return Promise.reject(new SandboxApiError("Invalid asset hash.", 400, "VALIDATION_FAILED", null, false));
+    return sandboxPost<AssetLifecycleResponse>(`creative/assets/${sha}/lifecycle`, body, key);
+  },
 };
 
 export function isSha256(s: string): boolean {
@@ -93,6 +112,14 @@ export function nowUtcMs(d: Date = new Date()): string {
 /** Content types rendered inline. Anything else (SVG included) is offered as a download only, never rendered. */
 export const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export const INLINE_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
+/** Batch 9: WAV voiceovers play inline through the preview route (GET /creative/assets/{sha}/preview). */
+export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav"]);
+
+/** Same-origin BFF URL of an asset's inline preview (Batch 8 lane C: image/video/audio/caption types only). */
+export function assetPreviewUrl(brandId: string, sha: string): string | null {
+  if (!SHA.test(sha) || !brandId) return null;
+  return `/api/sandbox/creative/assets/${sha}/preview?${b(brandId)}`;
+}
 
 /** Same-origin BFF URL of an asset's bytes (never a backend URL or a credential). */
 export function assetDownloadUrl(brandId: string, sha: string): string | null {
@@ -135,17 +162,18 @@ export async function probeDownload(brandId: string, sha: string, fetchImpl: typ
 }
 
 /** Inline preview kind: only when the stored record and the served bytes report the same allowed content type. */
-export function previewKind(recordMime: string | null | undefined, servedType: string | null | undefined): "image" | "video" | null {
+export function previewKind(recordMime: string | null | undefined, servedType: string | null | undefined): "image" | "video" | "audio" | null {
   const m = (recordMime ?? "").toLowerCase();
   if (!m || m !== (servedType ?? "").toLowerCase()) return null;
   if (INLINE_IMAGE_TYPES.has(m)) return "image";
   if (INLINE_VIDEO_TYPES.has(m)) return "video";
+  if (INLINE_AUDIO_TYPES.has(m)) return "audio";
   return null;
 }
 
 /** A W09/W08 storyboard (A18 C022 output) or caption output (A21 C031) found in a Central Brain step output. */
-export function findStepOutput(steps: Record<string, unknown>[] | null | undefined, kind: "storyboard" | "captions"): Record<string, unknown> | null {
-  const want = kind === "storyboard" ? ["storyboard_sha256", "shots"] : ["captions_sha256", "cues"];
+export function findStepOutput(steps: Record<string, unknown>[] | null | undefined, kind: "storyboard" | "captions" | "design"): Record<string, unknown> | null {
+  const want = kind === "storyboard" ? ["storyboard_sha256", "shots"] : kind === "design" ? ["design_sha256", "layouts", "assets"] : ["captions_sha256", "cues"];
   const isIt = (o: unknown): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o) && want.every((k) => k in (o as Record<string, unknown>));
   for (const st of steps ?? []) {
     const out = st && typeof st === "object" ? (st as Record<string, unknown>).output : null;
@@ -153,4 +181,14 @@ export function findStepOutput(steps: Record<string, unknown>[] | null | undefin
     if (out && typeof out === "object") for (const v of Object.values(out as Record<string, unknown>)) if (isIt(v)) return v;
   }
   return null;
+}
+
+/** Voiceover script: one non-empty line = one segment (max 40 segments, 500 chars each; the backend re-validates). */
+export function scriptSegments(text: string): { text: string }[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 40)
+    .map((l) => ({ text: l.slice(0, 500) }));
 }
