@@ -131,6 +131,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_providers_router(sandbox))  # Batch 5 lane A: provider gateway health
     for _r in build_guardian_routers(sandbox):  # Batch 5 lane E: W27 /continuity, W28 /lifecycle
         app.include_router(_r)
+    app.include_router(__import__("brain_nexus.sandbox.auth_router", fromlist=["x"]).build_default_auth_router())  # Batch 6 lane E: /auth/v1
 
     @app.get("/healthz")
     def healthz() -> dict:
