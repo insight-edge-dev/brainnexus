@@ -8,7 +8,7 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { BrainExecutionList, RenderBundle, RenderedAsset, RendererStatusResponse } from "../../contracts/generated";
-import { assetDownloadUrl, creativeApi, findStepOutput, previewKind } from "../../lib/creative-client";
+import { assetDownloadUrl, assetPreviewUrl, creativeApi, findStepOutput, previewKind, scriptSegments } from "../../lib/creative-client";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { runsApi } from "../../lib/runs-client";
@@ -19,10 +19,12 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
 
-type Action = "static" | "thumbnail" | "video";
+type Action = "static" | "thumbnail" | "video" | "carousel" | "voiceover";
+type Workflow = "W06" | "W08" | "W09" | "W10" | "W12";
 
 function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
   const url = assetDownloadUrl(brand, a.asset_sha256);
+  const preview = assetPreviewUrl(brand, a.asset_sha256);
   const kind = previewKind(a.mime_type, a.mime_type);
   const source = typeof a.provenance.source === "string" ? a.provenance.source : "not recorded";
   return (
@@ -36,11 +38,12 @@ function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
         </span>
         {a.synthetic && <SyntheticLabel />}
       </div>
-      {url && kind === "image" && (
+      {preview && kind === "image" && (
         // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
-        <img src={url} alt={a.label || `Rendered ${a.role}`} style={{ maxWidth: "100%", maxHeight: 320, objectFit: "contain" }} data-testid="render-preview-image" />
+        <img src={preview} alt={a.label || `Rendered ${a.role}`} style={{ maxWidth: "100%", maxHeight: 320, objectFit: "contain" }} data-testid="render-preview-image" />
       )}
-      {url && kind === "video" && <video src={url} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 320 }} data-testid="render-preview-video" />}
+      {preview && kind === "video" && <video src={preview} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 320 }} data-testid="render-preview-video" />}
+      {preview && kind === "audio" && <audio src={preview} controls preload="metadata" data-testid="render-preview-audio" />}
       <p className="small muted" style={{ margin: 0 }}>
         {a.width && a.height ? `${a.width}×${a.height} · ` : ""}
         {a.duration_ms ? `${formatInt(a.duration_ms)} ms · ` : ""}
@@ -83,18 +86,24 @@ export function RenderResult({ r, brand }: { r: RenderBundle; brand: string }) {
   );
 }
 
-function VideoSource({ disabled, onPick }: { disabled: boolean; onPick: (storyboard: Record<string, unknown> | null, captions: Record<string, unknown> | null, note: string) => void }) {
+function VideoSource({ disabled, onPick, design = false }: { disabled: boolean; design?: boolean; onPick: (storyboard: Record<string, unknown> | null, captions: Record<string, unknown> | null, note: string) => void }) {
   const id = useId();
   const ex = useSandbox<BrainExecutionList>(disabled ? "offline-demo" : "connected-sandbox", runsApi.brainExecutions);
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
-  const items = (ex.state.data?.items ?? []).filter((e) => e.spec_workflow_id === "W09" || e.spec_workflow_id === "W08");
+  const wanted = design ? ["W10"] : ["W09", "W08"];
+  const items = (ex.state.data?.items ?? []).filter((e) => wanted.includes(e.spec_workflow_id ?? ""));
   async function load(execId: string) {
     setChosen(execId);
     if (!execId) return onPick(null, null, "");
     setBusy(true);
     try {
       const e = await runsApi.brainExecution(execId);
+      if (design) {
+        const d = findStepOutput(e.steps, "design");
+        onPick(d, null, d ? `Carousel design from execution ${shortId(execId)}` : "That execution recorded no carousel design output.");
+        return;
+      }
       const sb = findStepOutput(e.steps, "storyboard");
       const cap = findStepOutput(e.steps, "captions");
       onPick(sb, cap, sb ? `Storyboard from execution ${shortId(execId)}${cap ? " with captions" : ""}` : "That execution recorded no storyboard output.");
@@ -106,9 +115,9 @@ function VideoSource({ disabled, onPick }: { disabled: boolean; onPick: (storybo
   }
   return (
     <div className="field span-2">
-      <label htmlFor={`${id}-ex`}>Storyboard source (a W09/W08 Central Brain execution)</label>
-      <select id={`${id}-ex`} className="select" value={chosen} disabled={disabled || busy} onChange={(e) => load(e.target.value)} data-testid="render-video-source">
-        <option value="">{items.length ? "Choose an execution…" : "No W09/W08 execution yet: plan a video in Content Studio"}</option>
+      <label htmlFor={`${id}-ex`}>{design ? "Design source (a W10 Central Brain execution)" : "Storyboard source (a W09/W08 Central Brain execution)"}</label>
+      <select id={`${id}-ex`} className="select" value={chosen} disabled={disabled || busy} onChange={(e) => load(e.target.value)} data-testid={design ? "render-design-source" : "render-video-source"}>
+        <option value="">{items.length ? "Choose an execution…" : design ? "No W10 execution yet: plan a carousel in Content Studio" : "No W09/W08 execution yet: plan a video in Content Studio"}</option>
         {items.map((e) => (
           <option key={e.execution_id} value={e.execution_id}>
             {e.spec_workflow_id} · {shortId(e.execution_id, 12)} · {humanize(e.status)}
@@ -118,6 +127,14 @@ function VideoSource({ disabled, onPick }: { disabled: boolean; onPick: (storybo
     </div>
   );
 }
+
+const SUBMIT_LABEL: Record<Action, string> = {
+  static: "Render static creative",
+  thumbnail: "Render thumbnail",
+  video: "Render video",
+  carousel: "Render carousel",
+  voiceover: "Prepare voiceover",
+};
 
 /** ``storeNotConfigured``: the library reported MEDIA_STORE_NOT_CONFIGURED; rendering would be refused (503), so the
  * action is disabled with that reason instead of failing after the click. */
@@ -134,6 +151,11 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
   const [storyboard, setStoryboard] = useState<Record<string, unknown> | null>(null);
   const [captions, setCaptions] = useState<Record<string, unknown> | null>(null);
   const [sourceNote, setSourceNote] = useState("");
+  const [design, setDesign] = useState<Record<string, unknown> | null>(null);
+  const [carouselProfile, setCarouselProfile] = useState<"whatsapp:carousel" | "youtube:carousel">("whatsapp:carousel");
+  const [slideshow, setSlideshow] = useState(false);
+  const [script, setScript] = useState("");
+  const [voWorkflow, setVoWorkflow] = useState<Workflow>("W09");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RenderBundle | null>(null);
@@ -149,6 +171,8 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
   else if (action === "static" && !headline.trim()) reason = "A headline is required";
   else if (action === "video" && videoUnavailable) reason = "The video renderer (FFmpeg) is not available in this backend";
   else if (action === "video" && !storyboard) reason = "Choose a W09/W08 execution with a storyboard";
+  else if (action === "carousel" && !design) reason = "Choose a W10 execution with a carousel design";
+  else if (action === "voiceover" && scriptSegments(script).length === 0) reason = "Write at least one script line";
 
   async function run() {
     setBusy(true);
@@ -159,6 +183,9 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
       let r: RenderBundle;
       if (action === "static") r = await creativeApi.renderStatic({ brand_id: brand, headline: headline.trim(), body: body.trim() || undefined }, key);
       else if (action === "thumbnail") r = await creativeApi.renderThumbnail({ brand_id: brand, variant, headline: headline.trim() || null }, key);
+      else if (action === "carousel") r = await creativeApi.renderCarousel({ brand_id: brand, design: design as never, profile_key: carouselProfile, slideshow }, key);
+      else if (action === "voiceover")
+        r = await creativeApi.prepareVoiceover({ brand_id: brand, task_id: `vo-${crypto.randomUUID()}`, workflow_id: voWorkflow, segments: scriptSegments(script) }, key);
       else r = await creativeApi.renderVideo({ brand_id: brand, format, storyboard: storyboard as never, captions: (captions as never) ?? null }, key);
       setResult(r);
       onRendered();
@@ -194,8 +221,40 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
               <option value="static">Static creative (image)</option>
               <option value="thumbnail">Thumbnail (image)</option>
               <option value="video">Video from a storyboard</option>
+              <option value="carousel">Carousel slides from a W10 design</option>
+              <option value="voiceover">Voiceover from a script (speech task prepared, not sent)</option>
             </select>
           </div>
+          {action === "carousel" && (
+            <div className="field">
+              <label htmlFor={`${id}-cp`}>Carousel profile</label>
+              <select id={`${id}-cp`} className="select" value={carouselProfile} disabled={dis} onChange={(e) => setCarouselProfile(e.target.value as "whatsapp:carousel" | "youtube:carousel")} data-testid="render-carousel-profile">
+                <option value="whatsapp:carousel">WhatsApp carousel</option>
+                <option value="youtube:carousel">YouTube carousel</option>
+              </select>
+              <label className="small">
+                <input type="checkbox" checked={slideshow} disabled={dis} onChange={(e) => setSlideshow(e.target.checked)} data-testid="render-carousel-slideshow" /> Also encode an MP4 slideshow
+              </label>
+            </div>
+          )}
+          {action === "voiceover" && (
+            <div className="field">
+              <label htmlFor={`${id}-vw`}>Workflow</label>
+              <select id={`${id}-vw`} className="select" value={voWorkflow} disabled={dis} onChange={(e) => setVoWorkflow(e.target.value as Workflow)} data-testid="render-voiceover-workflow">
+                {(["W06", "W08", "W09", "W10", "W12"] as const).map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {action === "voiceover" && (
+            <div className="field span-2">
+              <label htmlFor={`${id}-vs`}>Script (one line per segment)</label>
+              <textarea id={`${id}-vs`} className="textarea" maxLength={8000} value={script} disabled={dis} onChange={(e) => setScript(e.target.value)} data-testid="render-voiceover-script" />
+            </div>
+          )}
           {action === "thumbnail" && (
             <div className="field">
               <label htmlFor={`${id}-v`}>Aspect</label>
@@ -214,7 +273,7 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
               </select>
             </div>
           )}
-          {action !== "video" && (
+          {(action === "static" || action === "thumbnail") && (
             <div className="field span-2">
               <label htmlFor={`${id}-h`}>Headline{action === "thumbnail" ? " (optional)" : ""}</label>
               <input id={`${id}-h`} className="input" maxLength={120} value={headline} disabled={dis} onChange={(e) => setHeadline(e.target.value)} data-testid="render-headline" />
@@ -236,11 +295,26 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
               }}
             />
           )}
+          {action === "carousel" && (
+            <VideoSource
+              design
+              disabled={dis}
+              onPick={(d, _c, note) => {
+                setDesign(d);
+                setSourceNote(note);
+              }}
+            />
+          )}
         </div>
-        {action === "video" && sourceNote && <p className="small muted" data-testid="render-video-note">{sourceNote}</p>}
+        {action === "voiceover" && (
+          <p className="small muted" data-testid="render-voiceover-note">
+            The speech provider task is prepared as data only (submit is always off here): no voice model is called, nothing is spent. Any local WAV is a synthetic placeholder, never a generated voice.
+          </p>
+        )}
+        {(action === "video" || action === "carousel") && sourceNote && <p className="small muted" data-testid="render-video-note">{sourceNote}</p>}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={run} disabled={busy || !!reason} title={reason ?? ""} data-testid="render-submit">
-            <Icon name="box" size={14} /> {busy ? "Rendering…" : action === "video" ? "Render video" : action === "thumbnail" ? "Render thumbnail" : "Render static creative"}
+            <Icon name="box" size={14} /> {busy ? "Working…" : SUBMIT_LABEL[action]}
           </button>
         </div>
         {reason && (

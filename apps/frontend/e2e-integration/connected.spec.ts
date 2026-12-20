@@ -826,3 +826,102 @@ test("media: a static creative renders locally, previews and downloads, and stay
   }
   expect(external).toEqual([]);
 });
+
+// ---- Batch 9 lane 5 (written in the lane, run by main) ----------------------------------------------------------
+
+test("media (B9-5): a voiceover is prepared (speech task not sent), its WAV placeholder previews inline via /preview", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("voiceover");
+  await page.getByTestId("render-voiceover-script").fill("First synthetic line.\nSecond synthetic line.");
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `voiceover unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("render-publish")).toHaveText("BLOCKED");
+  expect(await r.getAttribute("data-status")).toMatch(/^RENDERED/);
+  const wav = r.locator("[data-testid=render-asset][data-mime='audio/wav']").first();
+  await expect(wav).toBeVisible();
+  await expect(wav.getByTestId("render-preview-audio")).toBeVisible();
+  const src = await wav.getByTestId("render-preview-audio").getAttribute("src");
+  expect(src).toMatch(/^\/api\/sandbox\/creative\/assets\/[0-9a-f]{64}\/preview\?brand_id=/);
+  const res = await request.get(src as string);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("audio/wav");
+  expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(external).toEqual([]);
+});
+
+test("media (B9-5): an asset's lifecycle shows state + publish eligibility; soft delete then restore are decided by the backend", async ({ page }) => {
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/media");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill(`Lifecycle fixture ${Date.now()} (synthetic)`);
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  const sha = await r.getByTestId("render-asset").first().getAttribute("data-sha");
+  const row = page.locator(`[data-testid=media-asset][data-sha="${sha}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.getByTestId("media-asset-toggle").click();
+  await row.getByTestId("asset-lifecycle-load").click();
+  const lc = row.getByTestId("asset-lifecycle");
+  await expect(lc).toHaveAttribute("data-state", "ACTIVE", { timeout: 15_000 });
+  await expect(lc.getByTestId("asset-lifecycle-publish")).toHaveAttribute("data-status", /^(BLOCKED|NEEDS_HUMAN_APPROVAL)$/);
+  await lc.getByTestId("asset-lifecycle-reason").fill("integration fixture (synthetic)");
+  await lc.getByTestId("asset-lifecycle-soft_delete").click();
+  await expect(lc).toHaveAttribute("data-state", "SOFT_DELETED", { timeout: 15_000 });
+  await lc.getByTestId("asset-lifecycle-restore").click();
+  await expect(lc).toHaveAttribute("data-state", "ACTIVE", { timeout: 15_000 });
+  expect(external).toEqual([]);
+});
+
+test("providers (B9-5): staging readiness is read-only, real execution DISABLED, cap 0, or an honest unavailable/forbidden state", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/providers");
+  const st = page.getByTestId("staging-readiness-state");
+  const ready = page.getByTestId("staging-readiness");
+  await expect(st.or(ready)).toBeVisible({ timeout: 15_000 });
+  if (await ready.count()) {
+    await expect(ready).toHaveAttribute("data-real", "DISABLED");
+    await expect(page.getByTestId("staging-cap")).toContainText(/^0 µcr/);
+    await expect(page.getByTestId("staging")).not.toContainText(/usd_per|sk-[A-Za-z0-9]/);
+  } else {
+    expect(await st.getAttribute("data-state")).not.toBe("ERROR");
+  }
+  await expect(page.getByTestId("staging").getByRole("button", { name: /authori[sz]e|enable|activate|run evaluation|shutdown|resume/i })).toHaveCount(0);
+  expect(external).toEqual([]);
+});
+
+test("production (B9-5): a run starts through the BFF and reports stages with holds, publish BLOCKED; or disabled with its reason", async ({ page }) => {
+  test.setTimeout(180_000);
+  const external = await loopbackOnly(page);
+  await page.goto("/production");
+  await expect(page.getByTestId("production-runs-state").or(page.getByTestId("production-empty")).or(page.getByTestId("production-run").first())).toBeVisible({ timeout: 15_000 });
+  const submit = page.getByTestId("production-submit");
+  if (await submit.isDisabled()) test.skip(true, `production runs unavailable: ${await page.getByTestId("production-disabled-reason").textContent()}`);
+  await page.getByTestId("production-scenario").selectOption("static");
+  await submit.click();
+  const run = page.getByTestId("production-latest").getByTestId("production-run");
+  await expect(run).toBeVisible({ timeout: 150_000 });
+  await expect(run).toContainText("publish: BLOCKED");
+  await expect(run).not.toHaveAttribute("data-status", /PUBLISHED/);
+  expect(external).toEqual([]);
+});
+
+test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ request }) => {
+  const r = await request.get("/api/dev-principal");
+  expect(r.ok()).toBe(true);
+  const text = await r.text();
+  const token = process.env.BN_SANDBOX_API_TOKEN;
+  if (token) expect(text).not.toContain(token);
+  const j = JSON.parse(text) as { labels: string[] };
+  expect(j.labels).toContain("default");
+});

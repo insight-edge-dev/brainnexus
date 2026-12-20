@@ -261,6 +261,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
               disabled={self || busy || !why.trim() || status === m.account_status || m.account_status === "disabled"}
               title={self ? "You cannot change your own access." : m.account_status === "disabled" ? "Disabled is terminal." : ""}
               onClick={() => act(async () => {
+                if (!isAccountStatus(status)) throw new Error(`Unknown account status ${status}.`);
                 const r = await adminApi.setStatus(m.user_id, status, why.trim());
                 return `Account of ${m.actor_id}: ${r.previous_status} → ${r.status}; ${r.revoked_sessions} session(s) revoked.`;
               })}
@@ -438,4 +439,9 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
       )}
     </section>
   );
+}
+
+const ACCOUNT_STATUSES = ["active", "suspended", "disabled"] as const;
+function isAccountStatus(s: string): s is (typeof ACCOUNT_STATUSES)[number] {
+  return (ACCOUNT_STATUSES as readonly string[]).includes(s);
 }
