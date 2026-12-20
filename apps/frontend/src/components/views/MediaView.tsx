@@ -1,108 +1,120 @@
 "use client";
 
 /**
- * /media: media library and previews.
+ * /media: media library, asset detail/validation, PROPOSED creative profiles and two check tools (lane D,
+ * /sandbox/v1/creative/*).
  *
- * The base contract has GET /sandbox/v1/media/{asset_id} (metadata) and /media/{asset_id}/content (bytes) but no list
- * endpoint. The library section therefore probes GET /sandbox/v1/media and, when the backend answers with a
- * route-level 404/405, shows an honest "not available in this build" state (no sample assets are invented). A
- * single asset can be looked up by id; an image preview is shown only for a raster image mime the backend reported.
- * There is no upload, delete, publish or rights control here.
+ * - Library (GET /creative/assets) and detail (GET /creative/assets/{sha}): metadata read from file headers only.
+ *   Nothing is decoded or played (playback_tested is false); this page renders no asset bytes. 503
+ *   MEDIA_STORE_NOT_CONFIGURED shows "media store not configured"; a plain 404/405 shows "not available in this build".
+ * - Validate (GET /creative/assets/{sha}/validate): verdict against a PROPOSED profile; a PASS approves nothing.
+ * - Profiles (GET /creative/profiles): YouTube Shorts / long-form profiles are PROPOSED, never approvals.
+ * - Tools (POST /creative/subtitles/validate, /creative/rights/check): pure checks, disabled offline. Rights not
+ *   provably cleared (UNKNOWN included) are BLOCKED for publish.
+ * Rendered locally by the backend: an SVG storyboard contact sheet and a PNG layout wireframe only. Video, voice,
+ * thumbnails, music and encoding are manifests. No upload, generation, render, publish or licence-grant control here.
  */
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { MediaMetadata } from "../../contracts/generated";
-import { optionalGet, type Optional } from "../../lib/optional";
-import { sandboxGet } from "../../lib/sandbox-client";
-import { useConsoleResource } from "../../lib/use-workflow";
-import { formatInt } from "../../lib/format";
-import { errText } from "../forms/shared";
+import type { BrandList } from "../../contracts/generated";
+import {
+  MEDIA_LICENSE_STATUSES,
+  MEDIA_SOURCE_KINDS,
+  type AssetValidateResponse,
+  type CreativeAssetList,
+  type CreativeProfilesView,
+  type MediaLicenseStatus,
+  type MediaSourceKind,
+  type RightsCheckResponse,
+  type StoredAsset,
+  type SubtitleCheckResponse,
+} from "../../contracts/pending";
+import { creativeApi, isSha256, nowUtcMs, publishLabel, type StoreResult } from "../../lib/creative-client";
+import type { Optional } from "../../lib/optional";
+import { sandboxApi } from "../../lib/sandbox-client";
+import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { formatInt, humanize, shortId } from "../../lib/format";
+import { MOCK_CREATIVE_ASSETS, MOCK_CREATIVE_PROFILES, MOCK_CREATIVE_VALIDATE } from "../../mock/creative";
+import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
-import { ApiUnavailable, ResourceGate } from "../ui/resource";
+import { ApiUnavailable, ResourceGate, SectionState } from "../ui/resource";
+import { OfflineSampleNotice } from "../ui/workflow";
 
-/** What a list endpoint would return. Not in the base contract: requested from the media lane. */
-export interface MediaListWanted {
-  items: MediaMetadata[];
-  next_cursor?: string | null;
-  synthetic?: true;
-}
-
-export const MEDIA_LIST_CONTRACT = "GET /sandbox/v1/media?brand_id=&limit=&cursor= → {items: MediaMetadata[], next_cursor, synthetic}";
-const OFFLINE_LIST: Optional<MediaListWanted> = {
-  available: false,
-  reason: "Offline Demo Mode bundles no media sample, and the base contract has no media list endpoint",
+const C = {
+  assets: "GET /sandbox/v1/creative/assets",
+  profiles: "GET /sandbox/v1/creative/profiles",
 };
-const ASSET_ID = /^[A-Za-z0-9_.-]{1,128}$/;
-const PREVIEW_MIME = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const ASSETS_SAMPLE: StoreResult<CreativeAssetList> = { state: "OK", data: MOCK_CREATIVE_ASSETS };
+const PROFILES_SAMPLE: Optional<CreativeProfilesView> = { available: true, data: MOCK_CREATIVE_PROFILES };
+const NO_BRAND: StoreResult<CreativeAssetList> = { state: "UNAVAILABLE", reason: "no brand in scope" };
 
-function Header() {
+function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
       eyebrow="Workspace · Media"
       title="Media Library"
-      subtitle="Generated and supplied media assets for the brand in scope, with metadata and previews. Read-only: nothing is uploaded, published or licensed from this page."
+      subtitle="Stored media for the brand in scope, inspected from file headers, with PROPOSED platform profiles and rights/subtitle checks. Nothing is rendered, played, uploaded, generated, licensed or published from this page."
+      actions={
+        onRefresh ? (
+          <button type="button" className="btn btn-sm" onClick={onRefresh}>
+            <Icon name="refresh" size={14} /> Refresh
+          </button>
+        ) : undefined
+      }
     />
   );
 }
 
-function Metadata({ m }: { m: MediaMetadata }) {
-  const previewable = PREVIEW_MIME.has(m.mime.toLowerCase());
+function Card({ title, sub, children, testId, badge }: { title: ReactNode; sub: string; children: ReactNode; testId: string; badge?: ReactNode }) {
   return (
-    <section className="card" data-testid="media-asset" data-asset-id={m.asset_id} data-mime={m.mime}>
+    <section className="card" data-testid={testId}>
       <div className="card-head">
         <div>
           <h2>
-            Asset <code>{m.asset_id}</code> {m.synthetic === true ? <SyntheticLabel /> : null}
+            {title} <SyntheticLabel />
           </h2>
-          <p>Metadata exactly as returned by GET /sandbox/v1/media/{"{asset_id}"}.</p>
+          <p>{sub}</p>
         </div>
+        {badge}
       </div>
-      <div className="card-body stack">
-        <dl className="kv">
-          <dt>Brand</dt>
-          <dd>{m.brand_id}</dd>
-          <dt>Property</dt>
-          <dd>{m.property_id ?? "None"}</dd>
-          <dt>MIME type</dt>
-          <dd>{m.mime}</dd>
-          <dt>Size</dt>
-          <dd>{formatInt(m.bytes)} bytes</dd>
-          <dt>SHA-256</dt>
-          <dd>
-            <code>{m.sha256}</code>
-          </dd>
-        </dl>
-        {previewable ? (
-          <figure data-testid="media-preview" style={{ margin: 0 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- bytes come from the same-origin BFF, not a static asset */}
-            <img src={`/api/sandbox/media/${encodeURIComponent(m.asset_id)}/content`} alt={`Preview of asset ${m.asset_id}`} style={{ maxWidth: "100%", maxHeight: 360, borderRadius: 8 }} />
-            <figcaption className="muted small">Synthetic sandbox media; not evidence and not cleared for publication.</figcaption>
-          </figure>
-        ) : (
-          <p className="muted" data-testid="media-no-preview">
-            No inline preview for {m.mime}: only PNG, JPEG, GIF and WebP images are previewed.
-          </p>
-        )}
-      </div>
+      <div className="card-body stack">{children}</div>
     </section>
   );
 }
 
-function Lookup({ offline }: { offline: boolean }) {
+function StoreState<T>({ r, what, contract, testId, children }: { r: StoreResult<T>; what: string; contract: string; testId: string; children: (d: T) => ReactNode }) {
+  if (r.state === "STORE_NOT_CONFIGURED")
+    return (
+      <div className="notice warn" data-testid={testId} data-state="STORE_NOT_CONFIGURED">
+        <Icon name="database" size={16} />
+        <div>
+          <strong>Media store not configured.</strong> The backend&apos;s local content-addressed store is disabled ({r.message}). Nothing is assumed and no sample is shown.
+        </div>
+      </div>
+    );
+  if (r.state === "UNAVAILABLE") return <ApiUnavailable what={what} reason={r.reason} contract={contract} testId={testId} />;
+  return <>{children(r.data)}</>;
+}
+
+const v = (x: number | string | null | undefined, unit = "") => (x === null || x === undefined ? "Not read" : `${typeof x === "number" ? formatInt(x) : x}${unit}`);
+
+function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; offline: boolean }) {
   const id = useId();
-  const [assetId, setAssetId] = useState("");
+  const [format, setFormat] = useState<"short_video" | "long_video">("short_video");
+  const [role, setRole] = useState<"video" | "cover" | "voiceover">("cover");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [meta, setMeta] = useState<MediaMetadata | null>(null);
-  const valid = ASSET_ID.test(assetId.trim());
-  async function lookup() {
+  const [res, setRes] = useState<StoreResult<AssetValidateResponse> | null>(offline ? { state: "OK", data: MOCK_CREATIVE_VALIDATE } : null);
+  const pub = publishLabel(a.provenance.license_status);
+  const i = a.info;
+  async function validate() {
     setBusy(true);
     setError(null);
-    setMeta(null);
     try {
-      setMeta(await sandboxGet<MediaMetadata>(`media/${encodeURIComponent(assetId.trim())}`));
+      setRes(await creativeApi.validate(brand, a.sha256, format, role));
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -110,68 +122,361 @@ function Lookup({ offline }: { offline: boolean }) {
     }
   }
   return (
-    <section className="card" data-testid="media-lookup">
-      <div className="card-head">
-        <div>
-          <h2>
-            Look up an asset <SyntheticLabel />
-          </h2>
-          <p>Reads one asset&apos;s metadata under the authenticated tenant and brand scope (another brand&apos;s asset is refused by the backend).</p>
+    <div className="stack" data-testid="asset-detail" data-sha={a.sha256}>
+      <dl className="kv">
+        <dt>Label</dt>
+        <dd>{a.label || "None"}</dd>
+        <dt>Format / MIME</dt>
+        <dd>
+          {i.format} / {i.mime_type ?? "Not read"} ({i.kind})
+        </dd>
+        <dt>Size</dt>
+        <dd>{formatInt(a.byte_size)} bytes</dd>
+        <dt>Frame</dt>
+        <dd>
+          {v(i.width)} × {v(i.height)} · aspect {v(i.aspect)}
+        </dd>
+        <dt>Duration</dt>
+        <dd>{v(i.duration_ms, " ms")}</dd>
+        <dt>Codecs</dt>
+        <dd>
+          video {v(i.video_codec)} · audio {v(i.audio_codec)}
+        </dd>
+        <dt>Inspection</dt>
+        <dd data-testid="asset-inspection">
+          Headers only ({i.inspected_by}); not decoded or played (playback tested: false)
+        </dd>
+        <dt>Problems</dt>
+        <dd>{i.problems.length ? i.problems.join("; ") : "None recorded"}</dd>
+        <dt>Provenance</dt>
+        <dd>
+          {humanize(a.provenance.source)} · licence {a.provenance.license_status}
+          {a.provenance.license_evidence_ref ? ` · evidence ${a.provenance.license_evidence_ref}` : ""} · recorded by {a.provenance.recorded_by ?? "unknown"}
+        </dd>
+        <dt>Publish rights</dt>
+        <dd>
+          <span className={`badge ${pub.state === "BLOCKED" ? "badge-bad" : "badge-warn"}`} data-testid="asset-publish" data-state={pub.state}>
+            {pub.text}
+          </span>
+        </dd>
+      </dl>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-f`}>Profile format</label>
+          <select id={`${id}-f`} className="select" value={format} disabled={offline || busy} onChange={(e) => setFormat(e.target.value as "short_video" | "long_video")}>
+            <option value="short_video">Short video</option>
+            <option value="long_video">Long video</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-r`}>Role</label>
+          <select id={`${id}-r`} className="select" value={role} disabled={offline || busy} onChange={(e) => setRole(e.target.value as "video" | "cover" | "voiceover")}>
+            <option value="cover">Cover</option>
+            <option value="video">Video</option>
+            <option value="voiceover">Voiceover</option>
+          </select>
         </div>
       </div>
-      <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: lookup is disabled (no backend, no bundled media).</Notice>}
-        <div className="form-grid">
-          <div className="field span-2">
-            <label htmlFor={`${id}-asset`}>Asset ID</label>
-            <input id={`${id}-asset`} className="input" maxLength={128} value={assetId} disabled={offline || busy} onChange={(e) => setAssetId(e.target.value)} data-testid="media-asset-id" />
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={validate} disabled={offline || busy} data-testid="asset-validate">
+          <Icon name="check" size={14} /> {busy ? "Checking…" : "Check against profile"}
+        </button>
+      </div>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {res ? (
+        <StoreState r={res} what="Asset validation" contract="GET /sandbox/v1/creative/assets/{sha}/validate?format=&role=" testId="asset-validate-state">
+          {(d) => (
+            <div className="stack" data-testid="asset-report" data-verdict={d.report.verdict}>
+              <p style={{ margin: 0 }}>
+                Verdict <strong>{d.report.verdict}</strong> against <code>{d.report.rules_id}</code> ({d.report.rules_status}). Approval effect: <strong>{d.report.approval_effect}</strong> — a PASS approves
+                nothing.
+              </p>
+              <p className="muted small" style={{ margin: 0 }}>
+                Violations: {d.report.violations.length ? d.report.violations.join("; ") : "none"} · Unverifiable: {d.report.unverifiable.length ? d.report.unverifiable.join("; ") : "none"} · Checked:{" "}
+                {d.report.checked.join(", ") || "none"}
+              </p>
+            </div>
+          )}
+        </StoreState>
+      ) : null}
+    </div>
+  );
+}
+
+function Library({ r, brand, offline }: { r: StoreResult<CreativeAssetList>; brand: string; offline: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <StoreState r={r} what="The media library API" contract={C.assets} testId="media-unavailable">
+      {(l) =>
+        l.items.length === 0 ? (
+          <EmptyState icon="box" title="No media assets yet" testId="media-empty">
+            Assets appear here once stored in the brand&apos;s local media store.
+          </EmptyState>
+        ) : (
+          <div className="stack">
+            {l.items.map((a) => (
+              <div key={a.sha256} className="stack" data-testid="media-asset" data-sha={a.sha256} data-kind={a.info.kind}>
+                <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
+                  <span>
+                    <code title={a.sha256}>{shortId(a.sha256, 12)}</code> {a.label || "(no label)"} · {a.info.format} · {formatInt(a.byte_size)} bytes · licence {a.provenance.license_status}
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={() => setOpen(open === a.sha256 ? null : a.sha256)} data-testid="media-asset-toggle" aria-expanded={open === a.sha256}>
+                    {open === a.sha256 ? "Hide details" : "Show details"}
+                  </button>
+                </div>
+                {open === a.sha256 ? <AssetDetail a={a} brand={brand} offline={offline} /> : null}
+              </div>
+            ))}
           </div>
+        )
+      }
+    </StoreState>
+  );
+}
+
+function Profiles({ p }: { p: CreativeProfilesView }) {
+  return (
+    <div className="stack" data-testid="creative-profiles" data-approved-count={p.approved_count}>
+      <Notice tone="warn">
+        Status <strong>{p.status}</strong>: these profiles are proposals for the owner, not approvals ({p.approved_count} approved). Values must be verified against the platform&apos;s current published rules.
+      </Notice>
+      {p.items.length === 0 ? (
+        <EmptyState icon="layers" title="No proposed profiles" testId="profiles-empty" />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <caption>Proposed creative profiles (not approved)</caption>
+            <thead>
+              <tr>
+                {["Profile", "Status", "Frame", "FPS", "Container / codecs", "Duration", "Pending owner fields"].map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {p.items.map((x) => (
+                <tr key={x.profile_id} data-testid="creative-profile" data-status={x.status} data-format={x.format}>
+                  <th scope="row">
+                    <code>{x.profile_id}</code> ({humanize(x.format)})
+                  </th>
+                  <td>
+                    <span className="badge badge-warn">{x.status}</span> {x.approved_by === null ? "not approved" : ""}
+                  </td>
+                  <td>
+                    {x.width}×{x.height} ({x.aspect})
+                  </td>
+                  <td>{x.fps}</td>
+                  <td>
+                    {x.container} / {x.video_codec} + {x.audio_codec}
+                  </td>
+                  <td>
+                    {x.min_duration_s ?? 0}–{x.max_duration_s} s
+                  </td>
+                  <td>{x.pending_owner_fields.join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={lookup} disabled={offline || busy || !valid} data-testid="media-lookup-submit">
-            <Icon name="search" size={14} /> {busy ? "Looking up…" : "Look up"}
-          </button>
+      )}
+    </div>
+  );
+}
+
+function SubtitleTool({ brand, offline }: { brand: string; offline: boolean }) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [format, setFormat] = useState<"srt" | "vtt">("srt");
+  const [dur, setDur] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [res, setRes] = useState<SubtitleCheckResponse | null>(null);
+  const durN = dur.trim() === "" ? null : Number(dur);
+  const errs: string[] = [];
+  if (!text.trim()) errs.push("Subtitle text: required");
+  if (durN !== null && (!Number.isInteger(durN) || durN < 0)) errs.push("Media duration: a whole number of ms");
+  async function run() {
+    setBusy(true);
+    setError(null);
+    setRes(null);
+    try {
+      setRes(await creativeApi.subtitlesValidate({ brand_id: brand, text, format, media_duration_ms: durN }, newKey()));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dis = offline || busy;
+  return (
+    <Card title="Subtitle check" sub="Parses SRT/WebVTT text and checks ordering, overlap, cue length, line limits and reading speed. No speech recognition or machine translation." testId="subtitle-tool">
+      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      <div className="form-grid">
+        <div className="field span-2">
+          <label htmlFor={`${id}-t`}>Subtitle text</label>
+          <textarea id={`${id}-t`} className="input" rows={5} value={text} disabled={dis} onChange={(e) => setText(e.target.value)} data-testid="subtitle-text" />
         </div>
-        {error && <Notice tone="bad">{error}</Notice>}
-        {meta && <Metadata m={meta} />}
+        <div className="field">
+          <label htmlFor={`${id}-f`}>Format</label>
+          <select id={`${id}-f`} className="select" value={format} disabled={dis} onChange={(e) => setFormat(e.target.value as "srt" | "vtt")}>
+            <option value="srt">SRT</option>
+            <option value="vtt">WebVTT</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-d`}>Media duration in ms (optional)</label>
+          <input id={`${id}-d`} className="input" inputMode="numeric" value={dur} disabled={dis} onChange={(e) => setDur(e.target.value)} />
+        </div>
       </div>
-    </section>
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary" onClick={run} disabled={dis || errs.length > 0} data-testid="subtitle-submit">
+          <Icon name="check" size={14} /> {busy ? "Checking…" : "Check subtitles"}
+        </button>
+      </div>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {res && (
+        <Notice tone={res.valid ? "ok" : "warn"}>
+          <span data-testid="subtitle-result" data-valid={String(res.valid)}>
+            {res.cues} cue(s); {res.valid ? "no problems found" : `${res.errors.length} problem(s): ${res.errors.join("; ")}`}.
+          </span>
+        </Notice>
+      )}
+    </Card>
+  );
+}
+
+function RightsTool({ brand, offline, defaultSha }: { brand: string; offline: boolean; defaultSha: string }) {
+  const id = useId();
+  const [sha, setSha] = useState(defaultSha);
+  const [use, setUse] = useState("youtube");
+  const [source, setSource] = useState<MediaSourceKind>("manual_upload");
+  const [lic, setLic] = useState<MediaLicenseStatus>("UNKNOWN");
+  const [evidence, setEvidence] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [res, setRes] = useState<RightsCheckResponse | null>(null);
+  const errs: string[] = [];
+  if (!isSha256(sha.trim())) errs.push("Asset hash: 64 lowercase hex characters");
+  if (!use.trim() || use.length > 40) errs.push("Use: 1–40 characters");
+  async function run() {
+    setBusy(true);
+    setError(null);
+    setRes(null);
+    try {
+      setRes(
+        await creativeApi.rightsCheck(
+          {
+            brand_id: brand,
+            use: use.trim(),
+            as_of: nowUtcMs(),
+            assets: [{ asset_sha256: sha.trim(), provenance: { source, license_status: lic, license_evidence_ref: evidence.trim() || null, uses: [use.trim()] } }],
+          },
+          newKey(),
+        ),
+      );
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dis = offline || busy;
+  return (
+    <Card title="Rights check" sub="Deterministic publish-rights decision for one asset and one use. Anything not provably cleared — UNKNOWN included — is BLOCKED. A check grants nothing." testId="rights-tool">
+      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      <div className="form-grid">
+        <div className="field span-2">
+          <label htmlFor={`${id}-s`}>Asset SHA-256</label>
+          <input id={`${id}-s`} className="input" maxLength={64} value={sha} disabled={dis} onChange={(e) => setSha(e.target.value)} data-testid="rights-sha" />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-u`}>Intended use</label>
+          <input id={`${id}-u`} className="input" maxLength={40} value={use} disabled={dis} onChange={(e) => setUse(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-src`}>Source</label>
+          <select id={`${id}-src`} className="select" value={source} disabled={dis} onChange={(e) => setSource(e.target.value as MediaSourceKind)}>
+            {MEDIA_SOURCE_KINDS.map((s) => (
+              <option key={s} value={s}>
+                {humanize(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-l`}>Recorded licence status</label>
+          <select id={`${id}-l`} className="select" value={lic} disabled={dis} onChange={(e) => setLic(e.target.value as MediaLicenseStatus)}>
+            {MEDIA_LICENSE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-e`}>Licence evidence reference (optional)</label>
+          <input id={`${id}-e`} className="input" maxLength={200} value={evidence} disabled={dis} onChange={(e) => setEvidence(e.target.value)} />
+        </div>
+      </div>
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary" onClick={run} disabled={dis || errs.length > 0} data-testid="rights-submit">
+          <Icon name="shield" size={14} /> {busy ? "Checking…" : "Check rights"}
+        </button>
+      </div>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {res && (
+        <div className="stack" data-testid="rights-result" data-all-publishable={String(res.all_publishable)}>
+          {res.items.map((d) => (
+            <Notice key={d.asset_sha256} tone={d.publishable ? "ok" : "bad"}>
+              <code>{shortId(d.asset_sha256, 12)}</code>: <strong>{d.status}</strong>
+              {d.reasons.length ? ` — ${d.reasons.join("; ")}` : ""}. A rights decision never publishes anything.
+            </Notice>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
 export function MediaView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
-  const loadList = useCallback(() => optionalGet<MediaListWanted>("media?limit=50", "media list"), []);
-  // Offline: the honest unavailable state itself is the "sample" (no media is invented).
-  const list = useConsoleResource<Optional<MediaListWanted>>(mode, loadList, OFFLINE_LIST);
+  const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
+  const [chosen, setChosen] = useState("");
+  const brand = pickBrand(brands.state.data?.items, chosen);
+  const loadAssets = useCallback(() => (brand ? creativeApi.assets(brand) : Promise.resolve(NO_BRAND)), [brand]);
+  const assets = useConsoleResource<StoreResult<CreativeAssetList>>(mode, loadAssets, ASSETS_SAMPLE);
+  const profiles = useConsoleResource<Optional<CreativeProfilesView>>(mode, creativeApi.profiles, PROFILES_SAMPLE);
   return (
-    <ResourceGate resources={[list]} header={<Header />} loadingLabel="Loading the media library…" rows={1}>
+    <ResourceGate resources={[brands, assets]} header={<Header />} loadingLabel="Loading the media library…" rows={2}>
       {() => {
-        const l = list.state.data as Optional<MediaListWanted>;
+        const r = assets.state.data as StoreResult<CreativeAssetList>;
+        const firstSha = r.state === "OK" ? (r.data.items[0]?.sha256 ?? "") : "";
         return (
           <>
-            <Header />
+            <Header onRefresh={offline ? undefined : () => [assets, profiles].forEach((x) => x.refresh())} />
             <div className="stack" data-testid="media">
-              <section className="card" data-testid="media-library" data-available={String(l.available)}>
-                <div className="card-head">
-                  <div>
-                    <h2>Library</h2>
-                    <p>Assets for the brand in scope, newest first.</p>
-                  </div>
+              {offline && <OfflineSampleNotice what="media records" />}
+              <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
+              <Notice tone="info" icon="info">
+                <span data-testid="media-render-scope">
+                  Rendered locally by the backend: an SVG storyboard contact sheet and a PNG layout wireframe only. Video, voice, thumbnails, music and encoding are manifests — nothing
+                  is rendered or played (playback tested: false).
+                </span>
+              </Notice>
+              <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
+                <div data-testid="media-library-state" data-state={r.state}>
+                  <Library r={r} brand={brand} offline={offline} />
                 </div>
-                <div className="card-body stack">
-                  {!l.available ? (
-                    <ApiUnavailable what="The media list API" reason={l.reason} contract={MEDIA_LIST_CONTRACT} testId="media-unavailable" />
-                  ) : l.data.items.length === 0 ? (
-                    <EmptyState icon="box" title="No media assets yet" testId="media-empty">
-                      Generated media appears here once a workflow stores an asset.
-                    </EmptyState>
-                  ) : (
-                    l.data.items.map((m) => <Metadata key={m.asset_id} m={m} />)
-                  )}
-                </div>
-              </section>
-              <Lookup offline={offline} />
+              </Card>
+              <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles from GET /sandbox/v1/creative/profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
+                <SectionState state={profiles.state} retry={profiles.retry} what="Creative profiles" contract={C.profiles} testId="profiles-state">
+                  {(p) => <Profiles p={p} />}
+                </SectionState>
+              </Card>
+              <SubtitleTool brand={brand} offline={offline} />
+              <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
             </div>
           </>
         );

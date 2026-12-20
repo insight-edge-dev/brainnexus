@@ -17,6 +17,8 @@ import * as MEMORY from "../src/mock/memory";
 import * as INTELLIGENCE from "../src/mock/intelligence";
 import { memoryTrust, searchErrors } from "../src/lib/memory-client";
 import { safeIdpUrl } from "../src/lib/auth-client";
+import { isSha256, publishLabel, storeGet } from "../src/lib/creative-client";
+import * as CREATIVE from "../src/mock/creative";
 
 async function noBackend(page: Page): Promise<string[]> {
   const calls: string[] = [];
@@ -142,19 +144,46 @@ test.describe("budget, readiness, media, session, memory offline", () => {
     expect(calls).toEqual([]);
   });
 
-  test("/media: list API absent state names the needed contract; no invented asset; lookup disabled offline", async ({ page }) => {
+  test("/media: library from /creative/assets, header-only detail, PROPOSED profiles, rights BLOCKED, tools disabled offline", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/media");
     await expect(page.locator("h1")).toHaveText("Media Library");
-    await expect(page.getByTestId("media-library")).toHaveAttribute("data-available", "false");
-    await expect(page.getByTestId("media-unavailable")).toContainText("not available in this build");
-    await expect(page.getByTestId("media-unavailable").getByTestId("api-unavailable-contract")).toContainText("GET /sandbox/v1/media");
-    await expect(page.getByTestId("media-asset")).toHaveCount(0);
-    await expect(page.locator("main img")).toHaveCount(0);
-    await expect(page.getByTestId("media-asset-id")).toBeDisabled();
-    await expect(page.getByTestId("media-lookup-submit")).toBeDisabled();
+    await expect(page.getByTestId("media-library-state")).toHaveAttribute("data-state", "OK");
+    await expect(page.getByTestId("media-asset")).toHaveCount(1);
+    await expect(page.getByTestId("media-render-scope")).toContainText("playback tested: false");
+    await page.getByTestId("media-asset-toggle").click();
+    const d = page.getByTestId("asset-detail");
+    await expect(d.getByTestId("asset-inspection")).toContainText("not decoded or played");
+    await expect(d.getByTestId("asset-publish")).toHaveAttribute("data-state", "BLOCKED");
+    await expect(d.getByTestId("asset-report")).toContainText("a PASS approves nothing");
+    await expect(d.getByTestId("asset-validate")).toBeDisabled();
+    const prof = page.getByTestId("creative-profiles");
+    await expect(prof).toHaveAttribute("data-approved-count", "0");
+    await expect(prof).toContainText("not approvals");
+    for (const p of await page.getByTestId("creative-profile").all()) await expect(p).toHaveAttribute("data-status", "PROPOSED");
+    await expect(page.getByTestId("subtitle-submit")).toBeDisabled();
+    await expect(page.getByTestId("subtitle-text")).toBeDisabled();
+    await expect(page.getByTestId("rights-submit")).toBeDisabled();
+    await expect(page.locator("main img, main video, main audio")).toHaveCount(0);
+    await expect(page.locator('main input[type="file"]')).toHaveCount(0);
     await noForbiddenControls(page);
     expect(calls).toEqual([]);
+  });
+
+  test("creative: 503 store-not-configured and plain 404 map to honest states; rights label never clears UNKNOWN", async () => {
+    const respond = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+    expect(await storeGet("creative/assets?brand_id=b", "creative asset list", respond(503, { error_code: "MEDIA_STORE_NOT_CONFIGURED", message: "BN_MEDIA_STORE_DIR is not set", retryable: false }))).toEqual({
+      state: "STORE_NOT_CONFIGURED",
+      message: "BN_MEDIA_STORE_DIR is not set",
+    });
+    expect((await storeGet("creative/assets", "creative asset list", respond(404, { detail: "Not Found" }))).state).toBe("UNAVAILABLE");
+    await expect(storeGet("creative/assets", "x", respond(403, { error_code: "FORBIDDEN", message: "client refused" }))).rejects.toThrow("client refused");
+    await expect(storeGet("creative/assets", "x", respond(503, { error_code: "BACKEND_UNAVAILABLE", message: "down" }))).rejects.toThrow("down");
+    for (const s of ["UNKNOWN", "PENDING", "EXPIRED", "RESTRICTED", "SYNTHETIC", null, undefined]) expect(publishLabel(s).state).toBe("BLOCKED");
+    expect(publishLabel("CLEARED").state).toBe("CHECK_REQUIRED");
+    expect(isSha256("a".repeat(64))).toBe(true);
+    expect(isSha256("A".repeat(64))).toBe(false);
+    expect(isSha256("../etc")).toBe(false);
   });
 
   test("/session: principal, IdP PENDING with honest text, signed out, sign-in/out disabled, no token entry", async ({ page }) => {
@@ -269,7 +298,7 @@ test.describe("shared states and fixtures", () => {
   });
 
   test("every new offline fixture is synthetic and wire-valid", () => {
-    const modules = { BUDGET, GUARDIAN, READINESS, SESSION, MEMORY, INTELLIGENCE };
+    const modules = { BUDGET, GUARDIAN, READINESS, SESSION, MEMORY, INTELLIGENCE, CREATIVE };
     const bad: string[] = [];
     const walk = (v: unknown, path: string) => {
       if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${path}[${i}]`));
@@ -289,7 +318,7 @@ test.describe("shared states and fixtures", () => {
         expect(validateWire(value), `${mod}.${name}`).toEqual({ ok: true });
       }
     }
-    expect(n).toBe(13);
+    expect(n).toBe(16);
     expect(bad).toEqual([]);
     // Real providers carry a zero cap and zero real spend; nothing in the guardian samples claims an effect.
     for (const p of BUDGET.MOCK_SPEND.providers.filter((x) => x.kind === "real")) {
@@ -301,6 +330,9 @@ test.describe("shared states and fixtures", () => {
     }
     expect(INTELLIGENCE.MOCK_BRAIN_TASKS.items.every((t) => t.live_validated === false)).toBe(true);
     expect(SESSION.MOCK_AUTH_STATUS.login_available).toBe(false);
+    expect(CREATIVE.MOCK_CREATIVE_PROFILES.approved_count).toBe(0);
+    expect(CREATIVE.MOCK_CREATIVE_PROFILES.items.every((p) => p.status === "PROPOSED" && p.approved_by === null)).toBe(true);
+    for (const a of CREATIVE.MOCK_CREATIVE_ASSETS.items) expect(publishLabel(a.provenance.license_status).state).toBe("BLOCKED");
     for (const l of [MEMORY.MOCK_MEMORY_SEARCH, MEMORY.MOCK_MEMORY_FEEDBACK, MEMORY.MOCK_MEMORY_JOBS]) expect(l.real_embeddings).toBe("DISABLED");
     for (const i of MEMORY.MOCK_MEMORY_SEARCH.items) if (i.provenance.origin === "model") expect(memoryTrust(i).verification).toBe("UNVERIFIED");
   });

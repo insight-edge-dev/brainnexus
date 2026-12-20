@@ -80,3 +80,22 @@ Removed proposed paths: `/sandbox/v1/auth/session`, `/sandbox/v1/brands/{id}/mem
 Tests after follow-up: tsc/eslint clean, build OK, Playwright offline **213 passed** (b6-lane-g.spec 15 tests).
 Integration notes: memory views need a brand-scoped internal principal (a multi-brand dev token gets 403, shown as such);
 the auth BFF must be reachable on the allowlisted redirect origin for `/auth/callback`.
+
+## Final follow-up: `/media` wired to lane D (`/sandbox/v1/creative`)
+Local types added to `src/contracts/pending.ts` from `batch6/b6-d-media` (`sandbox/media_router.py`, `media/{store,
+inspect,rights,validation}.py`, `central_brain/youtube_profiles.py`); client `src/lib/creative-client.ts`; fixtures
+`src/mock/creative.ts` (synthetic, licence SYNTHETIC, profile PROPOSED, approved_count 0).
+- Library `GET /creative/assets`, detail (from the list record; `GET /creative/assets/{sha}` in the client), validate
+  `GET /creative/assets/{sha}/validate?format=&role=` (verdict, violations, unverifiable; "a PASS approves nothing").
+  503 `MEDIA_STORE_NOT_CONFIGURED` → "Media store not configured"; plain 404/405 → unavailable.
+- Detail says "headers only; not decoded or played (playback tested: false)"; page states only the SVG storyboard and
+  PNG wireframe are rendered locally; video/voice/thumbnails/music/encoding are manifests. No `<img>/<video>/<audio>`,
+  no upload control.
+- Publish rights label: anything but CLEARED (UNKNOWN included) shows BLOCKED; CLEARED still requires a rights check.
+- Profiles `GET /creative/profiles`: PROPOSED badge, "not approvals", pending owner fields.
+- Tools: `POST /creative/subtitles/validate`, `POST /creative/rights/check` (disabled offline).
+- Not surfaced: `/subtitles` (generate), `/composition`, `/transform`, `/tasks/prepare`, `POST /assets` (upload).
+- The old `/media/{asset_id}` lookup and the proposed media-list contract were removed.
+Integration note: `Provenance.expires_at` is "ISO-8601 UTC"; the frontend wire check requires `YYYY-MM-DDTHH:MM:SS.mmmZ`
+for every `*_at` key, so a non-ms value from the backend would surface as a WIRE_CONTRACT error.
+Tests: tsc/eslint clean, build OK, Playwright offline **214 passed** (b6-lane-g.spec 16 tests).
