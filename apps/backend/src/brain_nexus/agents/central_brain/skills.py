@@ -468,3 +468,9 @@ __all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "spli
 from brain_nexus.agents.central_brain.w06_youtube import w06_youtube_variants  # noqa: E402
 
 IMPLEMENTATIONS = IMPLEMENTATIONS + w06_youtube_variants(VIDEO_IMPLEMENTATIONS + LONGFORM_IMPLEMENTATIONS)
+# Batch 6 lane F: W31-W33 commercial (sandbox calculations, PENDING_OWNER inputs) and W34 certification preparation
+# (skills_b6f_commercial). New (role, capability) pairs, so the sandbox execution policy is recomputed.
+from brain_nexus.agents.central_brain.skills_b6f_commercial import B6F_COMMERCIAL_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6F_COMMERCIAL_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = frozenset((i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
