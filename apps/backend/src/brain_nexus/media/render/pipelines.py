@@ -1,0 +1,518 @@
+"""Render pipelines from workflow step outputs (Batch 7 lane C, sandbox, pre-T00). The API for the run pipeline/UI.
+
+Entry points (all take a ``RenderContext`` and return a ``RenderBundle``; none raises for "no renderer"):
+
+* ``render_static_creative``      headline/body/footer -> PNG/JPEG static post (W10/W12; WhatsApp dims from config)
+* ``render_w10_design``           W10 ``DesignOutput`` (A20 C024 layouts) -> one PNG per slide, element boxes kept
+* ``render_thumbnail``            headline -> 16:9 (1280x720) or 9:16 thumbnail/cover (PROPOSED YouTube profiles)
+* ``render_thumbnail_from_cover`` W08/W09 ``CoverOutput`` -> A20 C025 concept selection -> rendered thumbnail
+* ``render_short_from_w09``       W09 ``StoryboardOutput`` (+ ``CaptionOutput``) -> Shorts MP4 9:16 1080x1920
+* ``render_longform_from_w08``    W08 ``StoryboardOutput`` (+ captions) -> long-form MP4 16:9 1920x1080
+
+Each rendered file is stored in the brand-scoped content-addressed ``LocalAssetStore`` with a ``Provenance``
+(``sandbox_rendered``; ``synthetic=True`` whenever any input is synthetic: the SANDBOX layout, a synthetic audio bed or
+a mock provider output) and a per-use rights decision. Synthetic or unknown-rights assets are publish BLOCKED; the
+YouTube profiles stay PROPOSED (a QA PASS has no approval effect).
+
+Media capabilities run from the owning step's pipeline through ``invoke_capability`` (registry authorization for the
+exact mapped (role, capability, workflow) triple, typed input/output validation, the role's tool allowlist):
+A19 C028 pacing, A20 C025 thumbnail concept selection, A21 C029 audio QA, A21 C032 localization (human translations
+only), A22 C063 encoding QA on the real MP4. Workflow plans and their digests are unchanged.
+
+Image and speech generation go only through the provider gateway (``media.provider_tasks.submit``); a real provider is
+refused by the gateway today, and a mock result is labelled synthetic (it carries no pixels: the local SANDBOX layout
+is rendered instead and the request outcome is recorded).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from brain_nexus.media import provider_tasks, subtitles, timeline
+from brain_nexus.media.inspect import inspect_bytes
+from brain_nexus.media.render import audio as raudio
+from brain_nexus.media.render import image as rimage
+from brain_nexus.media.render import video as rvideo
+from brain_nexus.media.render.engine import (
+    RenderError,
+    RendererUnavailable,
+    ffmpeg_path,
+    probe,
+)
+from brain_nexus.media.rights import Provenance, rights_decision
+from brain_nexus.media.store import LocalAssetStore
+
+Fmt = Literal["short_video", "long_video"]
+
+
+@dataclass
+class RenderContext:
+    store: LocalAssetStore
+    tenant_id: str
+    brand_id: str
+    as_of: str  # ISO-8601 UTC, for rights decisions
+    workdir: Path | None = None  # scratch directory (default: a fresh temp dir per render, removed afterwards)
+    use: str = "youtube"
+    recorded_by: str = "render.pipeline"
+    palette: dict[str, str] | None = None  # from the brand style registry; None = SANDBOX layout palette
+    gateway: Any = None  # ProviderGateway (optional): image/speech requests go only through it
+    principal: Any = None
+    correlation_id: str = "render"
+    registry: Any = None  # CentralRegistry; default: service.default_registry()
+    keep_workdir: bool = False
+    _tmp: list[Path] = field(default_factory=list)
+
+    def scratch(self, name: str) -> Path:
+        base = self.workdir or Path(tempfile.mkdtemp(prefix="bn-render-"))
+        if self.workdir is None:
+            self._tmp.append(base)
+        d = base / f"{name}-{uuid.uuid4().hex[:8]}"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def cleanup(self) -> None:
+        if not self.keep_workdir:
+            for d in self._tmp:
+                rvideo.clean_workdir(d)
+        self._tmp.clear()
+
+
+class RenderedAsset(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    role: str  # static_creative, slide_N, thumbnail_16x9, thumbnail_9x16, video, poster, preview, srt, vtt, audio
+    asset_sha256: str
+    mime_type: str
+    byte_size: int
+    width: int | None = None
+    height: int | None = None
+    duration_ms: int | None = None
+    video_codec: str | None = None
+    audio_codec: str | None = None
+    pix_fmt: str | None = None
+    fps: float | None = None
+    label: str
+    synthetic: bool
+    provenance: dict[str, Any]
+    rights: dict[str, Any]
+    publish_status: Literal["BLOCKED"]  # nothing rendered in the sandbox is publishable (synthetic / not cleared)
+    download_path: str  # API path of the typed download endpoint
+
+
+class CapabilityRun(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    role_id: str
+    capability_id: str
+    workflow_id: str
+    status: str
+    warnings: tuple[str, ...]
+    tools_used: tuple[str, ...]
+    output: dict[str, Any] | None
+    error: str | None = None
+
+
+class RenderBundle(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["static_creative", "w10_design", "thumbnail", "short_video", "long_video"]
+    workflow_id: str | None
+    status: Literal["RENDERED", "RENDERED_WITH_ISSUES", "RENDERER_UNAVAILABLE", "FAILED", "INPUT_INVALID"]
+    reason: str
+    profile_id: str | None = None
+    profile_status: Literal["PROPOSED", "SANDBOX_CONFIG", "NONE"] = "NONE"
+    assets: tuple[RenderedAsset, ...] = ()
+    capability_runs: tuple[CapabilityRun, ...] = ()
+    provider_tasks: tuple[dict[str, Any], ...] = ()
+    checks: dict[str, Any] = {}
+    synthetic: bool = True
+    publish: Literal["BLOCKED"] = "BLOCKED"
+    approval_effect: Literal["NONE"] = "NONE"
+
+
+_MIME_TEXT = {"srt": "application/x-subrip", "vtt": "text/vtt"}
+
+
+def _store(ctx: RenderContext, role: str, data: bytes, *, synthetic: bool, derived_from: tuple[str, ...] = (),
+           label: str = "", text_kind: str | None = None, provider: tuple[str | None, str | None] = (None, None),
+           extra: dict[str, Any] | None = None) -> RenderedAsset:
+    prov = Provenance(source="synthetic" if synthetic else "sandbox_rendered",
+                      license_status="SYNTHETIC" if synthetic else "UNKNOWN", synthetic=synthetic,
+                      derived_from=derived_from, recorded_by=ctx.recorded_by, provider_id=provider[0],
+                      request_id=provider[1])
+    lab = (label or role)[:200]
+    rec = ctx.store.put(ctx.tenant_id, ctx.brand_id, data, prov, label=lab)
+    info = rec.info
+    mime = _MIME_TEXT.get(text_kind or "", None) or info.mime_type or "application/octet-stream"
+    d = rights_decision(rec.sha256, rec.provenance, use=ctx.use, as_of=ctx.as_of)
+    x = extra or {}
+    return RenderedAsset(role=role, asset_sha256=rec.sha256, mime_type=mime, byte_size=rec.byte_size,
+                         width=x.get("width", info.width), height=x.get("height", info.height),
+                         duration_ms=x.get("duration_ms", info.duration_ms),
+                         video_codec=x.get("video_codec", info.video_codec),
+                         audio_codec=x.get("audio_codec", info.audio_codec), pix_fmt=x.get("pix_fmt"),
+                         fps=x.get("fps"), label=lab, synthetic=rec.provenance.synthetic,
+                         provenance=rec.provenance.model_dump(mode="json"), rights=d.model_dump(mode="json"),
+                         publish_status="BLOCKED",
+                         download_path=f"/sandbox/v1/creative/assets/{rec.sha256}/download?brand_id={ctx.brand_id}")
+
+
+# ---- capability invocation from the owning step's pipeline --------------------------------------------------
+class _AllowlistRuntime:
+    def __init__(self, tools: tuple[str, ...]):
+        self.tools, self.used = frozenset(tools), []
+
+    def use_tool(self, name: str) -> None:
+        if name not in self.tools:
+            raise PermissionError(f"tool {name!r} is not in the role allowlist")
+        self.used.append(name)
+
+    def generate(self, prompt: str) -> Any:  # media handlers never call a provider (uses_provider=False)
+        raise PermissionError("media capability invoked without a provider reservation")
+
+
+def _registry(ctx: RenderContext) -> Any:
+    if ctx.registry is None:
+        from brain_nexus.agents.central_brain.service import default_registry
+
+        ctx.registry = default_registry()
+    return ctx.registry
+
+
+def invoke_capability(ctx: RenderContext, role_id: str, capability_id: str, workflow_id: str,
+                      inputs: dict[str, Any]) -> CapabilityRun:
+    """Run one registered media handler for an exact mapped (role, capability, workflow) triple."""
+    from brain_nexus.core.contracts import Decision
+
+    reg = _registry(ctx)
+    d = reg.authorize_step(role_id, capability_id, workflow_id)
+    impl = reg.implementation(role_id, capability_id, workflow_id)
+    if d.decision is not Decision.ALLOW or impl is None:
+        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="DENIED",
+                             warnings=(), tools_used=(), output=None, error=str(d.reason))
+    if impl.uses_provider:
+        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="DENIED",
+                             warnings=(), tools_used=(), output=None,
+                             error="provider-backed capabilities run only through the step engine")
+    rt = _AllowlistRuntime(reg.agents[role_id].allowed_tools)
+    try:
+        inp = impl.input_model.model_validate(inputs)
+        hr = impl.handler(rt, inp)
+        out = impl.output_model.model_validate(hr.output.model_dump(mode="json")).model_dump(mode="json")
+    except (ValueError, PermissionError) as e:
+        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="FAILED",
+                             warnings=(), tools_used=tuple(rt.used), output=None, error=str(e)[:400])
+    return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id,
+                         status=hr.status.value, warnings=tuple(hr.warnings), tools_used=tuple(rt.used), output=out)
+
+
+# ---- provider requests (gateway only) -----------------------------------------------------------------------
+def request_image(ctx: RenderContext, task: provider_tasks.ImageTask, provider_id: str = "mock") -> dict[str, Any]:
+    prep = provider_tasks.prepare_image(task, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id,
+                                        correlation_id=ctx.correlation_id, provider_id=provider_id)
+    return _submit(ctx, prep, "image")
+
+
+def request_speech(ctx: RenderContext, task: provider_tasks.VoiceTask, provider_id: str = "mock") -> dict[str, Any]:
+    prep = provider_tasks.prepare_voiceover(task, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id,
+                                            correlation_id=ctx.correlation_id, provider_id=provider_id)
+    return _submit(ctx, prep, "speech")
+
+
+def _submit(ctx: RenderContext, prep: provider_tasks.PreparedTask, op: str) -> dict[str, Any]:
+    base = {"operation": op, "task_id": prep.task_id, "prepared": prep.status, "spec_sha256": prep.spec_sha256}
+    if ctx.gateway is None or ctx.principal is None:
+        return {**base, "decision": "NOT_SENT", "reason": "no gateway bound to this render (request prepared only)",
+                "asset": None, "used_in_render": False, "synthetic": True}
+    try:
+        res = provider_tasks.submit(ctx.gateway, ctx.principal, prep)
+    except Exception as e:  # noqa: BLE001 - a refusal or adapter error is recorded, never bypassed
+        return {**base, "decision": "ERROR", "reason": f"{type(e).__name__}: {str(e)[:200]}", "asset": None,
+                "used_in_render": False, "synthetic": True}
+    return {**base, **res, "used_in_render": False,
+            "note": "mock/real outputs are references only: the local SANDBOX layout is rendered instead"}
+
+
+# ---- static images ------------------------------------------------------------------------------------------
+def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
+    return {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
+
+
+def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "", footer: str = "",
+                           profile_key: str = "whatsapp:static_post", image_format: Literal["png", "jpeg"] = "png",
+                           workflow_id: str | None = "W10",
+                           image_task: provider_tasks.ImageTask | None = None) -> RenderBundle:
+    from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES
+
+    if profile_key not in CREATIVE_PROFILES:
+        return RenderBundle(kind="static_creative", workflow_id=workflow_id, status="INPUT_INVALID",
+                            reason=f"unknown creative profile {profile_key!r}")
+    tasks = (request_image(ctx, image_task),) if image_task is not None else ()
+    r = rimage.static_creative(headline=headline, body=body, footer=footer, profile_key=profile_key,
+                               palette=ctx.palette, image_format=image_format)
+    prof = CREATIVE_PROFILES[profile_key]
+    a = _store(ctx, "static_creative", r.data, synthetic=True, label=f"{profile_key} {r.layout_id}")
+    size_ok = a.byte_size <= int(prof["max_bytes"])
+    ok = r.ok and size_ok
+    return RenderBundle(kind="static_creative", workflow_id=workflow_id,
+                        status="RENDERED" if ok else "RENDERED_WITH_ISSUES",
+                        reason="rendered locally with the SANDBOX layout" if ok else "layout/size checks failed",
+                        profile_id=str(prof["profile_id"]), profile_status="SANDBOX_CONFIG", assets=(a,),
+                        provider_tasks=tasks, checks={**_image_checks(r), "max_bytes_ok": size_ok})
+
+
+def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "whatsapp:static_post") -> RenderBundle:
+    """Render every ``SlideLayout`` of a W10 A20 C024 ``DesignOutput`` (model or JSON dict) at its element boxes."""
+    from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES, DesignOutput
+
+    d = design if isinstance(design, DesignOutput) else DesignOutput.model_validate(design)
+    prof = CREATIVE_PROFILES.get(profile_key)
+    if prof is None:
+        return RenderBundle(kind="w10_design", workflow_id="W10", status="INPUT_INVALID",
+                            reason=f"unknown creative profile {profile_key!r}")
+    w, h, m = int(prof["width"]), int(prof["height"]), int(prof["safe_margin_px"])
+    ver = next((v for v in d.versions if v.version_id == d.selected_version_id), None)
+    accent = (ver.colors.get("accent") if ver else None)
+    assets, checks = [], []
+    for lay in d.layouts:
+        blocks = []
+        for e in lay.elements:
+            if e.text and e.font_px and e.color and e.role in ("headline", "body", "footer", "index"):
+                blocks.append(rimage.TextBlock(role="label" if e.role == "index" else e.role, text=e.text,
+                                               x=e.box.x, y=e.box.y, w=e.box.w, h=e.box.h, font_px=e.font_px,
+                                               color=e.color))
+        spec = rimage.CreativeSpec(width=w, height=h, background=lay.background,
+                                   accent=accent if accent and accent.startswith("#") and len(accent) == 7 else None,
+                                   safe_zone={"top_px": m, "bottom_px": m, "left_px": m, "right_px": m},
+                                   blocks=tuple(blocks), layout_id=f"w10:{d.design_sha256[:12]}:{lay.layout_sha256[:12]}")
+        r = rimage.render_creative(spec)
+        assets.append(_store(ctx, f"slide_{lay.slide_no}", r.data, synthetic=True,
+                             label=f"W10 slide {lay.slide_no} ({profile_key})"))
+        checks.append({"slide_no": lay.slide_no, **_image_checks(r)})
+    ok = all(c["ok"] for c in checks)
+    return RenderBundle(kind="w10_design", workflow_id="W10", status="RENDERED" if ok else "RENDERED_WITH_ISSUES",
+                        reason=f"{len(assets)} slide(s) rendered from the W10 design layouts",
+                        profile_id=str(prof["profile_id"]), profile_status="SANDBOX_CONFIG", assets=tuple(assets),
+                        checks={"slides": checks, "design_sha256": d.design_sha256})
+
+
+def render_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:9", "9:16"],
+                     image_format: Literal["png", "jpeg"] = "jpeg", workflow_id: str | None = None,
+                     dims: tuple[int, int] | None = None) -> RenderBundle:
+    from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
+
+    prof = PROPOSED_YOUTUBE_CREATIVE_PROFILES["long_video" if variant == "16:9" else "short_video"]
+    r = rimage.thumbnail(headline=headline, variant=variant, palette=ctx.palette, image_format=image_format,
+                         dims=dims)
+    a = _store(ctx, "thumbnail_16x9" if variant == "16:9" else "thumbnail_9x16", r.data, synthetic=True,
+               label=f"thumbnail {variant} {prof.profile_id}")
+    return RenderBundle(kind="thumbnail", workflow_id=workflow_id, status="RENDERED" if r.ok else
+                        "RENDERED_WITH_ISSUES", reason="rendered locally (PROPOSED profile, SANDBOX layout)",
+                        profile_id=prof.profile_id, profile_status="PROPOSED", assets=(a,), checks=_image_checks(r))
+
+
+def render_thumbnail_from_cover(ctx: RenderContext, cover: Any, *, fmt: Fmt, workflow_id: str = "W09",
+                                image_format: Literal["png", "jpeg"] = "jpeg") -> RenderBundle:
+    """W08/W09 ``CoverOutput`` variants -> A20 C025 concept selection -> render the selected concept."""
+    from brain_nexus.agents.central_brain.skills_video import CoverOutput
+
+    c = cover if isinstance(cover, CoverOutput) else CoverOutput.model_validate(cover)
+    concepts = [{"concept_id": v.variant_id[:32], "headline": v.headline[:120], "imagery": "brand_template",
+                 "keywords": []} for v in c.variants]
+    run = invoke_capability(ctx, "A20", "C025", workflow_id,
+                            {"format": fmt, "use": ctx.use, "as_of": ctx.as_of, "concepts": concepts})
+    sel = (run.output or {}).get("selected_concept_id")
+    if sel is None:
+        return RenderBundle(kind="thumbnail", workflow_id=workflow_id, status="RENDERED_WITH_ISSUES",
+                            reason="no eligible thumbnail concept (C025): nothing rendered", capability_runs=(run,))
+    headline = next(x["headline"] for x in concepts if x["concept_id"] == sel)
+    b = render_thumbnail(ctx, headline=headline, variant="9:16" if fmt == "short_video" else "16:9",
+                         image_format=image_format, workflow_id=workflow_id)
+    return b.model_copy(update={"capability_runs": (run,), "checks": {**b.checks, "selected_concept_id": sel}})
+
+
+# ---- video --------------------------------------------------------------------------------------------------
+def _scene_ms(s: Any) -> int:
+    return max(200, round((float(s.end_s) - float(s.start_s)) * 1000))
+
+
+def _srt_from_shots(shots: Any) -> str:
+    segs = [subtitles.ScriptSegment(text=" ".join(s.on_screen_lines), start_ms=round(s.start_s * 1000),
+                                    end_ms=round(s.end_s * 1000)) for s in shots if s.on_screen_lines]
+    return subtitles.render_srt(subtitles.cues_from_script(segs)) if segs else ""
+
+
+def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard: Any, captions: Any = None,
+                  audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
+                  narration: str | None = None, translations: tuple[dict[str, Any], ...] = (),
+                  dims: tuple[int, int] | None = None, fps: int | None = None, burn_in: bool = True,
+                  max_duration_ms: int | None = None, preview: bool = True) -> RenderBundle:
+    from brain_nexus.agents.central_brain.skills_video import CaptionOutput, StoryboardOutput
+    from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
+
+    kind: Literal["short_video", "long_video"] = fmt
+    prof = PROPOSED_YOUTUBE_CREATIVE_PROFILES[fmt]
+    if ffmpeg_path() is None:
+        return RenderBundle(kind=kind, workflow_id=workflow_id, status="RENDERER_UNAVAILABLE",
+                            reason="RENDERER_UNAVAILABLE: FFmpeg is not installed in this image (dev-only); "
+                                   "video rendering is disabled", profile_id=prof.profile_id, profile_status="PROPOSED")
+    sb = storyboard if isinstance(storyboard, StoryboardOutput) else StoryboardOutput.model_validate(storyboard)
+    cap = None if captions is None else (captions if isinstance(captions, CaptionOutput)
+                                         else CaptionOutput.model_validate(captions))
+    w, h = dims or (prof.width, prof.height)
+    fr = fps or prof.fps
+    sx, sy = w / max(1, int(sb.frame.get("width", w))), h / max(1, int(sb.frame.get("height", h)))
+    zone = {k: int(v * (sx if k in ("left_px", "right_px") else sy)) for k, v in prof.safe_zone.items()}
+    shots = list(sb.shots)
+    if max_duration_ms is not None:
+        kept, t = [], 0
+        for s in shots:
+            if t + _scene_ms(s) > max_duration_ms:
+                break
+            kept.append(s)
+            t += _scene_ms(s)
+        shots = kept or shots[:1]
+    runs: list[CapabilityRun] = []
+    # A19 C028: pacing on the storyboard actually rendered
+    tl_sb = timeline.Storyboard(storyboard_id=f"sb-{sb.storyboard_sha256[:16]}", frame=(w, h), fps=fr,
+                                scenes=tuple(timeline.Scene(scene_id=s.shot_id[:64], duration_ms=_scene_ms(s),
+                                                            on_screen_text=" ".join(s.on_screen_lines)[:200])
+                                             for s in shots))
+    runs.append(invoke_capability(ctx, "A19", "C028", workflow_id, {"storyboard": tl_sb.model_dump(mode="json")}))
+    try:
+        cards, scenes = [], []
+        for s in shots:
+            c = rimage.scene_card(frame=(w, h), safe_zone=zone, lines=tuple(s.on_screen_lines), layout=s.layout,
+                                  palette=ctx.palette)
+            cards.append(c)
+            scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=c.data, duration_ms=_scene_ms(s)))
+        total = sum(x.duration_ms for x in scenes)
+        work = ctx.scratch(fmt)
+        voice, music = audio_inputs
+        if voice is None and music is None:
+            bed_spec = raudio.AudioBedSpec(duration_ms=total)
+            bed = raudio.synthetic_bed(bed_spec)
+            bed_asset = _store(ctx, "audio", bed, synthetic=True, label=raudio.SYNTHETIC_AUDIO_LABEL)
+            audio_bytes, audio_synthetic, audio_src = bed, True, (bed_asset.asset_sha256,)
+            audio_assets: tuple[RenderedAsset, ...] = (bed_asset,)
+        else:
+            res = raudio.assemble(out=work / "mix.wav", duration_ms=total, voice=voice, music=music,
+                                  as_of=ctx.as_of, use=ctx.use)
+            audio_bytes = res.path.read_bytes()
+            audio_synthetic, audio_src = res.synthetic, res.derived_from
+            audio_assets = (_store(ctx, "audio", audio_bytes, synthetic=True, derived_from=res.derived_from,
+                                   label="assembled audio (ducked/normalized)"),)
+        if cap is not None and cap.srt.strip():
+            srt = cap.srt
+        else:
+            srt = _srt_from_shots(shots)
+        if max_duration_ms is not None and srt:
+            cues, _ = subtitles.parse_subtitles(srt, "srt")
+            cues = [c for c in cues if c.start_ms < total]
+            cues = [c.model_copy(update={"end_ms": min(c.end_ms, total)}) for c in cues]
+            srt = subtitles.render_srt(cues)
+        tl = rvideo.VideoTimeline(width=w, height=h, fps=fr, scenes=tuple(scenes), audio_wav=audio_bytes,
+                                  srt=srt or None, burn_in=burn_in, subtitle_margin_bottom_px=zone.get("bottom_px", 0))
+        mp4 = rvideo.render_timeline(tl, work)
+        pi = probe(mp4)
+        mp4_bytes = mp4.read_bytes()
+        card_shas = tuple(hashlib.sha256(c.data).hexdigest() for c in cards)
+        src = card_shas + audio_src
+        vid = _store(ctx, "video", mp4_bytes, synthetic=True, derived_from=src[:64],
+                     label=f"{fmt} {w}x{h}@{fr} {prof.profile_id} (PROPOSED)",
+                     extra={"pix_fmt": pi.pix_fmt, "fps": pi.fps, "video_codec": pi.video_codec,
+                            "audio_codec": pi.audio_codec, "width": pi.width, "height": pi.height})
+        assets: list[RenderedAsset] = [vid, *audio_assets]
+        if srt:
+            cues, _ = subtitles.parse_subtitles(srt, "srt")
+            vtt = subtitles.render_vtt(cues, language="en")
+            assets.append(_store(ctx, "srt", srt.encode("utf-8"), synthetic=True, text_kind="srt",
+                                 derived_from=(vid.asset_sha256,), label="captions sidecar (SRT)"))
+            assets.append(_store(ctx, "vtt", vtt.encode("utf-8"), synthetic=True, text_kind="vtt",
+                                 derived_from=(vid.asset_sha256,), label="captions sidecar (WebVTT)"))
+        if preview:
+            poster = rvideo.poster_frame(mp4, at_ms=min(500, max(0, total - 100)))
+            assets.append(_store(ctx, "poster", poster.read_bytes(), synthetic=True, derived_from=(vid.asset_sha256,),
+                                 label="poster frame (PNG)"))
+            low = rvideo.low_res_preview(mp4)
+            assets.append(_store(ctx, "preview", low.read_bytes(), synthetic=True, derived_from=(vid.asset_sha256,),
+                                 label="low-res preview (MP4)"))
+        # A22 C063: encoding QA on the real MP4 container metadata (PROPOSED profile; no approval effect)
+        runs.append(invoke_capability(ctx, "A22", "C063", workflow_id,
+                                      {"format": fmt, "measured": inspect_bytes(mp4_bytes).model_dump(mode="json"),
+                                       "manifest_duration_ms": total}))
+        # A21 C029: voiceover request spec (mock provider; never sent here) + QA of the audio actually used
+        runs.append(invoke_capability(ctx, "A21", "C029", workflow_id, {
+            "tenant_id": ctx.tenant_id, "brand_id": ctx.brand_id, "correlation_id": ctx.correlation_id,
+            "voice": {"task_id": f"vo-{sb.storyboard_sha256[:16]}",
+                      "script": (narration or " ".join(" ".join(s.on_screen_lines) for s in shots) or "-")[:5000]},
+            "provider_id": "mock", "measured": inspect_bytes(audio_bytes).model_dump(mode="json")}))
+        if translations:  # A21 C032: localized sidecars from human translations only
+            segs = [{"text": " ".join(s.on_screen_lines) or "-", "start_ms": round(s.start_s * 1000),
+                     "end_ms": round(s.end_s * 1000)} for s in shots]
+            run = invoke_capability(ctx, "A21", "C032", workflow_id, {
+                "source_segments": segs, "target_locales": [t["locale"] for t in translations],
+                "translations": list(translations)})
+            runs.append(run)
+            for tr in (run.output or {}).get("tracks", []):
+                if tr["status"] == "READY" and tr.get("vtt"):
+                    assets.append(_store(ctx, f"vtt_{tr['locale']}", tr["vtt"].encode("utf-8"), synthetic=True,
+                                         text_kind="vtt", derived_from=(vid.asset_sha256,),
+                                         label=f"captions sidecar (WebVTT, {tr['locale']}, human translation)"))
+    except raudio.RightsNotCleared as e:
+        return RenderBundle(kind=kind, workflow_id=workflow_id, status="INPUT_INVALID", reason=f"{e.code}: {e}",
+                            profile_id=prof.profile_id, profile_status="PROPOSED", capability_runs=tuple(runs))
+    except RendererUnavailable as e:
+        return RenderBundle(kind=kind, workflow_id=workflow_id, status="RENDERER_UNAVAILABLE",
+                            reason=f"RENDERER_UNAVAILABLE: {e}", profile_id=prof.profile_id, profile_status="PROPOSED",
+                            capability_runs=tuple(runs))
+    except RenderError as e:
+        return RenderBundle(kind=kind, workflow_id=workflow_id, status="FAILED", reason=f"RENDER_FAILED: {e}"[:500],
+                            profile_id=prof.profile_id, profile_status="PROPOSED", capability_runs=tuple(runs))
+    finally:
+        ctx.cleanup()
+    checks = {"probe": pi.model_dump(), "frame": [w, h], "fps": fr, "duration_ms": total,
+              "cards_ok": all(c.ok for c in cards), "burned_in_subtitles": bool(srt) and burn_in,
+              "audio_synthetic": audio_synthetic,
+              "profile_match": pi.width == w and pi.height == h and pi.video_codec == "h264"
+              and pi.audio_codec == "aac" and pi.pix_fmt == "yuv420p"}
+    issues = [r for r in runs if r.status in ("DENIED", "FAILED")]
+    return RenderBundle(kind=kind, workflow_id=workflow_id,
+                        status="RENDERED" if checks["profile_match"] and checks["cards_ok"] and not issues
+                        else "RENDERED_WITH_ISSUES",
+                        reason="rendered locally (synthetic inputs; PROPOSED profile; publish BLOCKED)",
+                        profile_id=prof.profile_id, profile_status="PROPOSED", assets=tuple(assets),
+                        capability_runs=tuple(runs), checks=checks)
+
+
+def render_short_from_w09(ctx: RenderContext, storyboard: Any, captions: Any = None, *,
+                          audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
+                          translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
+                          fps: int | None = None, burn_in: bool = True, preview: bool = True) -> RenderBundle:
+    """W09 A19 C051 ``StoryboardOutput`` (+ A21 C031 ``CaptionOutput``) -> YouTube Shorts MP4 (9:16)."""
+    return _render_video(ctx, fmt="short_video", workflow_id="W09", storyboard=storyboard, captions=captions,
+                         audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
+                         preview=preview)
+
+
+def render_longform_from_w08(ctx: RenderContext, storyboard: Any, captions: Any = None, *,
+                             audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
+                             translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
+                             fps: int | None = None, burn_in: bool = True, max_duration_ms: int | None = None,
+                             preview: bool = True) -> RenderBundle:
+    """W08 A19 C052 ``StoryboardOutput`` (+ captions) -> long-form MP4 (16:9). ``max_duration_ms`` renders a sample."""
+    return _render_video(ctx, fmt="long_video", workflow_id="W08", storyboard=storyboard, captions=captions,
+                         audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
+                         max_duration_ms=max_duration_ms, preview=preview)
+
+
+__all__ = ["CapabilityRun", "RenderBundle", "RenderContext", "RenderedAsset", "invoke_capability",
+           "render_longform_from_w08", "render_short_from_w09", "render_static_creative", "render_thumbnail",
+           "render_thumbnail_from_cover", "render_w10_design", "request_image", "request_speech"]
