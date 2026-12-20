@@ -37,7 +37,8 @@ export function ApproverMfaNotice() {
     <Notice tone="warn" icon="lock">
       <span data-testid="approver-mfa-notice" data-state={r.session.mfa}>
         MFA required for approver actions: this session reports multi-factor authentication as{" "}
-        <strong>{r.session.mfa === "NOT_VERIFIED" ? "not verified" : "not reported"}</strong>. The backend refuses decisions that need it.
+        <strong>{r.session.mfa === "NOT_VERIFIED" ? "not verified" : "not reported"}</strong>
+        {r.session.mfa_required_roles.length ? ` (roles requiring MFA: ${r.session.mfa_required_roles.join(", ")})` : ""}. The backend refuses decisions that need it.
       </span>
     </Notice>
   );

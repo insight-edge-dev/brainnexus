@@ -1,19 +1,32 @@
 /**
- * Client for lane D creative/media tools (/sandbox/v1/creative/*). Request bodies are generated; response types stay local (contracts/pending.ts, TODO-regen) until the routes declare response models.
+ * Client for lane D creative/media tools (/sandbox/v1/creative/*). All request and response types are generated (Batch 7 lane C declared the response models).
  *
  * Reads: profiles (PROPOSED, never approvals), asset list / detail / validate. Tools: subtitle validation and the
  * rights check (pure checks; nothing is stored, rendered, sent or published). There is no upload, generation, render,
  * publish or licence-grant function here. 503 MEDIA_STORE_NOT_CONFIGURED is a normal, honestly shown state.
  */
 import type {
+  AssetListResponse,
   AssetValidateResponse,
-  CreativeAssetList,
-  CreativeProfilesView,
-  MediaLicenseStatus,
+  CreativeProfilesResponse,
+  Provenance_Output,
+  RendererStatusResponse,
+  RenderBundle,
+  RenderStaticBody,
+  RenderThumbnailBody,
+  RenderVideoBody,
   RightsCheckResponse,
   StoredAsset,
   SubtitleCheckResponse,
-} from "../contracts/pending";
+} from "../contracts/generated";
+
+export type { AssetValidateResponse, RightsCheckResponse, StoredAsset, SubtitleCheckResponse };
+export type CreativeAssetList = AssetListResponse;
+export type CreativeProfilesView = CreativeProfilesResponse;
+export type MediaLicenseStatus = NonNullable<Provenance_Output["license_status"]>;
+export type MediaSourceKind = Provenance_Output["source"];
+export const MEDIA_SOURCE_KINDS: MediaSourceKind[] = ["manual_upload", "provider_generated", "sandbox_rendered", "brand_template", "third_party", "synthetic"];
+export const MEDIA_LICENSE_STATUSES: MediaLicenseStatus[] = ["UNKNOWN", "PENDING", "CLEARED", "EXPIRED", "RESTRICTED", "SYNTHETIC"];
 import type { RightsBody as RightsCheckRequest, SubtitleCheckBody as SubtitleCheckRequest } from "../contracts/generated";
 import { absentReason, optionalGet, type Optional } from "./optional";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
@@ -50,6 +63,11 @@ export const creativeApi = {
   },
   subtitlesValidate: (body: SubtitleCheckRequest, key: string) => sandboxPost<SubtitleCheckResponse>("creative/subtitles/validate", body, key),
   rightsCheck: (body: RightsCheckRequest, key: string) => sandboxPost<RightsCheckResponse>("creative/rights/check", body, key),
+  // Batch 7 lane C: local deterministic rendering (Pillow / FFmpeg). Never a provider generation; publish BLOCKED.
+  renderer: (): Promise<Optional<RendererStatusResponse>> => optionalGet<RendererStatusResponse>("creative/renderer", "media renderer status"),
+  renderStatic: (body: RenderStaticBody, key: string) => sandboxPost<RenderBundle>("creative/render/static", body, key),
+  renderThumbnail: (body: RenderThumbnailBody, key: string) => sandboxPost<RenderBundle>("creative/render/thumbnail", body, key),
+  renderVideo: (body: RenderVideoBody, key: string) => sandboxPost<RenderBundle>("creative/render/video", body, key),
 };
 
 export function isSha256(s: string): boolean {
@@ -122,5 +140,17 @@ export function previewKind(recordMime: string | null | undefined, servedType: s
   if (!m || m !== (servedType ?? "").toLowerCase()) return null;
   if (INLINE_IMAGE_TYPES.has(m)) return "image";
   if (INLINE_VIDEO_TYPES.has(m)) return "video";
+  return null;
+}
+
+/** A W09/W08 storyboard (A18 C022 output) or caption output (A21 C031) found in a Central Brain step output. */
+export function findStepOutput(steps: Record<string, unknown>[] | null | undefined, kind: "storyboard" | "captions"): Record<string, unknown> | null {
+  const want = kind === "storyboard" ? ["storyboard_sha256", "shots"] : ["captions_sha256", "cues"];
+  const isIt = (o: unknown): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o) && want.every((k) => k in (o as Record<string, unknown>));
+  for (const st of steps ?? []) {
+    const out = st && typeof st === "object" ? (st as Record<string, unknown>).output : null;
+    if (isIt(out)) return out;
+    if (out && typeof out === "object") for (const v of Object.values(out as Record<string, unknown>)) if (isIt(v)) return v;
+  }
   return null;
 }

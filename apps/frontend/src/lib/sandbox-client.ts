@@ -165,6 +165,7 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
       headers,
       body: JSON.stringify(body),
       cache: "no-store",
+      credentials: "include",
     });
   } catch {
     throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);

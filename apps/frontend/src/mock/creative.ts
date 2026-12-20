@@ -1,10 +1,10 @@
 /**
- * SYNTHETIC lane D creative samples for Offline Demo Mode (shapes: contracts/pending.ts, from batch6/b6-d-media).
+ * SYNTHETIC lane D creative samples for Offline Demo Mode (shapes: generated creative response types).
  * The profile mirrors the backend's PROPOSED Shorts profile values (skills_video.SHORTS_PROFILE / CAPTION_RULES); it
  * is a proposal, never an approval (approved_count 0). The asset is a synthetic placeholder PNG record: inspected
  * from headers only, never decoded or played, and its licence is SYNTHETIC (never publishable). Not evidence.
  */
-import type { AssetValidateResponse, CreativeAssetList, CreativeProfilesView } from "../contracts/pending";
+import type { AssetValidateResponse, CreativeAssetList, CreativeProfilesView } from "../lib/creative-client";
 
 const SHA = "a".repeat(64);
 
