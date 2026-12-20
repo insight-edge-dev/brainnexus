@@ -18,11 +18,16 @@ Existing pages already cover Content Studio execution, Central Brain readiness (
 (`/runs`), approvals, research/memory, calendar scheduling, analytics/optimization, budget/usage; the offline per-page
 loop (now incl. `/production`) passes; no redesign.
 
-## Assumed lane 3 contract (TODO-regen)
-`POST /sandbox/v1/production/runs` body `{brand_id, scenario: whatsapp|shorts|longform|static|carousel, topic?}` ->
-`ProductionRun`; `GET ...?brand_id=` -> `{items: ProductionRun[]}`; `ProductionRun = {run_id, status, brand_id?, scenario?,
-created_at?, execution_id?, stages?: [{stage, status, reason?}], assets?: [{asset_sha256, mime_type, role?, label?}],
-holds?: string[], real_provider_calls?, publish?, synthetic?}`. Read tolerantly; swap for generated types at regen.
+## Production runs (aligned with lane 3 after merge)
+`src/lib/production-client.ts` uses the generated `ProductionRunCreate/Summary/List/Out`, `StageOut`, `ProductionAdvance`,
+`ProductionStageModel`. List = summaries (`GET /production/runs?limit=50`, filtered to the brand in scope client-side;
+the route takes no `brand_id`), detail = `GET /runs/{id}` on expand: 19 stages with status, reason, provenance kind (only
+`real` is called AI-generated), stage media preview/download, `waiting_for` (approval -> /approvals), `ai` requested/
+effective mode and `real_gate_refusals`, `published` shown. Advance (`POST /runs/{id}/advance {observations: []}`) only
+for the requester (actor from `/context`); the backend decides. ai_mode: mock (default) / deterministic; `real` is a
+disabled option ("requires owner verification, billing approval and a human GO (see /providers)") and refused in the
+client. Wire check treats stage `evidence|provenance|media`, run `invariants|ai|waiting_for` and summary `counts` as
+opaque payloads (status-keyed counts are data).
 
 ## Backend needs (report, not done here)
 * Demo brand in the console: `dev.sh dev_tokens_json` add a third token pinned to `brand-demo-synthetic` (actor

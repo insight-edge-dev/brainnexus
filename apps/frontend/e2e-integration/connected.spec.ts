@@ -900,19 +900,29 @@ test("providers (B9-5): staging readiness is read-only, real execution DISABLED,
   expect(external).toEqual([]);
 });
 
-test("production (B9-5): a run starts through the BFF and reports stages with holds, publish BLOCKED; or disabled with its reason", async ({ page }) => {
-  test.setTimeout(180_000);
+test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 stages and waits for approval or a documented hold, never PUBLISHED", async ({ page }) => {
+  test.setTimeout(240_000);
   const external = await loopbackOnly(page);
   await page.goto("/production");
-  await expect(page.getByTestId("production-runs-state").or(page.getByTestId("production-empty")).or(page.getByTestId("production-run").first())).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("production-start")).toBeVisible({ timeout: 15_000 });
   const submit = page.getByTestId("production-submit");
   if (await submit.isDisabled()) test.skip(true, `production runs unavailable: ${await page.getByTestId("production-disabled-reason").textContent()}`);
-  await page.getByTestId("production-scenario").selectOption("static");
+  await page.getByTestId("production-pipeline").selectOption("whatsapp");
+  await page.getByTestId("production-ai-mode").selectOption("mock");
+  await expect(page.getByTestId("production-ai-mode").locator("option[value=real]")).toBeDisabled();
   await submit.click();
   const run = page.getByTestId("production-latest").getByTestId("production-run");
-  await expect(run).toBeVisible({ timeout: 150_000 });
-  await expect(run).toContainText("publish: BLOCKED");
-  await expect(run).not.toHaveAttribute("data-status", /PUBLISHED/);
+  await expect(run).toBeVisible({ timeout: 200_000 });
+  const status = (await run.getAttribute("data-status")) ?? "";
+  expect(status).not.toMatch(/PUBLISHED/);
+  expect(["AWAITING_APPROVAL", "COMPLETED_WITH_HOLDS", "AWAITING_EVIDENCE", "AWAITING_REVIEW"]).toContain(status);
+  await expect(run.getByTestId("production-stage")).toHaveCount(19);
+  await expect(run.getByTestId("production-published")).toHaveText("no");
+  await expect(run.getByTestId("production-ai")).toHaveAttribute("data-effective", /^(mock|deterministic)$/);
+  await expect(run.locator("[data-testid=production-stage][data-provenance=real]")).toHaveCount(0);
+  if (status === "AWAITING_APPROVAL") await expect(run.getByTestId("production-waiting").getByRole("link", { name: "Approvals" })).toBeVisible();
+  else await expect(run.locator("[data-testid=production-stage][data-status=HELD], [data-testid=production-stage][data-status=WAITING]").first()).toBeVisible();
+  // the requester may press Advance; the backend decides (an approval still pending keeps the run waiting)
   expect(external).toEqual([]);
 });
 

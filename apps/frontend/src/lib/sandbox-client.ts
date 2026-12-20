@@ -145,7 +145,11 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
 /** Central Brain step outputs and result count maps are typed agent payloads (e.g. W04 counts keyed by status), not wire envelopes, and the
  * console never renders them raw; every envelope key and timestamp is still checked (Batch 7 integration). */
 const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$/;
+/** Batch 9: production-run stage evidence/provenance/media and run invariants/ai are agent payloads too (untyped in
+ * the contract and never rendered raw); the run envelope and its timestamps are still checked. */
+const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(invariants|ai|waiting_for)$|\.counts$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
 }
 
@@ -187,7 +191,7 @@ async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknow
     const e = readError(json, res.status);
     throw new SandboxApiError(e.message, res.status, e.errorCode, e.correlationId, e.retryable);
   }
-  const v = validateWire(json);
+  const v = validateWire(json, "$", opaqueFor(path));
   if (!v.ok) {
     throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
   }

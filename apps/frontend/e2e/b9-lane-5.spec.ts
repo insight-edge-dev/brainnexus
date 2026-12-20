@@ -12,6 +12,9 @@ import { assetPreviewUrl, findStepOutput, previewKind, scriptSegments } from "..
 import { configuredPrincipals, isValidLabel, tokenFor } from "../src/lib/dev-principal";
 import { NAV_GROUPS } from "../src/lib/nav";
 import { STAGING_CODE_TEXT } from "../src/lib/staging-client";
+import { opaqueFor } from "../src/lib/sandbox-client";
+import { productionApi, provenanceKind, provenanceText, readAi, readMedia, readWaiting } from "../src/lib/production-client";
+import { MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS } from "../src/mock/production";
 import { MOCK_STAGING_READINESS, MOCK_STAGING_REPORTS, MOCK_STAGING_USAGE } from "../src/mock/staging";
 
 async function noBackend(page: Page): Promise<string[]> {
@@ -78,6 +81,26 @@ test.describe("B9-5 helpers", () => {
     expect(STAGING_CODE_TEXT.REAL_EXECUTION_DISABLED).toBeTruthy();
   });
 
+  test("production helpers: provenance (only real is AI-generated), waiting_for, ai refusals, media; real mode refused client-side", async () => {
+    expect(provenanceKind({ provenance: { kind: "real" } })).toBe("real");
+    expect(provenanceKind({ provenance: { kind: "llm" } })).toBeNull();
+    expect(provenanceText("real")).toMatch(/AI-generated/);
+    for (const k of ["mock", "deterministic", null] as const) expect(provenanceText(k)).not.toMatch(/^AI-generated/);
+    expect(readWaiting({ stage: "approval", approval_id: "a1" })).toEqual({ stage: "approval", approval_id: "a1", reason: null });
+    expect(readWaiting(null)).toBeNull();
+    expect(readAi({ requested_mode: "real", effective_mode: "deterministic", real_gate_refusals: ["NO_APPROVED_SPEND_CAP"] })).toEqual({ requested: "real", effective: "deterministic", refusals: ["NO_APPROVED_SPEND_CAP"] });
+    expect(readMedia({ media: [{ asset_sha256: SHA, mime_type: "image/png" }, { sha256: "bad" }, { sha256: "b".repeat(64), mime: "audio/wav" }] })).toEqual([
+      { sha: SHA, mime: "image/png", publish: null },
+      { sha: "b".repeat(64), mime: "audio/wav", publish: null },
+    ]);
+    await expect(productionApi.start({ brand_id: "b", pipeline: "whatsapp", ai_mode: "real" }, "k")).rejects.toThrow(/owner verification/);
+    expect(() => productionApi.get("../x")).toThrow();
+    for (const f of [MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS]) expect(validateWire(f, "$", opaqueFor("production/runs")).ok).toBe(true);
+    expect(MOCK_PRODUCTION_RUN.stages).toHaveLength(19);
+    expect(MOCK_PRODUCTION_RUN.stages.some((s) => provenanceKind(s) === "real")).toBe(false);
+    expect(MOCK_PRODUCTION_RUN.published).toBe(false);
+  });
+
   test("nav: one Production Runs entry in Workspace", () => {
     const hits = NAV_GROUPS.flatMap((g) => g.items.filter((i) => i.href === "/production").map(() => g.label));
     expect(hits).toEqual(["Workspace"]);
@@ -131,7 +154,7 @@ test.describe("B9-5 pages offline", () => {
     expect(calls).toEqual([]);
   });
 
-  test("/production: page renders, start disabled offline with its reason, nav link works", async ({ page }) => {
+  test("/production: 19 stages with provenance, waiting_for links to /approvals, real mode disabled, start/advance disabled offline", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/");
     await page.getByRole("link", { name: "Production Runs", exact: true }).click();
@@ -139,8 +162,24 @@ test.describe("B9-5 pages offline", () => {
     await expect(page.locator("h1")).toHaveText("Production Runs");
     await expect(page.getByTestId("production-submit")).toBeDisabled();
     await expect(page.getByTestId("production-disabled-reason")).toContainText("Offline Demo Mode");
-    await expect(page.getByTestId("production-runs-state")).toBeVisible();
+    const real = page.getByTestId("production-ai-mode").locator("option[value=real]");
+    await expect(real).toBeDisabled();
+    await expect(real).toContainText("requires owner verification, billing approval and a human GO (see /providers)");
+    const run = page.getByTestId("production-run");
+    await expect(run).toHaveCount(1);
+    await expect(run).toHaveAttribute("data-status", "AWAITING_APPROVAL");
+    await run.getByTestId("production-run-toggle").click();
+    const stages = run.getByTestId("production-stage");
+    await expect(stages).toHaveCount(19);
+    await expect(run.locator("[data-testid=production-stage][data-provenance=real]")).toHaveCount(0);
+    await expect(run.getByTestId("production-stages")).not.toContainText(/AI-generated \(real/);
+    await expect(run.getByTestId("production-waiting").getByRole("link", { name: "Approvals" })).toHaveAttribute("href", "/approvals");
+    await expect(run.getByTestId("production-ai")).toContainText("No real-execution gate refusal");
+    await expect(run.getByTestId("production-published")).toHaveText("no");
+    await expect(run.getByTestId("production-advance")).toBeDisabled();
+    await expect(run.getByTestId("production-advance-reason")).toContainText("Offline Demo Mode");
     await expect(page.getByTestId("dev-principal")).toHaveCount(0);
     expect(calls).toEqual([]);
   });
+
 });
