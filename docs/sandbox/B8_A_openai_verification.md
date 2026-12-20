@@ -87,6 +87,10 @@ BILLING_APPROVAL_MISSING, HUMAN_AUTHORIZATION_MISSING, PROVIDER_NOT_APPROVED).
 
 ## 3. Owner command sequence for the first controlled evaluation (NOT performed; no agent performs any step)
 
+> **Superseded by Batch 9 lane 1** (`docs/sandbox/B9_1_openai_activation.md`): steps 1, 2, 5, 6 and 8 are now
+> `./dev.sh openai prepare-config | owner-verify | authorize | billing-approve | go` (interactive human only); the
+> real-run gate also requires those records. Docs re-verified 2026-12-20 (no id/price change; 12h cache-write noted).
+
 Two requests (1 TEXT + 1 STRUCTURED, `gpt-6-luna`, 16 output tokens each). The worst case at the proposed rates is
 2 × (100 + 500) = 1,200 microcredits (≈ USD 0.0012). The proposed total cap is USD 5 (= 5,000,000 µcr if the
 conversion is accepted). The actual cap stays 0 until step 6.

@@ -153,6 +153,11 @@ class ProviderGateway:
     sleep: Callable[[float], None] = time.sleep
     rand: Callable[[], float] = random.random
     real_calls: dict[str, int] = field(default_factory=dict)
+    # Batch 9 lane 1: when True (set by provider_setup.configure_gateway and the smoke script) a real request also
+    # needs the named-human activation records (owner verification of THIS config hash, provider approval,
+    # independent BILLING_APPROVE record as the only spend limit, a live GO). Never relaxed by configuration.
+    activation_required: bool = False
+    provider_config_sha256: str | None = None
     _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
     _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
     _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)
@@ -195,6 +200,9 @@ class ProviderGateway:
         return f"{row[0]}:{row[1]}" if row else None
 
     def _approved_cap(self, conn: Connection, tenant_id: str, provider_id: str) -> int:
+        if self.activation_required:  # Batch 9 lane 1
+            lim = self._approved_limit(conn, tenant_id, provider_id)
+            return int(lim["max_microcredits"]) if lim else 0
         row = conn.execute(
             text(
                 "SELECT max_microcredits FROM spend_limits WHERE tenant_id=:t AND provider_id=:p"
@@ -448,6 +456,10 @@ class ProviderGateway:
                                 {"t": tenant_id, "p": provider_id, "s": synthetic}).scalar_one())
 
     def _approved_limit(self, conn: Connection, tenant_id: str, provider_id: str) -> dict | None:
+        if self.activation_required:  # Batch 9 lane 1: only the independent BILLING_APPROVE record counts
+            from brain_nexus.connectors import activation_b91 as act
+
+            return act.billing_limit(conn, tenant_id, provider_id)
         row = conn.execute(
             text(
                 "SELECT max_microcredits, per_request_max_microcredits, per_run_max_microcredits,"
@@ -653,6 +665,13 @@ class ProviderGateway:
         with self.db.scoped(tenant_id) as conn:
             limit = self._approved_limit(conn, tenant_id, provider_id)
             out = su.readiness(conn, tenant_id, provider_id, model_ids, limit, self._env())
+            if self.activation_required:  # Batch 9 lane 1
+                from brain_nexus.connectors import activation_b91 as act
+
+                have = {m["code"] for m in out}
+                out += [m for m in act.activation_problems(conn, tenant_id, provider_id,
+                                                           config_sha256=self.provider_config_sha256,
+                                                           model_ids=model_ids) if m["code"] not in have]
         spec = self.registry.get(provider_id)
         if spec is None or self._decision(spec) not in APPROVED_DECISIONS:
             out.insert(0, {"code": "PROVIDER_NOT_APPROVED", "detail": "registry decision is not APPROVED"})
@@ -755,6 +774,15 @@ class ProviderGateway:
                                                         limit, self._env())) is not None:
                         kind = ErrorKind.PROVIDER_DISABLED if why == "STAGING_SHUTDOWN" else ErrorKind.NOT_AUTHORIZED
                         return self._refuse(p, request, why, kind, "staging-evaluation authorization closed", conn)
+                    if self.activation_required:  # Batch 9 lane 1: named-human activation records
+                        from brain_nexus.connectors import activation_b91 as act
+
+                        if (why := act.activation_problem(
+                                conn, scope.tenant_id, request.provider_id, config_sha256=self.provider_config_sha256,
+                                model_id=request.model_id, estimate_microcredits=estimate,
+                                actor_id=p.actor_id)) is not None:
+                            return self._refuse(p, request, why, ErrorKind.NOT_AUTHORIZED,
+                                                "named-human activation record missing", conn)
                     assert limit is not None
                     cap = int(limit["max_microcredits"])
                     limits = gp.StagedLimits(int(limit["per_request_max_microcredits"]),

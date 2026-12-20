@@ -41,7 +41,10 @@ from brain_nexus.connectors.provider_types import (
 )
 
 _ORDER = [Complexity.SIMPLE, Complexity.STANDARD, Complexity.COMPLEX]
-_ROUTE_SOURCES = {"PENDING_OWNER", "OWNER_VERIFIED", "SYNTHETIC"}
+# Batch 9 lane 1: AI_DOCS_READ = a route generated from AI-read official docs (scripts/prepare_provider_config.py).
+# It is never routable: its model id is withheld from routing until a named owner verifies it (OWNER_VERIFIED).
+AI_DOCS_READ = "AI_DOCS_READ"
+_ROUTE_SOURCES = {"PENDING_OWNER", "OWNER_VERIFIED", "SYNTHETIC", AI_DOCS_READ}
 
 
 class ProviderConfigError(ValueError):
@@ -78,6 +81,8 @@ def routes_from(data: dict[str, Any]) -> tuple[ModelRoute, ...]:
             raise ProviderConfigError(f"routes[{i}] invalid") from e
         if route.model_id is not None and source == "PENDING_OWNER":
             raise ProviderConfigError(f"routes[{i}] has a model_id but source PENDING_OWNER")
+        if source == AI_DOCS_READ:  # Batch 9 lane 1: proposal only, never routed (fail closed)
+            route = route.model_copy(update={"model_id": None})
         out.append(route)
     keys = [(r.provider_id, r.operation, r.complexity) for r in out]
     if len(keys) != len(set(keys)):
@@ -113,7 +118,8 @@ def load_rate_snapshots(path: str | Path) -> dict[tuple[str, str], RateSnapshot]
 
 
 def rate_known(rate: RateSnapshot | None) -> bool:
-    return (rate is not None and rate.source != "PENDING_OWNER"
+    # Batch 9 lane 1: only OWNER_VERIFIED / SYNTHETIC rates are known (AI_DOCS_READ and PENDING_OWNER are not)
+    return (rate is not None and rate.source in ("OWNER_VERIFIED", "SYNTHETIC")
             and rate.input_microcredits_per_unit is not None and rate.output_microcredits_per_unit is not None)
 
 
@@ -221,7 +227,7 @@ PURPOSES: dict[str, tuple[Operation, Complexity]] = {
 }
 PURPOSE_OPTION = "purpose"
 CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
-_PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED"})
+_PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED", "AI_DOCS_READ"})  # AI_DOCS_READ: Batch 9 lane 1
 # Request operations a purpose route may serve (a reasoning-capable structured route also serves REASONING asks).
 _COMPATIBLE: dict[Operation, frozenset[Operation]] = {
     Operation.TEXT: frozenset({Operation.TEXT, Operation.STRUCTURED}),  # economical structured generation
@@ -289,7 +295,7 @@ def purpose_routes_from(data: dict[str, Any]) -> tuple[PurposeRoute, ...]:
         model_id = r.get("model_id")
         if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
             raise ProviderConfigError(f"purpose_routes[{i}].model_id invalid")
-        if model_id is not None and source != "OWNER_VERIFIED":
+        if model_id is not None and source not in ("OWNER_VERIFIED", AI_DOCS_READ):
             raise ProviderConfigError(f"purpose_routes[{i}] has a model_id but source is not OWNER_VERIFIED")
         if source == "OWNER_VERIFIED" and (model_id is None or not r.get("verified_at")):
             raise ProviderConfigError(f"purpose_routes[{i}] OWNER_VERIFIED needs model_id and verified_at")
@@ -397,6 +403,9 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
         if op is Operation.SPEECH:
             warns.append("cost bound: the gateway bounds speech cost only with a per-character rate (unit "
                          "'character'); token-priced speech output is refused as COST_UNKNOWN")
+        if pr is not None and pr.source == AI_DOCS_READ and pr.model_id:  # Batch 9 lane 1
+            warns.insert(0, f"OWNER_VERIFICATION_PENDING: AI_DOCS_READ proposal {pr.model_id} (not routed until a "
+                            "named owner runs ./dev.sh openai owner-verify)")
         status = "NOT_CONFIGURED" if pr is None else ("OWNER_VERIFIED" if pr.usable else "PENDING_OWNER")
         rows.append({
             "purpose": purpose, "operation": op.value, "complexity": (pr.complexity if pr else cx).value,
@@ -410,3 +419,71 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
             "warnings": warns,
         })
     return rows
+
+
+# =====================================================================================================================
+# Batch 9 lane 1: per-image cost ceilings (size x quality). Unknown => refuse (fail closed)
+# =====================================================================================================================
+# The gateway prices an image request with a per-image rate snapshot (unit ``image``): estimate = n x rate. A GPT image
+# model is token-priced and its output tokens depend on size and quality, so a single per-image rate is a valid upper
+# bound only for (size, quality) pairs whose own documented ceiling is <= that rate. ``image_cost_ceilings`` lists the
+# pairs; an IMAGE request is admitted only for an explicit (size, quality) with an OWNER_VERIFIED ceiling that fits
+# under the model's OWNER_VERIFIED per-image rate. ``auto`` size/quality is never admitted (its cost is unbounded).
+IMAGE_CEILING_SOURCES = frozenset({"PENDING_OWNER", "AI_DOCS_READ", "OWNER_VERIFIED"})
+
+
+@dataclass(frozen=True)
+class ImageCeiling:
+    provider_id: str
+    model_id: str
+    size: str
+    quality: str
+    max_microcredits_per_image: int | None
+    source: str
+    source_url: str | None = None
+
+
+def image_ceilings_from(data: dict[str, Any] | None) -> dict[tuple[str, str, str, str], ImageCeiling]:
+    out: dict[tuple[str, str, str, str], ImageCeiling] = {}
+    for i, c in enumerate((data or {}).get("image_cost_ceilings", []) or []):
+        if not isinstance(c, dict):
+            raise ProviderConfigError(f"image_cost_ceilings[{i}] must be an object")
+        try:
+            ceil = ImageCeiling(provider_id=str(c.get("provider_id", "openai")), model_id=str(c["model_id"]),
+                                size=str(c["size"]), quality=str(c["quality"]),
+                                max_microcredits_per_image=c.get("max_microcredits_per_image"),
+                                source=str(c.get("source", "PENDING_OWNER")), source_url=c.get("source_url"))
+        except KeyError:
+            raise ProviderConfigError(f"image_cost_ceilings[{i}] needs model_id, size, quality") from None
+        v = ceil.max_microcredits_per_image
+        if ceil.source not in IMAGE_CEILING_SOURCES or (v is not None and (not isinstance(v, int) or isinstance(
+                v, bool) or v <= 0)):
+            raise ProviderConfigError(f"image_cost_ceilings[{i}] invalid")
+        key = (ceil.provider_id, ceil.model_id, ceil.size, ceil.quality)
+        if key in out:
+            raise ProviderConfigError("duplicate image cost ceiling")
+        out[key] = ceil
+    return out
+
+
+def image_ceiling_problem(request: ProviderRequest, ceilings: dict[tuple[str, str, str, str], ImageCeiling],
+                          rates: dict[tuple[str, str], RateSnapshot]) -> str | None:
+    """None when an (already routed) IMAGE request is bounded; else a stable refusal code. Non-image => None."""
+    if request.operation is not Operation.IMAGE:
+        return None
+    size, quality = request.options.get("size"), request.options.get("quality")
+    if not isinstance(size, str) or not isinstance(quality, str) or "auto" in (size, quality):
+        return "IMAGE_SIZE_QUALITY_REQUIRED"
+    n = request.options.get("n", 1)
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 4:
+        return "IMAGE_COUNT_INVALID"
+    c = ceilings.get((request.provider_id, request.model_id or "", size, quality))
+    if c is None or c.max_microcredits_per_image is None or c.source != "OWNER_VERIFIED":
+        return "IMAGE_CEILING_UNKNOWN"
+    rate = rates.get((request.provider_id, request.model_id or ""))
+    if rate is None or rate.unit != "image" or rate.source != "OWNER_VERIFIED" or \
+            rate.output_microcredits_per_unit is None:
+        return "IMAGE_RATE_UNKNOWN"
+    if c.max_microcredits_per_image > rate.output_microcredits_per_unit:
+        return "IMAGE_CEILING_EXCEEDS_RATE"
+    return None

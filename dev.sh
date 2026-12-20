@@ -518,6 +518,29 @@ cmd_idp() {
 }
 [ "${1:-}" = idp ] && { shift; cmd_idp "$@"; exit $?; }
 # ---- end Batch 8 lane D ----
+# ---- Batch 9 lane 1: OpenAI activation (config generation + genuine human records; never sends a request) ----
+# ./dev.sh openai prepare-config [--force]   generate .local/providers.json + .local/provider_gateway.json (AI_DOCS_READ)
+# ./dev.sh openai owner-verify|authorize|billing-approve|go ...   HUMAN ONLY: interactive terminal + typed phrase
+# ./dev.sh openai revoke --what ALL --reason "..."   ./dev.sh openai kill --reason "..."   ./dev.sh openai status
+# ./dev.sh openai smoke --live ...           the authorized two-request run (main only, after the human records)
+cmd_openai_b91() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    prepare-config) shift; with_backend_env "$p" scripts/prepare_provider_config.py "$@" ;;
+    owner-verify|authorize|billing-approve|go)
+      # Git Bash (mintty) gives Python no console: use winpty only when a human terminal is attached.
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" scripts/openai_activation.py "$@"
+      else
+        with_backend_env "$p" scripts/openai_activation.py "$@"
+      fi ;;
+    revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py "$@" ;;
+    smoke) with_backend_env "$p" scripts/staging_eval.py "$@" ;;
+    *) cmd_openai "$@" ;;
+  esac
+}
+[ "${1:-}" = openai ] && { shift; cmd_openai_b91 "$@"; exit $?; }
+# ---- end Batch 9 lane 1 ----
 
 case "${1:-help}" in
   up) cmd_up ;;
