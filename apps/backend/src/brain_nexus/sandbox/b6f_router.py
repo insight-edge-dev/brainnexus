@@ -8,6 +8,7 @@
 | ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence) |
 | ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals) |
 | ``/sandbox/v1/certification`` | W34 final engineering certification (checklists; T19/T47/T50/T51/T48 PENDING) |
+| ``/sandbox/v1/launch-readiness`` | W25 launch gate preparation (Batch 7 lane E; go/no-go request only, canary BLOCKED) |
 
 ``POST <prefix>/runs`` (202, Idempotency-Key required) starts one run; ``GET <prefix>/runs`` lists the brand's runs.
 Each run ends PENDING an independent named human in Approvals (never the requester) or HELD. Client principals are
@@ -34,6 +35,7 @@ from brain_nexus.agents.central_brain.b6f_params import (
     W32Input,
     W33Input,
     W34Input,
+    W25Input,
 )
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -69,6 +71,11 @@ class MonitoringRunCreate(W33Input, _Brand):
 
 class CertificationRunCreate(W34Input, _Brand):
     """W34 run body: inherited decisions and gate checklists (preparation only; never acceptance evidence)."""
+
+
+class LaunchReadinessRunCreate(W25Input, _Brand):
+    """W25 run body (Batch 7 lane E): launch lanes, recorded test/drill/metric/rights evidence, activation phases and
+    a canary plan. Preparation only: steps 6/7 never record a GO or enable a canary (T47/T50/T51 PENDING)."""
 
 
 class B6FStepSummary(BaseModel):
@@ -198,7 +205,8 @@ ROUTES = (("/sandbox/v1/seo-diagnostics", "W13", SeoDiagnosticsRunCreate),
           ("/sandbox/v1/subscriptions", "W31", SubscriptionRunCreate),
           ("/sandbox/v1/tenancy", "W32", TenancyRunCreate),
           ("/sandbox/v1/monitoring", "W33", MonitoringRunCreate),
-          ("/sandbox/v1/certification", "W34", CertificationRunCreate))
+          ("/sandbox/v1/certification", "W34", CertificationRunCreate),
+          ("/sandbox/v1/launch-readiness", "W25", LaunchReadinessRunCreate))  # Batch 7 lane E
 
 
 def build_b6f_routers(svc: SandboxService) -> list[APIRouter]:

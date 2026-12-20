@@ -19,6 +19,8 @@ acceptance evidence and T47/T50/T51 stay PENDING. Nothing is applied, billed, de
 from __future__ import annotations
 
 import hashlib
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from brain_nexus.agents.central_brain.analytics_pipeline import _insert_approval, _item, _now, _val
@@ -30,13 +32,19 @@ from brain_nexus.config import commercial_pending as cp
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
 
-WORKFLOWS = frozenset({"W13", "W15", "W31", "W32", "W33", "W34"})
-STEPS = {"W13": 6, "W15": 7, "W31": 3, "W32": 3, "W33": 3, "W34": 6}
+WORKFLOWS = frozenset({"W13", "W15", "W31", "W32", "W33", "W34", "W25"})  # W25: Batch 7 lane E
+STEPS = {"W13": 6, "W15": 7, "W31": 3, "W32": 3, "W33": 3, "W34": 6, "W25": 7}
 TITLES = {"W13": "Organic SEO diagnostics", "W15": "Audience journey and CTA", "W31": "Subscription & entitlements",
-          "W32": "Multi-tenant self-service", "W33": "Multiverse monitoring", "W34": "Engineering certification prep"}
+          "W32": "Multi-tenant self-service", "W33": "Multiverse monitoring", "W34": "Engineering certification prep",
+          "W25": "Launch gate readiness preparation"}
 PENDING_TEXT = {w: f"{TITLES[w]} evidence recorded; pending independent human approval (nothing applied or "
                    "published)" for w in WORKFLOWS}
 GATE_ORDER = ("T19", "T47", "T50", "T51")
+# Batch 7 lane E: task and ADR ids pinned from docs/h0/TASK_ALLOCATION.csv (T00-T51) and DECISIONS.md
+# (ADR-0001..ADR-0034); test_b7e_w25 checks them against those files. W34 step 1 treats them as known ids.
+H0_TASK_IDS: tuple[str, ...] = tuple(f"T{i:02d}" for i in range(52))
+ADR_IDS: tuple[str, ...] = tuple(f"ADR-{i:04d}" for i in range(1, 35))
+MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "migrations" / "versions"  # apps/backend/migrations
 
 
 def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
@@ -58,9 +66,134 @@ def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[Con
                            "config:commercial_pending (PENDING_OWNER)"))
     if fact["workflow"] == "W34":
         reg = brain.registry
-        ids = sorted(set(reg.agents) | set(reg.capabilities) | set(reg.workflows))
-        items.append(_item("registry_ids", {"ids": ids}, "registry:pinned snapshot"))
+        ids = sorted(set(reg.agents) | set(reg.capabilities) | set(reg.workflows) | set(H0_TASK_IDS)
+                     | set(ADR_IDS))  # Batch 7 lane E: + pinned task/ADR ids (no false orphans)
+        items.append(_item("registry_ids", {"ids": ids}, "registry:pinned snapshot + docs/h0 task/ADR ids"))
+    if fact["workflow"] == "W15":  # Batch 7 lane E: consent / destination / link-rule registries (deny by default)
+        items.append(_item("registry_facts", w15_registry_facts(brain, p, req, fact),
+                           "registries: ACTIVE entries only (approved, current, non-synthetic)"))
+    if fact["workflow"] == "W25":  # Batch 7 lane E: real repo / registry / catalog / settings facts only
+        items.extend(w25_context(brain, fact, _scope_ids(brain, p, req)[0]))
     return tuple(items)
+
+
+# ---- Batch 7 lane E: registry facts for W15 -----------------------------------------------------------
+def _scope_ids(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[str | None, str | None]:
+    tenant = getattr(getattr(p, "scope", None), "tenant_id", None)
+    return tenant, req.brand_id
+
+
+def w15_registry_facts(brain: CentralBrain, p: Any, req: ObjectiveRequest, fact: dict[str, Any]) -> dict[str, Any]:
+    """ACTIVE entries for this request's CTA urls, measurement platform and link-rule platform. Any failure or a
+    missing scope -> unavailable (every lookup unknown: W15 holds)."""
+    d = fact.get("w15") or {}
+    urls = sorted({c["url"] for c in d.get("ctas", [])})
+    platform = (d.get("target_platform") or "").strip().lower()
+    tenant, brand = _scope_ids(brain, p, req)
+    empty = {"available": False, "destinations": {}, "consent": None, "link_rule": None}
+    if not tenant or not brand:
+        return empty
+    from brain_nexus.registries.store import RegistryStore
+
+    try:
+        st = RegistryStore(brain.db)
+        dest = st.resolve(tenant, brand, "destination", urls)
+        consent = st.resolve(tenant, brand, "consent", [platform] if platform else [])
+        link = st.resolve(tenant, brand, "link_rule", [platform] if platform else [])
+    except Exception:  # noqa: BLE001  fail closed: a registry that cannot be read verifies nothing
+        return empty
+    c = consent.get(platform)
+    lr = link.get(platform)
+    return {"available": True,
+            "destinations": {u: {"entry_id": e["entry_id"], "regulated": bool(e["value"].get("regulated"))}
+                             for u, e in dest.items()},
+            "consent": None if c is None else {"entry_id": c["entry_id"], "basis": c["value"]["basis"],
+                                               "purpose": c["value"]["purpose"]},
+            "link_rule": None if lr is None else {"entry_id": lr["entry_id"],
+                                                  "links_allowed": bool(lr["value"]["links_allowed"])}}
+
+
+# ---- Batch 7 lane E: W25 facts (pinned registry, live catalog, settings, migration files) -----------------------
+def migration_heads(directory: Path = MIGRATIONS_DIR) -> list[str]:
+    """Heads of the migration graph, parsed from the revision files (nothing is imported or executed)."""
+    revs: set[str] = set()
+    downs: set[str] = set()
+    for f in sorted(directory.glob("*.py")):
+        src = f.read_text(encoding="utf-8")
+        r = re.search(r'^revision\s*=\s*"([^"]+)"', src, re.M)
+        dn = re.search(r'^down_revision\s*=\s*"([^"]+)"', src, re.M)
+        if r:
+            revs.add(r.group(1))
+        if dn:
+            downs.add(dn.group(1))
+    return sorted(revs - downs)
+
+
+def _coverage(brain: CentralBrain, lanes: list[str]) -> list[dict[str, Any]]:
+    reg = brain.registry
+    out = []
+    for w in sorted(set(lanes)):
+        if w not in reg.workflows:
+            out.append({"workflow_id": w, "known": False, "mappings": []})
+            continue
+        ms = []
+        for r, c, wf in sorted(reg.mappings):
+            if wf != w:
+                continue
+            impl = reg.implementation(r, c, w)
+            ms.append({"role_id": r, "capability_id": c, "priority": reg.capabilities[c].priority,
+                       "implemented": impl is not None, "tested": bool(impl and impl.tests),
+                       "executable": reg.executable_pair(r, c)})
+        out.append({"workflow_id": w, "known": True, "mappings": ms})
+    return out
+
+
+def _db_facts(brain: CentralBrain, tenant: str) -> dict[str, Any]:
+    facts: dict[str, Any] = {"available": False, "tables": [], "role_superuser": None, "role_bypassrls": None,
+                             "revision_current": None}
+    from sqlalchemy import text
+
+    try:
+        with brain.db.scoped(tenant) as conn:
+            rows = conn.execute(text(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()"
+                " AND c.relkind = 'r' AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid"
+                " AND a.attname = 'tenant_id' AND NOT a.attisdropped) ORDER BY c.relname")).all()
+            role = conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+                                ).first()
+        facts.update({"available": True, "tables": [{"table": r[0], "rls": bool(r[1]), "forced": bool(r[2])}
+                                                    for r in rows],
+                      "role_superuser": None if role is None else bool(role[0]),
+                      "role_bypassrls": None if role is None else bool(role[1])})
+    except Exception:  # noqa: BLE001  fail closed: unavailable facts hold the security step
+        return facts
+    try:
+        with brain.db.scoped(tenant) as conn:
+            v = conn.execute(text("SELECT version_num FROM alembic_version")).first()
+        facts["revision_current"] = v[0] if v else None
+    except Exception:  # noqa: BLE001  not readable by the app role: unknown
+        facts["revision_current"] = None
+    return facts
+
+
+def w25_context(brain: CentralBrain, fact: dict[str, Any], tenant: str | None) -> list[ContextItem]:
+    d = fact.get("w25") or {}
+    s = brain.settings
+    heads = migration_heads()
+    items = [
+        _item("w25_coverage", {"lanes": _coverage(brain, list(d.get("launch_lanes", [])))},
+              "registry:pinned snapshot (mappings, handlers, tests, sandbox policy)"),
+        _item("w25_platforms", {"known": sorted(s.platforms.known),
+                                "planning_scope": sorted(s.platforms.in_planning_scope),
+                                "live_publishing_enabled": bool(s.platforms.live_publishing_enabled)},
+              "config:settings.platforms"),
+        _item("w25_migrations", {"heads": heads, "head": heads[0] if len(heads) == 1 else None},
+              "repo:migrations/versions (parsed, not executed)"),
+    ]
+    items.append(_item("w25_db", _db_facts(brain, tenant) if tenant else {"available": False},
+                       "db:pg_catalog (forced RLS, application role flags, alembic revision)"))
+    return items
 
 
 # ---- step inputs ------------------------------------------------------------------------------------
@@ -107,21 +240,29 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
         if idx == 3:
             return {"scope": scope, "matched_cta_ids": [r["cta_id"] for r in _rows(by[2], "decision", "INTENT_MATCHED")],
                     "allowed_hosts": d.get("allowed_hosts", []), "ctas": d.get("ctas", []), "prior_sha256": prev}
+        rf = _val(ctx, "registry_facts", {}) or {}  # Batch 7 lane E: ACTIVE registry entries only
+        dest = rf.get("destinations") or {}
         if idx == 4:
             regulated = {x["cta_id"] for x in d.get("destinations", []) if x.get("regulated_destination")}
-            # no destination verification registry in the sandbox: never verified (fail closed)
+            url_of = {c["cta_id"]: c["url"] for c in d.get("ctas", [])}
+            # verified only by an ACTIVE destination registry entry for the exact url (else fail closed)
             return {"scope": scope, "prior_sha256": prev, "items": [
-                {"cta_id": r["cta_id"], "qa": r["qa"], "regulated_destination": r["cta_id"] in regulated,
-                 "destination_verified": False} for r in by[3].get("rows") or []]}
-        if idx == 5:  # no consent registry in the sandbox: no consent basis (held)
-            return {"scope": scope, "consent_basis": None, "tags": d.get("tags", []), "prior_sha256": prev,
+                {"cta_id": r["cta_id"], "qa": r["qa"],
+                 "regulated_destination": r["cta_id"] in regulated
+                 or bool((dest.get(url_of.get(r["cta_id"], "")) or {}).get("regulated")),
+                 "destination_verified": url_of.get(r["cta_id"]) in dest} for r in by[3].get("rows") or []]}
+        if idx == 5:  # consent basis only from an ACTIVE consent registry entry (else None: held)
+            c = rf.get("consent")
+            return {"scope": scope, "consent_basis": (c["basis"] if c else None), "tags": d.get("tags", []),
+                    "prior_sha256": prev,
                     "proposed_cta_ids": [r["cta_id"] for r in _rows(by[4], "decision", "APPROVAL_PROPOSED")]}
         if idx == 6:
             ok = _rows(by[4], "decision", "APPROVAL_PROPOSED")
             cta = ok[0]["cta_id"] if ok else None
             url = next((c["url"] for c in d.get("ctas", []) if c["cta_id"] == cta), None)
+            lr = rf.get("link_rule")  # an ACTIVE link-rule entry for the platform, else unknown (held)
             return {"scope": scope, "cta_id": cta, "url": url, "platform": d.get("target_platform", ""),
-                    "platform_links_allowed": None, "prior_sha256": prev}  # link rules registry absent: unknown
+                    "platform_links_allowed": (lr["links_allowed"] if lr else None), "prior_sha256": prev}
         if idx == 7:
             return {"scope": scope, "stage_order": d.get("funnel_stage_order", []),
                     "events": d.get("funnel_events", []), "prior_sha256": prev}
@@ -170,7 +311,42 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
             return {"scope": scope, "commercial_gates": d.get("commercial_gates", []),
                     "authorized_client_scopes": d.get("authorized_client_scopes", []),
                     "requested_client_scopes": d.get("requested_client_scopes", []), "prior_sha256": prev}
+    if wf == "W25":  # Batch 7 lane E
+        return w25_step_inputs(idx, ctx, d, scope, as_of, by, prev)
     raise KeyError((wf, step.role_id, step.capability_id))
+
+
+def w25_step_inputs(idx: int, ctx: ExecutionContext, d: dict[str, Any], scope: dict[str, Any], as_of: str,
+                    by: dict[int, dict[str, Any]], prev: str | None) -> dict[str, Any]:
+    plat = _val(ctx, "w25_platforms", {}) or {}
+    if idx == 1:
+        return {"scope": scope, "lanes": (_val(ctx, "w25_coverage", {}) or {}).get("lanes", [])}
+    if idx == 2:
+        db = _val(ctx, "w25_db", {}) or {}
+        return {"scope": scope, "db_facts_available": bool(db.get("available")), "tables": db.get("tables", []),
+                "role_superuser": db.get("role_superuser"), "role_bypassrls": db.get("role_bypassrls"),
+                "tests": d.get("security_tests", []), "prior_sha256": prev}
+    if idx == 3:
+        return {"scope": scope, "drills": d.get("drills", []),
+                "revision_head": (_val(ctx, "w25_migrations", {}) or {}).get("head"),
+                "revision_current": (_val(ctx, "w25_db", {}) or {}).get("revision_current"), "prior_sha256": prev}
+    if idx == 4:
+        return {"scope": scope, "as_of": as_of, "metrics": d.get("metrics", []), "prior_sha256": prev}
+    if idx == 5:
+        return {"scope": scope, "rights": d.get("rights", []), "data_uses": d.get("data_uses", []),
+                "requested_platforms": d.get("requested_platforms", []), "known_platforms": plat.get("known", []),
+                "planning_scope": plat.get("planning_scope", []),
+                "live_publishing_enabled": bool(plat.get("live_publishing_enabled")), "prior_sha256": prev}
+    if idx == 6:
+        steps = [{"step": i, "capability_id": by[i].get("capability_id", ""), "status": by[i].get("status", "HELD"),
+                  "holds": len(by[i].get("holds") or []), "findings": len(by[i].get("findings") or [])}
+                 for i in range(1, 6) if by.get(i)]
+        return {"scope": scope, "steps": steps, "activation_phases": d.get("activation_phases", []),
+                "rollback_ref": d.get("rollback_ref"), "prior_sha256": prev}
+    if idx == 7:
+        return {"scope": scope, "canary": d.get("canary"), "planning_scope": plat.get("planning_scope", []),
+                "prior_sha256": prev}
+    raise KeyError(("W25", idx))
 
 
 # ---- finalize ---------------------------------------------------------------------------------------
@@ -187,14 +363,21 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
     overall = ("P0_OPEN" if p0 else "PENDING_OWNER" if "PENDING_OWNER" in statuses else "HELD" if holds
                else "NOT_GREEN" if "NOT_GREEN" in statuses else "SANDBOX_CALCULATED")
     lines = [f"Step {o['step']} {o['capability_id']}: {o['status']} ({len(o['rows'])} row(s), "
-             f"{len(o['findings'])} finding(s), {len(o['holds'])} hold(s))" for o in outs]
-    lines.append("Approve to accept this evidence; nothing is applied, billed, deployed, released or published.")
+             f"{len(o['findings'])} finding(s), {len(o['holds'])} hold(s))"
+             + (f"; first hold: {o['holds'][0][:160]}" if o["holds"] else "")  # Batch 7 lane E: actionable
+             + (f"; first finding: {o['findings'][0][:160]}" if o["findings"] and not o["holds"] else "")
+             for o in outs]
+    lines.append("Approve to accept this evidence; nothing is applied, billed, deployed, released or published."
+                 if not (holds or "P0_OPEN" in statuses) else
+                 "Held for an independent named human: resolve the holds above; nothing is applied, billed, "
+                 "deployed, released or published.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     result = {"kind": "b6f_evidence", "workflow": wf, "title": f"{TITLES[wf]} ({overall})", "status": overall,
               "payload": payload, "payload_sha256": psha, "steps": outs, "holds": holds,
               "approval_level": plan.approval.level, "independent_approval_required": True,
-              "acceptance_evidence": False, "gates_pending": list(GATE_ORDER) + ["T48"] if wf == "W34" else [],
+              "acceptance_evidence": False,
+              "gates_pending": list(GATE_ORDER) + ["T48"] if wf == "W34" else list(GATE_ORDER) if wf == "W25" else [],
               "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True}
     if p0 or holds:
         code = "P0_OPEN" if p0 else "PENDING_OWNER" if overall == "PENDING_OWNER" else "HUMAN_GATE_HELD"

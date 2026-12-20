@@ -1178,6 +1178,7 @@ class IntentKind(str, Enum):
     SAAS_TENANCY = "SAAS_TENANCY"  # Batch 6 lane F: W32 (multi-tenant self-service evidence)
     MULTIVERSE_MONITORING = "MULTIVERSE_MONITORING"  # Batch 6 lane F: W33 (monitoring evidence)
     ENGINEERING_CERTIFICATION = "ENGINEERING_CERTIFICATION"  # Batch 6 lane F: W34 (preparation; gates PENDING)
+    LAUNCH_READINESS = "LAUNCH_READINESS"  # Batch 7 lane E: W25 (launch gate preparation; T47/T50/T51 PENDING)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

@@ -173,6 +173,8 @@ def normalize(req: ObjectiveRequest, property_regulated: bool = False) -> Normal
                       "W03": IntentKind.LIVE_SIGNAL_MONITORING}[req.research.workflow]
     if structured is None and req.guardian is not None:  # Batch 5 lane E: W27/W28, typed by the workflow
         structured = {"W27": IntentKind.BUSINESS_CONTINUITY, "W28": IntentKind.ASSET_LIFECYCLE}[req.guardian.workflow]
+    if structured is None and req.b6f is not None and req.b6f.workflow == "W25":  # Batch 7 lane E: W25
+        structured = IntentKind.LAUNCH_READINESS
     if structured is None and req.b6f is not None:  # Batch 6 lane F: W13/W15/W31-W34, typed by the workflow
         structured = {"W13": IntentKind.SEO_DIAGNOSTICS, "W15": IntentKind.AUDIENCE_JOURNEY,
                       "W31": IntentKind.SUBSCRIPTION_ENTITLEMENTS, "W32": IntentKind.SAAS_TENANCY,
