@@ -12,7 +12,15 @@ A live run sends at most TWO minimal requests (one text, one structured) and onl
 * the provider config (``BN_PROVIDER_CONFIG``, default ``.local/providers.json``) routes both requests to
   owner-verified model ids with owner-verified rates;
 * the credential variable is present (its value is never printed: only "present"/"absent");
-* the gateway exposes ``execute`` / ``register_adapter_factory`` (batch 5 lane A contract).
+* the gateway exposes ``execute`` / ``register_adapter_factory`` (batch 5 lane A contract);
+* (batch 6 lane A) the gateway's ``staging_readiness`` reports nothing missing: registry decision APPROVED, a
+  named-human ``staging_eval_authorizations`` AUTHORIZE record (unexpired) whose model allow-list contains every
+  routed model, an independent billing approval (``spend_limits`` APPROVED by a ``billing_approver`` who is neither
+  the requester nor the authorizer) with purpose ``staging_evaluation`` and per-request/per-run/daily limits, and no
+  emergency shutdown (``BN_STAGING_EVAL_SHUTDOWN`` / ``staging_eval_controls``). The PROPOSED initial staging cap is
+  USD 5.00; the approved cap today is 0, so ``--live`` refuses.
+
+Every refusal is structured: ``{"event": "refused", "codes": [...], "reasons": [...], "network_calls": 0}``.
 
 Output: one JSON object per line with status, usage, request id and worst-case cost only. Never the key, never the
 model output text.
@@ -135,6 +143,15 @@ def plan(config_path: Path, tenant: str, run_id: str) -> tuple[list[dict[str, An
     return rows, refusals, total, data
 
 
+PROPOSED_INITIAL_CAP_USD = "5.00"  # PROPOSAL for the owner; never read by any gate (the approved cap is 0)
+
+
+def refuse(gates: list[tuple[str, str]], **extra: Any) -> int:
+    emit({"event": "refused", "codes": [c for c, _ in gates], "reasons": [r for _, r in gates], **extra,
+          "network_calls": 0})
+    return EXIT_REFUSED
+
+
 def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = ap.add_mutually_exclusive_group()
@@ -170,39 +187,42 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
         return EXIT_OK if not refusals else EXIT_REFUSED
 
     # ---- live: every local gate first, then the DB-held approval through the gateway -------------------------------
-    gates: list[str] = list(refusals)
+    gates: list[tuple[str, str]] = [("ROUTE_OR_PRICE_UNKNOWN", r) for r in refusals]
     if not real_enabled:
-        gates.append("BN_PROVIDER_REAL_ENABLED is not 1")
+        gates.append(("REAL_EXECUTION_DISABLED", "BN_PROVIDER_REAL_ENABLED is not 1"))
     if not args.confirm_spend:
-        gates.append("--confirm-spend not given")
+        gates.append(("CONFIRM_SPEND_MISSING", "--confirm-spend not given"))
     if cfg_env.canonical_env(os.environ.get("BN_ENV")) == cfg_env.TEST:
-        gates.append("BN_ENV=test refuses real provider calls")
+        gates.append(("TEST_ENVIRONMENT", "BN_ENV=test refuses real provider calls"))
     if args.max_microcredits is None or args.max_microcredits <= 0:
-        gates.append("--max-microcredits N (>0) required")
+        gates.append(("MAX_MICROCREDITS_MISSING", "--max-microcredits N (>0) required"))
     elif total is None or total > args.max_microcredits:
-        gates.append("worst-case cost exceeds --max-microcredits or is unknown")
+        gates.append(("WORST_CASE_EXCEEDS_MAX", "worst-case cost exceeds --max-microcredits or is unknown"))
     if not key_present:
-        gates.append(f"{key_env} absent")
+        gates.append(("CREDENTIAL_ABSENT", f"{key_env} absent"))
     if not args.actor:
-        gates.append("--actor required")
+        gates.append(("ACTOR_MISSING", "--actor required"))
+    if data is not None and not adapter_config_from(data, provider_id=PROVIDER).enabled:
+        gates.append(("ADAPTER_DISABLED", f"providers.{PROVIDER}.enabled is false in the provider config"))
     if gates:
-        emit({"event": "refused", "reasons": gates, "network_calls": 0})
-        return EXIT_REFUSED
+        return refuse(gates)
 
     try:
         gw, principal, scope = (gateway_factory or _gateway)(args.tenant, args.actor)
     except Exception as e:  # noqa: BLE001
-        emit({"event": "refused", "reasons": [f"gateway unavailable: {type(e).__name__}"], "network_calls": 0})
-        return EXIT_REFUSED
+        return refuse([("GATEWAY_UNAVAILABLE", f"gateway unavailable: {type(e).__name__}")])
     if not all(hasattr(gw, a) for a in ("execute", "register_adapter_factory")):
-        emit({"event": "refused", "reasons": ["gateway execute contract not available (lane A not integrated)"],
-              "network_calls": 0})
-        return EXIT_REFUSED
+        return refuse([("GATEWAY_CONTRACT_MISSING", "gateway execute contract not available (lane A not integrated)")])
     cap = _approved_cap(gw, args.tenant)
     if cap <= 0 or args.max_microcredits > cap:
-        emit({"event": "refused", "reasons": ["--max-microcredits exceeds the approved spend limit (cap 0 = none)"],
-              "approved_cap_microcredits": cap, "network_calls": 0})
-        return EXIT_REFUSED
+        return refuse([("NO_APPROVED_SPEND_CAP", "--max-microcredits exceeds the approved spend limit (cap 0 = none)")],
+                      approved_cap_microcredits=cap, proposed_initial_cap_usd=PROPOSED_INITIAL_CAP_USD)
+    # Batch 6 lane A: named-human authorization, independent billing approval, allow-list, shutdown (DB-held).
+    if not callable(getattr(gw, "staging_readiness", None)):
+        return refuse([("GATEWAY_CONTRACT_MISSING", "gateway staging_readiness not available")])
+    missing = gw.staging_readiness(args.tenant, PROVIDER, [r.get("model_id") for r in rows])
+    if missing:
+        return refuse([(m["code"], m["detail"]) for m in missing], approved_cap_microcredits=cap)
 
     from brain_nexus.connectors.adapters.openai_adapter import OpenAIAdapter  # noqa: PLC0415
 

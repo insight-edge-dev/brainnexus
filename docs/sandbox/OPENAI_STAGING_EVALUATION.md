@@ -118,3 +118,79 @@ credential present, routes and OWNER_VERIFIED rates present, worst case ≤ N �
 
 Provider-side idempotency is not available in this SDK client (no idempotency header), so duplicate suppression is the
 gateway ledger (`provider_requests` UNIQUE(tenant_id, idempotency_key)) and an uncertain charge is never re-sent.
+
+## Batch 6 lane A update (2026-12-20): staging-evaluation usage accounting and the live gate
+
+Status unchanged: **prepared, not run, not approved, not evidence.** Approved cap is 0; `--live` refuses.
+
+New (details in `docs/sandbox/B6_A_staging_usage.md`):
+
+- Isolated, **NON_BILLABLE** staging usage ledger (migration `0011_staging_usage`): append-only records
+  RESERVED → SETTLED (provider-reported tokens, cost, variance vs. estimate) | RELEASED | UNCERTAIN → RECONCILED, plus
+  CORRECTION rows. Commercial billing stays OFF; W29 metered lines keep `REAL_SPEND_DENIED`; W29 sees the staging
+  ledger only as a separate `staging_usage` context item.
+- Gateway gates for every real request (after the existing ADR-0017 gate): emergency shutdown, provider allow-list,
+  **named-human authorization record** (`staging_eval_authorizations`, model allow-list, expiry, evidence ref),
+  **independent billing approval** (the `spend_limits` approver is neither the requester nor the authorizer), model
+  allow-list. Per-run/daily checks now run under the spend-account row lock (no concurrent over-reserve).
+- Emergency shutdown: `staging_usage.shutdown(...)` (any tenant principal; audited) or `BN_STAGING_EVAL_SHUTDOWN=1`
+  in the environment; checked before the reservation and before every attempt. Resume needs a named human
+  authorizer or `billing_approver`.
+- `provider_smoke.py --live` refusals are structured (`codes` + `reasons`, `network_calls: 0`), and also check the
+  adapter `enabled` flag and `gateway.staging_readiness` (everything missing at once).
+
+### SDK pin verification (installed source only; no network)
+
+`openai==3.63.0` is the installed version and the pin in `pyproject.toml` / `uv.lock`
+(`test_openai_sdk_pin.py`). Verified by introspection: `OpenAI(api_key, admin_api_key, max_retries, timeout,
+base_url, http_client)`; `Responses.create(model, input, max_output_tokens, store, reasoning, text, timeout)`;
+`Response.output_text` / `status` / `usage` / `error` / `incomplete_details`; `ResponseUsage.input_tokens`,
+`output_tokens`, `total_tokens`, `input_tokens_details.cached_tokens`, `output_tokens_details.reasoning_tokens`;
+`Embeddings.create` + `Usage.prompt_tokens`; `Images.generate`; `Speech.create`; `Chat.Completions.create`
+exists but is not used; the error classes; `_idempotency_header = None` (no provider-side idempotency).
+
+**A human must verify against the official OpenAI documentation (not verifiable offline):**
+
+1. Each model id to be routed exists and is available to the project (models page / `GET /v1/models` from the
+   owner's own console, not from this code).
+2. The current input, cached-input and output price per token for each routed model (pricing page), with the date.
+3. Whether reasoning tokens are billed as output tokens and counted in `max_output_tokens` for the chosen model.
+4. Whether the chosen model accepts `max_output_tokens=16`, `store=false`, and `text.format=json_schema` (strict).
+5. Project-level budget / usage limits available in the console and set at or below the approved cap.
+6. Data-retention terms for `store=false` requests on the account.
+7. Rate limits (RPM/TPM) of the project tier.
+
+Commented, UNVERIFIED economical suggestions are in `apps/backend/config/providers.example.json`
+(`_unverified_suggestions`, never read by code): `gpt-5.4-nano` (simple) / `gpt-5.4-mini` (standard) /
+`text-embedding-3-small` — chosen only because they appear as literals in the installed SDK; **no price is given**.
+
+### Exact ordered checklist before the FIRST real OpenAI call
+
+Every step is a human action. No agent performs any of them.
+
+1. Owner (L02-B) verifies model ids and prices (items 1–7 above) and writes them in `.local/providers.json`:
+   routes `text/simple` and `structured/simple`, `source: OWNER_VERIFIED`, `verified_at`; one rate snapshot per model,
+   `source: OWNER_VERIFIED`; and `providers.openai.enabled: true`.
+2. Owner decides the USD→microcredit conversion and the staged limits (per-request, per-run, daily, total),
+   proposed total **USD 5.00** (proposal only).
+3. Owner records the registry decision `{"openai": "APPROVED"}` in the git-ignored `.local/provider_gateway.json`.
+4. Owner puts the API key in the root `.env` with an editor (`OPENAI_API_KEY=`; never echoed), sets a
+   project budget limit in the OpenAI console at or below the cap, and keeps `BN_PROVIDER_REAL_ENABLED=0`.
+5. Run `provider_smoke.py --dry-run`. It must print `ready_for_live: true` and a worst-case total.
+6. The named human authorizer (proposed role `account_owner`, owner decision pending) writes the authorization
+   record with `staging_usage.authorize(...)`: provider `openai`, the routed model ids, an expiry, and a non-secret
+   evidence reference such as the signed decision document. No endpoint or CLI exists for this yet: today it is
+   a direct Python call against the staging DB. An authenticated operator endpoint is a follow-up.
+7. An independent human `billing_approver` writes the APPROVED `spend_limits` row: `source=PRIVATE_ACTUAL`,
+   `synthetic=false`, unexpired, `purpose=staging_evaluation`, all three staged limits, and `approved_by` different
+   from both the requester and the authorizer. This is the only step that makes the cap greater than 0.
+8. The operator confirms that no kill switch and no staging shutdown is active, and knows the stop commands:
+   `staging_usage.shutdown`, `BN_STAGING_EVAL_SHUTDOWN=1`, or `BN_PROVIDER_REAL_ENABLED=0`.
+9. A named human gives a written, dated GO for this single run, naming the operator, the tenant and N.
+10. The operator sets `BN_PROVIDER_REAL_ENABLED=1` for the run only. Not in `BN_ENV=test`; production is HOLD.
+11. Run `provider_smoke.py --live --confirm-spend --max-microcredits N --tenant <t> --actor <operator>`, with
+    N ≥ the worst case and N ≤ the approved cap. The gateway re-checks every gate, makes at most two requests, and
+    stops at the first failure.
+12. Afterwards: set `BN_PROVIDER_REAL_ENABLED=0` and revoke the authorization (`staging_usage.revoke`).
+    Reconcile every UNCERTAIN request with evidence (`gateway.reconcile`, `billing_approver`), and compare the
+    staging ledger with the provider usage page. Any difference becomes a CORRECTION row with evidence. Rotate the key.

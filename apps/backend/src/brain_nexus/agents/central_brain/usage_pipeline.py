@@ -10,6 +10,9 @@ migration 0008 (written only by ``sandbox/usage_router``):
 * ``usage_rates`` / ``usage_fx``: every supplied rate-card version and FX evidence record of the tenant.
 * ``usage_invoices``: invoice entries of the line providers overlapping the window.
 * ``tenant_brands``: the tenant's brand ids (an allocation basis may only name these).
+* ``staging_usage`` (batch 6 lane A): the NON_BILLABLE staging-evaluation usage summary of the window
+  (``connectors.staging_usage.summary``: reserved estimates, provider-reported tokens, settled/reconciled cost,
+  variance, corrections, UNCERTAIN requests). Evidence only: never priced into INR, never billed, never allocated.
 
 Finalize checks the capture -> pricing -> cost DNA -> allocation -> reconciliation hash chain, records each
 invoice discrepancy as an OPEN escalation for the billing owner (``usage_escalations``; never resolved here) and
@@ -126,6 +129,7 @@ def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[C
             if providers else []
         brands = [r[0] for r in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t ORDER BY brand_id"),
                                              {"t": tenant}).all()]
+        staging = _staging_summary(conn, tenant, brand, fact["period_start"], fact["period_end"])
     return (
         _item("usage_request", fact, "request:usage_metering"),
         _item("as_of", {"utc": _now()}, "system:clock"),
@@ -135,7 +139,15 @@ def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[C
         _item("usage_fx", fx, "db:usage_fx_records (supplied evidence, append-only)"),
         _item("usage_invoices", invoices, "db:usage_invoice_entries (append-only)"),
         _item("tenant_brands", brands, "db:brands"),
+        _item("staging_usage", staging, "db:staging_usage_records (append-only, RLS, NON_BILLABLE)"),
     )
+
+
+# Batch 6 lane A: staging-evaluation usage (non-billing) read model -----------------------------------------
+def _staging_summary(conn: Any, tenant: str, brand: str | None, start: Any, end: Any) -> dict[str, Any]:
+    from brain_nexus.connectors import staging_usage
+
+    return staging_usage.summary(conn, tenant, brand, str(start), str(end))
 
 
 # ---- step inputs (by step index: A38 owns steps 1, 2 and 4) --------------------------------------------

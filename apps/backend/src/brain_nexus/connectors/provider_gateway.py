@@ -45,6 +45,7 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import staging_usage as su  # Batch 6 lane A: staging-evaluation usage accounting
 from brain_nexus.connectors.circuit_breaker import CircuitBreaker, ConcurrencyLimiter
 from brain_nexus.connectors.mock_adapter import MockAdapter, mock_model_for, synthetic_rates
 from brain_nexus.connectors.provider_types import (
@@ -449,7 +450,8 @@ class ProviderGateway:
         row = conn.execute(
             text(
                 "SELECT max_microcredits, per_request_max_microcredits, per_run_max_microcredits,"
-                " daily_max_microcredits, purpose FROM spend_limits WHERE tenant_id=:t AND provider_id=:p"
+                " daily_max_microcredits, purpose, requested_by, approved_by FROM spend_limits"
+                " WHERE tenant_id=:t AND provider_id=:p"
                 " AND decision='APPROVED' AND max_microcredits > 0 AND expires_at > now()"
                 " AND source='PRIVATE_ACTUAL' AND synthetic = false AND approved_by IS NOT NULL"
                 " AND approved_by <> requested_by AND approver_role='billing_approver'"
@@ -614,6 +616,49 @@ class ProviderGateway:
         conn.execute(text("UPDATE spend_reservations SET state='UNCERTAIN' WHERE reservation_id=:r"
                           " AND state='RESERVED'"), {"r": rid})
 
+    # ---- Batch 6 lane A: staging-evaluation accounting helpers --------------------------------------------------
+    def _is_real(self, provider_id: str) -> bool:
+        spec = self.registry.get(provider_id)
+        return spec is not None and spec.kind != "mock"
+
+    @staticmethod
+    def _lock_account(conn: Connection, tenant_id: str, provider_id: str, synthetic: bool, cap: int) -> None:
+        """Row-lock the spend account for the rest of the transaction (created on first use)."""
+        conn.execute(text("INSERT INTO spend_accounts (tenant_id, provider_id, synthetic, cap_microcredits)"
+                          " VALUES (:t, :p, :s, :c) ON CONFLICT DO NOTHING"),
+                     {"t": tenant_id, "p": provider_id, "s": synthetic, "c": cap})
+        conn.execute(text("SELECT 1 FROM spend_accounts WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"
+                          " FOR UPDATE"), {"t": tenant_id, "p": provider_id, "s": synthetic})
+
+    def _staging(self, conn: Connection, p: Principal, scope: Scope, request: ProviderRequest, kind: str,
+                 req_id: uuid.UUID, rid: uuid.UUID, **vals: Any) -> None:
+        if not self._is_real(request.provider_id):
+            return
+        su.record(conn, scope.tenant_id, su.UsageEvent(
+            kind=kind, request_key=request.idempotency_key, provider_id=request.provider_id, actor_id=p.actor_id,
+            synthetic=False, brand_id=scope.brand_id, model_id=request.model_id, run_id=request.run_id,
+            request_id=req_id, reservation_id=rid, **vals))
+
+    def approved_limit(self, tenant_id: str, provider_id: str) -> dict | None:
+        with self.db.scoped(tenant_id) as conn:
+            return self._approved_limit(conn, tenant_id, provider_id)
+
+    def approved_cap(self, tenant_id: str, provider_id: str) -> int:
+        with self.db.scoped(tenant_id) as conn:
+            return self._approved_cap(conn, tenant_id, provider_id)
+
+    def staging_readiness(self, tenant_id: str, provider_id: str, model_ids: list[str | None]) -> list[dict]:
+        """Every missing staging-evaluation pre-condition (structured). Read-only; never builds an adapter."""
+        with self.db.scoped(tenant_id) as conn:
+            limit = self._approved_limit(conn, tenant_id, provider_id)
+            out = su.readiness(conn, tenant_id, provider_id, model_ids, limit, self._env())
+        spec = self.registry.get(provider_id)
+        if spec is None or self._decision(spec) not in APPROVED_DECISIONS:
+            out.insert(0, {"code": "PROVIDER_NOT_APPROVED", "detail": "registry decision is not APPROVED"})
+        if not self.real_execution_enabled():
+            out.insert(0, {"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"})
+        return out
+
     # ---- execute -----------------------------------------------------------------------------------------------
     def execute(self, p: Principal, claim: Scope, request: ProviderRequest, *,
                 cancel: CancelToken | None = None) -> GatewayOutcome:
@@ -661,6 +706,10 @@ class ProviderGateway:
                 if k := self._killed(conn, scope.tenant_id, request.provider_id):
                     return self._refuse(p, request, "KILL_SWITCH", ErrorKind.PROVIDER_DISABLED,
                                         "a kill switch is active", conn, switch=k)
+                # Batch 6 lane A: staging-evaluation emergency shutdown denies every real request immediately
+                if not mock and (sd := su.shutdown_active(conn, scope.tenant_id, self._env())):
+                    return self._refuse(p, request, "STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED,
+                                        "staging evaluation emergency shutdown is in force", conn, shutdown=sd)
                 # idempotency: a repeat never makes a second call (replay, or a structured refusal)
                 prior = self._existing_request(conn, scope.tenant_id, request.idempotency_key)
                 if prior is not None:
@@ -693,6 +742,11 @@ class ProviderGateway:
                         kind = ErrorKind.PROVIDER_DISABLED if why == "REAL_EXECUTION_DISABLED" \
                             else ErrorKind.NOT_AUTHORIZED
                         return self._refuse(p, request, why, kind, "real-mode gate closed", conn)
+                    # Batch 6 lane A: named-human authorization, independent billing approval, allow-lists
+                    if (why := su.authorization_problem(conn, scope.tenant_id, request.provider_id, request.model_id,
+                                                        limit, self._env())) is not None:
+                        kind = ErrorKind.PROVIDER_DISABLED if why == "STAGING_SHUTDOWN" else ErrorKind.NOT_AUTHORIZED
+                        return self._refuse(p, request, why, kind, "staging-evaluation authorization closed", conn)
                     assert limit is not None
                     cap = int(limit["max_microcredits"])
                     limits = gp.StagedLimits(int(limit["per_request_max_microcredits"]),
@@ -707,7 +761,12 @@ class ProviderGateway:
                             estimate > limits.per_request_max_microcredits:
                         return self._refuse(p, request, "BUDGET_REQUEST_EXCEEDED", ErrorKind.BUDGET_EXCEEDED,
                                             "request exceeds the per-request limit", conn)
-                elif (why := self._budget_problem(conn, scope.tenant_id, request, estimate, limits, mock)):
+                else:
+                    # Batch 6 lane A: serialize budget check + reservation per account (no concurrent over-reserve
+                    # of the per-run/daily limits; the total cap is re-checked under the same lock at reservation).
+                    self._lock_account(conn, scope.tenant_id, request.provider_id, mock, cap)
+                if handle is None and \
+                        (why := self._budget_problem(conn, scope.tenant_id, request, estimate, limits, mock)):
                     return self._refuse(p, request, why, ErrorKind.BUDGET_EXCEEDED, "budget limit reached", conn,
                                         estimate_microcredits=estimate)
                 # circuit breaker + concurrency (refusals leak no reservation)
@@ -747,6 +806,12 @@ class ProviderGateway:
                     {"t": scope.tenant_id, "b": scope.brand_id, "p": request.provider_id,
                      "o": request.operation.value, "m": request.model_id, "k": request.idempotency_key,
                      "c": request.correlation_id, "r": rid, "s": mock}).scalar_one()
+                if not mock:  # Batch 6 lane A: append-only staging usage record (estimate reserved)
+                    su.record(conn, scope.tenant_id, su.UsageEvent(
+                        kind="RESERVED", request_key=request.idempotency_key, provider_id=request.provider_id,
+                        actor_id=p.actor_id, synthetic=False, brand_id=scope.brand_id, model_id=request.model_id,
+                        run_id=request.run_id, request_id=req_id, reservation_id=rid,
+                        estimate_microcredits=estimate))
                 self._audit_req(conn, p, request, "provider.requested", EventStatus.accepted,
                                 {"request_id": str(req_id), "reservation_id": str(rid),
                                  "estimate_microcredits": estimate, "own_reservation": handle is None,
@@ -801,6 +866,8 @@ class ProviderGateway:
                 with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
                     if k := self._killed(conn, scope.tenant_id, request.provider_id):
                         stop = ("KILL_SWITCH", ErrorKind.PROVIDER_DISABLED, f"kill switch {k} active")
+                    elif not adapter.synthetic and su.shutdown_active(conn, scope.tenant_id, self._env()):
+                        stop = ("STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED, "staging emergency shutdown")
             remaining = s.total_deadline_s - (self.clock() - started)
             if stop is None and remaining <= 0:
                 stop = ("DEADLINE_EXCEEDED", last.kind if last else ErrorKind.CONNECT_TIMEOUT, "total deadline reached")
@@ -875,6 +942,7 @@ class ProviderGateway:
             self._pr_update(conn, req_id, state="FAILED_NOT_CHARGED", error_kind=kind.value, charge_status="NONE",
                             attempts=attempts)
             released = self._release(conn, rid) if own else False
+            self._staging(conn, p, scope, request, "RELEASED", req_id, rid, charge_status="NONE", reason=reason)
             self._audit_req(conn, p, request, "provider.cancelled" if reason == "CANCELLED" else "provider.failed",
                             EventStatus.rejected,
                             {"request_id": str(req_id), "reason": reason, "error_kind": kind.value,
@@ -891,6 +959,8 @@ class ProviderGateway:
             self._pr_update(conn, req_id, state="UNCERTAIN", error_kind=err.kind.value, charge_status=charge.value,
                             attempts=attempts, provider_request_ref=err.provider_request_ref)
             self._mark_uncertain(conn, rid)
+            self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status=charge.value,
+                          reason=err.kind.value)
             self._audit_req(conn, p, request, "provider.uncertain", EventStatus.rejected,
                             {"request_id": str(req_id), "reservation_id": str(rid), "error_kind": err.kind.value,
                              "charge_status": charge.value, "attempts": attempts, "message": err.message})
@@ -919,6 +989,10 @@ class ProviderGateway:
                                     provider_request_ref=resp.provider_request_ref, input_units=usage.input_units,
                                     output_units=usage.output_units, cost_microcredits=cost)
                     self._mark_uncertain(conn, rid)
+                    self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status="CONFIRMED",
+                                  reason="ACTUAL_COST_OVER_CAP", input_units=usage.input_units,
+                                  output_units=usage.output_units, cost_microcredits=cost, cost_status=status,
+                                  variance_microcredits=cost - estimate)
                     self._audit_req(conn, p, request, "provider.uncertain", EventStatus.rejected,
                                     {"request_id": str(req_id), "reason": "ACTUAL_COST_OVER_CAP",
                                      "cost_microcredits": cost, "estimate_microcredits": estimate})
@@ -928,6 +1002,10 @@ class ProviderGateway:
             self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
                             attempts=attempts, provider_request_ref=resp.provider_request_ref,
                             input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost)
+            # Batch 6 lane A: provider-reported tokens + cost vs. the reserved estimate (variance)
+            self._staging(conn, p, scope, request, "SETTLED", req_id, rid, charge_status="CONFIRMED",
+                          input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
+                          cost_status=status, variance_microcredits=cost - estimate)
             self._audit_req(conn, p, request, "provider.succeeded", EventStatus.accepted,
                             {"request_id": str(req_id), "reservation_id": str(rid), "attempts": attempts,
                              "cost_microcredits": cost, "cost_status": status, "estimate_microcredits": estimate,
@@ -997,6 +1075,16 @@ class ProviderGateway:
                                 if st == "OVER_CAP" else "reservation is not UNCERTAIN", conn)
                 charge, cost = "CONFIRMED", actual_cost_microcredits
             self._pr_update(conn, row["request_id"], state="RECONCILED", charge_status=charge, cost_microcredits=cost)
+            if self._is_real(row["provider_id"]):  # Batch 6 lane A: append-only reconciliation record
+                est = conn.execute(text("SELECT estimate_microcredits FROM staging_usage_records WHERE tenant_id=:t"
+                                        " AND request_key=:k AND kind='RESERVED'"), {"t": s.tenant_id, "k": key}
+                                   ).scalar_one_or_none()
+                su.record(conn, s.tenant_id, su.UsageEvent(
+                    kind="RECONCILED", request_key=key, provider_id=row["provider_id"], actor_id=actor.actor_id,
+                    synthetic=False, brand_id=s.brand_id, request_id=row["request_id"], reservation_id=rid,
+                    cost_microcredits=cost, cost_status="KNOWN", charge_status=charge,
+                    variance_microcredits=(cost - int(est)) if est is not None else None,
+                    evidence_ref=gp.safe_text(evidence_ref), reason="RECONCILED"))
             self._audit(conn, actor, "provider.reconciled", key, EventStatus.accepted,
                         {"request_id": str(row["request_id"]), "reservation_id": str(rid),
                          "provider_id": row["provider_id"], "correlation_id": row["correlation_id"],

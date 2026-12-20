@@ -252,6 +252,7 @@ def test_smoke_live_refuses_on_zero_cap_or_missing_gateway_contract(smoke, monke
     monkeypatch.setenv("BN_PROVIDER_REAL_ENABLED", "1")
     monkeypatch.setenv("BN_TEST_SMOKE_KEY", "test-not-a-key")
     data["providers"]["openai"]["api_key_env"] = "BN_TEST_SMOKE_KEY"
+    data["providers"]["openai"]["enabled"] = True  # batch 6 lane A: a disabled adapter is refused locally first
     write(tmp_path, data)
     rc = smoke.main(["--live", "--confirm-spend", "--max-microcredits", "999999", "--actor", "op",
                      "--env-file", str(tmp_path / "absent.env")], gateway_factory=lambda t, a: (gw, None, None))

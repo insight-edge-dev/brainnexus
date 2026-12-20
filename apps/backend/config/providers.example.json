@@ -1,6 +1,16 @@
 {
   "schema_version": 1,
   "_comment": "TEMPLATE. Copy to .local/providers.json (git-ignored). Every model_id and rate is null = PENDING_OWNER: the router refuses. Only the owner (L02-B) fills model ids and rates after verifying them against the provider's current documentation and price page; set source to OWNER_VERIFIED and verified_at to the check date. Never commit the filled copy.",
+  "_unverified_suggestions": {
+    "_comment": "COMMENTARY ONLY, never read by code (batch 6 lane A). An economical starting configuration for the staging evaluation, UNVERIFIED: each id below merely appears as a literal in the installed openai==3.63.0 SDK (openai/types/shared/chat_model.py, openai/types/embedding_model.py). That is not evidence of availability, account access, behaviour or price. A human must verify every id and its current price on the official OpenAI model and pricing pages, then copy it into a route of .local/providers.json with source OWNER_VERIFIED and verified_at. No price is suggested here: rates stay null (PENDING_OWNER) until the owner records them.",
+    "text.simple": "gpt-5.4-nano (UNVERIFIED)",
+    "text.standard": "gpt-5.4-mini (UNVERIFIED)",
+    "structured.simple": "gpt-5.4-nano (UNVERIFIED)",
+    "structured.standard": "gpt-5.4-mini (UNVERIFIED)",
+    "embedding.simple": "text-embedding-3-small (UNVERIFIED)",
+    "complex / reasoning / image / speech": "leave PENDING_OWNER for the first evaluation (not needed for the two-request smoke)",
+    "staging_cap": "PROPOSED initial staging cap USD 5.00 (owner + independent billing approval required; the approved cap is 0; the USD-to-microcredit conversion is PENDING_OWNER)"
+  },
   "providers": {
     "openai": {
       "enabled": false,
