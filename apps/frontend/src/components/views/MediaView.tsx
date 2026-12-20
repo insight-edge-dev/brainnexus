@@ -29,7 +29,7 @@ import {
   type StoredAsset,
   type SubtitleCheckResponse,
 } from "../../contracts/pending";
-import { creativeApi, isSha256, nowUtcMs, publishLabel, type StoreResult } from "../../lib/creative-client";
+import { creativeApi, isSha256, nowUtcMs, previewKind, probeDownload, publishLabel, type DownloadProbe, type StoreResult } from "../../lib/creative-client";
 import type { Optional } from "../../lib/optional";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
@@ -101,6 +101,71 @@ function StoreState<T>({ r, what, contract, testId, children }: { r: StoreResult
 
 const v = (x: number | string | null | undefined, unit = "") => (x === null || x === undefined ? "Not read" : `${typeof x === "number" ? formatInt(x) : x}${unit}`);
 
+/**
+ * Download + preview (Batch 7): probes GET /creative/assets/{sha}/download once. `<img>`/`<video>` only when the stored
+ * record's MIME and the served content type agree and are raster image / MP4 / WebM; anything else is download-only.
+ */
+function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; offline: boolean }) {
+  const [probe, setProbe] = useState<DownloadProbe | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function check() {
+    setBusy(true);
+    setError(null);
+    try {
+      setProbe(await probeDownload(brand, a.sha256));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (offline) {
+    return (
+      <p className="muted" data-testid="asset-preview" data-state="OFFLINE">
+        Preview and download need the backend media store (not available in Offline Demo Mode).
+      </p>
+    );
+  }
+  const kind = probe?.state === "AVAILABLE" ? previewKind(a.info.mime_type, probe.contentType) : null;
+  return (
+    <div className="stack" data-testid="asset-preview" data-state={probe?.state ?? "NOT_CHECKED"} data-kind={kind ?? "none"}>
+      {!probe && (
+        <div className="btn-row">
+          <button type="button" className="btn" onClick={check} disabled={busy} data-testid="asset-preview-load">
+            <Icon name="box" size={14} /> {busy ? "Checking…" : "Load preview & download"}
+          </button>
+        </div>
+      )}
+      {error && <Notice tone="bad">{error}</Notice>}
+      {probe?.state === "UNAVAILABLE" && <Notice tone="warn">Download not available: {probe.reason}.</Notice>}
+      {probe?.state === "STORE_NOT_CONFIGURED" && <Notice tone="warn">Download not available: the media store is not configured ({probe.message}).</Notice>}
+      {probe?.state === "AVAILABLE" && (
+        <>
+          {kind === "image" && (
+            // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes; next/image would re-encode the stored artifact
+            <img src={probe.url} alt={a.label || `Asset ${shortId(a.sha256)}`} style={{ maxWidth: "100%", maxHeight: 360, objectFit: "contain" }} data-testid="asset-preview-image" />
+          )}
+          {kind === "video" && (
+            <video src={probe.url} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 360 }} data-testid="asset-preview-video" />
+          )}
+          {!kind && (
+            <p className="muted small" data-testid="asset-preview-none">
+              No inline preview: the content type ({probe.contentType ?? "not reported"}; record {a.info.mime_type ?? "not read"}) is not a raster image, MP4 or WebM, or the two disagree.
+            </p>
+          )}
+          <p className="small">
+            <a href={probe.url} download={`${a.sha256.slice(0, 12)}`} data-testid="asset-download">
+              Download file
+            </a>{" "}
+            <span className="muted">({formatInt(a.byte_size)} bytes, {probe.contentType ?? "type not reported"}) · <SyntheticLabel /></span>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; offline: boolean }) {
   const id = useId();
   const [format, setFormat] = useState<"short_video" | "long_video">("short_video");
@@ -123,6 +188,7 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
   }
   return (
     <div className="stack" data-testid="asset-detail" data-sha={a.sha256}>
+      <MediaPreview a={a} brand={brand} offline={offline} />
       <dl className="kv">
         <dt>Label</dt>
         <dd>{a.label || "None"}</dd>
@@ -461,8 +527,8 @@ export function MediaView({ mode }: { mode: ApiMode }) {
               <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <Notice tone="info" icon="info">
                 <span data-testid="media-render-scope">
-                  Rendered locally by the backend: an SVG storyboard contact sheet and a PNG layout wireframe only. Video, voice, thumbnails, music and encoding are manifests — nothing
-                  is rendered or played (playback tested: false).
+                  The library lists only files the backend actually stored. A preview is shown only for stored PNG/JPEG/GIF/WebP images and MP4/WebM videos once the backend
+                  serves the file; the header inspection itself does not decode or play media (playback tested: false).
                 </span>
               </Notice>
               <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
