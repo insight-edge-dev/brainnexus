@@ -468,3 +468,10 @@ __all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "spli
 from brain_nexus.agents.central_brain.w06_youtube import w06_youtube_variants  # noqa: E402
 
 IMPLEMENTATIONS = IMPLEMENTATIONS + w06_youtube_variants(VIDEO_IMPLEMENTATIONS + LONGFORM_IMPLEMENTATIONS)
+# Batch 6 lane C: research format variants (skills_b6c_research): A05 C003/C004 at W02 step 6, A06 C006 at W03 step 1
+# and A11 C007 at W03 step 4. Same typed input/output as the default step capability; routed only for their format.
+from brain_nexus.agents.central_brain.skills_b6c_research import B6C_RESEARCH_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_RESEARCH_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_RESEARCH_IMPLEMENTATIONS)
