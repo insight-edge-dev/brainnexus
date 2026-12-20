@@ -336,10 +336,43 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--reason", required=True)
     k.add_argument("--actor-id", default="operator-cli")
     sub.add_parser("status")
+    rc = sub.add_parser("reconcile", help="billing approver: settle or release an UNCERTAIN request (fm-2-ai)")
+    human(rc)
+    rc.add_argument("--request-key", required=True, help="the request idempotency key (from usage-reconciliation)")
+    rc.add_argument("--actual-microcredits", type=int, help="actual cost from the OpenAI usage export")
+    rc.add_argument("--no-charge", action="store_true", help="the usage export proves no charge")
     return ap
 
 
-COMMANDS = {"owner-verify": cmd_owner_verify, "authorize": cmd_authorize, "billing-approve": cmd_billing_approve,
+# ---- Final mission fm-2-ai: reconcile an UNCERTAIN request (billing approver, human only, never a retry) ---------
+def cmd_reconcile(args: argparse.Namespace, io: dict[str, Any]) -> int:
+    if (args.actual_microcredits is None) == (not args.no_charge):
+        return _refused("ACTUAL_OR_NO_CHARGE_REQUIRED")
+    what = ("NO CHARGE" if args.no_charge else f"ACTUAL COST {args.actual_microcredits} MICROCREDITS")
+    print(f"Reconcile UNCERTAIN OpenAI request {args.request_key} as {what}, evidence {args.evidence_ref}. The request "
+          "is never re-sent.", file=io["stdout"], flush=True)
+    if (why := confirm(f"RECONCILE OPENAI REQUEST AS {what}", args.name, **_cio(io))) is not None:
+        return _refused(why)
+    db, settings = io["db_factory"]()
+    p = _principal(args.actor_id, "billing_approver", args.tenant)
+    gw = (io.get("gateway_factory") or _gateway_for)(db, settings)
+    out = gw.reconcile(p, args.request_key, actual_cost_microcredits=None if args.no_charge else
+                       args.actual_microcredits, evidence_ref=args.evidence_ref)
+    if out.reason != "RECONCILED":
+        emit({"event": "refused", "codes": [out.reason], "network_calls": 0})
+        return EXIT_REFUSED
+    emit({"event": "reconciled", "request_key": args.request_key, "no_charge": bool(args.no_charge),
+          "actual_microcredits": args.actual_microcredits, "network_calls": 0})
+    return EXIT_OK
+
+
+def _gateway_for(db: Any, settings: Any):  # pragma: no cover - needs the target database
+    from brain_nexus.connectors.provider_gateway import ProviderGateway
+
+    return ProviderGateway(db, settings)
+
+
+COMMANDS = {"reconcile": cmd_reconcile, "owner-verify": cmd_owner_verify, "authorize": cmd_authorize, "billing-approve": cmd_billing_approve,
             "go": cmd_go, "revoke": cmd_revoke, "kill": cmd_kill, "status": cmd_status}
 
 

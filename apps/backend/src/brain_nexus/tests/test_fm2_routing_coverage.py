@@ -163,3 +163,77 @@ def test_ai_operator_is_never_recorded_as_human():
     assert mod.operator_is_human("ai-operator", {}) is False
     assert mod.operator_is_human("AI-Operator", {}) is False
     assert mod.operator_is_human("op-jane", {"CLAUDECODE": "1"}) is False
+
+
+# ---- reconcile CLI (billing approver, human only; never re-sends) ------------------------------------------------
+def _cli():
+    spec = importlib.util.spec_from_file_location("fm2_act", BACKEND / "scripts" / "openai_activation.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Tty:
+    def __init__(self):
+        import io as _io
+
+        self.buf = _io.StringIO()
+
+    def isatty(self):
+        return True
+
+    def write(self, s):
+        return self.buf.write(s)
+
+    def flush(self):
+        pass
+
+
+RC = ["reconcile", "--name", "Bea Billing", "--actor-id", "billing-1", "--evidence-ref", "usage-export-2026-12-21",
+      "--request-key", "smoke-abc-text"]
+
+
+def _rio(environ=None, typed=None):
+    out = _Tty()
+
+    def input_fn(_):
+        line = next(x for x in out.buf.getvalue().splitlines() if x.startswith("    I "))
+        return line.strip() if typed is None else typed
+
+    calls = []
+
+    def db_factory():
+        calls.append("db")
+        return object(), object()
+
+    return {"stdin": _Tty(), "stdout": out, "environ": environ or {}, "input_fn": input_fn,
+            "db_factory": db_factory}, calls
+
+
+def test_reconcile_refuses_agents_and_needs_exactly_one_outcome(capsys):
+    cli = _cli()
+    iox, calls = _rio({"CLAUDECODE": "1"})
+    assert cli.main([*RC, "--no-charge"], io=iox) == 2 and calls == []
+    iox, calls = _rio()
+    assert cli.main(RC, io=iox) == 2 and calls == []  # neither --actual-microcredits nor --no-charge
+    iox, calls = _rio()
+    assert cli.main([*RC, "--no-charge", "--actual-microcredits", "5"], io=iox) == 2 and calls == []
+    assert "ACTUAL_OR_NO_CHARGE_REQUIRED" in capsys.readouterr().out
+
+
+def test_reconcile_calls_the_gateway_reconcile_once_with_a_billing_approver(capsys):
+    from types import SimpleNamespace
+
+    cli = _cli()
+    seen = []
+
+    class GW:
+        def reconcile(self, p, key, *, actual_cost_microcredits, evidence_ref):
+            seen.append((sorted(p.roles), p.human, key, actual_cost_microcredits, evidence_ref))
+            return SimpleNamespace(reason="RECONCILED")
+
+    iox, calls = _rio()
+    iox["gateway_factory"] = lambda db, settings: GW()
+    assert cli.main([*RC, "--actual-microcredits", "640"], io=iox) == 0 and calls == ["db"]
+    assert seen == [(["billing_approver"], True, "smoke-abc-text", 640, "usage-export-2026-12-21")]
+    assert '"reconciled"' in capsys.readouterr().out
