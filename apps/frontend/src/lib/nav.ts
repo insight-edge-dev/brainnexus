@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/studio", label: "Content Studio", icon: "studio" },
       { href: "/calendar", label: "Content Calendar", icon: "calendar" },
       { href: "/media", label: "Media Library", icon: "box" },
+      { href: "/demo", label: "Demo Runs", icon: "activity" },
     ],
   },
   {
@@ -68,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Administration",
     items: [
       { href: "/session", label: "Session & Sign-in", icon: "user" },
+      { href: "/admin", label: "Tenant administration", icon: "user" },
       { label: "Settings", icon: "settings", planned: true },
     ],
   },
