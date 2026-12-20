@@ -35,6 +35,7 @@ from brain_nexus.connectors.provider_types import (
 )
 from brain_nexus.core.contracts import Decision
 from brain_nexus.tests.conftest import B1, B3, T1, T2, principal
+from brain_nexus.tests.test_staging_usage_db import staging_auth  # noqa: F401 - batch 6 lane A fixture
 
 FAKE_KEY = "sk-" + "Zz9" * 10  # API-key-shaped, not a real key
 
@@ -569,7 +570,9 @@ def test_real_gate_fails_closed(db, settings, admin_engine, clean_limits, case, 
     assert built == [] and gw.real_adapter_constructions == 0 and gw.real_calls == {}
 
 
-def test_real_gate_open_invokes_only_the_fake_factory_and_meters(db, settings, admin_engine, clean_limits):
+def test_real_gate_open_invokes_only_the_fake_factory_and_meters(db, settings, admin_engine, clean_limits,
+                                                               staging_auth):
+    # Batch 6 lane A: the open gate now also needs the named-human staging authorization (fixture ``staging_auth``).
     gw, built = real_gw(db, settings, {"BN_ENV": "dev", "BN_PROVIDER_REAL_ENABLED": "1"})
     insert_limit(admin_engine)
     p = P()
