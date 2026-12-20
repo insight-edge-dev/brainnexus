@@ -127,7 +127,9 @@ def poster_frame(mp4: Path, *, at_ms: int = 0, out_name: str = "poster.png") -> 
 
 
 def low_res_preview(mp4: Path, *, max_side: int = 360, out_name: str = "preview.mp4") -> Path:
-    vf = f"scale='if(gt(iw,ih),{_even(max_side)},-2)':'if(gt(iw,ih),-2,{_even(max_side)})'"
+    # Batch 8 lane C: setsar=1 keeps square pixels (the rounded -2 side otherwise gave e.g. 360x202 with a 1012:1011
+    # SAR, so the container's display size read 359x202 instead of the encoded 360x202)
+    vf = f"scale='if(gt(iw,ih),{_even(max_side)},-2)':'if(gt(iw,ih),-2,{_even(max_side)})',setsar=1"
     run_ffmpeg(["-y", "-i", mp4.name, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
                 "-pix_fmt", "yuv420p", "-threads", "1", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
                 "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",

@@ -320,3 +320,25 @@ def rimage_png() -> bytes:
     out = io.BytesIO()
     Image.new("RGB", (64, 32), "#336699").save(out, format="PNG")
     return out.getvalue()
+
+
+# ---- 6. demo set script: every file re-verified (sha256, Pillow, ffmpeg -i) ------------------------------------
+@needs_ffmpeg
+def test_render_samples_full_demo_set_writes_a_passing_verification_summary(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    script = Path(__file__).resolve().parents[3] / "scripts" / "render_samples.py"
+    cp = subprocess.run([sys.executable, str(script), "--out", str(tmp_path / "demo"), "--small"],
+                        capture_output=True, timeout=600, check=False)
+    assert cp.returncode == 0, cp.stderr.decode()[-800:]
+    ver = json.loads((tmp_path / "demo" / "verification.json").read_text(encoding="utf-8"))
+    assert ver["files"] == ver["files_ok"] > 25 and ver["synthetic"] is True and ver["publish"] == "BLOCKED"
+    st = ver["bundle_status"]
+    for k in ("whatsapp_w06", "whatsapp_w12", "static_png", "w10_design", "carousel", "shorts", "longform",
+              "voiceover", "thumbnail_16x9", "thumbnail_9x16"):
+        assert k in st and st[k] in ("RENDERED", "RENDERED_WITH_ISSUES"), (k, st.get(k))
+    long_v = next(i for i in ver["items"] if i["file"] == "longform__video.mp4")
+    assert long_v["measured"]["duration_ms"] >= 61_000 and long_v["measured"]["audio_codec"] == "aac"
+    assert any(i["file"] == "carousel__slideshow.mp4" for i in ver["items"])
