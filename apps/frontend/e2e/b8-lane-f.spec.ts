@@ -116,7 +116,8 @@ test("/demo lists a run, shows 14 stages with holds as holds, previews and downl
   await expect(sc).toContainText("reported as holds");
   const img = sc.locator("[data-testid=demo-media][data-kind=image]");
   await expect(img.getByTestId("demo-media-image")).toBeVisible();
-  expect(await img.getByTestId("demo-media-image").evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBe(1);
+  // FM-6: "visible" can precede decode on a loaded host; wait for the bytes instead of racing them (same assertion).
+  await expect.poll(() => img.getByTestId("demo-media-image").evaluate((e) => (e as HTMLImageElement).naturalWidth), { timeout: 10_000 }).toBe(1);
   await expect(img).toHaveAttribute("data-publish", "BLOCKED");
   await expect(img.getByTestId("demo-media-download")).toHaveAttribute("href", /\?download=1$/);
   const svg = sc.locator("[data-testid=demo-media][data-mime='image/svg+xml']");
@@ -150,4 +151,33 @@ test("/api/demo serves only manifest-listed, hash-verified files with safe heade
   expect((await request.get(`${base}/w10_slide_1.png`)).status()).toBe(404);
   const list = await (await request.get("/api/demo/runs")).json();
   expect(list.items.map((r: { run_id: string }) => r.run_id)).toEqual([RUN]);
+});
+
+test("FM-6: /api/demo media answers byte ranges (206/416, Accept-Ranges) so players can seek; traversal still refused", async ({ request }) => {
+  writeRun();
+  const url = `/api/demo/runs/${RUN}/media/carousel/artifacts/media/w10_slide_1.png`;
+  const full = await request.get(url);
+  expect(full.status()).toBe(200);
+  expect(full.headers()["accept-ranges"]).toBe("bytes");
+  const part = await request.get(url, { headers: { Range: "bytes=0-9" } });
+  expect(part.status()).toBe(206);
+  expect(part.headers()["content-range"]).toBe(`bytes 0-9/${PNG.length}`);
+  // Next.js may stream the body (chunked) and drop Content-Length; Content-Range carries the exact span.
+  expect(part.headers()["x-synthetic"]).toBe("true");
+  expect(part.headers()["content-encoding"]).toBeUndefined();
+  expect(Buffer.from(await part.body()).equals(PNG.subarray(0, 10))).toBe(true);
+  const tail = await request.get(url, { headers: { Range: "bytes=-5" } });
+  expect(tail.status()).toBe(206);
+  expect(Buffer.from(await tail.body()).equals(PNG.subarray(PNG.length - 5))).toBe(true);
+  const open = await request.get(url, { headers: { Range: `bytes=${PNG.length - 3}-` } });
+  expect(open.headers()["content-range"]).toBe(`bytes ${PNG.length - 3}-${PNG.length - 1}/${PNG.length}`);
+  const bad = await request.get(url, { headers: { Range: `bytes=${PNG.length}-` } });
+  expect(bad.status()).toBe(416);
+  expect(bad.headers()["content-range"]).toBe(`bytes */${PNG.length}`);
+  // multi-range and malformed headers fall back to the full representation
+  expect((await request.get(url, { headers: { Range: "bytes=0-1,4-5" } })).status()).toBe(200);
+  expect((await request.get(url, { headers: { Range: "items=0-1" } })).status()).toBe(200);
+  // a range never bypasses the manifest/traversal checks
+  expect((await request.get(`/api/demo/runs/${RUN}/media/carousel/artifacts/media/unlisted.png`, { headers: { Range: "bytes=0-1" } })).status()).toBe(404);
+  expect([400, 404]).toContain((await request.get(`/api/demo/runs/${RUN}/media/carousel/..%2F..%2Fdemo_manifest.json`, { headers: { Range: "bytes=0-1" } })).status());
 });

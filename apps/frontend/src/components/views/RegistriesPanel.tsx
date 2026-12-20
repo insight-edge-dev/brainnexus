@@ -1,0 +1,240 @@
+"use client";
+
+/**
+ * Final mission FM-6: consent / destination / link-rule registries on /policy (GET|POST
+ * /sandbox/v1/registries/{registry}/entries, POST .../{entry_id}/review). Append-only history; a RECORD counts only when
+ * ACTIVE (approved by a different human sandbox_approver). Controls are disabled with the reason when this principal
+ * lacks the role (lib/roles.ts) or the entry cannot be reviewed; the backend still authorizes every request.
+ * Offline the form stays editable so validation can be checked; submitting is disabled. Nothing is published.
+ */
+import { useCallback, useId, useState } from "react";
+import type { ApiMode } from "../../lib/mode";
+import type { RegistryEntryList, RegistryEntryView } from "../../contracts/generated";
+import { REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { useSandbox } from "../../lib/use-sandbox";
+import { formatUtc, shortId } from "../../lib/format";
+import { ConnectionError } from "../ConnectionError";
+import { SyntheticLabel } from "../SyntheticLabel";
+import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { FormErrors, errText, newKey, useActor, useActorRoles } from "../forms/shared";
+
+const EMPTY: RegistryEntryList = { items: [], next_cursor: null };
+
+function valueText(e: RegistryEntryView): string {
+  if (e.action === "REVOKE") return "revoked";
+  return Object.entries(e.value)
+    .map(([k, v]) => `${k}: ${String(v)}`)
+    .join(" · ");
+}
+
+function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView; actorId: string | null; reviewerBlock: string | null; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const block = reviewBlock(e, actorId) ?? reviewerBlock;
+  async function decide(decision: "approve" | "reject") {
+    setBusy(true);
+    setError(null);
+    try {
+      await registriesApi.review(e.registry, e.entry_id, { decision, brand_id: null, note: null }, newKey());
+      onDone();
+    } catch (x) {
+      setError(errText(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <tr data-testid="registry-entry" data-status={e.status} data-entry-id={e.entry_id}>
+      <th scope="row">
+        <code title={e.subject_key}>{e.subject_key.length > 48 ? `${e.subject_key.slice(0, 48)}…` : e.subject_key}</code>
+      </th>
+      <td>
+        {e.action} · {valueText(e)} {e.synthetic && <SyntheticLabel />}
+      </td>
+      <td>
+        <StatusBadge value={e.status} />
+        <div className="muted small">{REGISTRY_STATUS_TEXT[e.status]}</div>
+      </td>
+      <td className="small">
+        {e.author_id} ({e.author_role})
+        <div className="muted">
+          <time dateTime={e.created_at}>{formatUtc(e.created_at)}</time> · <code title={e.entry_sha256}>{shortId(e.entry_sha256)}</code>
+        </div>
+      </td>
+      <td>
+        {e.status === "PENDING_REVIEW" ? (
+          <div className="stack">
+            <div className="btn-row">
+              <button type="button" className="btn btn-sm" disabled={busy || block !== null} onClick={() => decide("approve")} data-testid="registry-approve">
+                Approve
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy || block !== null} onClick={() => decide("reject")} data-testid="registry-reject">
+                Reject
+              </button>
+            </div>
+            {block && <span className="muted small" data-testid="registry-review-block">{block}</span>}
+            {error && <span className="small" role="alert">{error}</span>}
+          </div>
+        ) : (
+          <span className="muted small">{e.review ? `${e.review.decision} by ${e.review.reviewer_id}` : "No review"}</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { registry: RegistryName; brandId: string; offline: boolean; authorBlock: string | null; onDone: () => void }) {
+  const id = useId();
+  const [d, setD] = useState<RegistryDraft>({ registry, action: "RECORD", subject: "", basis: "", purpose: "", regulated: false, linksAllowed: false, note: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<RegistryEntryView | null>(null);
+  const draft = { ...d, registry };
+  const errors = registryDraftErrors(draft);
+  const meta = REGISTRIES.find((r) => r.id === registry)!;
+  const set = (p: Partial<RegistryDraft>) => setD((x) => ({ ...x, ...p }));
+  const disabledReason = offline ? "Offline Demo Mode: submitting is disabled (no backend)." : authorBlock;
+  async function submit(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (errors.length || disabledReason) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      setDone(await registriesApi.create(registry, registryBody(draft, brandId), newKey()));
+      onDone();
+    } catch (x) {
+      setError(errText(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="stack" onSubmit={submit} data-testid="registry-form" data-registry={registry}>
+      <div className="grid grid-2">
+        <div className="field">
+          <label htmlFor={`${id}-action`}>Action</label>
+          <select id={`${id}-action`} className="select" value={d.action} onChange={(e) => set({ action: e.target.value as RegistryDraft["action"] })} data-testid="registry-action">
+            <option value="RECORD">Record</option>
+            <option value="REVOKE">Revoke (applies at once)</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-subject`}>{meta.subject}</label>
+          <input id={`${id}-subject`} className="input" maxLength={500} value={d.subject} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject" />
+        </div>
+        {d.action === "RECORD" && registry === "consent" && (
+          <>
+            <div className="field">
+              <label htmlFor={`${id}-basis`}>Lawful basis</label>
+              <input id={`${id}-basis`} className="input" maxLength={200} value={d.basis} onChange={(e) => set({ basis: e.target.value })} data-testid="registry-basis" />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-purpose`}>Purpose</label>
+              <input id={`${id}-purpose`} className="input" maxLength={200} value={d.purpose} onChange={(e) => set({ purpose: e.target.value })} data-testid="registry-purpose" />
+            </div>
+          </>
+        )}
+        {d.action === "RECORD" && registry === "destination" && (
+          <label className="row">
+            <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
+          </label>
+        )}
+        {d.action === "RECORD" && registry === "link_rule" && (
+          <label className="row">
+            <input type="checkbox" checked={d.linksAllowed} onChange={(e) => set({ linksAllowed: e.target.checked })} /> Links allowed on this platform
+          </label>
+        )}
+        <div className="field">
+          <label htmlFor={`${id}-note`}>Note (optional)</label>
+          <input id={`${id}-note`} className="input" maxLength={1000} value={d.note} onChange={(e) => set({ note: e.target.value })} />
+        </div>
+      </div>
+      <p className="muted small">{meta.hint} A recorded entry waits for a different human sandbox_approver; it never publishes anything.</p>
+      <FormErrors errors={errors} testId="registry-errors" />
+      <div className="btn-row">
+        <button type="submit" className="btn btn-primary" disabled={busy || errors.length > 0 || disabledReason !== null} data-testid="registry-submit">
+          {busy ? "Recording…" : d.action === "RECORD" ? "Record entry" : "Revoke subject"}
+        </button>
+      </div>
+      {disabledReason && <p className="muted small" data-testid="registry-submit-block">{disabledReason}</p>}
+      {error && <Notice tone="bad">{error}</Notice>}
+      {done && (
+        <Notice tone="ok">
+          <span role="status" data-testid="registry-recorded">
+            Recorded {done.action} for <code>{done.subject_key}</code>: {REGISTRY_STATUS_TEXT[done.status]}.
+          </span>
+        </Notice>
+      )}
+    </form>
+  );
+}
+
+function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { registry: RegistryName; brandId: string; actorId: string | null; reviewerBlock: string | null }) {
+  const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId) : Promise.resolve(EMPTY)), [registry, brandId]);
+  const s = useSandbox<RegistryEntryList>("connected-sandbox", load);
+  if (s.state.status === "error" && s.state.error) return <ConnectionError error={s.state.error} onRetry={s.retry} />;
+  if (!s.state.data) return <LoadingState label="Loading registry entries…" rows={2} />;
+  if (s.state.data.items.length === 0)
+    return (
+      <EmptyState icon="file" title="No entries yet" testId="registry-empty">
+        Nothing is recorded for this registry and brand. W15 treats a missing entry as not consented / not verified.
+      </EmptyState>
+    );
+  return (
+    <div className="table-wrap">
+      <table className="table" data-testid="registry-entries">
+        <thead>
+          <tr>
+            <th scope="col">Subject</th>
+            <th scope="col">Entry</th>
+            <th scope="col">Status</th>
+            <th scope="col">Author</th>
+            <th scope="col">Review</th>
+          </tr>
+        </thead>
+        <tbody>
+          {s.state.data.items.map((e) => (
+            <EntryRow key={e.entry_id} e={e} actorId={actorId} reviewerBlock={reviewerBlock} onDone={s.refresh} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: string }) {
+  const offline = mode === "offline-demo";
+  const [registry, setRegistry] = useState<RegistryName>("consent");
+  const [nonce, setNonce] = useState(0);
+  const roles = useActorRoles(mode);
+  const actorId = useActor(mode);
+  const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
+  const reviewerBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
+  return (
+    <section className="card" data-testid="registries-panel">
+      <div className="card-head">
+        <div>
+          <h2>Consent, destination &amp; link-rule registries</h2>
+          <p>Append-only evidence used by audience journeys (W15). An entry counts only when approved by a different human; revocations apply at once.</p>
+        </div>
+      </div>
+      <div className="card-body stack">
+        <div className="chip-row" role="tablist" aria-label="Registry">
+          {REGISTRIES.map((r) => (
+            <button key={r.id} type="button" role="tab" aria-selected={registry === r.id} className={`btn btn-sm${registry === r.id ? " btn-primary" : ""}`} onClick={() => setRegistry(r.id)} data-testid={`registry-tab-${r.id}`}>
+              {r.title}
+            </button>
+          ))}
+        </div>
+        {offline ? (
+          <Notice tone="warn">Registry entries are stored by the local backend; Offline Demo Mode lists none.</Notice>
+        ) : (
+          <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} actorId={actorId} reviewerBlock={reviewerBlock} />
+        )}
+        <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
+      </div>
+    </section>
+  );
+}

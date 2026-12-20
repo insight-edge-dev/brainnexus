@@ -19,6 +19,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { RegistriesPanel } from "./RegistriesPanel";
 
 type RuleKind = PolicyRuleIn["rule"];
 type Platform = NonNullable<PolicyRuleIn["platform"]>;
@@ -386,6 +387,7 @@ function ConnectedPolicy() {
         </div>
         <CurrentPolicy policy={p} />
         <ChangeForm brandId={brand} onDone={policy.refresh} />
+        <RegistriesPanel mode="connected-sandbox" brandId={brand} />
         {p.versions.length > 0 && (
           <section className="card" data-testid="policy-versions">
             <div className="card-head">
@@ -444,6 +446,7 @@ export function PolicyView({ mode }: { mode: ApiMode }) {
       <>
         <Header />
         <Notice tone="warn">Brand policy versions are stored by the local backend. Offline Demo Mode has no policy to show.</Notice>
+        <RegistriesPanel mode={mode} brandId="" />
       </>
     );
   }

@@ -18,6 +18,7 @@ import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
 import { UsageRecordForm, UsageRunForm } from "./UsageForms";
+import { UsageEvidenceForms } from "./UsageEvidenceForms";
 
 /**
  * A decimal string from the backend, shown verbatim. The backend sentinel UNKNOWN is shown as "Unknown"
@@ -391,6 +392,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <RateCards data={rates.state.data} />
         <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
         <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">
             A W29 run is submitted through the sandbox API and ends pending a named human; this page only displays it.

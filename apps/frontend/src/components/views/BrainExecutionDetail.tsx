@@ -3,12 +3,14 @@
 /**
  * One Central Brain execution as the backend recorded it (GET /sandbox/v1/brain/executions/{id}): the deterministic
  * plan (workflow, steps with role, capability, disposition and gate), each step's outcome, the approval requirement and
- * why the run is held. Read-only: decisions are made only in Approvals. Spend details and step outputs are not shown.
+ * why the run is held. Read-only: decisions are made only in Approvals. Spend amounts and raw step outputs are not shown
+ * (FM-6: the activity summary lists the active role/capability, output field names, tools, approval, holds and cost
+ * reservation ids).
  */
 import Link from "next/link";
 import { useCallback } from "react";
 import type { BrainExecutionOut } from "../../contracts/generated";
-import { heldReasons, readOutcomes, readPlan, runsApi } from "../../lib/runs-client";
+import { heldReasons, readActivity, readOutcomes, readPlan, runsApi, type AiActivity } from "../../lib/runs-client";
 import { humanize, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
@@ -16,12 +18,60 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { LoadingState, StatusBadge } from "../ui/primitives";
 import { ApprovalLink, ItemList } from "../ui/workflow";
 
+/** Final mission FM-6: plain-language "what the AI is doing" from the recorded execution (no raw outputs, no amounts). */
+export function AiActivityPanel({ a, status }: { a: AiActivity; status: string }) {
+  return (
+    <section className="stack" data-testid="ai-activity" data-active={a.active ? a.active.step_id : "NONE"}>
+      <h3 style={{ margin: 0 }}>What the AI is doing</h3>
+      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        <li data-testid="ai-activity-now">
+          {a.active ? (
+            <>
+              Now: step {a.active.index} of {a.active.total} — agent role <code>{a.active.role_id}</code>
+              {a.active.capability_id ? (
+                <>
+                  {" "}running capability <code>{a.active.capability_id}</code>
+                </>
+              ) : null}{" "}
+              ({status === "RUNNING" ? "in progress" : "queued"}).
+            </>
+          ) : (
+            <>
+              Not running: status {humanize(status)}; {a.steps.length} of {a.total} planned step(s) recorded an outcome.
+            </>
+          )}
+        </li>
+        <li data-testid="ai-activity-output">
+          Output generated:{" "}
+          {a.steps.length === 0
+            ? "none yet."
+            : a.steps
+                .map((x) => `${x.role_id}${x.capability_id ? `/${x.capability_id}` : ""} → ${x.output_fields.length ? x.output_fields.join(", ") : "no output fields"}${x.tools_used.length ? ` (tools: ${x.tools_used.join(", ")})` : ""}${x.confidence !== null ? ` · confidence ${x.confidence}` : ""}`)
+                .join(" · ")}
+          . Synthetic sandbox output; never published.
+        </li>
+        <li data-testid="ai-activity-approval">Approval: {a.approval}</li>
+        <li data-testid="ai-activity-held">Why held: {a.held.length ? a.held.join("; ") : "nothing recorded."}</li>
+        <li data-testid="ai-activity-budget">
+          Budget:{" "}
+          {a.reservations.length
+            ? `${a.reservations.length} cost reservation(s) recorded (${a.reservations.map((r) => r.slice(0, 10)).join(", ")}); amounts and the zero real-spend cap are on `
+            : "no cost reservation recorded for these steps; amounts and the zero real-spend cap are on "}
+          <Link href="/spend">Spend &amp; Usage</Link>.
+        </li>
+      </ul>
+    </section>
+  );
+}
+
 export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionOut; approvalDecision?: string | null }) {
   const plan = readPlan(e.plan);
   const outcomes = readOutcomes(e.steps);
   const held = heldReasons(e);
+  const activity = readActivity(e);
   return (
     <div className="stack" data-testid="brain-execution" data-status={e.status} data-execution-id={e.execution_id}>
+      <AiActivityPanel a={activity} status={e.status} />
       <dl className="kv">
         <dt>Status</dt>
         <dd>
