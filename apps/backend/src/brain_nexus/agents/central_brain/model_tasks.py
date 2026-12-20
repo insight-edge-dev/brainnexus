@@ -92,6 +92,9 @@ class ModelTask(BaseModel):
     evidence: tuple[EvidenceItem, ...] = ()
     # Which evidence a claim may cite: approved/trusted items only (default) or every included item.
     citable: Literal["trusted", "all"] = "trusted"
+    # Final mission fm-3-brain: the routing purpose (``model_routing.PURPOSES``), sent as ``options["purpose"]`` so
+    # the gateway's route resolver uses the owner-verified purpose route; None = generic (operation, complexity).
+    purpose: str | None = Field(default=None, pattern=r"^[a-z_]{1,40}$")
 
     def citable_ids(self, included: tuple[str, ...] | None = None) -> set[str]:
         ok = {e.evidence_id for e in self.evidence if e.trusted or self.citable == "all"}
@@ -374,7 +377,7 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
             tenant_id=binding.tenant_id, brand_id=binding.brand_id, provider_id=binding.provider_id,
             operation=task.operation, complexity=task.complexity, messages=tuple(messages),
             json_schema=task.json_schema(), schema_name=task.schema_name, max_output_units=task.max_output_units,
-            run_id=binding.run_id)
+            run_id=binding.run_id, options={"purpose": task.purpose} if task.purpose else {})
         kind: Literal["initial", "repair"] = "initial" if n == 0 else "repair"
         try:
             resp = handle.execute(req)

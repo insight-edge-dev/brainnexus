@@ -57,3 +57,11 @@ stage tasks.
 Revert the lane commits: delete `intelligence/mock_answers.py`, the two test files and this doc; revert the hunks in
 `intelligence/base.py`, `intelligence/tasks.py`, `production_b9c*.py`, `scenarios/retrieval_adapter.py`,
 `test_b9c_production_ai.py`. No migration, no data.
+
+## Purpose routing (request from fm-2-ai)
+Every brain-task provider request now carries `options["purpose"]` (`ModelTask.purpose`, set by `run_brain_task` from
+`evaluation.TASK_PURPOSE` + `claims_tasks.CLAIMS_TASK_PURPOSE`: claim mapping → `financial_claim_extraction`, revision
+proposals → `compliance_assistance`). The gateway resolver (`provider_setup.configure_gateway` →
+`model_routing.resolve_purpose`) uses the OWNER_VERIFIED purpose route and strips the option before any adapter;
+without one, generic (operation, complexity) routing applies. The StageAI router keeps the request's purpose.
+Legacy `skills.py` tasks (brief/draft) have no purpose (generic routing; shared file not changed).

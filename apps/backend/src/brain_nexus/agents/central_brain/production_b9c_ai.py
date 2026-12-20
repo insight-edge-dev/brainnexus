@@ -141,7 +141,8 @@ def default_router(ai: "StageAI") -> Callable[[ProviderRequest, str], ProviderRe
     prs, routes, rates = mr.purpose_routes_from(data), mr.routes_from(data), mr.rates_from(data)
 
     def route(r: ProviderRequest, purpose: str) -> ProviderRequest:
-        tagged = r.model_copy(update={"options": {**r.options, mr.PURPOSE_OPTION: purpose}})
+        # the task request already carries options["purpose"] (model_tasks); the stage purpose is the fallback
+        tagged = r.model_copy(update={"options": {mr.PURPOSE_OPTION: purpose, **r.options}})
         return mr.resolve_purpose(tagged, prs, routes, rates)
 
     return route

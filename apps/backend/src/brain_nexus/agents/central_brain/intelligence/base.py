@@ -165,7 +165,7 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
     params, evidence = spec.prepare(data, ctx)
     role, cap = _rt_role(rt, role_id, capability_id)
     task = ModelTask(task_kind=spec.task_kind, role_id=role, capability_id=cap, complexity=spec.complexity,
-                     operation=spec.operation, output_model=spec.output_model,
+                     operation=spec.operation, output_model=spec.output_model, purpose=task_purpose(spec.task_kind),
                      max_output_units=spec.max_output_units, repair_budget=spec.repair_budget,
                      parameters=params, evidence=evidence, citable=spec.citable)
     bounded = rt
@@ -199,6 +199,15 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
                        "mock_synthetic_template" if synth is not None and synth.substituted else
                        "mock_adapter" if res.synthetic else "provider"))
     return BrainTaskResult(output=res.output, provenance=prov, record=res.record())
+
+
+def task_purpose(task_kind: str) -> str | None:
+    """Final mission fm-3-brain: the routing purpose of a brain task (``evaluation.TASK_PURPOSE`` plus the claims
+    tasks); None for an unknown kind (generic routing). Lazy import: ``evaluation`` imports this module."""
+    from brain_nexus.agents.central_brain.intelligence.claims_tasks import CLAIMS_TASK_PURPOSE
+    from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
+
+    return {**TASK_PURPOSE, **CLAIMS_TASK_PURPOSE}.get(task_kind)
 
 
 # ---- helpers shared by task definitions -------------------------------------------------------------------
@@ -261,5 +270,5 @@ def readiness(spec: BrainTaskSpec) -> BrainTaskReadiness:
 
 
 __all__ = ["BrainContext", "BrainProvenance", "BrainTaskReadiness", "BrainTaskResult", "BrainTaskSpec",
-           "LIVE_BLOCKER", "MAX_BRAIN_OUTPUT_UNITS", "clean", "first_sentence", "readiness", "run_brain_task",
+           "LIVE_BLOCKER", "MAX_BRAIN_OUTPUT_UNITS", "clean", "task_purpose", "first_sentence", "readiness", "run_brain_task",
            "sha256_json"]

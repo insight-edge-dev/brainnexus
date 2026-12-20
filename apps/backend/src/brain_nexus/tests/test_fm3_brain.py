@@ -329,3 +329,77 @@ def test_stage_components_cover_every_stage_and_metric_points_are_valid():
 
     OptimizationIn.model_validate({"objective": "x", "metrics": pts})
     assert pts[0]["name"] == "watch_time__s" and pts[1]["name"].startswith("m_")
+
+
+# ---- purpose routing (request from lane fm-2-ai) ---------------------------------------------------------------------
+class RecordingHandle(MockHandle):
+    def __init__(self):
+        super().__init__()
+        self.requests = []
+
+    def execute(self, request, *, cancel=None):
+        self.requests.append(request)
+        return super().execute(request, cancel=cancel)
+
+
+def _all_specs():
+    from brain_nexus.agents.central_brain.intelligence.claims_tasks import B8B_TASKS
+
+    return {**BRAIN_TASKS, **B8B_TASKS}
+
+
+def test_every_brain_task_has_a_compatible_routing_purpose():
+    from brain_nexus.agents.central_brain.intelligence.base import task_purpose
+    from brain_nexus.connectors import model_routing as mr
+
+    for kind, spec in _all_specs().items():
+        p = task_purpose(kind)
+        assert p in mr.PURPOSES, (kind, p)
+        assert spec.operation in mr._COMPATIBLE[mr.PURPOSES[p][0]], (kind, p, spec.operation)
+    assert task_purpose("brain_financial_claims") == "financial_claim_extraction"
+    assert task_purpose("brain_compliance_assist") == "compliance_assistance"
+    assert task_purpose("brain_claim_mapping") == "financial_claim_extraction"
+    assert task_purpose("unknown_task") is None
+
+
+@pytest.mark.parametrize("kind", sorted(BRAIN_TASKS))
+def test_provider_requests_carry_the_task_purpose(kind):
+    from brain_nexus.agents.central_brain.intelligence.base import task_purpose
+
+    h = RecordingHandle()
+    res = run_brain_task(BRAIN_TASKS[kind], CASES[kind][0], _rt(h), registry=REG)
+    assert h.requests and all(r.options.get("purpose") == task_purpose(kind) for r in h.requests)
+    assert res.provenance.fallback_used is False  # the extra option changes nothing on the mock path
+
+
+def test_purpose_route_wins_over_generic_route_for_claims_and_compliance():
+    """With an OWNER_VERIFIED purpose route (test data only), claim extraction / compliance requests resolve to the
+    purpose model, not the generic (operation, complexity) model; the option never reaches an adapter."""
+    from brain_nexus.connectors import model_routing as mr
+    from brain_nexus.connectors.provider_types import Complexity, Operation
+
+    for kind, purpose in (("brain_financial_claims", "financial_claim_extraction"),
+                          ("brain_compliance_assist", "compliance_assistance")):
+        h = RecordingHandle()
+        run_brain_task(BRAIN_TASKS[kind], CASES[kind][0], _rt(h), registry=REG)
+        req = h.requests[0].model_copy(update={"provider_id": "openai"})
+        pr = mr.PurposeRoute(purpose=purpose, provider_id="openai", operation=Operation.STRUCTURED,
+                             complexity=Complexity.STANDARD, model_id="purpose-model-for-tests",
+                             source="OWNER_VERIFIED")
+        routed = mr.resolve_purpose(req, [pr], [])
+        assert routed.model_id == "purpose-model-for-tests" and "purpose" not in routed.options
+
+
+def test_stage_ai_real_path_sends_the_purpose_to_the_router():
+    seen = []
+
+    def router(ai):
+        def route(r, purpose):
+            seen.append((r.options.get("purpose"), purpose))
+            return r
+        return route
+
+    ai, _h = _real_ai({"claims": [], "all_unverified": True})
+    ai._route = router(ai)
+    ai.run("claim_extraction", STAGE_INPUTS["claim_extraction"])
+    assert seen and all(o == "financial_claim_extraction" and p == "financial_claim_extraction" for o, p in seen)
