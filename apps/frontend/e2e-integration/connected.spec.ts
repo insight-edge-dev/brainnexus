@@ -94,9 +94,11 @@ test("shell: primary navigation, planned modules are not links, live health indi
   for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
-  // Batch 4: Analytics is implemented (/analytics), so it is a link now; Brand Memory and Settings stay planned.
+  // Batch 4: Analytics is implemented (/analytics), so it is a link now. Batch 6 lane G: Brand Memory is implemented
+  // (/memory, read-only views of /sandbox/v1/memory/*); Settings stays planned.
   await expect(nav.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
-  for (const name of ["Brand Memory", "Settings"]) {
+  await expect(nav.getByRole("link", { name: "Brand Memory" })).toHaveAttribute("href", "/memory");
+  for (const name of ["Settings"]) {
     await expect(nav.getByRole("link", { name })).toHaveCount(0);
     await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
   }

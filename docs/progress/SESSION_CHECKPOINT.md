@@ -607,4 +607,82 @@ Branch `development/batch4-laptop`, local only: **not pushed, not merged to main
   5. Watchdog alert channel (B-13); backup storage, retention and a restore drill; `BN_BACKUP_DIR`.
   6. The reverse proxy, domain and certificate (website scope pending).
   7. Pinning the `pip-audit` version (`BN_PIP_AUDIT_VERSION`).
-- **Next task:** none. Waiting for the owner's Batch 6 instruction.
+- **Next task:** superseded by checkpoint #30 (Batch 6 accelerated).
+
+
+## Checkpoint #30 (2026-12-20, laptop: Batch 6 accelerated development, 8 parallel lanes; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; every item still needs a named independent human reviewer.
+- **Base and branch:** `a7472c5` on `development/batch4-laptop`. Eight lanes ran in `bn-worktrees/b6-*` (branches `batch6/b6-*`) and were merged centrally, followed by one contract regeneration.
+- **Counts (registry `counts()`):**
+  - Executable roles **55/65** (was 51; new: A23, A26, A33, A34).
+  - Executable capabilities **116/185** (was 83; +6 lane C, +21 lane F, +6 lane D).
+  - Workflows with executable steps **33/34**; only W25 is blocked.
+  - Caveat: lane D's 6 media capabilities are executable pairs with real handlers and tests, but no workflow plan routes to them yet (existing step routes are pinned). They run via `/sandbox/v1/creative`.
+  - Lane C's 6 are format variants of pinned steps, routed only when their format is requested.
+- **Lanes:**
+  - **A, staging usage (migration 0011_staging_usage):**
+    - Append-only NON_BILLABLE staging ledger with atomic reservations.
+    - Per-request, run, daily and total limits; reconciliation; UNCERTAIN handling.
+    - Provider and model allowlists, named-human authorization, independent billing approval, emergency shutdown.
+    - W29 context item; `provider_smoke.py --live` gives structured refusals; openai 3.63.0 pin verified by introspection.
+    - Real cap 0. See `docs/sandbox/B6_A_staging_usage.md` and `OPENAI_STAGING_EVALUATION.md` (12-step pre-call checklist).
+  - **B, Central Brain intelligence:** 12 model-backed tasks, each with:
+    - a strict output schema, bounded prompts and provenance;
+    - a deterministic fallback;
+    - an output guard that strips and refuses authority (approve, publish, scope, spend);
+    - financial claims always UNVERIFIED.
+    - Every task is `model_ready`, none `live_validated`. Readiness at `GET /sandbox/v1/brain/intelligence/tasks`.
+  - **C, capabilities:** A05 C003/C004, A06 C006, A11 C007 (research format variants); A15 C020 (W12 WhatsApp opening hook); A17 C078 (W11 glossary).
+    - Wraps `validate_plan` and `_build_inputs` for declared variants (ADR-0030 PROPOSED).
+  - **D, media (no migration):** stdlib-only package `media/`:
+    - inspection from headers, validation, SRT/VTT subtitles, storyboard/timeline manifests;
+    - rights and provenance (unknown means BLOCKED), a local content-addressed store, SVG/PNG previews;
+    - gateway-only image/voice task preparation (real refused).
+    - PROPOSED YouTube Shorts and long-form profiles. Router `/sandbox/v1/creative`.
+  - **E, auth:** OIDC foundation:
+    - PKCE login, strict JWS validation, server-side membership, client vs internal roles, approver separation;
+    - hashed sessions with idle and absolute expiry, logout; router `/auth/v1`.
+    - Staging/production refuse auth with `IDP_DECISION_PENDING`.
+    - **No crypto library in the venv**: every token is refused with `CRYPTO_DEPENDENCY_PENDING`. Migration for memberships and sessions is not written (RLS design needs an ADR).
+  - **F, workflows:** W13, W15, W31, W32, W33, W34 are wired end to end:
+    - routers `/sandbox/v1/seo-diagnostics|journeys|subscriptions|tenancy|monitoring|certification`;
+    - analysis, preparation and dry-run only, website HOLD, commercial inputs PENDING_OWNER;
+    - W34 checklists never produce acceptance evidence.
+    - W25 blocked: no W25 handlers; T50/T51 gated.
+  - **G, frontend:** pages `/continuity`, `/lifecycle`, `/budget`, `/readiness`, `/media`, `/session` (+ `/auth/callback`, auth BFF), `/memory`.
+    - Shared loading, empty, error and unavailable states; nav updated.
+    - Lane-local types in `src/contracts/pending.ts`; replacing them with generated types is a follow-up.
+  - **H, brand memory (migration 0012_memory_embeddings; lane number 0013 relinearized):**
+    - chunking and embedding jobs, a synthetic hashing embedder (real embeddings DISABLED);
+    - scoped search with ranking, exact and near duplicates, feedback, learning;
+    - PROPOSED-only optimization proposals, revocation and TTL, an evaluation dataset;
+    - model output UNVERIFIED until independent human approval.
+    - Read router `/sandbox/v1/memory/*`.
+- **Integration fixes (main):**
+  - `dev.sh` backup now fails closed. With Docker down it had written a 0-byte dump and moved LATEST; the bad backup is kept as `INVALID-empty-dump-20261220T062354Z`.
+  - Migrations relinearized: 0010 → 0011 → 0012.
+  - Additive merge resolution in `app.py`, `planner.py` and `skills.py`.
+  - W06 WhatsApp plan digests recomputed. A field diff shows only two rejection-reason texts changed; routing is unchanged.
+  - Connected nav test: Brand Memory is now a link (intended).
+  - Nav label "Budget Overview" → "Budget & Limits": it collided with "Overview".
+- **Verified (AI-run, laptop):**
+  - `./dev.sh test backend` **1452 passed / 0 failed** (was 1114).
+  - `./dev.sh test frontend` **214/214** (was 163).
+  - `./dev.sh test integration` **43/43**.
+  - contracts ok×3; security 0 findings; migration round trip ok (single head 0012).
+  - Services 6/6 OK; readyz ready.
+  - DB `bn_sandbox_dev` at **0012_memory_embeddings**, migrated after backup `20261220T070537Z` (also `20261220T062506Z`). Audit 1373 rows, valid.
+  - Zero: publish_records, provider_requests, spend_limits, non-synthetic reservations, staging usage records and authorizations, real embeddings, non-synthetic approvals.
+  - `config check` valid; real-enabled flag false; OpenAI key absent.
+- **Owner decisions needed:**
+  1. ADR-0028…0034 (all PROPOSED).
+  2. Routing for roles that own no step (A07, A30, A31 outside W15, A49, A56, A59, A60).
+  3. The `cryptography` pin.
+  4. IdP vendor, issuer, client, audience, role maps, redirect allowlist, timeouts, MFA.
+  5. The `account_owner` authorizer role, model ids and prices, the USD-to-microcredit conversion, the $5 staging cap.
+  6. Commercial plans, payment and invoice policy.
+  7. Media profiles, voices, rights registry, s3 store.
+  8. Platform enablement (Instagram, Facebook, X, Telegram).
+  9. Embedding model and dimension.
+  10. Whether W25 preparation may run before T47.
+- **Next task:** none. Batch boundary; wait for the owner's instruction.

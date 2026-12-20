@@ -28,6 +28,13 @@
   - **Tests:** backend **1114/0**, frontend **163/163**, integration **43/43**, contracts ok, security 0 findings, migration round trip ok.
   - **DB:** 0010, unchanged; audit valid; zero real spend and zero publish records. OpenAI key absent on this laptop.
   - **Blockers:** staging/production identity provider, T01 digests, T13 Temporal topology, DBA review, backup/alerting, proxy/TLS.
+- **Batch 6 accelerated (2026-12-20, laptop, checkpoint #30; AI-run, not gate evidence):** eight parallel lanes merged centrally.
+  - **Counts:** executable **55/65 roles, 116/185 capabilities**; 33/34 workflows have executable steps (W25 blocked).
+  - **New end-to-end workflows:** W13, W15, W31–W34 (prepare, analyse and hold only).
+  - **Added:** staging usage ledger and live-call gates (cap 0), 12 model-ready Central Brain tasks (none live-validated), media pipeline (manifest-first), OIDC foundation (blocked: no crypto dependency, IdP pending), brand memory semantic layer (real embeddings disabled), 7 console pages.
+  - **Tests:** backend **1452/0**, frontend **214/214**, integration **43/43**, contracts ok, security 0, migrations ok.
+  - **DB:** `0012_memory_embeddings`; audit valid; zero spend and zero publish.
+  - **Owner decisions:** listed in checkpoint #30.
 - **Parallel batch 5 (2026-12-19, laptop, checkpoint #28; AI-run, not gate evidence):** provider infrastructure and real-AI readiness, local branch `development/batch4-laptop` (not pushed).
   - **Gateway:** hardened (typed execute, retries, circuit breaker, budgets, uncertain-charge reconciliation, health `/providers`).
   - **OpenAI adapter:** on SDK 3.63.0, **disabled by default**; routes and rates `PENDING_OWNER`; smoke script dry-run only.
