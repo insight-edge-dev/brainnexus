@@ -1,0 +1,94 @@
+"""Synthetic step outputs for render samples and tests (Batch 7 lane C, sandbox, pre-T00).
+
+Runs the *real* W09 / W08 / W10 step handlers (A18 C022 storyboard, A21 C031 captions, A20 C056 cover variants,
+A18 C023 concept, A15 C026 copy deck, A20 C024 design) on a fixed synthetic educational topic, with a permissive
+runtime that records tools. Everything here is synthetic: no brand profile, no client data, no provider call.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+SYNTHETIC_TOPIC = "compound interest"
+SYNTHETIC_TITLE = "Compound interest: a short explainer (SYNTHETIC SAMPLE)"
+
+
+class _RT:
+    def __init__(self) -> None:
+        self.used: list[str] = []
+
+    def use_tool(self, name: str) -> None:
+        self.used.append(name)
+
+    def generate(self, prompt: str) -> Any:  # local synthetic text (no provider, no gateway): labelled synthetic
+        return SimpleNamespace(output=f"[synthetic] {prompt}", synthetic=True, units=1)
+
+
+def _beats(long: bool) -> tuple[Any, ...]:
+    from brain_nexus.agents.central_brain.skills_video import ScriptBeat
+
+    texts = [("hook", "Compound interest means interest earns interest."),
+             ("point", "Each period, interest is added to the balance."),
+             ("point", "The next period's interest is computed on the larger balance."),
+             ("point", "Time matters more than the starting amount."),
+             ("closing", "Review the basics before you decide."),
+             ("disclosure", "Educational content only. Not financial advice.")]
+    if long:
+        texts = texts[:1] + [(k, f"Part {i}: {t}") for i, (k, t) in enumerate(texts[1:4] * 2, start=1)] + texts[4:]
+    return tuple(ScriptBeat(beat_id=f"b{i}", kind=k, text=t, support=("synthetic:sample",),
+                            est_seconds=round(max(2.0, len(t.split()) / 2.5), 1))
+                 for i, (k, t) in enumerate(texts, start=1))
+
+
+def w09_outputs() -> tuple[Any, Any, Any]:
+    """(StoryboardOutput, CaptionOutput, CoverOutput) for a vertical Short, from the W09 handlers."""
+    from brain_nexus.agents.central_brain import skills_video as v
+
+    beats = _beats(False)
+    sb = v.storyboard(_RT(), v.StoryboardInput(title=SYNTHETIC_TITLE, beats=beats, brand_style=(),
+                                              profile=dict(v.SHORTS_PROFILE))).output
+    cap = v.caption_qa(_RT(), v.CaptionInput(beats=beats, shots=sb.shots, rules=dict(v.CAPTION_RULES))).output
+    cover = v.cover_variants(_RT(), v.CoverInput(title=SYNTHETIC_TITLE, topic=SYNTHETIC_TOPIC,
+                                                 keywords=("compound", "interest"), brand_style=(),
+                                                 profile=dict(v.SHORTS_PROFILE))).output
+    return sb, cap, cover
+
+
+def w08_outputs() -> tuple[Any, Any, Any]:
+    """(StoryboardOutput, CaptionOutput, CoverOutput) for a 16:9 long-form video, from the W08 handlers."""
+    from brain_nexus.agents.central_brain import skills_longform as lf
+    from brain_nexus.agents.central_brain import skills_video as v
+
+    beats = _beats(True)
+    sb = lf.longform_storyboard(_RT(), v.StoryboardInput(title=SYNTHETIC_TITLE, beats=beats, brand_style=(),
+                                                         profile=dict(lf.LONGFORM_PROFILE))).output
+    cap = v.caption_qa(_RT(), v.CaptionInput(beats=beats, shots=sb.shots, rules=dict(v.CAPTION_RULES))).output
+    cover = v.cover_variants(_RT(), v.CoverInput(title=SYNTHETIC_TITLE, topic=SYNTHETIC_TOPIC,
+                                                 keywords=("compound", "interest"), brand_style=(),
+                                                 profile=dict(lf.THUMBNAIL_PROFILE))).output
+    return sb, cap, cover
+
+
+def w10_design(fmt: str = "static_post", platform: str = "whatsapp") -> Any:
+    """A W10 ``DesignOutput`` (A20 C024) from the concept (C023) and copy deck (C026) handlers."""
+    from brain_nexus.agents.central_brain import skills_creative as c
+
+    pts = (c.CopyPoint(item_id="k1", title="Interest on interest",
+                       text="Compound interest adds each period's interest to the balance."),
+           c.CopyPoint(item_id="k2", title="Time", text="A longer period gives compounding more steps."),
+           c.CopyPoint(item_id="k3", title="Rate", text="A higher rate grows the balance faster each period."))
+    prof = c.profile_for(platform, fmt)
+    concept = c.visual_concept(_RT(), c.ConceptInput(
+        title=SYNTHETIC_TITLE, topic=SYNTHETIC_TOPIC, platform=platform, format=fmt, profile=prof, brand_style=(),
+        point_ids=tuple(p.item_id for p in pts), financial=True, audience_available=False)).output
+    deck = c.copy_deck(_RT(), c.CopyInput(title=SYNTHETIC_TITLE, topic=SYNTHETIC_TOPIC, platform=platform, format=fmt,
+                                          slide_plan=concept.slide_plan, points=pts, financial=True,
+                                          caption_limit_chars=1000)).output
+    return c.design_assets(_RT(), c.DesignInput(
+        title=deck.title, format=fmt, profile=prof, palette=concept.palette, typography=concept.typography,
+        mood=concept.mood, imagery=concept.imagery, slides=deck.slides, concept_sha256=concept.concept_sha256,
+        copy_sha256=deck.copy_sha256)).output
+
+
+__all__ = ["SYNTHETIC_TITLE", "SYNTHETIC_TOPIC", "w08_outputs", "w09_outputs", "w10_design"]
