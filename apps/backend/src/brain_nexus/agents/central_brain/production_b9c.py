@@ -127,6 +127,15 @@ class ProductionAdvance(_In):
     observations: list[Observation] = Field(default_factory=list, max_length=50)
 
 
+class ProductionRecoveryRequest(_In):
+    """Final mission fm-3-brain: ask W24 (bounded recovery) to assess the run's generation execution."""
+
+    trigger: Literal["worker_failure", "lost_heartbeat", "timeout", "connector_error", "service_restart",
+                     "corrupted_job", "storage_failure"] = "worker_failure"
+    requested_action: Literal["assess", "resume", "rollback"] = "assess"
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
 class StageOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -144,7 +153,7 @@ class StageOut(BaseModel):
 
 
 # ---- Final mission fm-3-brain: "what the AI is doing" (typed, snake_case, derived from the stored stages) ----------
-class ActivityStage(BaseModel):
+class ProductionActivityStage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     index: int
@@ -153,7 +162,7 @@ class ActivityStage(BaseModel):
     status: StageState
 
 
-class ActivityRole(BaseModel):
+class ProductionActivityRole(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     step_id: str | None
@@ -162,7 +171,7 @@ class ActivityRole(BaseModel):
     status: str | None
 
 
-class ActivityOutput(BaseModel):
+class ProductionActivityOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     stage_index: int
@@ -174,7 +183,7 @@ class ActivityOutput(BaseModel):
     ai_generated: bool
 
 
-class ActivityAction(BaseModel):
+class ProductionActivityAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["independent_approval", "recorded_observations"]
@@ -184,7 +193,7 @@ class ActivityAction(BaseModel):
     rule: str
 
 
-class ActivityHold(BaseModel):
+class ProductionActivityHold(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     stage_index: int
@@ -193,21 +202,21 @@ class ActivityHold(BaseModel):
     reason: str
 
 
-class StatusCount(BaseModel):
+class ProductionStatusCount(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: str
     count: int
 
 
-class KindCount(BaseModel):
+class ProductionOriginCount(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: str
     count: int
 
 
-class ActivityBudget(BaseModel):
+class ProductionActivityBudget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mock_reserved_units: int
@@ -220,7 +229,7 @@ class ActivityBudget(BaseModel):
     real_spend_authorized: Literal[False] = False
 
 
-class ModelAuthority(BaseModel):
+class ProductionModelAuthority(BaseModel):
     """Model output never decides these (ADR-0029 output guard + deterministic gates); constant by design."""
 
     model_config = ConfigDict(extra="forbid")
@@ -232,26 +241,27 @@ class ModelAuthority(BaseModel):
     guard_findings: int = 0
 
 
-class RunActivity(BaseModel):
+class ProductionRunActivity(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     phase: Literal["running", "waiting_for_human", "waiting_for_evidence", "finished"]
     headline: str
-    current_stage: ActivityStage | None
+    current_stage: ProductionActivityStage | None
     active_component: str
     active_task_kind: str | None
-    active_roles: list[ActivityRole]
+    active_roles: list[ProductionActivityRole]
     workflow_id: str
     workflow_execution_id: str | None
-    latest_output: ActivityOutput | None
-    required_action: ActivityAction | None
-    holds: list[ActivityHold]
-    budget: ActivityBudget
-    status_counts: list[StatusCount]
-    origin_counts: list[KindCount]
+    latest_output: ProductionActivityOutput | None
+    required_action: ProductionActivityAction | None
+    holds: list[ProductionActivityHold]
+    budget: ProductionActivityBudget
+    status_counts: list[ProductionStatusCount]
+    origin_counts: list[ProductionOriginCount]
     ai_generated_stages: int
-    model_authority: ModelAuthority
+    model_authority: ProductionModelAuthority
     ai_mode: dict[str, Any]
+    recovery_endpoint: str | None = None
     synthetic: Literal[True] = True
 
 
@@ -272,7 +282,7 @@ class ProductionRunOut(BaseModel):
     ai: dict[str, Any]
     stages: list[StageOut]
     invariants: dict[str, Any]
-    activity: RunActivity
+    activity: ProductionRunActivity
     version: str
     created_at: str
     updated_at: str
@@ -290,7 +300,7 @@ class ProductionRunSummary(BaseModel):
     brand_id: str
     topic: str
     counts: dict[str, int]
-    status_counts: list[StatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
+    status_counts: list[ProductionStatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
     created_at: str
     synthetic: Literal[True] = True
 
@@ -486,6 +496,41 @@ class ProductionCoordinator:
             raise ProductionError(409, "RUN_FINISHED", f"the run is {row['status']}; nothing to advance")
         row = self._execute(p, row, row["objective"], body)
         return self.view(row)
+
+    def recover(self, p: Any, run_id: str, body: ProductionRecoveryRequest) -> dict[str, Any]:
+        """Final mission fm-3-brain: bounded recovery (W24) for a FAILED/HELD run's generation execution.
+
+        Calls the EXISTING ``POST /sandbox/v1/recovery/events`` with the caller's credentials (role check, recovery
+        claim uniqueness, classification, bounded backoff, incident report and the named-human approval all apply
+        there). Nothing is retried, resumed or published here; the W24 result is a proposal pending a human."""
+        row = self._row(p, run_id)
+        if row["actor_id"] != p.actor_id:
+            raise ProductionError(403, "NOT_RUN_REQUESTER", "only the requester of a production run can ask for "
+                                                            "its recovery assessment")
+        if row["status"] not in ("FAILED", "HELD"):
+            raise ProductionError(409, "RUN_NOT_RECOVERABLE", f"the run is {row['status']}; only a FAILED or HELD "
+                                                              "run is assessed by W24")
+        subject = (((row.get("result") or {}).get("state") or {}).get("run") or {}).get("execution_id")
+        if not subject:
+            raise ProductionError(409, "NO_RECOVERY_SUBJECT", "the run has no generation execution to recover "
+                                                              "(it stopped before stage 5)")
+        api = CallerApi(AsgiClient(self.app), self.forward, run_id=str(row["execution_id"]))
+        payload = {"brand_id": row["brand_id"], "subject_execution_id": subject, "trigger": body.trigger,
+                   "requested_action": body.requested_action,
+                   "event_ref": f"production-{str(row['execution_id'])[:8]}-{body.trigger}"[:120]}
+        if body.note:
+            payload["note"] = body.note
+        code, out = api.post("/sandbox/v1/recovery/events", Identity("caller", "<forwarded>"), payload)
+        if code != 202:
+            msg = out.get("message") if isinstance(out, dict) else str(out)[:200]
+            err = out.get("error_code") if isinstance(out, dict) else None
+            raise ProductionError(code if 400 <= code < 600 else 502, err or "RECOVERY_REFUSED", str(msg))
+        self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "handoff",
+                          {"production_recovery": out.get("execution_id"), "subject_execution_id": subject,
+                           "trigger": body.trigger, "requested_action": body.requested_action,
+                           "status": out.get("status")}, audit_type="brain.production.recovery")
+        return {"run_id": str(row["execution_id"]), "subject_execution_id": subject, "recovery": out,
+                "decided_by_this_run": False, "synthetic": True}
 
     # ---- the stage loop --------------------------------------------------------------------------------------------
     def _execute(self, p: Any, row: dict[str, Any], req: dict[str, Any], adv: ProductionAdvance | None
@@ -725,6 +770,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
         "ai_generated_stages": sum(1 for s in stages if (s.get("provenance") or {}).get("ai_generated") is True),
         "model_authority": {"can_approve": False, "can_publish": False, "can_authorize_spend": False,
                             "can_change_scope": False, "guard_findings": guard},
+        "recovery_endpoint": (f"POST /sandbox/v1/production/runs/{row['execution_id']}/recovery"
+                              if row.get("status") in ("FAILED", "HELD")
+                              and ((res.get("state") or {}).get("run") or {}).get("execution_id") else None),
         "ai_mode": {"requested_mode": ai.get("requested_mode", obj.get("ai_mode")),
                     "effective_mode": ai.get("effective_mode"),
                     "real_gate_refusals": [r.get("code") for r in ai.get("real_gate_refusals") or []]},
@@ -1254,5 +1302,5 @@ class _Ctx:
 for _i, _k, _n in STAGES:
     assert hasattr(_Ctx, f"s_{_k}"), _k
 
-__all__ = ["KIND", "STAGES", "RunActivity", "activity", "ProductionAdvance", "ProductionCoordinator", "ProductionError", "ProductionRunCreate",
+__all__ = ["KIND", "STAGES", "ProductionRecoveryRequest", "ProductionRunActivity", "activity", "ProductionAdvance", "ProductionCoordinator", "ProductionError", "ProductionRunCreate",
            "ProductionRunList", "ProductionRunOut", "ProductionStageModel", "runs_dir", "stage_model"]

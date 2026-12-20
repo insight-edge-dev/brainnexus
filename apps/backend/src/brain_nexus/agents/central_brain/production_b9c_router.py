@@ -5,6 +5,7 @@
 * ``GET  /runs``                      runs in the caller's scope (summaries)
 * ``GET  /runs/{run_id}``             one run: stages with status, reason, provenance, evidence, media references
 * ``POST /runs/{run_id}/advance``     resume after an independent decision / with recorded observations (requester)
+* ``POST /runs/{run_id}/recovery``    W24 bounded-recovery assessment of a FAILED/HELD run's generation execution
 
 Internal principals only (a client principal is refused by ``svc.principal``). Tenant/brand/property scope comes
 from the principal; every stage calls the existing endpoints with the caller's own credentials. Nothing is approved,
@@ -22,6 +23,7 @@ from brain_nexus.agents.central_brain.production_b9c import (
     ProductionAdvance,
     ProductionCoordinator,
     ProductionError,
+    ProductionRecoveryRequest,
     ProductionRunCreate,
     ProductionRunList,
     ProductionRunOut,
@@ -76,6 +78,29 @@ def build_production_router(svc: Any) -> APIRouter:
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return guarded(lambda: coordinator(request).advance(p, run_id, body))
+
+    # Final mission fm-3-brain: bounded recovery (W24) of a FAILED/HELD run's generation execution.
+    from pydantic import BaseModel, ConfigDict
+
+    from brain_nexus.sandbox.models import RecoveryEventResult
+
+    class ProductionRecoveryOut(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        run_id: str
+        subject_execution_id: str
+        recovery: RecoveryEventResult
+        decided_by_this_run: bool = False
+        synthetic: bool = True
+
+    @r.post("/runs/{run_id}/recovery", status_code=202, response_model=ProductionRecoveryOut)
+    def recovery(run_id: str, body: ProductionRecoveryRequest, request: Request,
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        key = request.headers.get("Idempotency-Key")
+        if not key or not key.strip() or len(key) > 200:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        return guarded(lambda: coordinator(request).recover(p, run_id, body))
 
     return r
 

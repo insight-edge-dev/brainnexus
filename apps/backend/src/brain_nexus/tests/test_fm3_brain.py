@@ -25,7 +25,7 @@ from brain_nexus.agents.central_brain.model_tasks import TaskBinding
 from brain_nexus.agents.central_brain.production_b9c import (
     STAGES,
     STAGE_COMPONENTS,
-    RunActivity,
+    ProductionRunActivity,
     _metric_points,
     activity,
 )
@@ -291,7 +291,7 @@ def test_activity_while_waiting_for_independent_approval():
            "ai": {"requested_mode": "mock", "effective_mode": "mock", "max_microcredits": None,
                   "real_gate_refusals": []}}
     a = activity(stages, res, {"pipeline": "whatsapp", "ai_mode": "mock"}, {"execution_id": "run-1"})
-    m = RunActivity.model_validate(a)
+    m = ProductionRunActivity.model_validate(a)
     assert m.phase == "waiting_for_human" and m.current_stage.key == "approval"
     assert m.required_action.kind == "independent_approval" and m.required_action.approval_id == "ap-1"
     assert "SELF_APPROVAL" in m.required_action.rule
@@ -309,12 +309,12 @@ def test_activity_running_and_finished():
     stages = _stages("PASS")
     for s in stages[16:]:
         s["status"] = "PASS"
-    a = RunActivity.model_validate(activity(stages, {"run_status": "COMPLETED_WITH_HOLDS"},
+    a = ProductionRunActivity.model_validate(activity(stages, {"run_status": "COMPLETED_WITH_HOLDS"},
                                             {"pipeline": "shorts"}, {"execution_id": "run-2"}))
     assert a.phase == "finished" and a.current_stage is None and a.headline.startswith("Finished")
     stages = _stages("PASS")
     stages[6]["status"] = "PENDING"
-    a = RunActivity.model_validate(activity(stages, {"run_status": "RUNNING"}, {"pipeline": "shorts"},
+    a = ProductionRunActivity.model_validate(activity(stages, {"run_status": "RUNNING"}, {"pipeline": "shorts"},
                                             {"execution_id": "run-3"}))
     assert a.phase == "running" and a.current_stage.key == "brand_memory"
     assert [r.role_id for r in a.active_roles] == ["A16"]
