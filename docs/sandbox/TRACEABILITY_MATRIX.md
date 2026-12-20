@@ -6,13 +6,13 @@ Registry counts: roles executable **64/65**, capabilities executable **141/185**
 
 | Row type | Rows | Implemented and tested | Implemented but not live-validated | Technically incomplete | Blocked by external authorization | Disabled by scope | Pending formal acceptance |
 |---|---|---|---|---|---|---|---|
-| triple | 504 | 173 | 10 | 13 | 158 | 120 | 30 |
-| capability | 185 | 102 | 6 | 6 | 13 | 31 | 27 |
+| triple | 504 | 186 | 10 | 0 | 158 | 120 | 30 |
+| capability | 185 | 108 | 6 | 0 | 13 | 31 | 27 |
 | role | 65 | 49 | 2 | 0 | 1 | 0 | 13 |
 | workflow | 34 | 26 | 0 | 0 | 8 | 0 | 0 |
 | task | 52 | 0 | 0 | 0 | 6 | 0 | 46 |
 | requirement | 377 | 0 | 0 | 0 | 4 | 9 | 364 |
 
-Runtime entry points (triples): format_variant 22, plan_step 177, routing_proposal 14; implemented but unreachable: 13 (A19 C028 W08, A19 C028 W09, A20 C025 W08, A20 C025 W09, A20 C025 W10, A21 C029 W08, A21 C029 W09, A21 C032 W08, A21 C032 W09, A22 C063 W08, A22 C063 W09, A43 C030 W10, A43 C030 W26)
+Runtime entry points (triples): format_variant 22, plan_step 177, routing_proposal 14, typed_endpoint 13; implemented but unreachable: 0
 
 Classification rules: disabled platform (Instagram/Facebook/X/Telegram) -> Disabled by scope; website (Own Website / First-party) or a missing authorization/route decision -> Blocked by external authorization; reachable only through a PROPOSED routing proposal, or google_seo (isolation evidence approval) -> Pending formal acceptance; reachable and provider-assisted -> Implemented but not live-validated (real cap 0); reachable and deterministic -> Implemented and tested; implemented but without a runtime entry point -> Technically incomplete. Tasks: T00/T19/T47/T50/T51/T48 -> Blocked by external authorization, others -> Pending formal acceptance (named owner + reviewer). Inherited acceptances/leaves: by proposed applicability (isolation proof -> Disabled by scope; CONFIRM_WEBSITE_OFF -> Blocked by external authorization; otherwise Pending formal acceptance: they need PRIVATE_ACTUAL evidence and a named distinct verifier; the CSV shows how many related capabilities are executable). A per-acceptance reading is the L06 reviewer's.

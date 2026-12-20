@@ -8,23 +8,21 @@ requirements). Every row has exactly one of six classifications: **Implemented a
 live-validated** · **Technically incomplete** · **Blocked by external authorization** · **Disabled by scope** ·
 **Pending formal acceptance**. Nothing is VERIFIED or production complete; a named independent reviewer is required.
 
-**Counts (measured on `final/fm-1-capabilities`):** **64/65** roles and **141/185** capabilities executable (B9:
-61/65, 137/185). New: A07 C010, A30 C055, A31 C061 + C095 as advisory supporting annexes through PROPOSED, opt-in
-routing proposals (see `FM_1_capabilities.md`). `counts()` includes six media pairs that have **no runtime entry point on this branch** (A19 C028, A20 C025, A21 C029,
-A21 C032, A22 C063, A43 C030). Lane fm-4-media (merged on `development/batch4-laptop`, de67995) runs them as one-step
-plans through the StepEngine from typed `/sandbox/v1/creative` endpoints; `runtime_paths.FM4_MEDIA_ENDPOINTS` registers
-those paths as soon as `media/render/capability_runtime` is present, so after integration 12 of the 13 triples are
-reachable and only **A20 C025 W10** stays *Technically incomplete* (valid one-step plan, no endpoint feeds it input).
-Regenerate this matrix after integration: the six capabilities then move out of *Technically incomplete*.
+**Counts (measured after final-mission integration on `development/batch4-laptop`, `tools/h0/build_traceability.py`):**
+**64/65** roles and **141/185** capabilities executable (B9: 61/65, 137/185). New: A07 C010, A30 C055, A31 C061 + C095
+as advisory supporting annexes through PROPOSED, opt-in routing proposals (see `FM_1_capabilities.md`), OFF by default.
+Every counted triple has a runtime entry point (sweep `test_fm1_runtime_paths`: unreachable 0). The six media handlers
+(A19 C028, A20 C025, A21 C029, A21 C032, A22 C063, A43 C030) run as one-step plans through the StepEngine from typed
+`/sandbox/v1/creative` endpoints (fm-4; A20 C025 W10 via `/render/thumbnail/concepts`).
 
 ## Capabilities by classification (185)
 
 | Classification | Count | Capabilities / exact dependency |
 |---|---|---|
-| Implemented and tested | 102 | deterministic, reachable by a plan step or format variant; named independent reviewer (DoD) |
+| Implemented and tested | 108 | deterministic, reachable by a plan step or format variant; named independent reviewer (DoD) |
 | Implemented but not live-validated | 6 | C018 C020 C021 C026 C058 C096: model-assisted steps behind the OpenAI authorization chain (real cap 0); mock/deterministic path runs |
 | Pending formal acceptance | 27 | 16 google_seo C064–C079 (approved isolation evidence, L00 + reviewer); reachable only through a PROPOSED routing proposal: C010 C055 C057 C061 C095 O49 O56–O60 (owner/L00 ADR acceptance) |
-| Technically incomplete | 6 | C025 C028 C029 C030 C032 C063 on this branch (no fm-4 runtime); after integrating fm-4 only the triple A20 C025 W10 (no endpoint feeds it) |
+| Technically incomplete | 0 | — |
 | Blocked by external authorization | 13 | see below |
 | Disabled by scope | 31 | Instagram/Facebook/X/Telegram (client scope OFF/EXCLUDED). Deny proof: publish gate `PLATFORM_DISABLED`; `test_fm1_runtime_paths::test_disabled_platform_capabilities_never_route_or_authorize` |
 
@@ -64,5 +62,5 @@ T51 canary BLOCKED), W31 (commercial policy PENDING_OWNER), W34 (T19/T47/T50/T51
 
 ## Dependency-independent development remaining in this area
 
-On this branch: the six media runtime paths, already done by lane fm-4-media (de67995) except A20 C025 W10 (no endpoint feeds its input: fm-4/main). Everything else listed above needs an external
+None in the capability registry. Everything listed above needs an external
 authorization, a scope decision, an unavailable external resource or formal acceptance.
