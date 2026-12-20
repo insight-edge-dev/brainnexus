@@ -126,4 +126,38 @@ def audio_clearance(ctx: RenderContext, *, workflow_id: Literal["W10", "W26"],
     return _resp("audio_clearance", workflow_id, run, tuple(a["asset_sha256"] for a in assets[:200]))
 
 
-__all__ = ["MediaCapabilityResponse", "NothingToClear", "StoredAssetMissing", "audio_clearance", "audio_qa", "encoding_qa", "localize"]
+def cover_from_concepts(ctx: RenderContext, *, workflow_id: Literal["W08", "W09", "W10"],
+                        variant: Literal["16:9", "9:16"], concepts: list[dict[str, Any]],
+                        template_id: str | None = None, image_format: Literal["png", "jpeg"] = "jpeg") -> Any:
+    """A20 C025 thumbnail / cover concept selection (W08/W09 thumbnails, W10 static/carousel cover) over concepts that
+    reference STORED brand-scoped imagery; the selected concept is composed through the brand template. Rights come
+    only from the stored provenance (an upload is licence UNKNOWN => not eligible); no eligible concept => nothing is
+    rendered (HELD run)."""
+    from brain_nexus.media.render.pipelines import RenderBundle
+    from brain_nexus.media.render.production_b9 import compose_thumbnail
+
+    items = []
+    for c in concepts:
+        sha = c.get("asset_sha256")
+        it = {"concept_id": c["concept_id"], "headline": c["headline"], "keywords": list(c.get("keywords") or ()),
+              "imagery": "brand_template" if sha is None else "stored_asset"}
+        if sha is not None:
+            rec, _ = _load(ctx, sha)
+            it.update(asset_sha256=sha, provenance=rec.provenance.model_dump(mode="json"))
+        items.append(it)
+    run = invoke_capability(ctx, "A20", "C025", workflow_id, {
+        "format": "short_video" if variant == "9:16" else "long_video", "use": ctx.use, "as_of": ctx.as_of,
+        "concepts": items})
+    sel = (run.output or {}).get("selected_concept_id")
+    if sel is None:
+        return RenderBundle(kind="thumbnail", workflow_id=workflow_id, status="RENDERED_WITH_ISSUES",
+                            reason=f"no eligible concept (A20 C025 {run.status}): nothing rendered"
+                            + (f"; {run.error}" if run.error else ""), capability_runs=(run,))
+    chosen = next(x for x in items if x["concept_id"] == sel)
+    b = compose_thumbnail(ctx, headline=chosen["headline"], variant=variant, base_sha256=chosen.get("asset_sha256"),
+                          template_id=template_id, image_format=image_format)
+    return b.model_copy(update={"workflow_id": workflow_id, "capability_runs": (run,),
+                                "checks": {**b.checks, "selected_concept_id": sel}})
+
+
+__all__ = ["MediaCapabilityResponse", "cover_from_concepts", "NothingToClear", "StoredAssetMissing", "audio_clearance", "audio_qa", "encoding_qa", "localize"]

@@ -35,6 +35,7 @@ allowlist runtime, no plan validation, no evidence, nothing persisted). Now:
 | `POST /qa/audio` | `{asset_sha256, workflow_id: W08\|W09, script, language?, max_duration_ms?}` | `MediaCapabilityResponse` |
 | `POST /localize` | `{workflow_id, source_segments[], target_locales[], translations[] (human), glossary[], source_asset_sha256?}` | `MediaCapabilityResponse` (+ `vtt_<locale>` assets) |
 | `POST /audio/clearance` | `{workflow_id: W10\|W26, assets?: [{asset_sha256, role, title}]}` (empty = every stored audio asset) | `MediaCapabilityResponse`; 404 unknown asset; 422 nothing to clear |
+| `POST /render/thumbnail/concepts` | `{workflow_id: W08\|W09\|W10, variant, concepts[{concept_id, headline, asset_sha256?, keywords[]}], template_id?, image_format?}` | `RenderBundle` (A20 C025 selects over stored imagery with stored provenance; selected concept composed via the brand template; no eligible concept => nothing rendered) |
 | `GET /delivery/profiles` | — | `ProfilesReport` |
 | `POST /render/delivery` | `{asset_sha256, profile_id?: vp9_opus_webm\|av1_opus_webm}` | `DeliveryApiResponse` |
 | `POST /render/video` (changed) | `+ target_locales[]` | `RenderBundle` |
