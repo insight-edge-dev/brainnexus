@@ -469,7 +469,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             return None
         from brain_nexus.connectors.provider_gateway import ProviderGateway
 
-        return ProviderGateway(svc.db, svc.settings)  # mock answers; every real provider is refused (cap 0)
+        from brain_nexus.connectors.provider_setup import configure_gateway
+
+        # Batch 9 integration: same local routes, rates, per-image ceilings and OpenAI factory as the Central Brain
+        # (registration only). Every real-mode gate still applies: owner verification of the config, provider
+        # approval, independent billing approval, named-human GO, cap, kill switch, BN_PROVIDER_REAL_ENABLED.
+        return configure_gateway(ProviderGateway(svc.db, svc.settings))
 
     @r.post("/render/carousel", response_model=render.RenderBundle)
     def render_carousel(body: RenderCarouselBody, request: Request,
