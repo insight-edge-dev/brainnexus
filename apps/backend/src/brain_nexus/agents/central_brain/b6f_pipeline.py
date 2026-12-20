@@ -1,0 +1,216 @@
+"""W13/W15/W31-W34 (Batch 6 lane F): context facts, step inputs (by step index), finalize and the approval hook.
+
+Context (prepare), in the requester's tenant/brand scope:
+
+* ``b6f_request``: the structured request (caller data, manual or synthetic; note sanitized; UNTRUSTED).
+* ``as_of``: the system clock.
+* W31 only: ``commercial_config`` from ``config.commercial_pending`` (plans, gateway, invoice policy; all
+  PENDING_OWNER). Never from a request.
+* W34 only: ``registry_ids``: every role, capability and workflow id of the pinned registry (orphan check).
+
+Inputs that need a registry the sandbox does not have stay fail-closed: a W15 destination is never "verified", there
+is no consent basis and platform link rules are unknown (so W15 holds); a W31 signing key is never configured.
+
+Finalize checks the sealed hash chain. Any hold or P0 ends the run HELD for an independent human (with the evidence
+attached); otherwise one PENDING approval is written (author = the requester). W34 always holds: it never produces
+acceptance evidence and T47/T50/T51 stay PENDING. Nothing is applied, billed, deployed or published.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import TYPE_CHECKING, Any
+
+from brain_nexus.agents.central_brain.analytics_pipeline import _insert_approval, _item, _now, _val
+from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionContext, ExecutionPlan, ObjectiveRequest, Trust
+from brain_nexus.agents.central_brain.intent import sanitize
+from brain_nexus.agents.central_brain.skills_analytics import chain_ok
+from brain_nexus.config import commercial_pending as cp
+
+if TYPE_CHECKING:
+    from brain_nexus.agents.central_brain.service import CentralBrain
+
+WORKFLOWS = frozenset({"W13", "W15", "W31", "W32", "W33", "W34"})
+STEPS = {"W13": 6, "W15": 7, "W31": 3, "W32": 3, "W33": 3, "W34": 6}
+TITLES = {"W13": "Organic SEO diagnostics", "W15": "Audience journey and CTA", "W31": "Subscription & entitlements",
+          "W32": "Multi-tenant self-service", "W33": "Multiverse monitoring", "W34": "Engineering certification prep"}
+PENDING_TEXT = {w: f"{TITLES[w]} evidence recorded; pending independent human approval (nothing applied or "
+                   "published)" for w in WORKFLOWS}
+GATE_ORDER = ("T19", "T47", "T50", "T51")
+
+
+def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
+    b = req.b6f
+    assert b is not None
+    d = b.model_dump(mode="json")
+    note, notes = sanitize(b.note) if b.note else (None, [])
+    d["note"], d["note_notes"] = (note or None) and note[:500], notes
+    return d
+
+
+def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
+    fact = request_fact(req)
+    items = [_item("b6f_request", fact, f"request:{fact['workflow']} (caller data)", Trust.UNTRUSTED),
+             _item("as_of", {"utc": _now()}, "system:clock")]
+    if fact["workflow"] == "W31":
+        items.append(_item("commercial_config", {"plan_catalog": cp.PLAN_CATALOG, "payment_gateway": cp.PAYMENT_GATEWAY,
+                                                 "invoice_policy": cp.INVOICE_POLICY},
+                           "config:commercial_pending (PENDING_OWNER)"))
+    if fact["workflow"] == "W34":
+        reg = brain.registry
+        ids = sorted(set(reg.agents) | set(reg.capabilities) | set(reg.workflows))
+        items.append(_item("registry_ids", {"ids": ids}, "registry:pinned snapshot"))
+    return tuple(items)
+
+
+# ---- step inputs ------------------------------------------------------------------------------------
+def _scope(ctx: ExecutionContext) -> dict[str, Any]:
+    return {"tenant_id": ctx.scope.tenant_id, "brand_id": ctx.scope.brand_id or "", "property_id": ctx.scope.property_id}
+
+
+def _rows(out: dict[str, Any], key: str, value: str) -> list[dict[str, Any]]:
+    return [r for r in out.get("rows") or [] if r.get(key) == value]
+
+
+def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
+                execution_id: str = "") -> dict[str, Any]:
+    wf = plan.workflow_id
+    req = _val(ctx, "b6f_request", {})
+    d = req.get(wf.lower()) or {}
+    scope, as_of = _scope(ctx), _val(ctx, "as_of", {}).get("utc", "")
+    by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
+    idx = step.workflow_step_index
+    prev = (by.get(idx - 1) or {}).get("sha256") if idx > 1 else None
+    if wf == "W13":
+        if idx == 1:
+            return {"scope": scope, "queries": d.get("queries", [])}
+        if idx == 2:
+            return {"scope": scope, "pages": d.get("pages_audit", []), "prior_sha256": prev}
+        if idx == 3:
+            return {"scope": scope, "pages": d.get("pages_links", []), "prior_sha256": prev,
+                    "non_indexable": [r["url"] for r in by[2].get("rows") or [] if not r.get("indexable")],
+                    "new_page_requests": d.get("new_page_requests", [])}
+        if idx == 4:
+            return {"scope": scope, "candidates": d.get("reference_candidates", []), "prior_sha256": prev}
+        if idx == 5:
+            return {"scope": scope, "actions": d.get("actions", []), "prior_sha256": prev}
+        if idx == 6:
+            return {"scope": scope, "rows": d.get("search_console_rows", []), "design": d.get("design", "none"),
+                    "prior_sha256": prev}
+    if wf == "W15":
+        if idx == 1:
+            return {"scope": scope, "stages": d.get("stages", [])}
+        if idx == 2:
+            return {"scope": scope, "asset_intent": d.get("asset_intent"), "prior_sha256": prev,
+                    "stage_ids": [r["stage_id"] for r in by[1].get("rows") or []],
+                    "eligible_destinations": d.get("eligible_destinations", []), "ctas": d.get("cta_intents", [])}
+        if idx == 3:
+            return {"scope": scope, "matched_cta_ids": [r["cta_id"] for r in _rows(by[2], "decision", "INTENT_MATCHED")],
+                    "allowed_hosts": d.get("allowed_hosts", []), "ctas": d.get("ctas", []), "prior_sha256": prev}
+        if idx == 4:
+            regulated = {x["cta_id"] for x in d.get("destinations", []) if x.get("regulated_destination")}
+            # no destination verification registry in the sandbox: never verified (fail closed)
+            return {"scope": scope, "prior_sha256": prev, "items": [
+                {"cta_id": r["cta_id"], "qa": r["qa"], "regulated_destination": r["cta_id"] in regulated,
+                 "destination_verified": False} for r in by[3].get("rows") or []]}
+        if idx == 5:  # no consent registry in the sandbox: no consent basis (held)
+            return {"scope": scope, "consent_basis": None, "tags": d.get("tags", []), "prior_sha256": prev,
+                    "proposed_cta_ids": [r["cta_id"] for r in _rows(by[4], "decision", "APPROVAL_PROPOSED")]}
+        if idx == 6:
+            ok = _rows(by[4], "decision", "APPROVAL_PROPOSED")
+            cta = ok[0]["cta_id"] if ok else None
+            url = next((c["url"] for c in d.get("ctas", []) if c["cta_id"] == cta), None)
+            return {"scope": scope, "cta_id": cta, "url": url, "platform": d.get("target_platform", ""),
+                    "platform_links_allowed": None, "prior_sha256": prev}  # link rules registry absent: unknown
+        if idx == 7:
+            return {"scope": scope, "stage_order": d.get("funnel_stage_order", []),
+                    "events": d.get("funnel_events", []), "prior_sha256": prev}
+    if wf == "W31":
+        cfg = _val(ctx, "commercial_config", {})
+        if idx == 1:
+            return {"scope": scope, "as_of": as_of, "plan_catalog": cfg.get("plan_catalog"),
+                    "subscription": d.get("subscription"), "requests": d.get("requests", [])}
+        if idx == 2:
+            return {"scope": scope, "as_of": as_of, "gateway": cfg.get("payment_gateway"), "signing_key": None,
+                    "webhooks": d.get("webhooks", []), "prior_sha256": prev}
+        if idx == 3:
+            return {"scope": scope, "as_of": as_of, "invoice_policy": cfg.get("invoice_policy"),
+                    "invoices": d.get("invoices", []), "changes": d.get("invoice_changes", []),
+                    "lifecycle": d.get("lifecycle", []), "prior_sha256": prev}
+    if wf == "W32":
+        if idx == 1:
+            return {"scope": scope, "niche_config": d.get("niche_config", {}), "lanes": d.get("lanes", [])}
+        if idx == 2:
+            return {"scope": scope, "probes": d.get("probes", []), "revocations": d.get("revocations", []),
+                    "usage": d.get("usage", []), "prior_sha256": prev}
+        if idx == 3:
+            return {"scope": scope, "as_of": as_of, "exports": d.get("exports", []),
+                    "deletions": d.get("deletions", []), "provider_rights": d.get("provider_rights", []),
+                    "prior_sha256": prev}
+    if wf == "W33":
+        if idx == 1:  # the actor's scope is the authenticated scope; only the target comes from the request
+            acts = [{"action_id": a["action_id"], "actor_authenticated": True, "actor_scope": scope,
+                     "target_scope": {**scope, "brand_id": a["target_brand_id"]}} for a in d.get("actions", [])]
+            return {"scope": scope, "metrics": d.get("metrics", []), "actions": acts}
+        if idx == 2:
+            return {"scope": scope, "viewer": d.get("viewer", "team"), "records": d.get("records", []),
+                    "decision_actions": d.get("decision_actions", []), "prior_sha256": prev}
+        if idx == 3:
+            return {"scope": scope, "candidates": d.get("candidates", []), "prior_sha256": prev}
+    if wf == "W34":
+        if idx == 1:
+            return {"scope": scope, "known_ids": _val(ctx, "registry_ids", {}).get("ids", []),
+                    "decisions": d.get("decisions", [])}
+        if 2 <= idx <= 5:
+            gate = GATE_ORDER[idx - 2]
+            g = next((x for x in d.get("gates", []) if x["gate"] == gate), {})
+            return {"scope": scope, "gate": gate, "checklist": g.get("checklist", []),
+                    "evidence": g.get("evidence", []), "prior_sha256": prev}
+        if idx == 6:
+            return {"scope": scope, "commercial_gates": d.get("commercial_gates", []),
+                    "authorized_client_scopes": d.get("authorized_client_scopes", []),
+                    "requested_client_scopes": d.get("requested_client_scopes", []), "prior_sha256": prev}
+    raise KeyError((wf, step.role_id, step.capability_id))
+
+
+# ---- finalize ---------------------------------------------------------------------------------------
+def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
+                 outputs: dict[str, dict[str, Any]]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    wf = plan.workflow_id
+    outs = [outputs.get(s.step_id) or {} for s in sorted(plan.steps, key=lambda s: s.workflow_step_index)]
+    if len(outs) != STEPS[wf] or not chain_ok(outs):
+        return "HELD", {"failure": {"failure_class": "OUTPUT_INVALID",
+                                    "message": f"final validation failed: {wf} evidence hash chain mismatch"}}, {}
+    statuses = [o["status"] for o in outs]
+    holds = [f"step {o['step']} {o['capability_id']}: {h}" for o in outs for h in o["holds"]]
+    p0 = "P0_OPEN" in statuses
+    overall = ("P0_OPEN" if p0 else "PENDING_OWNER" if "PENDING_OWNER" in statuses else "HELD" if holds
+               else "NOT_GREEN" if "NOT_GREEN" in statuses else "SANDBOX_CALCULATED")
+    lines = [f"Step {o['step']} {o['capability_id']}: {o['status']} ({len(o['rows'])} row(s), "
+             f"{len(o['findings'])} finding(s), {len(o['holds'])} hold(s))" for o in outs]
+    lines.append("Approve to accept this evidence; nothing is applied, billed, deployed, released or published.")
+    payload = "\n".join(lines)
+    psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    result = {"kind": "b6f_evidence", "workflow": wf, "title": f"{TITLES[wf]} ({overall})", "status": overall,
+              "payload": payload, "payload_sha256": psha, "steps": outs, "holds": holds,
+              "approval_level": plan.approval.level, "independent_approval_required": True,
+              "acceptance_evidence": False, "gates_pending": list(GATE_ORDER) + ["T48"] if wf == "W34" else [],
+              "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True}
+    if p0 or holds:
+        code = "P0_OPEN" if p0 else "PENDING_OWNER" if overall == "PENDING_OWNER" else "HUMAN_GATE_HELD"
+        msg = ("P0 open: " + "; ".join(f for o in outs if o["status"] == "P0_OPEN" for f in o["findings"])) if p0 \
+            else "held for an independent human: " + "; ".join(holds[:6])
+        return "HELD", {"result": result, "failure": {"failure_class": "POLICY_HOLD", "code": code,
+                                                      "message": msg[:1000]}}, {"status": overall}
+    approval_id = _insert_approval(brain, row, psha, f"{TITLES[wf]} {overall}", plan.approval.level)
+    return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
+        "approval_id": str(approval_id), "asset_sha256": psha, "status": overall}
+
+
+def on_b6f_decision(row: dict[str, Any], actor: str, decision: str) -> dict[str, Any]:
+    """Recorded only. A GO never applies, bills, mints, deletes, deploys, releases or publishes anything."""
+    return {"workflow": row.get("spec_workflow_id"), "approved": decision == "GO", "approver_id": actor,
+            "recorded_only": True, "applied": False, "published": False}
+
+
+__all__ = ["b6f_context", "step_inputs", "finalize_b6f", "on_b6f_decision", "PENDING_TEXT", "WORKFLOWS"]

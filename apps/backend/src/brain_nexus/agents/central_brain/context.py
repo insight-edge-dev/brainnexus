@@ -124,7 +124,8 @@ class ContextEngine:
 
         channel = next((c for c in channels_for_brand(scope.brand_id or "") if c["channel_id"] == req.channel_id), None)
         if obj.platform in ("portfolio", "policy", "context", "prompt", "security", "factory",
-                            "think_tank", "onboarding", "cockpit", "recovery", "article", "usage", "credits", "analytics", "research", "guardian"):  # W05/W26/W20/W21/W23/W22/W07/W01/W19/W24/W11/W29/W30/W16/W17/W18: every planning channel
+                            "think_tank", "onboarding", "cockpit", "recovery", "article", "usage", "credits", "analytics", "research", "guardian",
+                            "seo", "journey", "commercial", "release"):  # Batch 6 lane F: W13/W15/W31-W34  # W05/W26/W20/W21/W23/W22/W07/W01/W19/W24/W11/W29/W30/W16/W17/W18: every planning channel
             allowed = [c for c in channels_for_brand(scope.brand_id or "")
                        if c["planning_scope"] and c["platform"] in PLANNING_PLATFORMS]
             wanted = set(req.portfolio.channel_ids) if req.portfolio and req.portfolio.channel_ids else None

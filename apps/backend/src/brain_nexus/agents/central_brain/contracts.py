@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.contracts import Decision, NonEmpty, Scope, Sha256Hex, UtcTimestamp
+from brain_nexus.agents.central_brain.b6f_params import PLATFORM as B6F_PLATFORMS, B6FParams  # Batch 6 lane F
 
 ROLE_ID = r"^A(?:0[1-9]|[1-5][0-9]|6[0-5])$"
 RoleId = Annotated[str, Field(pattern=ROLE_ID)]
@@ -1012,6 +1013,7 @@ class ObjectiveRequest(BrainModel):
     analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
     research: ResearchParams | None = None  # Batch 4 lane E: W02/W03 (platform/channel "research")
     guardian: GuardianParams | None = None  # Batch 5 lane E: W27/W28 (platform/channel "guardian")
+    b6f: B6FParams | None = None  # Batch 6 lane F: W13/W15/W31-W34 (platform seo/journey/commercial/release)
 
     @model_validator(mode="after")
     def _one_structured_mode(self) -> "ObjectiveRequest":
@@ -1130,6 +1132,20 @@ class ObjectiveRequest(BrainModel):
             raise ValueError("a Guardian request (W27/W28) carries no other structured mode")
         return self
 
+    # Batch 6 lane F: W13/W15/W31-W34 requests use exactly their platform and carry no other structured mode
+    @model_validator(mode="after")
+    def _b6f_alone(self) -> "ObjectiveRequest":
+        if self.b6f is None:
+            if self.platform in set(B6F_PLATFORMS.values()):
+                raise ValueError(f"platform {self.platform!r} is used exactly for W13/W15/W31-W34 requests")
+            return self
+        if self.platform != B6F_PLATFORMS[self.b6f.workflow]:
+            raise ValueError(f"{self.b6f.workflow} uses platform {B6F_PLATFORMS[self.b6f.workflow]!r}")
+        base = {"objective", "brand_id", "property_id", "platform", "channel_id", "format", "b6f"}
+        if any(getattr(self, f) is not None for f in type(self).model_fields if f not in base):
+            raise ValueError(f"a {self.b6f.workflow} request carries no other structured mode")
+        return self
+
 
 class IntentKind(str, Enum):
     EDUCATIONAL_EXPLAINER = "EDUCATIONAL_EXPLAINER"
@@ -1156,6 +1172,12 @@ class IntentKind(str, Enum):
     LIVE_SIGNAL_MONITORING = "LIVE_SIGNAL_MONITORING"  # Batch 4 lane E: W03 (live signal monitoring, verification)
     BUSINESS_CONTINUITY = "BUSINESS_CONTINUITY"  # Batch 5 lane E: W27 (NEXUS Guardian & business continuity)
     ASSET_LIFECYCLE = "ASSET_LIFECYCLE"  # Batch 5 lane E: W28 (digital asset & provider lifecycle)
+    SEO_DIAGNOSTICS = "SEO_DIAGNOSTICS"  # Batch 6 lane F: W13 (organic SEO diagnostics; analysis only)
+    AUDIENCE_JOURNEY = "AUDIENCE_JOURNEY"  # Batch 6 lane F: W15 (audience journey and CTA; preparation only)
+    SUBSCRIPTION_ENTITLEMENTS = "SUBSCRIPTION_ENTITLEMENTS"  # Batch 6 lane F: W31 (sandbox; PENDING_OWNER)
+    SAAS_TENANCY = "SAAS_TENANCY"  # Batch 6 lane F: W32 (multi-tenant self-service evidence)
+    MULTIVERSE_MONITORING = "MULTIVERSE_MONITORING"  # Batch 6 lane F: W33 (monitoring evidence)
+    ENGINEERING_CERTIFICATION = "ENGINEERING_CERTIFICATION"  # Batch 6 lane F: W34 (preparation; gates PENDING)
     CHANNEL_UPDATE = "CHANNEL_UPDATE"
     TRADING_SIGNAL = "TRADING_SIGNAL"  # actionable buy/sell call: never generated (ADR-0020)
     PROMOTION = "PROMOTION"  # regulated-sector promotion / guaranteed outcome: blocked

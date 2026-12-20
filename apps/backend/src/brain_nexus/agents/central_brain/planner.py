@@ -582,6 +582,11 @@ class Planner:
                 reasons=("a named independent human reviews every continuity and lifecycle evidence record",
                          "nothing is retried, restored, recharged, switched, renewed, probed or published",
                          "creator cannot approve itself (R16-02)"))
+        elif wf_id in B6F_APPROVAL_REASONS:  # Batch 6 lane F (table defined in the lane F block below)
+            approval = ApprovalRequirement(
+                level="L4_qualified_human" if risk is RiskClass.REGULATED else "sandbox_review",
+                approver_role="release_human" if risk is RiskClass.REGULATED else "sandbox_approver", risk=risk,
+                reasons=B6F_APPROVAL_REASONS[wf_id] + ("creator cannot approve itself (R16-02)",))
         elif wf_id == "W26":
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
@@ -779,3 +784,23 @@ for _k, _c in {("W08", 3): "C052", ("W08", 4): "C031", ("W08", 5): "C056", ("W08
                ("W10", 3): "C024", ("W10", 4): "C033", ("W10", 6): "C034", ("W12", 4): "C034",
                ("W26", 2): "C034"}.items():
     STEP_CAPABILITY.setdefault(_k, _c)
+# Batch 6 lane F (end-to-end wiring): structured W13/W15/W31-W34 requests and their approval reasons.
+WORKFLOW_FOR.update({(IntentKind.SEO_DIAGNOSTICS, "seo"): "W13", (IntentKind.AUDIENCE_JOURNEY, "journey"): "W15",
+                     (IntentKind.SUBSCRIPTION_ENTITLEMENTS, "commercial"): "W31",
+                     (IntentKind.SAAS_TENANCY, "commercial"): "W32",
+                     (IntentKind.MULTIVERSE_MONITORING, "commercial"): "W33",
+                     (IntentKind.ENGINEERING_CERTIFICATION, "release"): "W34"})
+B6F_APPROVAL_REASONS: dict[str, tuple[str, ...]] = {
+    "W13": ("a named independent human approves the SEO action scope; website scope is HOLD: nothing is deployed "
+            "to a site, crawled, rank-checked, sent as outreach or published",),
+    "W15": ("a named independent human approves every CTA version; regulated destinations need a qualified human",
+            "nothing is tagged live, scheduled or published; the route reference is only locked (prepare-only)"),
+    "W31": ("plans, caps, grace, payment gateway and invoice policy are PENDING_OWNER: sandbox calculation only",
+            "nothing is billed, charged, minted or invoiced"),
+    "W32": ("a named independent human reviews isolation, onboarding and privacy evidence",
+            "nothing is onboarded, exported, deleted or published"),
+    "W33": ("a named independent human reviews monitoring evidence; actions are review requests only",
+            "no optimization is promoted or applied"),
+    "W34": ("T19/T47/T50/T51/T48 stay PENDING for independent human gates: this run never produces acceptance "
+            "evidence, authorizes a release, sets a live label or enables billing",),
+}
