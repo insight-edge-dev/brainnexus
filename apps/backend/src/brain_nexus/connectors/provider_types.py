@@ -132,6 +132,9 @@ class Usage(BaseModel):
     cached_input_units: Annotated[int, Field(ge=0)] | None = None
     cache_write_units: Annotated[int, Field(ge=0)] | None = None   # ``input_tokens_details.cache_write_tokens``
     reasoning_units: Annotated[int, Field(ge=0)] | None = None
+    # Final mission fm-2-ai: audio output tokens (Realtime ``response.usage.output_token_details.audio_tokens``), a
+    # SUBSET of ``output_units`` billed at ``RateSnapshot.audio_output_microcredits_per_unit``. ``None`` = not reported.
+    audio_output_units: Annotated[int, Field(ge=0)] | None = None
 
 
 class ProviderResponse(BaseModel):
@@ -252,6 +255,13 @@ class RateSnapshot(BaseModel):
     # the full input rate (an upper bound, never an under-estimate). Reasoning units are billed at the output rate.
     cached_input_microcredits_per_unit: int | None = None
     cache_write_microcredits_per_unit: int | None = None  # prompt-cache writes; None + reported writes = UNKNOWN cost
+    # Final mission fm-2-ai (all optional, owner-verified with the rate; None = not configured => fail closed):
+    # * audio output price (Realtime speech: audio output tokens cost more than text output tokens). A SPEECH request
+    #   with a token-unit rate is estimable ONLY when this is set (the estimate uses max(output, audio_output)).
+    # * upper bound of provider tokens per INPUT image (multimodal input) at the adapter's configured ``image_detail``;
+    #   a request with image parts is estimable only when this is set.
+    audio_output_microcredits_per_unit: int | None = None
+    image_input_max_units_per_image: int | None = None
 
 
 @runtime_checkable

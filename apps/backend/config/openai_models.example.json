@@ -1,6 +1,6 @@
 {
   "schema": "brain_nexus.openai_models_verification/v1",
-  "_comment": "AI-read from official OpenAI docs on 2026-12-20 (web fetch of public pages only; no API call). NOT owner-verified, NOT approved. Nothing here is read by any gate or router. The owner re-checks each figure on the official pages, then copies model ids and rates into the git-ignored .local/providers.json with source OWNER_VERIFIED and their own verified_at. Rates assume 1 microcredit = 1e-6 USD (PROPOSED; conversion PENDING_OWNER), unit 1k_tokens (rounded up per bucket), Standard tier, short context (<=272K input tokens).",
+  "_comment": "AI-read from official OpenAI docs on 2026-12-20 (re-verified 2026-12-21, see reverification_fm2) (web fetch of public pages only; no API call). NOT owner-verified, NOT approved. Nothing here is read by any gate or router. The owner re-checks each figure on the official pages, then copies model ids and rates into the git-ignored .local/providers.json with source OWNER_VERIFIED and their own verified_at. Rates assume 1 microcredit = 1e-6 USD (PROPOSED; conversion PENDING_OWNER), unit 1k_tokens (rounded up per bucket), Standard tier, short context (<=272K input tokens).",
   "verified_at": "2026-12-20",
   "verification": "AI_DOCS_READ",
   "owner_approved": false,
@@ -218,16 +218,25 @@
       "purpose": "speech_generation",
       "operation": "speech",
       "complexity": "standard",
-      "recommended_model_id": null,
+      "recommended_model_id": "gpt-realtime-2.1-mini",
       "alternatives": [],
-      "rationale": "no current model for /v1/audio/speech",
-      "usd_per_1m": null,
-      "source_url": "https://developers.openai.com/api/docs/guides/text-to-speech",
-      "verified_at": "2026-12-20",
+      "rationale": "'Migrate to gpt-realtime-2.1-mini using the Realtime API'; 'For new integrations, use the Realtime API' (text-to-speech guide)",
+      "usd_per_1m": {
+        "text_input": "0.60",
+        "text_cached_input": "0.06",
+        "text_output": "2.40",
+        "audio_input": "10.00",
+        "audio_cached_input": "0.30",
+        "audio_output": "20.00"
+      },
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
+      "verified_at": "2026-12-21",
       "verification": "AI_DOCS_READ",
       "owner_approved": false,
       "route_status": "PENDING_OWNER",
-      "blocker": "EXTERNAL+TECHNICAL: tts-1, tts-1-hd, gpt-4o-mini-tts (all snapshots) deprecated, shutdown 2027-01-06; documented replacement gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech' (Realtime API only, not implemented by the adapter). Route stays unconfigured."
+      "blocker": null,
+      "api": "realtime (WebSocket); /v1/audio/speech is not supported for this model",
+      "cost_bound": "output <= max_output_tokens (1..4096 per Realtime response, SDK 3.63.0) priced at the audio output rate; 'audio tokens in assistant messages are 1 token per 50ms of audio' (realtime-costs) => 4,096 tokens <= 204.8 s <= USD 0.082"
     }
   ],
   "models": {
@@ -261,7 +270,13 @@
       },
       "verified_at": "2026-12-20",
       "verification": "AI_DOCS_READ",
-      "owner_approved": false
+      "owner_approved": false,
+      "image_input": {
+        "image_input_max_units_per_image": null,
+        "status": "UNKNOWN",
+        "note": "images-vision guide (AI-read 2026-12-21): patch_count = ceil(w/32) x ceil(h/32), billable = ceil(patches x model multiplier); detail high allows up to 2,500 patches; multipliers are listed for gpt-5.6-luna, gpt-5.6-sol and gpt-6-astra (1.2) but NOT for gpt-6-luna. Multimodal input stays COST_UNKNOWN until the owner records an OWNER_VERIFIED image_input_max_units_per_image on the rate (with providers.openai.image_detail='high').",
+        "source_url": "https://developers.openai.com/api/docs/guides/images-vision"
+      }
     },
     "gpt-6.2-sol": {
       "usd_per_1m": {
@@ -293,7 +308,13 @@
       },
       "verified_at": "2026-12-20",
       "verification": "AI_DOCS_READ",
-      "owner_approved": false
+      "owner_approved": false,
+      "image_input": {
+        "image_input_max_units_per_image": null,
+        "status": "UNKNOWN",
+        "note": "images-vision guide (AI-read 2026-12-21): patch_count = ceil(w/32) x ceil(h/32), billable = ceil(patches x model multiplier); detail high allows up to 2,500 patches; multipliers are listed for gpt-5.6-luna, gpt-5.6-sol and gpt-6-astra (1.2) but NOT for gpt-6.2-sol. Multimodal input stays COST_UNKNOWN until the owner records an OWNER_VERIFIED image_input_max_units_per_image on the rate (with providers.openai.image_detail='high').",
+        "source_url": "https://developers.openai.com/api/docs/guides/images-vision"
+      }
     },
     "gpt-6.3-astra": {
       "usd_per_1m": {
@@ -397,11 +418,50 @@
       "verified_at": "2026-12-20",
       "verification": "AI_DOCS_READ",
       "owner_approved": false
+    },
+    "gpt-realtime-2.1-mini": {
+      "usd_per_1m": {
+        "text_input": "0.60",
+        "text_cached_input": "0.06",
+        "text_output": "2.40",
+        "audio_input": "10.00",
+        "audio_cached_input": "0.30",
+        "audio_output": "20.00",
+        "image_input": "0.80"
+      },
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
+        "https://developers.openai.com/api/docs/guides/text-to-speech",
+        "https://developers.openai.com/api/docs/guides/realtime-costs",
+        "https://developers.openai.com/api/docs/deprecations"
+      ],
+      "facts": [
+        "Realtime API model; 'Speech generation | v1/audio/speech | Not supported' (model page)",
+        "'32,000 max output tokens' (model page); a single Realtime response takes max_output_tokens 1..4096 or inf (SDK 3.63.0 RealtimeResponseCreateParamsParam) -> the adapter always sends an integer <= 4096",
+        "'audio tokens in assistant messages are 1 token per 50ms of audio' (realtime-costs)",
+        "voices alloy ash ballad coral echo sage shimmer verse marin cedar (SDK 3.63.0 Voice literal; guide recommends marin/cedar)",
+        "output format audio/pcm 24 kHz (realtime-conversations example); the adapter wraps it in WAV",
+        "no deprecation notice for gpt-realtime-2.1 / gpt-realtime-2.1-mini (deprecations page, 2026-12-21)"
+      ],
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-realtime-2.1-mini",
+        "version": "docs-2026-12-21",
+        "unit": "1k_tokens",
+        "input_microcredits_per_unit": 600,
+        "cached_input_microcredits_per_unit": 60,
+        "output_microcredits_per_unit": 2400,
+        "audio_output_microcredits_per_unit": 20000,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-21",
+      "verification": "AI_DOCS_READ",
+      "owner_approved": false
     }
   },
   "deprecations_checked": {
     "source_url": "https://developers.openai.com/api/docs/deprecations",
-    "verified_at": "2026-12-20",
+    "verified_at": "2026-12-21",
     "verification": "AI_DOCS_READ",
     "entries": [
       {
@@ -459,6 +519,60 @@
         "notice": "2026-06-11",
         "shutdown": "2026-12-11 (PASSED)",
         "replacement": "gpt-6.1-terra / gpt-6-luna"
+      },
+      {
+        "models": [
+          "gpt-realtime",
+          "gpt-realtime-2025-08-28",
+          "gpt-4o-realtime"
+        ],
+        "shutdown": "2027-01-20",
+        "replacement": "gpt-realtime-2.1"
+      },
+      {
+        "models": [
+          "gpt-realtime-mini",
+          "gpt-realtime-mini-2025-12-15",
+          "gpt-4o-mini-realtime"
+        ],
+        "shutdown": "2027-01-20",
+        "replacement": "gpt-realtime-2.1-mini"
+      },
+      {
+        "models": [
+          "gpt-realtime-2"
+        ],
+        "notice": "2026-12-01",
+        "shutdown": "2027-06-01",
+        "replacement": "gpt-realtime-2.1"
+      },
+      {
+        "models": [
+          "gpt-audio",
+          "gpt-audio-mini",
+          "gpt-4o-audio",
+          "gpt-4o-mini-audio"
+        ],
+        "shutdown": "2027-01-20",
+        "replacement": "gpt-audio-1.5"
+      },
+      {
+        "models": [
+          "whisper-1",
+          "gpt-4o-transcribe",
+          "gpt-4o-mini-transcribe",
+          "gpt-4o-transcribe-diarize"
+        ],
+        "shutdown": "2027-02-26",
+        "replacement": "gpt-live-transcribe or gpt-transcribe"
+      },
+      {
+        "models": [
+          "gpt-5.1",
+          "gpt-5.3-codex"
+        ],
+        "shutdown": "2027-04-01",
+        "replacement": "gpt-6.2-sol"
       }
     ],
     "none_for": [
@@ -467,8 +581,10 @@
       "gpt-6.3-astra",
       "gpt-image-2.6-flare",
       "gpt-image-2.6-sunburst",
-      "text-embedding-3-small",
-      "text-embedding-3-large"
+      "gpt-realtime-2.1",
+      "gpt-realtime-2.1-mini",
+      "text-embedding-3-large",
+      "text-embedding-3-small"
     ]
   },
   "reverification_b9": {
@@ -496,6 +612,45 @@
       "speech: 'the Audio API speech endpoint supports GPT-4o mini TTS, tts-1, and tts-1-hd'; 'The tts-1, tts-1-hd, and gpt-4o-mini-tts models are deprecated and will shut down on January 6, 2027'; gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech'; 'For new integrations, use the Realtime API'; tts-1 15.00 / tts-1-hd 30.00 USD per 1M characters; voices alloy ash ballad coral echo fable nova onyx sage shimmer verse marin cedar; formats mp3 opus aac flac wav pcm",
       "long context: 'Above 272,000 input tokens, Long rates apply to all input and output tokens in that request'; regional processing +10% for models released on or after 2026-03-05",
       "SDK: openai 3.74.1 latest on PyPI (Python 3.10+); installed 3.63.0 covers every parameter used (Batch 8 introspection); no upgrade required"
+    ]
+  },
+  "reverification_fm2": {
+    "verified_at": "2026-12-21",
+    "verification": "AI_DOCS_READ",
+    "owner_approved": false,
+    "by": "Final mission lane fm-2-ai (web fetch of public pages only; no API call)",
+    "result": "no change to any text/structured/reasoning/embedding model id or Standard short-context price; speech now has a supported model (gpt-realtime-2.1-mini over the Realtime API, implemented by the adapter); image generation still has no per-image price for current models",
+    "source_urls": [
+      "https://developers.openai.com/api/docs/pricing",
+      "https://developers.openai.com/api/docs/deprecations",
+      "https://developers.openai.com/api/docs/models",
+      "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+      "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
+      "https://developers.openai.com/api/docs/guides/text-to-speech",
+      "https://developers.openai.com/api/docs/guides/realtime",
+      "https://developers.openai.com/api/docs/guides/realtime-conversations",
+      "https://developers.openai.com/api/reference/resources/realtime/client-events",
+      "https://developers.openai.com/api/reference/resources/realtime/server-events",
+      "https://developers.openai.com/api/docs/guides/realtime-costs",
+      "https://developers.openai.com/api/docs/guides/images-vision",
+      "https://developers.openai.com/api/docs/guides/image-generation",
+      "https://developers.openai.com/api/docs/guides/rate-limits",
+      "https://developers.openai.com/api/docs/guides/error-codes",
+      "https://pypi.org/project/openai/"
+    ],
+    "facts": [
+      "pricing (Standard, short context, USD/1M): 'gpt-6-luna | $0.10 | $0.50 | $0.01 | $0.125 | $0.25'; 'gpt-6.2-sol | $2.00 | $10.00 | $0.10 | $2.50 | $5.00'; 'gpt-6.3-astra | $8.00 | $40.00 | $0.40 | $10.00 | $20.00' (input | output | cached | 30m write | 12h write); text-embedding-3-small $0.02",
+      "'use Short for requests with up to 272,000 input tokens, including cached input'",
+      "gpt-realtime-2.1-mini: text in $0.6 / cached $0.06 / out $2.4; audio in $10 / cached $0.3 / out $20; image in $0.8 (per 1M tokens)",
+      "text-to-speech guide: 'The tts-1, tts-1-hd, and gpt-4o-mini-tts models are deprecated and will shut down on January 6, 2027'; 'gpt-realtime-2.1-mini isn't a supported model for /v1/audio/speech'; 'For new integrations, use the Realtime API'",
+      "Realtime: endpoint wss://api.openai.com/v1/realtime?model=...; output_modalities ['audio'] or ['text'] ('do not combine them'); response.output_audio.delta; response.done with response.usage (input_token_details, output_token_details.audio_tokens|text_tokens); status completed|cancelled|failed|incomplete; status_details.reason turn_detected|client_cancelled|max_output_tokens|content_filter; 'The maximum duration of a Realtime session is 60 minutes'",
+      "gpt-6-luna and gpt-6.2-sol: 'Input modalities: text, image'; vision token multiplier for these two models NOT FOUND on the images-vision page",
+      "images: no per-image price for current GPT image models ('For image generation cost estimates, use the calculator in the image generation guide'); quality 'low, medium, high, xhigh, and max' for Sunburst/Flare 2.6 and 2.5; per-image table only for deprecated gpt-image-2 (shutdown 2027-02-10)",
+      "rate limits: Retry-After = 'The minimum number of seconds to wait before retrying a temporary rate-limit error, when present'; 503 server_is_overloaded: check Retry-After-Ms, then Retry-After, then exponential backoff with jitter; 429 billing codes credit_balance_exhausted, project_spend_limit_exceeded, organization_spend_limit_exceeded, api_key_spend_limit_exceeded (error.type may be insufficient_quota)",
+      "SDK: openai 3.74.1 latest on PyPI ('Released: Dec 18, 2026', Python >=3.10); installed 3.63.0 has client.realtime.connect (sync, websockets) with max_retries / on_reconnecting and every Realtime event type used: no upgrade required"
     ]
   }
 }

@@ -98,7 +98,11 @@ def test_cost_reasoning_is_part_of_output_and_inconsistent_usage_is_unknown():
 def test_cost_non_token_units_unchanged():
     r = RateSnapshot(provider_id="openai", model_id="m", version="v", unit="image", input_microcredits_per_unit=0,
                      output_microcredits_per_unit=40000, source="OWNER_VERIFIED")
-    assert actual_cost(Usage(input_units=0, output_units=1), r) == 40000
+    # Final mission fm-2-ai (intentional expected-value change): a real per-image rate is a CEILING; the provider
+    # reports image TOKENS, so an actual cost is not derivable (UNKNOWN => the gateway keeps the reserved ceiling,
+    # ESTIMATED, until reconciliation). Synthetic per-image rates keep the exact per-unit cost.
+    assert actual_cost(Usage(input_units=0, output_units=1), r) is None
+    assert actual_cost(Usage(input_units=0, output_units=1), r.model_copy(update={"source": "SYNTHETIC"})) == 40000
 
 
 # ---- adapter usage mapping + text reasoning effort (real SDK on a MockTransport) ------------------------------------
@@ -388,7 +392,9 @@ def test_verification_template_is_docs_read_never_approved():
             snap = {k: v for k, v in snap.items() if not k.startswith("_")}
             assert not mr.rate_known(RateSnapshot(**snap))  # never a usable rate as committed
     speech = next(p for p in d["purposes"] if p["purpose"] == "speech_generation")
-    assert speech["recommended_model_id"] is None and speech["blocker"]
+    # Final mission fm-2-ai (intentional): speech is served over the Realtime API by gpt-realtime-2.1-mini
+    assert speech["recommended_model_id"] == "gpt-realtime-2.1-mini" and speech["blocker"] is None
+    assert speech["api"].startswith("realtime")
 
 
 def test_provider_template_stays_pending(tmp_path):

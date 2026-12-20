@@ -12,7 +12,13 @@
       "image_response_format": null,
       "text_reasoning_effort": {
         "gpt-6-luna": "none"
-      }
+      },
+      "image_detail": "high",
+      "realtime_speech_models": [
+        "gpt-realtime-2.1-mini"
+      ],
+      "legacy_speech_enabled": false,
+      "realtime_max_script_chars": 2000
     }
   },
   "routes": [
@@ -497,6 +503,19 @@
       "source": "PENDING_OWNER",
       "candidates": [
         {
+          "model_id": "gpt-realtime-2.1-mini",
+          "status": "DOCS_READ_UNVERIFIED",
+          "source_url": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
+          "read_at": "2026-12-21",
+          "notes": "Realtime API only (served by the adapter's realtime speech path; listed in providers.openai.realtime_speech_models)",
+          "docs_read_usd_per_1m": {
+            "text_input": "0.60",
+            "text_output": "2.40",
+            "audio_output": "20.00"
+          },
+          "deprecated": false
+        },
+        {
           "model_id": "gpt-4o-mini-tts",
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/deprecations",
@@ -536,7 +555,7 @@
         }
       ],
       "warnings": [
-        "every model the /v1/audio/speech endpoint supports (tts-1, tts-1-hd, gpt-4o-mini-tts) is deprecated, shutdown 2027-01-06; the replacement gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech' (Realtime API only; not implemented by the adapter): do not route speech"
+        "tts-1, tts-1-hd and gpt-4o-mini-tts (the only /v1/audio/speech models) shut down 2027-01-06: the legacy endpoint is OFF (legacy_speech_enabled false); speech is served over the Realtime API by gpt-realtime-2.1-mini (AI_DOCS_READ 2026-12-21, owner verification pending)"
       ]
     },
     {
@@ -571,5 +590,6 @@
       ]
     }
   ],
-  "_batch8_comment": "Batch 8 lane A (AI_DOCS_READ 2026-12-20, owner verification pending): see openai_models.example.json for the per-purpose recommendation, docs prices, proposed 1k_tokens rate snapshots and source URLs. image_response_format is null because the Images API reference says response_format is unsupported for GPT image models (always base64). text_reasoning_effort sends effort 'none' to gpt-6-luna on text/structured requests (its default is 'medium' and reasoning tokens count against max_output_tokens)."
+  "_batch8_comment": "Batch 8 lane A (AI_DOCS_READ 2026-12-20, owner verification pending): see openai_models.example.json for the per-purpose recommendation, docs prices, proposed 1k_tokens rate snapshots and source URLs. image_response_format is null because the Images API reference says response_format is unsupported for GPT image models (always base64). text_reasoning_effort sends effort 'none' to gpt-6-luna on text/structured requests (its default is 'medium' and reasoning tokens count against max_output_tokens).",
+  "_final_mission_fm2_comment": "Final mission fm-2-ai (AI_DOCS_READ 2026-12-21): speech uses the Realtime API for the models in realtime_speech_models (rate unit 1k_tokens with audio_output_microcredits_per_unit; output bounded by max_output_units <= 4096); image_detail 'high' bounds input images to 2,500 patches, but multimodal input stays COST_UNKNOWN until the rate carries an OWNER_VERIFIED image_input_max_units_per_image."
 }

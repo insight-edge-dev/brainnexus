@@ -83,7 +83,8 @@ def test_template_purposes_are_pending_with_docs_read_candidates_only():
     for p in prs:
         assert p.candidates, p.purpose
         for c in p.candidates:
-            assert c.status == "DOCS_READ_UNVERIFIED" and c.read_at == "2026-12-20"
+            # Final mission fm-2-ai (intentional): the Realtime speech candidate was read on 2026-12-21
+            assert c.status == "DOCS_READ_UNVERIFIED" and c.read_at in ("2026-12-20", "2026-12-21")
             assert c.source_url and c.source_url.startswith("https://developers.openai.com/")
     # prices from the docs are commentary only: no rate snapshot exists, the router has nothing to price with
     assert mr.rates_from(data) == {} and adapter_config_from(data).enabled is False

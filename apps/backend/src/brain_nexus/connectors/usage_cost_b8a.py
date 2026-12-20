@@ -17,6 +17,9 @@ Rules (OpenAI docs, AI-read 2026-12-20, see ``docs/sandbox/B8_A_openai_verificat
 * Inconsistent usage (a subset larger than its total, a negative or missing total) => ``None`` (UNKNOWN): the
   gateway then keeps the reserved estimate, never 0.
 * ``1k_tokens``: each billed bucket is rounded **up** to the next 1000 (never under-states).
+* Final mission fm-2-ai: ``audio_output_units`` (subset of output) is costed at ``audio_output_microcredits_per_unit``
+  (UNKNOWN without one); a real (non-synthetic) per-image rate is a ceiling, so image cost is UNKNOWN here and the
+  gateway keeps the reserved ceiling (ESTIMATED) until reconciliation.
 """
 
 from __future__ import annotations
@@ -38,6 +41,16 @@ def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
         return None
     if u.input_units < 0 or u.output_units < 0:
         return None
+    # Final mission fm-2-ai: a real per-image rate is a CEILING (GPT image models are token-priced; the provider
+    # reports tokens, not images). The actual cost is not derivable here: None keeps the reserved ceiling
+    # (cost_status ESTIMATED) until the billing approver reconciles it against the usage export.
+    if rate.unit == "image" and rate.source != "SYNTHETIC":
+        return None
+    audio = u.audio_output_units or 0
+    if audio > u.output_units:
+        return None
+    if audio and rate.audio_output_microcredits_per_unit is None:
+        return None  # audio output reported but no audio price: UNKNOWN (never priced at the cheaper text rate)
     cached = u.cached_input_units or 0
     writes = u.cache_write_units or 0
     reasoning = u.reasoning_units or 0
@@ -57,9 +70,14 @@ def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
         if writes and w_rate is None:
             return None  # cache writes cost more than input and no price is configured: UNKNOWN
         fresh = u.input_units - cached - writes
+        a_rate = rate.audio_output_microcredits_per_unit
+        if a_rate is not None and u.audio_output_units is None and u.output_units:
+            o_rate = max(o_rate, a_rate)  # audio split not reported: price every output unit at the higher rate
+        out_cost = _scaled(u.output_units - audio, rate.unit) * o_rate + (
+            _scaled(audio, rate.unit) * (a_rate or 0) if audio else 0)
         return (_scaled(fresh, rate.unit) * i_rate + _scaled(cached, rate.unit) * c_rate
                 + (_scaled(writes, rate.unit) * (w_rate or 0) if writes else 0)
-                + _scaled(u.output_units, rate.unit) * o_rate)
+                + out_cost)
     return u.input_units * i_rate + u.output_units * o_rate
 
 
