@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 
@@ -152,11 +153,11 @@ class RegistryStore:
     @staticmethod
     def _view(row: Any) -> dict[str, Any]:
         rv = None if row["decision"] is None else {"decision": row["decision"], "reviewer_id": row["reviewer_id"],
-                                                   "reviewed_at": row["reviewed_at"].isoformat()}
+                                                   "reviewed_at": format_utc(row["reviewed_at"])}
         return {"entry_id": str(row["entry_id"]), "registry": row["registry"], "subject_key": row["subject_key"],
                 "action": row["action"], "value": dict(row["value"] or {}), "note": row["note"],
                 "author_id": row["author_id"], "author_role": row["author_role"], "synthetic": row["synthetic"],
-                "entry_sha256": row["entry_sha256"], "created_at": row["created_at"].isoformat(), "review": rv}
+                "entry_sha256": row["entry_sha256"], "created_at": format_utc(row["created_at"]), "review": rv}
 
     def entry(self, tenant_id: str, brand_id: str, entry_id: str) -> dict[str, Any] | None:
         try:
