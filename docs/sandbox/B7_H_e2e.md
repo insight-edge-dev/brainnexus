@@ -31,24 +31,41 @@ no real provider enabled and 0 real calls, an `openai` image task is prepared bu
 also checks `publish_records`=0, `provider_requests`=0, only synthetic `mock` reservations, and every GO approval
 `SANDBOX_SYNTHETIC`, `approver_human=false`, approver != author.
 
-## Honest holds (current result: every scenario `COMPLETED_WITH_HOLDS`)
-* **Stage 8 HELD** `FULL_RENDER_PENDING_LANE_C`: rendered today = SVG storyboard contact sheet, composition
-  manifest, SRT + WebVTT (validated by the API), PNG layout wireframes. Not rendered: mp4, voiceover, final cover/slide
-  images.
+## Honest holds (after connecting Lane C and Lane F: every scenario `COMPLETED_WITH_HOLDS`)
+* **Stage 8 is real rendering** through Lane C `media.render.pipelines`. Output goes to a `LocalAssetStore` under
+  `<out>/<scenario>/store`; every file is read back, its sha256 is verified, and it is copied to
+  `artifacts/media/`. Media per scenario:
+  * WhatsApp: a `render_static_creative` PNG (`whatsapp:static_post`, W12).
+  * W10: `render_w10_design` slide PNGs.
+  * W09: `render_short_from_w09` MP4, poster, preview and WAV, plus a `render_thumbnail_from_cover` 9:16 JPEG.
+  * W08: `render_longform_from_w08` 20 s sample (`LONGFORM_SAMPLE_MS`), plus a 16:9 JPEG.
+
+  `full_render` is true only for verified MP4/PNG/JPEG. A bundle reported `RENDERED_WITH_ISSUES` puts the stage
+  in HELD with the bundle's reason. This currently happens for W08: C063 encoding QA is HELD on the short sample
+  ("1 encoding defect") and C028 pacing is NEEDS_REVIEW. Everything rendered is synthetic, `publish: BLOCKED`,
+  `approval_effect: NONE`. The Batch 6 previews (SVG storyboard, API-validated SRT/VTT, wireframes) are still written.
 * **Stage 13 HELD** `POLICY_HOLD`: W18 refuses synthetic-only evidence. A real proposal needs recorded, approved
   first-party metrics, which cannot exist while publishing is OFF. Using `recorded_export` with invented numbers would
   fabricate evidence, so the runner does not do it.
 * Stage 2 records W03 `HELD (NO_CANDIDATE_SIGNAL)` for the synthetic fixture signal. The stage passes because W02 ran
   and memory retrieval returned hits.
 
-## Seams for main at integration (kept tiny)
-* `scenarios/render_adapter.py::render(api, who, *, brand_id, kind, execution, out_dir) -> RenderResult`: swap the
-  body for Lane C `media/render`, set `RENDERER`, and return `full_render=True` only for files that were really
-  rendered. The stage then turns PASS. The test follows `full_render`.
-* `scenarios/retrieval_adapter.py`: `search()` (memory search) and `plan_evidence()` (plan context refs). Set
-  `BRAIN_MEMORY_LINKED` and return Lane F's retrieval provenance.
-* `scenarios/claims_adapter.py::extract()`: today `brain_financial_claims` runs with no handle (deterministic
-  fallback). Lane A swaps in the gateway path. The output model is unchanged.
+## Memory (Lane F)
+The seed goes through the existing review path. A human writer without the editor role ingests the four synthetic
+knowledge notes (`brand_document`, financial domain, objective topic tags), so each starts PENDING. An independent
+human editor then calls `MemoryIntelligence.review(..., "APPROVED")`. Only these chunks are `claim_support`.
+
+`retrieval_adapter.plan_evidence()` reads the context item `memory_evidence`. The view exposes its status, source
+and trust, but not its value. It also reads `result.memory_evidence` (W12/W09/W08: claim-support ids, per-chunk usage
+and origin, grounding quality). `BRAIN_MEMORY_LINKED = True`. Observed: W09/W08 have 2 claim-support chunks, all
+human-origin. The drafts cite 0 of them (`material_claims_citing_memory: 0`), because the existing `topic_knowledge`
+items come first. W06 and W10 get the context item only, which is Lane F's scope.
+
+## Seams
+* Render: connected (above).
+* Retrieval: connected (above).
+* `scenarios/claims_adapter.py::extract()` still runs `brain_financial_claims` with no handle (deterministic
+  fallback) until Lane A lands. The output model is the same.
 
 ## Script
 `python apps/backend/scripts/run_scenarios.py --out <dir> [--scenario whatsapp|shorts|longform|static|all]`
@@ -61,14 +78,10 @@ also checks `publish_records`=0, `provider_requests`=0, only synthetic `mock` re
   and a requester that holds `sandbox_approver`.
 * Exit codes: 0 means no stage or negative failed (holds allowed), 1 means failures, 3 means refused.
 
-## Finding (owner decision; not changed here)
-Central Brain content approvals store `author_id = 'agent:A15'`, not the requesting human. An actor holding
-`publisher` + `sandbox_approver` (for example dev.sh `sandbox-operator`) can request a W06/W09/W10 run and approve
-the resulting content. I observed this in a lane exploration run: the decision returned 200 GO and
-`separation_of_duties` reported `OK`. R16-02 currently holds for content only through role separation. Proposed fix
-(core/central_brain owner): record the requesting actor, e.g. `requested_by` on the approval, and refuse
-`is_self_decision(requested_by, actor)` in `decide_approval`. The production gate is not affected: it needs a
-non-synthetic `release_human`.
+## Finding (resolved by main)
+Central Brain content approvals stored `author_id = 'agent:A15'`, so a requester holding `sandbox_approver` could
+approve its own run. Main's R16-02 fix (merged) now refuses the requester with `SELF_APPROVAL`. The runner keeps
+its own guard: it refuses a requester that holds `sandbox_approver`.
 
 ## Requirements / references
 R16-02 (separation of duties), ADR-0017 (gateway order, zero cap), ADR-0020 (regulated content, signals HOLD),

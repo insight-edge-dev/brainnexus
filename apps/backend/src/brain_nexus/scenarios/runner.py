@@ -203,6 +203,7 @@ class ScenarioRunner:
         _expect(ch is not None and ch["planning_scope"] is True and ch["live_enabled"] is False,
                 "channel in planning scope with live publishing off")
         st["brand"] = brand
+        st["tenant_id"] = next(s["tenant_id"] for s in ctx["scopes"] if s["brand_id"] == self.brand_id)
         rec.evidence = {"actor_id": ctx["actor_id"], "roles": ctx["roles"], "brand": brand["name"],
                         "property_id": self.property_id, "memory_item_count": brand.get("memory_item_count"),
                         "channel": ch}
@@ -409,16 +410,24 @@ class ScenarioRunner:
     def _s8_render(self, spec, st, rec):
         out = st["dir"] / "artifacts" / "media"
         r = render_adapter.render(self.api, self.author, brand_id=self.brand_id, kind=spec.render_kind,
-                                  execution=st["full"], out_dir=out)
+                                  execution=st["full"], out_dir=out, tenant_id=st.get("tenant_id"))
         rec.artifacts += [f"artifacts/media/{f}" for f in r.files]
         rec.evidence = {"renderer": r.renderer, "full_render": r.full_render, "checks": r.checks,
-                        "pending": r.pending, "note": r.note}
+                        "pending": r.pending, "issues": r.issues, "bundles": r.bundles, "note": r.note}
+        self._art(st, rec, "render.json", rec.evidence)
         bad = [k for k, v in r.checks.items() if v is False]
         _expect(not bad, f"render checks {bad}")
+        _expect(all(b["publish"] == "BLOCKED" and b["approval_effect"] == "NONE" for b in r.bundles),
+                "rendered media stays publish BLOCKED with no approval effect")
         if not r.full_render:
-            raise _Held(f"{render_adapter.PENDING}: rendered {len(r.files)} preview file(s); not rendered: "
-                        f"{', '.join(r.pending)}", rec.evidence)
-        rec.reason = f"{len(r.files)} file(s) rendered by {r.renderer}"
+            raise _Held(f"{render_adapter.PENDING}: not rendered: {', '.join(r.pending) or 'no real media file'}",
+                        rec.evidence)
+        media = [f["file"] for b in r.bundles for f in b["files"]
+                 if f["mime_type"] in ("video/mp4", "image/png", "image/jpeg")]
+        if r.issues:
+            raise _Held(f"{render_adapter.ISSUES}: " + "; ".join(r.issues) + f" (rendered: {', '.join(media)})",
+                        rec.evidence)
+        rec.reason = f"rendered and sha256-verified: {', '.join(media)} (synthetic, publish BLOCKED)"
 
     _s8_render.needs = ("full",)  # type: ignore[attr-defined]
 
@@ -648,8 +657,8 @@ class ScenarioRunner:
     def _observations(self, spec: ScenarioSpec, st: dict[str, Any]) -> list[str]:
         out = ["Approvals here are SANDBOX_SYNTHETIC (approver_human=false); the production gate needs a named "
                "release_human GO and refuses them.",
-               "Central Brain content approvals record author_id 'agent:A15', so R16-02 is enforced for content "
-               "only through role separation (requester without sandbox_approver); see docs/sandbox/B7_H_e2e.md.",
+               "R16-02: the requester of a Central Brain run is refused SELF_APPROVAL by the API (main's fix); the "
+               "runner additionally refuses a requester holding sandbox_approver.",
                f"Render seam: {render_adapter.RENDERER}; retrieval seam: {retrieval_adapter.SOURCE}; "
                f"claims seam: {claims_adapter.PATH}."]
         return out
