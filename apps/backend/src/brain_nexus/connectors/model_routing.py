@@ -198,3 +198,204 @@ def worst_case_microcredits(request: ProviderRequest, rate: RateSnapshot) -> int
     if rate.unit == "image":
         return 1 * o_rate if request.operation is Operation.IMAGE else None
     return None
+
+
+# =====================================================================================================================
+# Batch 7 lane A: purpose routing (configurable; candidates from provider docs are never used until OWNER_VERIFIED)
+# =====================================================================================================================
+# A *purpose* names what a request is for; each maps to one (operation, default complexity). The owner configures a
+# purpose route in the ignored ``.local/providers.json`` (``purpose_routes``). A route's ``model_id`` is used only when
+# its ``source`` is ``OWNER_VERIFIED``; documentation candidates (``candidates[]``, status ``DOCS_READ_UNVERIFIED``) are
+# commentary for the owner and readiness warnings: no code path routes to a candidate.
+PURPOSES: dict[str, tuple[Operation, Complexity]] = {
+    "economical_generation": (Operation.TEXT, Complexity.SIMPLE),
+    "advanced_reasoning": (Operation.REASONING, Complexity.COMPLEX),
+    "research_planning": (Operation.REASONING, Complexity.COMPLEX),
+    "structured_output": (Operation.STRUCTURED, Complexity.STANDARD),
+    "financial_claim_extraction": (Operation.STRUCTURED, Complexity.STANDARD),
+    "compliance_assistance": (Operation.STRUCTURED, Complexity.STANDARD),
+    "creative_direction": (Operation.STRUCTURED, Complexity.STANDARD),
+    "image_generation": (Operation.IMAGE, Complexity.STANDARD),
+    "speech_generation": (Operation.SPEECH, Complexity.STANDARD),
+    "embeddings": (Operation.EMBEDDING, Complexity.SIMPLE),
+}
+PURPOSE_OPTION = "purpose"
+CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
+_PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED"})
+# Request operations a purpose route may serve (a reasoning-capable structured route also serves REASONING asks).
+_COMPATIBLE: dict[Operation, frozenset[Operation]] = {
+    Operation.TEXT: frozenset({Operation.TEXT}),
+    Operation.STRUCTURED: frozenset({Operation.STRUCTURED, Operation.REASONING}),
+    Operation.REASONING: frozenset({Operation.REASONING, Operation.STRUCTURED}),
+    Operation.IMAGE: frozenset({Operation.IMAGE}),
+    Operation.SPEECH: frozenset({Operation.SPEECH}),
+    Operation.EMBEDDING: frozenset({Operation.EMBEDDING}),
+}
+
+
+@dataclass(frozen=True)
+class RouteCandidate:
+    """A model named by provider documentation (AI-read or human-read). Never routed to unless OWNER_VERIFIED is
+    copied into the purpose route's ``model_id`` by the owner."""
+
+    model_id: str
+    status: str
+    source_url: str | None = None
+    read_at: str | None = None
+    notes: str | None = None
+    deprecated: bool = False
+    shutdown_date: str | None = None
+    replacement: str | None = None
+    docs_read_usd_per_1m: dict[str, Any] | None = None  # informational only; never a rate (rates are RateSnapshot)
+
+
+@dataclass(frozen=True)
+class PurposeRoute:
+    purpose: str
+    provider_id: str
+    operation: Operation
+    complexity: Complexity
+    model_id: str | None          # used only when source == OWNER_VERIFIED
+    source: str = "PENDING_OWNER"
+    verified_at: str | None = None
+    candidates: tuple[RouteCandidate, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def usable(self) -> bool:
+        return self.model_id is not None and self.source == "OWNER_VERIFIED"
+
+
+def purpose_routes_from(data: dict[str, Any]) -> tuple[PurposeRoute, ...]:
+    """Parse ``purpose_routes`` (absent = none). Fail closed on anything ambiguous (never echoes values)."""
+    out: list[PurposeRoute] = []
+    for i, r in enumerate(data.get("purpose_routes", []) or []):
+        if not isinstance(r, dict):
+            raise ProviderConfigError(f"purpose_routes[{i}] must be an object")
+        purpose = r.get("purpose")
+        if purpose not in PURPOSES:
+            raise ProviderConfigError(f"purpose_routes[{i}].purpose unknown")
+        op_default, cx_default = PURPOSES[purpose]
+        try:
+            op = Operation(r.get("operation", op_default.value))
+            cx = Complexity(r.get("complexity", cx_default.value))
+        except ValueError:
+            raise ProviderConfigError(f"purpose_routes[{i}] operation/complexity invalid") from None
+        if op is not op_default:
+            raise ProviderConfigError(f"purpose_routes[{i}].operation does not match the purpose")
+        source = r.get("source", "PENDING_OWNER")
+        if source not in _PURPOSE_SOURCES:
+            raise ProviderConfigError(f"purpose_routes[{i}].source invalid (PENDING_OWNER or OWNER_VERIFIED)")
+        model_id = r.get("model_id")
+        if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
+            raise ProviderConfigError(f"purpose_routes[{i}].model_id invalid")
+        if model_id is not None and source != "OWNER_VERIFIED":
+            raise ProviderConfigError(f"purpose_routes[{i}] has a model_id but source is not OWNER_VERIFIED")
+        if source == "OWNER_VERIFIED" and (model_id is None or not r.get("verified_at")):
+            raise ProviderConfigError(f"purpose_routes[{i}] OWNER_VERIFIED needs model_id and verified_at")
+        cands: list[RouteCandidate] = []
+        for j, c in enumerate(r.get("candidates", []) or []):
+            if not isinstance(c, dict) or not isinstance(c.get("model_id"), str) or not c["model_id"].strip():
+                raise ProviderConfigError(f"purpose_routes[{i}].candidates[{j}] invalid")
+            if c.get("status", "DOCS_READ_UNVERIFIED") not in CANDIDATE_STATUSES:
+                raise ProviderConfigError(f"purpose_routes[{i}].candidates[{j}].status invalid")
+            cands.append(RouteCandidate(
+                model_id=c["model_id"], status=c.get("status", "DOCS_READ_UNVERIFIED"),
+                source_url=c.get("source_url"), read_at=c.get("read_at"), notes=c.get("notes"),
+                deprecated=bool(c.get("deprecated", False)), shutdown_date=c.get("shutdown_date"),
+                replacement=c.get("replacement"),
+                docs_read_usd_per_1m=c.get("docs_read_usd_per_1m") if isinstance(c.get("docs_read_usd_per_1m"),
+                                                                                  dict) else None))
+        warns = tuple(str(w)[:300] for w in (r.get("warnings") or []) if isinstance(w, str))
+        out.append(PurposeRoute(purpose=purpose, provider_id=str(r.get("provider_id", "openai")), operation=op,
+                                complexity=cx, model_id=model_id, source=source, verified_at=r.get("verified_at"),
+                                candidates=tuple(cands), warnings=warns))
+    keys = [(p.provider_id, p.purpose) for p in out]
+    if len(keys) != len(set(keys)):
+        raise ProviderConfigError("duplicate purpose route (provider, purpose)")
+    return tuple(out)
+
+
+def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRoute], routes: Iterable[ModelRoute],
+                    rates: dict[tuple[str, str], RateSnapshot] | None = None) -> ProviderRequest:
+    """Route by ``options["purpose"]`` when given, else by the generic rule (``resolve``). The purpose option is
+    removed from the routed request (adapters never see it).
+
+    * unknown purpose -> ``INVALID_REQUEST``; a request operation the purpose cannot serve -> ``INVALID_REQUEST``;
+    * an OWNER_VERIFIED purpose route (with a known rate in budget-aware mode) sets ``model_id``;
+    * otherwise the generic (operation, complexity) routing applies, which still refuses PENDING_OWNER routes and
+      unknown rates. A documentation candidate is never used.
+    """
+    opts = dict(request.options)
+    purpose = opts.pop(PURPOSE_OPTION, None)
+    stripped = request.model_copy(update={"options": opts})
+    if purpose is None:
+        return resolve(stripped, routes, rates)
+    if purpose not in PURPOSES:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "unknown purpose")
+    op, _ = PURPOSES[purpose]
+    if request.operation not in _COMPATIBLE[op]:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, f"purpose {purpose} cannot serve {request.operation.value}")
+    pr = next((p for p in purpose_routes if p.provider_id == request.provider_id and p.purpose == purpose), None)
+    if pr is not None and pr.usable and request.model_id is None:
+        if rates is not None and not rate_known(rates.get((request.provider_id, pr.model_id or ""))):
+            raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"rate UNKNOWN for the {purpose} route")
+        return stripped.model_copy(update={"model_id": pr.model_id})
+    return resolve(stripped, routes, rates)
+
+
+def _date(s: str | None):
+    from datetime import date
+
+    try:
+        return date.fromisoformat(s) if s else None
+    except ValueError:
+        return None
+
+
+def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
+                      warn_days: int = 60) -> list[dict[str, Any]]:
+    """One row per purpose: routing status, documentation candidates and warnings (deprecations, naming notes).
+
+    ``status``: ``OWNER_VERIFIED`` (usable route), ``PENDING_OWNER`` (route configured without a verified model) or
+    ``NOT_CONFIGURED``. Never makes a call; a candidate is reported, not routed to."""
+    from datetime import date
+
+    now = _date(today) or date.today()
+    try:
+        prs = {p.purpose: p for p in purpose_routes_from(data or {}) if p.provider_id == "openai"}
+        err = None
+    except ProviderConfigError as e:
+        prs, err = {}, str(e)
+    rows: list[dict[str, Any]] = []
+    for purpose, (op, cx) in PURPOSES.items():
+        pr = prs.get(purpose)
+        warns: list[str] = [f"config: {err}"] if err else []
+        if pr is not None:
+            warns.extend(pr.warnings)
+            for c in pr.candidates:
+                sd = _date(c.shutdown_date)
+                if c.deprecated or sd is not None:
+                    when = "" if sd is None else (f" shutdown {sd.isoformat()}" + (
+                        " (PASSED)" if sd <= now else f" (in {(sd - now).days} days)" if (sd - now).days <= warn_days
+                        else ""))
+                    warns.append(f"candidate {c.model_id} is deprecated{when}"
+                                 + (f"; documented replacement {c.replacement}" if c.replacement else ""))
+            if pr.usable:
+                for c in pr.candidates:
+                    sd = _date(c.shutdown_date)
+                    if c.model_id == pr.model_id and sd is not None and sd <= now:
+                        warns.append(f"routed model {pr.model_id} is past its documented shutdown date")
+        status = "NOT_CONFIGURED" if pr is None else ("OWNER_VERIFIED" if pr.usable else "PENDING_OWNER")
+        rows.append({
+            "purpose": purpose, "operation": op.value, "complexity": (pr.complexity if pr else cx).value,
+            "status": status, "model_id": pr.model_id if pr is not None and pr.usable else None,
+            "verified_at": pr.verified_at if pr is not None and pr.usable else None,
+            "candidates": [{"model_id": c.model_id, "status": c.status, "source_url": c.source_url,
+                            "read_at": c.read_at, "notes": c.notes, "deprecated": c.deprecated,
+                            "shutdown_date": c.shutdown_date, "replacement": c.replacement,
+                            "docs_read_usd_per_1m": c.docs_read_usd_per_1m}
+                           for c in (pr.candidates if pr else ())],
+            "warnings": warns,
+        })
+    return rows
