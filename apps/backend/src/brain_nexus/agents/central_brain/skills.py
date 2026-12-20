@@ -563,3 +563,13 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMP
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMPLEMENTATIONS)
 # end Batch 9 lane 2
+
+# Final mission fm-1-capabilities: supporting-role capabilities A07 C010 (W02/W05), A30 C055 (W14), A31 C061 (W15) and
+# C095 (W12/W15) (skills_fm1_supporting). They own no step: they run only through the PROPOSED, opt-in routing
+# proposals RP-W05/W02-COMPETITOR-REFERENCES, RP-W14-TITLE-PACKAGING, RP-W12-CHANNEL-PROMISE, RP-W15-CHANNEL-PROFILE.
+from brain_nexus.agents.central_brain.skills_fm1_supporting import FM1_SUPPORTING_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + FM1_SUPPORTING_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in FM1_SUPPORTING_IMPLEMENTATIONS)
+# end Final mission fm-1-capabilities
