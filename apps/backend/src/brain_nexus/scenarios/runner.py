@@ -128,6 +128,7 @@ class ScenarioRunner:
         sdir = self.out_dir / key
         (sdir / "artifacts").mkdir(parents=True, exist_ok=True)
         st: dict[str, Any] = {"spec": spec, "channel": channel, "dir": sdir}
+        st["spend_baseline"] = self._real_spend_totals()  # B7 integration: the invariant is "this scenario adds none"
         fns: list[Callable[[ScenarioSpec, dict[str, Any], StageRecord], None]] = [
             self._s1_select, self._s2_research, self._s3_plan, self._s4_content, self._s5_claims,
             self._s6_compliance, self._s7_creative, self._s8_render, self._s9_approval, self._s10_schedule,
@@ -628,6 +629,18 @@ class ScenarioRunner:
                     and sched.get("published") is not True and d["receipts_all_synthetic"])
         return self._guard("real_publishing_refused", check)
 
+    def _real_spend_totals(self) -> dict[str, int]:
+        """Real (non-mock) reserved+consumed microcredits and real calls visible to the author right now. On a shared
+        test DB other suites may legitimately exercise the gated real path with a fake adapter, so the scenario
+        checks that it ADDS none (delta 0) instead of assuming a clean database."""
+        code, sp = self.api.get("/sandbox/v1/spend", self.author)
+        sp = self.api.ok(code, sp, 200)
+        code, pv = self.api.get("/sandbox/v1/providers", self.author)
+        pv = self.api.ok(code, pv, 200)
+        return {"reserved_or_consumed": sum(p["reserved_microcredits"] + p["consumed_microcredits"]
+                                            for p in sp["providers"] if p["kind"] == "real"),
+                "calls": sum(p["real_calls_total"] for p in pv["items"] if p["kind"] == "real")}
+
     def _neg_spend(self, spec, st) -> NegativeCheck:
         def check(d: dict[str, Any]) -> bool:
             code, sp = self.api.get("/sandbox/v1/spend", self.author)
@@ -648,8 +661,12 @@ class ScenarioRunner:
                       "real_calls_total": sum(p["real_calls_total"] for p in real_pv),
                       "real_providers_enabled": [p["provider_id"] for p in real_pv if p["enabled"]],
                       "openai_task": {"status": t["status"], "sent": t["sent"], "generation": t.get("generation")}})
+            base = st.get("spend_baseline") or {"reserved_or_consumed": 0, "calls": 0}
+            d["baseline"] = base
+            d["real_spend_added_by_scenario"] = d["real_reserved_or_consumed"] - base["reserved_or_consumed"]
+            d["real_calls_added_by_scenario"] = d["real_calls_total"] - base["calls"]
             return (sp["real_cap_microcredits"] == 0 and sp["spend_cap_minor"] == 0
-                    and d["real_reserved_or_consumed"] == 0 and d["real_calls_total"] == 0
+                    and d["real_spend_added_by_scenario"] == 0 and d["real_calls_added_by_scenario"] == 0
                     and not d["real_providers_enabled"] and pv.get("real_execution") != "ENABLED"
                     and t["sent"] is False)
         return self._guard("spending_refused", check)
