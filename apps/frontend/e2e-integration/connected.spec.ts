@@ -937,3 +937,25 @@ test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ 
   const j = JSON.parse(text) as { labels: string[] };
   expect(j.labels).toContain("default");
 });
+
+// Final mission: every page with a final-mission panel loads against the real backend without a connection or
+// wire-contract error (platforms connectors fm-5, media tools fm-4, production activity fm-3, registries, usage forms).
+const ALL_PAGES = ["/", "/studio", "/calendar", "/production", "/media", "/demo", "/platforms", "/workflows", "/runs",
+  "/onboarding", "/pipeline", "/articles", "/research", "/recovery", "/continuity", "/lifecycle", "/approvals", "/policy",
+  "/handoffs", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/memory", "/cockpit", "/analytics",
+  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin"];
+for (const path of ALL_PAGES) {
+  test(`final mission: ${path} loads its panels from the backend with no connection or wire-contract error`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const external = await loopbackOnly(page);
+    const wire: string[] = [];
+    page.on("console", (m) => { if (/WIRE_CONTRACT|snake_case\/UTC wire contract/.test(m.text())) wire.push(m.text()); });
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main h1").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("violates the snake_case/UTC wire contract");
+    expect(wire).toEqual([]);
+    expect(external).toEqual([]);
+  });
+}

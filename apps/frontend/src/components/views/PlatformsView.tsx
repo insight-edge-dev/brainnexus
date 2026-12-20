@@ -1,4 +1,5 @@
 "use client";
+import type { ReactNode } from "react";
 
 import { useId, useMemo, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
@@ -257,7 +258,7 @@ function OfflinePlatforms() {
   );
 }
 
-function ConnectedPlatforms() {
+function ConnectedPlatforms({ after }: { after: ReactNode }) {
   const { state, retry } = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   if (state.status === "error" && state.error) {
     return (
@@ -305,6 +306,7 @@ function ConnectedPlatforms() {
           </div>
         </>
       )}
+      {after}
     </>
   );
 }
@@ -312,10 +314,17 @@ function ConnectedPlatforms() {
 export function PlatformsView({ mode }: { mode: ApiMode }) {
   return (
     <>
-      {mode === "offline-demo" ? <OfflinePlatforms /> : <ConnectedPlatforms />}
-      <div className="mt-2">
-        <PlatformsOps mode={mode} />
-      </div>
+      {/* the connector panel renders only once the page reached the backend: one connection error, not two */}
+      {mode === "offline-demo" ? (
+        <>
+          <OfflinePlatforms />
+          <div className="mt-2">
+            <PlatformsOps mode={mode} />
+          </div>
+        </>
+      ) : (
+        <ConnectedPlatforms after={<div className="mt-2"><PlatformsOps mode={mode} /></div>} />
+      )}
     </>
   );
 }

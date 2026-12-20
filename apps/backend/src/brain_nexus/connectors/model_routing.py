@@ -413,7 +413,7 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
             "status": status, "model_id": pr.model_id if pr is not None and pr.usable else None,
             "verified_at": pr.verified_at if pr is not None and pr.usable else None,
             "candidates": [{"model_id": c.model_id, "status": c.status, "source_url": c.source_url,
-                            "read_at": c.read_at, "notes": c.notes, "deprecated": c.deprecated,
+                            "read_at": _wire_ts(c.read_at), "notes": c.notes, "deprecated": c.deprecated,
                             "shutdown_date": c.shutdown_date, "replacement": c.replacement,
                             "docs_read_usd_per_1m": c.docs_read_usd_per_1m}
                            for c in (pr.candidates if pr else ())],
@@ -489,3 +489,12 @@ def image_ceiling_problem(request: ProviderRequest, ceilings: dict[tuple[str, st
     if c.max_microcredits_per_image > rate.output_microcredits_per_unit:
         return "IMAGE_CEILING_EXCEEDS_RATE"
     return None
+
+
+# ---- Final mission integration: wire timestamps ----------------------------------------------------------------------
+def _wire_ts(value: str | None) -> str | None:
+    """API ``*_at`` fields are RFC 3339 UTC (``YYYY-MM-DDTHH:MM:SS.mmmZ``); a docs read date (``YYYY-MM-DD``) in the
+    config is reported as that day's 00:00 UTC (the connected /providers check found the bare date)."""
+    if value and len(value) == 10 and value[4] == "-" and value[7] == "-":
+        return f"{value}T00:00:00.000Z"
+    return value
