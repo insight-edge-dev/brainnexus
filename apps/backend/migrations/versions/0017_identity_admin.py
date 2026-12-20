@@ -11,7 +11,7 @@
 * No DELETE grant; UPDATE limited to the status columns.
 
 Revision ID: 0017_identity_admin
-Revises: 0015_memory_spaces (main relinearizes after 0016)
+Revises: 0016_media_assets (relinearized at Batch 8 integration)
 """
 
 from alembic import op
@@ -19,7 +19,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0017_identity_admin"
-down_revision = "0015_memory_spaces"
+down_revision = "0016_media_assets"
 branch_labels = None
 depends_on = None
 

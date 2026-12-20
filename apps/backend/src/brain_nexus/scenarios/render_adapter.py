@@ -28,7 +28,7 @@ from brain_nexus.scenarios.api import Api, Identity
 RENDERER = "lane_c_pipelines+b6_previews"
 PENDING = "FULL_RENDER_PENDING_LANE_C"  # only when the renderer is unavailable
 ISSUES = "RENDERED_WITH_ISSUES"
-LONGFORM_SAMPLE_MS = 20_000  # long-form renders a sample (Lane C max_duration_ms)
+LONGFORM_SAMPLE_MS = 20_000  # no longer used by the scenario (Batch 8: long-form renders in full); kept for callers
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt",
         "text/vtt": "vtt", "audio/wav": "wav", "audio/x-wav": "wav", "image/svg+xml": "svg"}
 DEFAULT_SAFE_ZONE = {"top_px": 96, "bottom_px": 96, "left_px": 72, "right_px": 72}
@@ -185,8 +185,8 @@ def render(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict
             _collect(res, ctx, P.render_thumbnail_from_cover(ctx, steps["C056"], fmt="short_video",
                                                              workflow_id="W09"), out_dir, "cover")
         elif kind == "long_video":
-            _collect(res, ctx, P.render_longform_from_w08(ctx, steps["C022"], steps.get("C031"),
-                                                          max_duration_ms=LONGFORM_SAMPLE_MS), out_dir, "longform")
+            _collect(res, ctx, P.render_longform_from_w08(ctx, steps["C022"], steps.get("C031")),
+                     out_dir, "longform")  # full length (Batch 8 lane C fixed the encode; no sample cap)
             _collect(res, ctx, P.render_thumbnail_from_cover(ctx, steps["C056"], fmt="long_video",
                                                              workflow_id="W08"), out_dir, "cover")
     finally:

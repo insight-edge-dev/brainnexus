@@ -9,7 +9,7 @@ role still cannot SELECT ``alembic_version`` and cannot write it. ``EXECUTE`` is
 the application role only. The function takes no argument and reads no tenant data, so it needs no RLS predicate.
 
 Revision ID: 0018_revision_read
-Revises: 0015_memory_spaces
+Revises: 0017_identity_admin (relinearized at Batch 8 integration)
 """
 
 from alembic import op
@@ -17,7 +17,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0018_revision_read"
-down_revision = "0015_memory_spaces"
+down_revision = "0017_identity_admin"
 branch_labels = None
 depends_on = None
 
