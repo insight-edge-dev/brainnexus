@@ -770,3 +770,12 @@ STEP_CAPABILITY.update({
 PREPARE_ONLY_STEPS[("W15", 6)] = ("C040", frozenset({"idempotency store"}))
 B6F_PLATFORM = {"W13": "seo", "W15": "journey", "W31": "commercial", "W32": "commercial", "W33": "commercial",
                 "W34": "release"}
+# Batch 6 lane D: the media capabilities (A19 C028, A20 C025, A21 C029/C032, A22 C063, A43 C030) are mapped to
+# steps that already have a routed capability. Without a pin the route would change (a lower capability id or an
+# exact platform match would win), so the current step outputs are pinned explicitly; the new capabilities run from
+# the media API. setdefault: an existing pin is never overridden.
+for _k, _c in {("W08", 3): "C052", ("W08", 4): "C031", ("W08", 5): "C056", ("W08", 7): "C039",
+               ("W09", 3): "C051", ("W09", 4): "C031", ("W09", 5): "C056", ("W09", 7): "C039",
+               ("W10", 3): "C024", ("W10", 4): "C033", ("W10", 6): "C034", ("W12", 4): "C034",
+               ("W26", 2): "C034"}.items():
+    STEP_CAPABILITY.setdefault(_k, _c)

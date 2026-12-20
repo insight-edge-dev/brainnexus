@@ -35,6 +35,7 @@ from brain_nexus.sandbox.analytics_router import build_analytics_router
 from brain_nexus.sandbox.research_router import build_research_router  # Batch 4 lane E
 from brain_nexus.sandbox.guardian_router import build_guardian_routers  # Batch 5 lane E
 from brain_nexus.memory.sandbox_router import build_memory_router  # Batch 6 lane H
+from brain_nexus.sandbox.media_router import build_media_router  # Batch 6 lane D
 from brain_nexus.sandbox.security_router import build_security_router
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.sandbox.thinktank_router import build_thinktank_router
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
     app.include_router(build_default_auth_router())  # Batch 6 lane E: /auth/v1 (OIDC foundation; IdP PENDING)
+    app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
 
     @app.get("/healthz")
     def healthz() -> dict:
