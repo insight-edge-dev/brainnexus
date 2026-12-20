@@ -13,6 +13,8 @@ import { errText } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, PageHeader } from "../ui/primitives";
 import { LOGIN_BUILD_NOTE } from "./SessionView";
+import { sessionDisplayName } from "../../lib/session-reader";
+import { useShellStatus } from "../shell/ShellStatus";
 
 type State = { kind: "idle" | "working" } | { kind: "done"; actor: string } | { kind: "error"; message: string };
 
@@ -20,6 +22,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const [state, setState] = useState<State>({ kind: "idle" });
   const ran = useRef(false);
+  const { refreshAuth } = useShellStatus();
   useEffect(() => {
     if (offline || ran.current) return;
     ran.current = true;
@@ -34,10 +37,13 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
     }
     queueMicrotask(() => setState({ kind: "working" }));
     authApi.callback({ code, state: st, redirect_uri: `${window.location.origin}/auth/callback` }).then(
-      (s) => setState({ kind: "done", actor: s.actor_id }),
+      (s) => {
+        setState({ kind: "done", actor: sessionDisplayName(s) });
+        refreshAuth();
+      },
       (e: unknown) => setState({ kind: "error", message: errText(e) }),
     );
-  }, [offline]);
+  }, [offline, refreshAuth]);
   return (
     <>
       <PageHeader eyebrow="Administration · Access" title="Completing sign-in" subtitle="Exchanging the identity provider response for a server-side session." />
@@ -51,7 +57,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
         ) : (
           <p className="muted" role="status">Completing sign-in…</p>
         )}
-        <p className="muted">{LOGIN_BUILD_NOTE}</p>
+        {state.kind !== "done" && <p className="muted">{LOGIN_BUILD_NOTE}</p>}
         <p>
           <Link href="/session">Back to Session &amp; Sign-in</Link>
         </p>
