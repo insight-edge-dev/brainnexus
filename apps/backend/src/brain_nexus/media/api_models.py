@@ -143,11 +143,13 @@ class ImageGenerateResponse(_Out):
     error_kind: str | None = None
     asset: dict[str, Any] | None = None
     used_in_render: Literal[False]
-    provider_generated_pixels: Literal[False]
+    # Batch 9 lane 4: True only for a NON-synthetic gateway answer ingested with provenance (rights UNKNOWN, BLOCKED)
+    provider_generated_pixels: bool
     presented_as: str
     asset_is_mock: bool
     note: str | None = None
-    synthetic: Literal[True]
+    ingested: dict[str, Any] | None = None
+    synthetic: bool
 
 
 class PublishEligibility(_Out):
@@ -215,3 +217,43 @@ class LifecycleExpireResponse(_Out):
 
 __all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "LifecycleEvent", "LifecycleExpireResponse",
             "LifecycleListResponse", "MediaAssetRecord", "PublishEligibility", "SubtitleSyncResponse"]
+
+
+# ---- Batch 9 lane 4: renderer capabilities, brand templates, retention ------------------------------------------
+from brain_nexus.media.render.ffmpeg_caps import FFmpegCapabilities  # noqa: E402
+from brain_nexus.media.retention import RetentionPolicy  # noqa: E402
+from brain_nexus.media.templates import ResolvedTemplate  # noqa: E402
+
+
+class RendererCapabilitiesResponse(_Out):
+    capabilities: FFmpegCapabilities
+    env: dict[str, str]  # names of the configuration variables (never their values when secret; none are)
+    owner_decision: Literal["PENDING_OWNER"] = "PENDING_OWNER"
+    production_image_ffmpeg: Literal["NOT_INCLUDED"] = "NOT_INCLUDED"
+
+
+class TemplatesResponse(_Out):
+    items: list[ResolvedTemplate]
+    load_errors: list[str]
+    approval_by_code: Literal["NEVER"]
+    default_template_id: str
+
+
+class RetentionPolicyResponse(_Out):
+    policy: RetentionPolicy
+    policy_errors: list[str]
+    physical_delete: Literal["NEVER_BY_CODE"] = "NEVER_BY_CODE"
+
+
+class RetentionSweepResponse(_Out):
+    expired: int
+    purge_requested: list[str]
+    purge_needs_human_request: list[str]
+    policy: RetentionPolicy
+    policy_errors: list[str]
+    physical_delete: Literal["NEVER_BY_CODE"]
+    physical_purge: str
+    synthetic: Literal[True] = True
+
+
+__all__ += ["RendererCapabilitiesResponse", "RetentionPolicyResponse", "RetentionSweepResponse", "TemplatesResponse"]

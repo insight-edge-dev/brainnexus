@@ -74,6 +74,9 @@ class CreativeSpec(BaseModel):
     background_image: bytes | None = None  # a stored, rights-checked asset (decoded by Pillow, cover-fit)
     layout_id: str = SANDBOX_LAYOUT["layout_id"]
     sandbox_label: bool = True
+    # Batch 9 lane 4: brand template typography (a verified, sha256-pinned open font file) and the status label text
+    font_file: str | None = None
+    label_text: str | None = None
 
 
 class BlockCheck(BaseModel):
@@ -116,12 +119,20 @@ def _wrap(text: str, f: Any, width: int) -> list[str]:
     return out
 
 
-def _fit(text: str, b: TextBlock) -> tuple[list[str], int, bool]:
+def _font(size: int, font_file: str | None = None) -> Any:
+    if font_file is None:
+        return font(size)
+    from PIL import ImageFont
+
+    return ImageFont.truetype(font_file, size=size)
+
+
+def _fit(text: str, b: TextBlock, font_file: str | None = None) -> tuple[list[str], int, bool]:
     """Largest size <= b.font_px whose wrapped lines fit the box; shrinking stops at MIN_FONT_PX (then fits=False)."""
     size = b.font_px
     floor = min(MIN_FONT_PX, b.font_px)
     while True:
-        f = font(size)
+        f = _font(size, font_file)
         lines = _wrap(text, f, b.w)
         widest = max((f.getlength(x) for x in lines), default=0)
         if len(lines) * size * LINE_HEIGHT <= b.h and widest <= b.w:
@@ -163,8 +174,8 @@ def render_creative(spec: CreativeSpec) -> RenderedImage:
     for b in spec.blocks:
         if not b.text.strip():
             continue
-        lines, size, fits = _fit(b.text, b)
-        f = font(size)
+        lines, size, fits = _fit(b.text, b, spec.font_file)
+        f = _font(size, spec.font_file)
         y = b.y
         for ln in lines:
             if y + size > b.y + b.h:
@@ -181,7 +192,7 @@ def render_creative(spec: CreativeSpec) -> RenderedImage:
                                  contrast_ok=spec.background_image is None and cr >= need))
     if spec.sandbox_label:
         lf = font(max(12, spec.height // 90))
-        d.text((8, spec.height - max(12, spec.height // 90) - 8), SANDBOX_LABEL, font=lf,
+        d.text((8, spec.height - max(12, spec.height // 90) - 8), spec.label_text or SANDBOX_LABEL, font=lf,
                fill="#7F7F7F")
     buf = io.BytesIO()
     if spec.image_format == "jpeg":

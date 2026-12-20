@@ -95,6 +95,14 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     script = " ".join(s.text for s in segments)[:provider_tasks.MAX_VOICE_CHARS]
     task = provider_tasks.VoiceTask(task_id=task_id, script=script, voice_id=voice_id, language=language)
     req = request_speech(ctx, task, provider_id=provider_id)
+    # Batch 9 lane 4: a NON-synthetic gateway answer (only possible once every real-spend gate passes) is ingested as a
+    # provider voice: measured duration, re-timed cues, ducked mix. Mock/refused answers keep the placeholder below.
+    if not req.get("synthetic", True) and req.get("asset"):
+        from brain_nexus.media.render.production_b9 import voiceover_from_gateway_result
+
+        real = voiceover_from_gateway_result(ctx, req, segments=segments, workflow_id=workflow_id, language=language)
+        if real is not None:
+            return real
     bed = raudio.synthetic_bed(raudio.AudioBedSpec(duration_ms=max(100, duration), level_dbfs=-24.0))
     bed_a = _store(ctx, "voiceover_placeholder", bed, synthetic=True, label=PLACEHOLDER_VOICE_LABEL)
     srt, vtt = subtitles.render_srt(cues), subtitles.render_vtt(cues, language=language)
@@ -207,7 +215,9 @@ def _carousel_slideshow(ctx: RenderContext, data: list[bytes], shas: tuple[str, 
     total = slide_ms * len(data)
     work = ctx.scratch("carousel")
     try:
-        voice, music = audio_inputs
+        from brain_nexus.media.render.pipelines import stage_audio  # Batch 9 lane 4
+
+        voice, music = stage_audio(audio_inputs[0], work), stage_audio(audio_inputs[1], work)
         if voice is None and music is None:
             audio = raudio.synthetic_bed(raudio.AudioBedSpec(duration_ms=total))
             a_asset = _store(ctx, "audio", audio, synthetic=True, label=raudio.SYNTHETIC_AUDIO_LABEL)
@@ -234,7 +244,10 @@ def _carousel_slideshow(ctx: RenderContext, data: list[bytes], shas: tuple[str, 
                             "audio_codec": pi.audio_codec, "width": pi.width, "height": pi.height})
     except raudio.RightsNotCleared as e:
         return RenderBundle(kind="carousel", workflow_id="W10", status="INPUT_INVALID", reason=f"{e.code}: {e}")
-    except (RendererUnavailable, RenderError) as e:
+    except RendererUnavailable as e:  # Batch 9 lane 4: e.g. no usable H.264 encoder under the licence policy
+        return RenderBundle(kind="carousel", workflow_id="W10", status="RENDERER_UNAVAILABLE",
+                            reason=f"RENDERER_UNAVAILABLE: {e}"[:500])
+    except RenderError as e:
         return RenderBundle(kind="carousel", workflow_id="W10", status="FAILED", reason=f"RENDER_FAILED: {e}"[:500])
     finally:
         ctx.cleanup()
@@ -252,7 +265,12 @@ def render_w06_static(ctx: RenderContext, *, headline: str, body: str = "", foot
 
 
 def generate_image(ctx: RenderContext, task: provider_tasks.ImageTask, *, provider_id: str = "mock") -> dict[str, Any]:
-    """Image generation through the gateway only. The result is a reference; pixels are never taken from a mock."""
+    """Image generation through the gateway only. The result is a reference; pixels are never taken from a mock.
+    Batch 9 lane 4: a NON-synthetic answer with a bound asset reader is ingested as a provider-generated asset."""
+    if ctx.asset_reader is not None:
+        from brain_nexus.media.render.production_b9 import generate_and_ingest_image
+
+        return generate_and_ingest_image(ctx, task, provider_id=provider_id)
     res = request_image(ctx, task, provider_id=provider_id)
     asset = res.get("asset") or None
     return {**res, "provider_generated_pixels": False,

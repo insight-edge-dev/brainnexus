@@ -67,6 +67,7 @@ class RenderContext:
     correlation_id: str = "render"
     registry: Any = None  # CentralRegistry; default: service.default_registry()
     keep_workdir: bool = False
+    asset_reader: Any = None  # Batch 9 lane 4: the gateway adapter's reader for non-synthetic MediaAssetRefs
     _tmp: list[Path] = field(default_factory=list)
 
     def scratch(self, name: str) -> Path:
@@ -351,7 +352,8 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                   audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
                   narration: str | None = None, translations: tuple[dict[str, Any], ...] = (),
                   dims: tuple[int, int] | None = None, fps: int | None = None, burn_in: bool = True,
-                  max_duration_ms: int | None = None, preview: bool = True) -> RenderBundle:
+                  max_duration_ms: int | None = None, preview: bool = True, srt_override: str | None = None,
+                  allow_uncleared_provider_voice: bool = False) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_video import CaptionOutput, StoryboardOutput
     from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
 
@@ -394,7 +396,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
             scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=c.data, duration_ms=_scene_ms(s)))
         total = sum(x.duration_ms for x in scenes)
         work = ctx.scratch(fmt)
-        voice, music = audio_inputs
+        voice, music = stage_audio(audio_inputs[0], work), stage_audio(audio_inputs[1], work)
         if voice is None and music is None:
             bed_spec = raudio.AudioBedSpec(duration_ms=total)
             bed = raudio.synthetic_bed(bed_spec)
@@ -403,12 +405,15 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
             audio_assets: tuple[RenderedAsset, ...] = (bed_asset,)
         else:
             res = raudio.assemble(out=work / "mix.wav", duration_ms=total, voice=voice, music=music,
-                                  as_of=ctx.as_of, use=ctx.use)
+                                  as_of=ctx.as_of, use=ctx.use,
+                                  allow_uncleared_provider_voice=allow_uncleared_provider_voice)
             audio_bytes = res.path.read_bytes()
             audio_synthetic, audio_src = res.synthetic, res.derived_from
             audio_assets = (_store(ctx, "audio", audio_bytes, synthetic=True, derived_from=res.derived_from,
                                    label="assembled audio (ducked/normalized)"),)
-        if cap is not None and cap.srt.strip():
+        if srt_override is not None:  # Batch 9 lane 4: cues re-timed to a measured provider voice
+            srt = srt_override
+        elif cap is not None and cap.srt.strip():
             srt = cap.srt
         else:
             srt = _srt_from_shots(shots)
@@ -420,6 +425,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
         tl = rvideo.VideoTimeline(width=w, height=h, fps=fr, scenes=tuple(scenes), audio_wav=audio_bytes,
                                   srt=srt or None, burn_in=burn_in, subtitle_margin_bottom_px=zone.get("bottom_px", 0))
         mp4 = rvideo.render_timeline(tl, work)
+        rinfo = rvideo.render_info(mp4)  # Batch 9 lane 4: selected encoder, burn-in actually applied
         pi = probe(mp4)
         mp4_bytes = mp4.read_bytes()
         card_shas = tuple(hashlib.sha256(c.data).hexdigest() for c in cards)
@@ -478,7 +484,9 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
     finally:
         ctx.cleanup()
     checks = {"probe": pi.model_dump(), "frame": [w, h], "fps": fr, "duration_ms": total,
-              "cards_ok": all(c.ok for c in cards), "burned_in_subtitles": bool(srt) and burn_in,
+              "cards_ok": all(c.ok for c in cards),
+              "burned_in_subtitles": bool(rinfo.get("subtitles_burned_in", bool(srt) and burn_in)),
+              "encoder": rinfo,
               "audio_synthetic": audio_synthetic,
               # Batch 8 lane C: a caller-requested sample (max_duration_ms) shorter than the PROPOSED minimum is
               # named as such, so a C063 HELD on it is not mistaken for an encoder defect.
@@ -486,7 +494,8 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
               "sample_truncated": len(shots) < len(sb.shots),
               "below_profile_minimum": (prof.min_duration_s or 0) * 1000 > total,
               # Batch 8 lane C: cue timing vs the measured duration and the shot windows it came from
-              "subtitle_sync": _sync(srt, pi.duration_ms or total, shots) if srt else None,
+              "subtitle_sync": (_sync(srt, pi.duration_ms or total, None if srt_override is not None else shots)
+                                if srt else None),  # Batch 9 lane 4: voice-timed cues have no shot windows
               "profile_match": pi.width == w and pi.height == h and pi.video_codec == "h264"
               and pi.audio_codec == "aac" and pi.pix_fmt == "yuv420p"}
     issues = [r for r in runs
@@ -503,11 +512,24 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                         capability_runs=tuple(runs), checks=checks)
 
 
+def stage_audio(a: raudio.AudioInput | None, work: Path) -> raudio.AudioInput | None:
+    """Batch 9 lane 4: copy an audio input into the render's working directory (``assemble`` only reads staged
+    files), re-verifying its content hash first."""
+    if a is None or a.path.parent == work:
+        return a
+    data = a.path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != a.sha256:
+        raise RenderError("audio input does not match its content hash")
+    dst = work / f"in_{a.sha256[:16]}{a.path.suffix or '.wav'}"
+    dst.write_bytes(data)
+    return a.model_copy(update={"path": dst})
+
+
 def _sync(srt: str, duration_ms: int, shots: Any) -> dict[str, Any]:
     from brain_nexus.media.render.production import subtitle_sync_report
 
     cues, _ = subtitles.parse_subtitles(srt, "srt")
-    win = [(round(s.start_s * 1000), round(s.end_s * 1000)) for s in shots]
+    win = [(round(s.start_s * 1000), round(s.end_s * 1000)) for s in shots] if shots is not None else None
     return subtitle_sync_report(cues, media_duration_ms=duration_ms, windows=win)
 
 

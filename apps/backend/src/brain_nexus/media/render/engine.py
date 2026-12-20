@@ -22,6 +22,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.media.render import ffmpeg_caps  # Batch 9 lane 4: BN_FFMPEG_PATH, probe, encoder selection
+
 RENDERER_ENV = "BN_MEDIA_RENDERER"  # "off" disables FFmpeg rendering (production images ship without FFmpeg)
 DEFAULT_TIMEOUT_S = 180
 FONT_NAME = "Aileron"
@@ -53,10 +55,33 @@ class RenderFailure(BaseModel):
 
 
 def ffmpeg_path() -> str | None:
-    """Path of the bundled FFmpeg, or None when rendering is disabled or the dev-only wheel is not installed."""
+    """Path of the FFmpeg binary to use, or None when rendering is disabled, no binary is configured/installed, or the
+    configured licence policy refuses the build (Batch 9 lane 4: ``BN_FFMPEG_PATH`` + ``ffmpeg_caps``)."""
     if os.environ.get(RENDERER_ENV, "").strip().lower() in ("off", "0", "false", "disabled"):
         return None
-    return _ffmpeg_from_wheel()
+    path, _src, _why = ffmpeg_caps.resolve_binary(_ffmpeg_from_wheel)
+    if path is not None and ffmpeg_caps.policy_from_env() == "lgpl_only":
+        c = capabilities()
+        if c.enable_gpl or c.enable_nonfree or c.version is None:
+            return None
+    return path
+
+
+def capabilities() -> ffmpeg_caps.FFmpegCapabilities:
+    """Startup capability probe of the configured FFmpeg (cached): version, licence flags, encoders, filters."""
+    if os.environ.get(RENDERER_ENV, "").strip().lower() in ("off", "0", "false", "disabled"):
+        return ffmpeg_caps.FFmpegCapabilities(status="RENDERER_UNAVAILABLE", reason=f"{RENDERER_ENV}=off",
+                                              path_source="none", policy=ffmpeg_caps.policy_from_env())
+    path, src, why = ffmpeg_caps.resolve_binary(_ffmpeg_from_wheel)
+    return ffmpeg_caps.probe_capabilities(path, src, why)
+
+
+def h264_encoder() -> str:
+    """The selected H.264 encoder; RendererUnavailable when none is usable under the licence policy."""
+    c = capabilities()
+    if c.status != "AVAILABLE" or c.selected_h264_encoder is None:
+        raise RendererUnavailable(f"{c.reason}")
+    return c.selected_h264_encoder
 
 
 @lru_cache(maxsize=1)
@@ -75,7 +100,8 @@ def _ffmpeg_from_wheel() -> str | None:
 def require_ffmpeg() -> str:
     p = ffmpeg_path()
     if p is None:
-        raise RendererUnavailable("FFmpeg renderer unavailable (dev-only imageio-ffmpeg not installed or "
+        raise RendererUnavailable("FFmpeg renderer unavailable (BN_FFMPEG_PATH unset or invalid and the dev-only "
+                                  "imageio-ffmpeg not installed, the licence policy refused the build, or "
                                   f"{RENDERER_ENV}=off); video/audio rendering is disabled in this image")
     return p
 
@@ -168,4 +194,4 @@ def font(size: int):
 
 __all__ = ["DEFAULT_TIMEOUT_S", "FFMPEG_LICENSE", "FONT_LICENSE", "FONT_NAME", "ProbeInfo", "RENDERER_ENV",
            "RenderError", "RenderFailure", "RendererUnavailable", "ffmpeg_path", "font", "font_bytes", "probe",
-           "require_ffmpeg", "run_ffmpeg", "write_font_dir"]
+           "require_ffmpeg", "run_ffmpeg", "write_font_dir", "capabilities", "h264_encoder"]
