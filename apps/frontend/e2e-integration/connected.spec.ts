@@ -664,3 +664,128 @@ test("providers: read-only readiness shows real execution DISABLED, or an honest
   await expect(page.locator("main").locator("button:not(:has-text('Refresh')), input, select, textarea")).toHaveCount(0);
   expect(external).toEqual([]);
 });
+
+// ---- Batch 7 lane G: authenticated shell, workflow run tracking, Central Brain plan, approver MFA notice, media ----
+
+test("shell: sign-in state comes from /auth/v1/session; signed out shows the Sign-in status link, never a token", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/");
+  const profile = page.getByTestId("operator-profile");
+  await expect(profile).not.toHaveAttribute("data-signin", "CHECKING", { timeout: 15_000 });
+  const state = await profile.getAttribute("data-signin");
+  expect(["SIGNED_IN", "SIGNED_OUT", "UNAVAILABLE"]).toContain(state);
+  if (state === "SIGNED_IN") {
+    await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
+    await expect(profile).toContainText("signed in");
+  } else {
+    await expect(page.getByTestId("shell-sign-out")).toHaveCount(0);
+    await expect(page.getByTestId("shell-signin-status")).toHaveAttribute("href", "/session");
+    // The sandbox dev principal is still shown from /sandbox/v1/context.
+    await expect(profile).toContainText("sandbox-operator");
+  }
+  expect(await page.content()).not.toMatch(/access_token|id_token/i);
+  expect(external).toEqual([]);
+});
+
+test("session: the auth panel reads /auth/v1/status and /auth/v1/session (signed out or signed in, never an error)", async ({ page }) => {
+  await page.goto("/session");
+  await expect(page.getByTestId("session-auth")).toBeVisible({ timeout: 15_000 });
+  const s = page.getByTestId("auth-session");
+  await expect(s).toBeVisible({ timeout: 15_000 });
+  expect(["SIGNED_IN", "SIGNED_OUT", "UNAVAILABLE"]).toContain(await s.getAttribute("data-state"));
+  if ((await s.getAttribute("data-state")) === "SIGNED_IN") {
+    expect(["VERIFIED", "NOT_VERIFIED", "UNKNOWN"]).toContain(await page.getByTestId("auth-mfa").getAttribute("data-state"));
+    await expect(page.getByTestId("auth-sign-out")).toBeEnabled();
+  } else {
+    await expect(page.getByTestId("auth-sign-out")).toBeDisabled();
+  }
+});
+
+test("approvals: an approver MFA / sign-in notice is shown from the browser session", async ({ page }) => {
+  await page.goto("/approvals");
+  await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
+  const n = page.getByTestId("approver-mfa-notice");
+  await expect(n).toBeVisible({ timeout: 15_000 });
+  expect(["SIGNED_OUT", "UNAVAILABLE", "VERIFIED", "NOT_VERIFIED", "UNKNOWN"]).toContain(await n.getAttribute("data-state"));
+});
+
+test("runs: /runs lists Central Brain executions and W13/W15/W31-W34 runs from the backend (no connection error)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/runs");
+  await expect(page.getByTestId("runs")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  await expect(page.getByTestId("runs-brain")).toBeVisible();
+  for (const wf of ["W13", "W15", "W31", "W32", "W33", "W34"]) {
+    await page.getByTestId("evidence-workflow-select").selectOption(wf);
+    await expect(page.getByTestId("evidence-form")).toHaveAttribute("data-workflow", wf);
+    await expect(page.getByTestId("evidence-run").or(page.getByTestId("evidence-empty")).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+  }
+  expect(external).toEqual([]);
+});
+
+test("runs: a W34 run starts through the BFF and ends pending a human or HELD; nothing applied (W34)", async ({ page }) => {
+  const external = await loopbackOnly(page);
+  await page.goto("/runs");
+  await expect(page.getByTestId("evidence-form")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("evidence-workflow-select").selectOption("W34");
+  await page.getByTestId("evidence-note").fill("e2e: W34 certification checklist preparation");
+  await expect(page.getByTestId("evidence-submit")).toBeEnabled();
+  await page.getByTestId("evidence-submit").click();
+  const id = await expectHonestOutcome(page, "evidence-result");
+  const run = page.locator(`[data-testid=evidence-run][data-execution-id="${id}"]`);
+  await expect(run).toBeVisible({ timeout: 15_000 });
+  for (const f of await run.getByTestId("evidence-effect").all()) await expect(f).toHaveAttribute("data-value", "false");
+  expect(external).toEqual([]);
+});
+
+test("runs: a Central Brain execution shows its plan, step outcomes and held reasons", async ({ page }) => {
+  await page.goto("/runs");
+  await expect(page.getByTestId("runs-brain")).toBeVisible({ timeout: 15_000 });
+  const rows = page.getByTestId("runs-brain-row");
+  test.skip((await rows.count()) === 0, "no Central Brain execution for the selected brand yet");
+  await rows.first().getByTestId("runs-brain-toggle").click();
+  const ex = page.getByTestId("brain-execution");
+  await expect(ex).toBeVisible({ timeout: 15_000 });
+  await expect(ex.getByTestId("brain-plan").or(ex.getByTestId("brain-plan-empty"))).toBeVisible();
+  await expect(ex.getByTestId("brain-held-reasons")).toBeVisible();
+});
+
+test("content studio: a Central Brain result opens its plan with step outcomes", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/studio");
+  await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("engine-select").selectOption("central_brain");
+  await page.getByLabel("Content topic").fill("Saving habits (synthetic)");
+  await page.getByLabel("Content brief").fill("Short synthetic brief for the Central Brain plan view.");
+  await page.getByTestId("generate-button").click();
+  await expect(page.getByTestId("studio-result")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("studio-brain-plan-toggle").click();
+  const ex = page.getByTestId("studio-brain-plan").getByTestId("brain-execution");
+  await expect(ex).toBeVisible({ timeout: 15_000 });
+  expect(await ex.getByTestId("brain-plan-step").count()).toBeGreaterThan(0);
+  // Outcome values are the backend ResultStatus (DRAFT, NEEDS_REVIEW, HELD, FAILED, COMPLETED); at least one step ran.
+  await expect(ex.locator("[data-testid=brain-plan-step]:not([data-outcome=NOT_RUN])").first()).toBeVisible();
+});
+
+test("media: an asset preview renders only for a reported image/video type, otherwise an honest state", async ({ page }) => {
+  await page.goto("/media");
+  await expect(page.getByTestId("media-library-state")).toBeVisible({ timeout: 15_000 });
+  const toggle = page.getByTestId("media-asset-toggle");
+  test.skip((await toggle.count()) === 0, "no stored creative asset for the selected brand");
+  await toggle.first().click();
+  await page.getByTestId("asset-preview-load").click();
+  const p = page.getByTestId("asset-preview");
+  await expect(p).not.toHaveAttribute("data-state", "NOT_CHECKED", { timeout: 15_000 });
+  const state = await p.getAttribute("data-state");
+  expect(["AVAILABLE", "UNAVAILABLE", "STORE_NOT_CONFIGURED"]).toContain(state);
+  if (state === "AVAILABLE") {
+    await expect(p.getByTestId("asset-download")).toBeVisible();
+    const kind = await p.getAttribute("data-kind");
+    if (kind === "image") await expect(p.getByTestId("asset-preview-image")).toBeVisible();
+    else if (kind === "video") await expect(p.getByTestId("asset-preview-video")).toBeVisible();
+    else await expect(p.getByTestId("asset-preview-none")).toBeVisible();
+  } else {
+    await expect(p.locator("img, video")).toHaveCount(0);
+  }
+});
