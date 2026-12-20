@@ -65,15 +65,19 @@ DEPENDENCY: dict[str, tuple[str, str]] = {
                   "unknown (QA501-Q04-01 account inventory); authorized feedback ingestion absent"),
     "C098": (BEA, "W12 step 6 not reached (publication, T50/T51); WhatsApp channel poll feature eligibility unknown; "
                   "authorized feedback ingestion absent"),
-    "C053": (BEA, "YouTube live-streaming entitlement and a stream-key vault reference absent; live publishing OFF"),
-    "C097": (BEA, "authorized news/trend connector (RC4 A06 inputs 'Permitted news sources'); W03 runs on the "
-                  "research platform, a WhatsApp breaking update needs a verified-event source and approval route"),
+    "C053": (BEA, "YouTube live-streaming entitlement, broadcast eligibility and a stream-key vault reference absent; "
+                  "live publishing OFF; no RC4 plan placement (W08/W09 step 3 output is a render manifest)"),
+    "C097": (BEA, "needs verified event sources: A06 owns only W03 step 1 (candidate signals, before A09 verification "
+                  "at step 2), so a placement is an owner/L00 routing decision; authorized news/trend connector absent "
+                  "(RC4 A06 inputs 'Permitted news sources')"),
     "C099": (BEA, "publication records of approved updates (live publishing OFF) and an owner decision on a WhatsApp "
                   "route at W11/W12 (A17 owns W11 step 1 on the article platform; no WhatsApp W12 step for A17)"),
     "C100": (BEA, "no consistent placement: C100 maps to W12/W16 but A30 supports W14/W18 (RC4); owner/L00 routing "
                   "decision + permitted directory/search observation source"),
     "C102": (BEA, "live publishing OFF; T47 independent gate, T50 named human GO, T51 canary pending; WhatsApp "
-                  "channel adapter account/permissions (QA501-Q04-01)"),
+                  "channel account permissions (QA501-Q04-01). Lane fm-5 (270d8c9) reaches it only through "
+                  "/sandbox/v1/platforms work orders (no registry implementation, not via the planner: the W12/W14 "
+                  "publishing steps are BLOCKED_BY_POLICY and the later steps NOT_REACHED)"),
     "C120": (BEA, "website scope PENDING (CONFIRM_WEBSITE_OFF owner decision; B-12)"),
     "C123": (BEA, "website scope PENDING (CONFIRM_WEBSITE_OFF owner decision; B-12)"),
     "C124": (BEA, "website scope PENDING (CONFIRM_WEBSITE_OFF owner decision; B-12)"),
@@ -128,9 +132,13 @@ def classify_triple(reg, eps, r: str, c: str, w: str) -> tuple[str, str, str, st
     ep = eps.get((r, c, w), [])
     runtime = " | ".join(f"{e.kind}: {e.detail}" for e in ep[:3]) + (f" (+{len(ep) - 3})" if len(ep) > 3 else "")
     if not ep:
+        if (r, c, w) == ("A20", "C025", "W10"):
+            return (TI, "COUNTED_NO_RUNTIME_PATH", loc, "-", tests,
+                    "valid one-step plan (fm-4 capability_runtime) but no endpoint feeds it input", gate)
         if (r, c) in PENDING_MEDIA:
             return (TI, "COUNTED_NO_RUNTIME_PATH", loc, "-", tests,
-                    "runtime entry point pending lane fm-4-media integration (render/probe/licence records)", gate)
+                    "runtime entry point pending lane fm-4-media integration (typed /sandbox/v1/creative endpoints, "
+                    "de67995)", gate)
         return (TI, "COUNTED_NO_RUNTIME_PATH", loc, "-", tests, "no runtime entry point", gate)
     p = primary(ep)
     assert p is not None
@@ -324,9 +332,69 @@ def main() -> int:
         "verifier; the CSV shows how many related capabilities are executable). A per-acceptance reading is the "
         "L06 reviewer's.", ""]
     (ROOT / "docs/sandbox/TRACEABILITY_MATRIX.md").write_text("\n".join(md), encoding="utf-8")
+    write_remaining(rows)
     print(f"wrote {len(rows)} rows; {counts['executable']}/65 roles, {counts['executable_capabilities']}/185 "
           f"capabilities; unreachable {len(unreached)}")
     return 0
+
+
+NEXT_ACTION = {
+    TI: "integrate lane fm-4-media (runtime entry point), then drop the PENDING_FM4_MEDIA allow-list entries",
+    BEA: "the named external decision/authorization in blocker",
+    DS: "keep disabled; L00 + independent reviewer approve the isolation (deny-state) evidence",
+    PFA: "owner/L00 accepts the PROPOSED routing ADR or the isolation evidence; named independent reviewer",
+    NLV: "OpenAI two-request evaluation by the named humans (TASK_QUEUE), then live validation",
+}
+KIND = {TI: "technical", BEA: "external", DS: "scope", PFA: "acceptance", NLV: "provider"}
+STATIC_REMAINING = [
+    ("RP-W21-DOMAIN-PROMPT-REVIEW", "-", "A49/A56-A60", "-", "PROPOSED", "ON in the sandbox profile (RC4 Q01); OFF "
+     "in staging/production until the ADR is accepted", PFA),
+    ("RP-W08-W09-DESCRIPTION-REFERENCES", "C057", "A15", "YouTube", "PROPOSED", "opt-in (scenario runner reads the "
+     "step-1 script under C058/C021)", PFA),
+    ("RP-W05-COMPETITOR-REFERENCES", "C010", "A07", "Cross-platform", "PROPOSED", "opt-in (fm-1); output UNAVAILABLE "
+     "until a permitted reference source is authorized", PFA),
+    ("RP-W02-COMPETITOR-REFERENCES", "C010", "A07", "Cross-platform", "PROPOSED", "opt-in (fm-1)", PFA),
+    ("RP-W14-TITLE-PACKAGING", "C055", "A30", "YouTube", "PROPOSED", "opt-in (fm-1); CTR/query discovery UNAVAILABLE "
+     "(no authorized native analytics)", PFA),
+    ("RP-W12-CHANNEL-PROMISE", "C095", "A31", "WhatsApp Channels", "PROPOSED", "opt-in (fm-1); HELD without an "
+     "approved brand identity; no approved cadence", PFA),
+    ("RP-W15-CHANNEL-PROFILE", "C061/C095", "A31", "YouTube/WhatsApp Channels", "PROPOSED", "opt-in (fm-1)", PFA),
+    ("QA501-Q06-03", "C019/C038/C034/C039", "A16/A43/A22", "Cross-platform", "IMPLEMENTED", "deterministic semantic "
+     "claim mapping; embedding confirmation only for a VERIFIED non-synthetic space (none exists)", IT),
+    ("QA501-Q06-04", "C034/C038", "A43/A16", "Cross-platform", "IMPLEMENTED", "model assistance not live-validated "
+     "(real cap 0)", NLV),
+]
+
+
+def write_remaining(rows: list[dict[str, str]]) -> None:
+    out = ROOT / "docs/sandbox/REMAINING_REQUIREMENTS.csv"
+    cols = ["requirement_id", "capability_id", "role_id", "platform", "status", "blocker", "blocker_kind",
+            "next_action", "classification"]
+    data: list[dict[str, str]] = []
+    for r in rows:
+        if r["classification"] == IT or r["row_type"] not in ("capability", "workflow", "task"):
+            continue
+        if r["row_type"] == "task" and r["classification"] != BEA:
+            continue  # the 46 other tasks: H0 named owner/reviewer (one summary row below)
+        rid = r["ticket_id"] if r["row_type"] == "capability" else r["requirement_id"]
+        data.append({"requirement_id": rid, "capability_id": r["capability_id"] if r["row_type"] == "capability"
+                     else "-", "role_id": r["role_id"], "platform": r["platform"], "status": r["execution_status"],
+                     "blocker": r["external_dependency"], "blocker_kind": KIND[r["classification"]],
+                     "next_action": NEXT_ACTION[r["classification"]], "classification": r["classification"]})
+    n_other = sum(1 for r in rows if r["row_type"] == "task" and r["classification"] == PFA)
+    data.append({"requirement_id": f"{n_other} other tasks (TASK_ALLOCATION.csv)", "capability_id": "-",
+                 "role_id": "-", "platform": "-", "status": "official status NOT_STARTED",
+                 "blocker": "H0: named owner + named independent reviewer per task (DoD); sandbox prototypes are not "
+                            "task completion (ADR-0021)", "blocker_kind": "acceptance",
+                 "next_action": "T00 sign-off, then task-by-task review", "classification": PFA})
+    for rid, cap, role, plat, st, blk, cls in STATIC_REMAINING:
+        data.append({"requirement_id": rid, "capability_id": cap, "role_id": role, "platform": plat, "status": st,
+                     "blocker": blk, "blocker_kind": KIND.get(cls, "-"),
+                     "next_action": NEXT_ACTION.get(cls, "named independent reviewer"), "classification": cls})
+    with out.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
+        w.writeheader()
+        w.writerows(data)
 
 
 if __name__ == "__main__":

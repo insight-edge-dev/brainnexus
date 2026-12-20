@@ -25,6 +25,37 @@ from brain_nexus.config import routing_proposals as rp
 # (role, capability, workflow) -> "METHOD /path (module)"; filled by lanes that run a capability from a typed endpoint.
 TYPED_ENDPOINTS: dict[tuple[str, str, str], str] = {}
 
+# Lane fm-4-media (merged on development/batch4-laptop, de67995): the six media handlers run as one-step ExecutionPlans
+# through StepEngine (media/render/pipelines.invoke_capability -> media/render/capability_runtime) from these typed
+# endpoints (prefix /sandbox/v1/creative). Registered only when that runtime module is present, so a branch without it
+# reports the triples as unreached. A20 C025 W10 has a valid one-step plan but NO endpoint feeds it: not listed
+# (technically incomplete).
+_C = "/sandbox/v1/creative"
+FM4_MEDIA_ENDPOINTS: dict[tuple[str, str, str], str] = {
+    **{("A19", "C028", w): f"POST {_C}/render/video (capability_runtime, StepEngine)" for w in ("W08", "W09")},
+    **{("A20", "C025", w): f"POST {_C}/render/thumbnail (capability_runtime, StepEngine)" for w in ("W08", "W09")},
+    **{("A21", "C029", w): f"POST {_C}/render/video | /voiceover/prepare | POST {_C}/qa/audio (StepEngine)"
+       for w in ("W08", "W09")},
+    **{("A21", "C032", w): f"POST {_C}/render/video (target_locales) | POST {_C}/localize (StepEngine)"
+       for w in ("W08", "W09")},
+    **{("A22", "C063", w): f"POST {_C}/render/video | POST {_C}/qa/encoding (StepEngine)" for w in ("W08", "W09")},
+    ("A43", "C030", "W10"): f"POST {_C}/render/carousel (slideshow) | POST {_C}/audio/clearance (StepEngine)",
+    ("A43", "C030", "W26"): f"POST {_C}/audio/clearance (StepEngine)",
+}
+
+
+def fm4_media_runtime_present() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("brain_nexus.media.render.capability_runtime") is not None
+    except ModuleNotFoundError:
+        return False
+
+
+if fm4_media_runtime_present():
+    TYPED_ENDPOINTS.update(FM4_MEDIA_ENDPOINTS)
+
 # Workflows that are reached from another workflow's selection rule (planner.select_workflow redirects).
 _REDIRECTS: dict[str, set[str]] = {"W10": {"whatsapp", "youtube"}, "W08": {"youtube"}}
 
@@ -102,4 +133,4 @@ def primary(eps: list[EntryPoint]) -> EntryPoint | None:
     return min(eps, key=lambda e: order.index(e.kind)) if eps else None
 
 
-__all__ = ["TYPED_ENDPOINTS", "EntryPoint", "entry_points", "known_formats", "primary", "workflow_platforms"]
+__all__ = ["FM4_MEDIA_ENDPOINTS", "TYPED_ENDPOINTS", "fm4_media_runtime_present", "EntryPoint", "entry_points", "known_formats", "primary", "workflow_platforms"]
