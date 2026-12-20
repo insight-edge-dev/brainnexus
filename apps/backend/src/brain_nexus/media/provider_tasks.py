@@ -13,6 +13,7 @@ voice id is never invented: without an owner-approved voice the voiceover task i
 from __future__ import annotations
 
 import hashlib
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,6 +23,7 @@ from brain_nexus.connectors.provider_types import ContentPart, Message, Operatio
 APPROVED_VOICES: frozenset[str] = frozenset()  # PENDING_OWNER: no voice is approved (no clone, no default)
 MAX_IMAGE_PROMPT = 2000
 MAX_VOICE_CHARS = 5000
+MAX_REALTIME_SCRIPT_CHARS = 2000
 
 
 class ImageTask(BaseModel):
@@ -33,6 +35,9 @@ class ImageTask(BaseModel):
     height: int = Field(ge=64, le=4096)
     n: int = Field(default=1, ge=1, le=4)
     purpose: Literal["thumbnail", "cover", "feed_visual", "scene_still"] = "thumbnail"
+    # explicit quality: the gateway admits an IMAGE request only for an explicit (size, quality) with an
+    # owner-verified ceiling; ``auto`` is never sent (final mission integration, fm-2 finding)
+    quality: Literal["low", "medium", "high"] = "low"
 
 
 class VoiceTask(BaseModel):
@@ -62,13 +67,15 @@ def _key(kind: str, tenant_id: str, brand_id: str, task_id: str, body: str) -> s
 
 def prepare_image(task: ImageTask, *, tenant_id: str, brand_id: str, correlation_id: str,
                   provider_id: str = "mock", run_id: str | None = None) -> PreparedTask:
-    body = f"{task.width}x{task.height}|{task.n}|{task.purpose}|{task.brief}"
+    body = f"{task.width}x{task.height}|{task.n}|{task.quality}|{task.purpose}|{task.brief}"
     req = ProviderRequest(
         idempotency_key=_key("image", tenant_id, brand_id, task.task_id, body), correlation_id=correlation_id,
         tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.IMAGE,
         messages=(Message(role="user", parts=(ContentPart(kind="text", text=task.brief),), trusted=False),),
+        # options["purpose"] is the routing key (connectors/model_routing): the media purpose travels separately
         max_output_units=task.n, options={"size": f"{task.width}x{task.height}", "n": task.n,
-                                          "purpose": task.purpose}, run_id=run_id)
+                                          "quality": task.quality, "purpose": "image_generation",
+                                          "media_purpose": task.purpose}, run_id=run_id)
     return PreparedTask(task_id=task.task_id, status="PREPARED", reason="request prepared for the gateway",
                         request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())
 
@@ -79,11 +86,18 @@ def prepare_voiceover(task: VoiceTask, *, tenant_id: str, brand_id: str, correla
     if provider_id != "mock" and (task.voice_id is None or task.voice_id not in approved_voices):
         return PreparedTask(task_id=task.task_id, status="HELD",
                             reason="VOICE_PENDING_OWNER: no owner-approved voice id (none is invented)")
+    if provider_id != "mock" and len(task.script) > MAX_REALTIME_SCRIPT_CHARS:
+        return PreparedTask(task_id=task.task_id, status="HELD",
+                            reason=f"SCRIPT_TOO_LONG: a real speech request takes at most {MAX_REALTIME_SCRIPT_CHARS} "
+                                   "characters (bounded Realtime output); split the script into segments")
     body = f"{task.language}|{task.voice_id or 'mock-voice'}|{task.script}"
+    # Realtime speech is bounded in audio output tokens (fm-2): ~1.5 tokens per character + headroom, <= 4096.
+    # The synthetic mock keeps its per-character unit so its exact synthetic cost is unchanged.
+    units = len(task.script) if provider_id == "mock" else min(4096, math.ceil(1.5 * len(task.script)) + 64)
     req = ProviderRequest(
         idempotency_key=_key("speech", tenant_id, brand_id, task.task_id, body), correlation_id=correlation_id,
         tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.SPEECH,
-        input_texts=(task.script,), max_output_units=len(task.script),
+        input_texts=(task.script,), max_output_units=units,
         options={"voice": task.voice_id or "mock-voice", "language": task.language}, run_id=run_id)
     return PreparedTask(task_id=task.task_id, status="PREPARED", reason="request prepared for the gateway",
                         request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())

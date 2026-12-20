@@ -548,7 +548,7 @@ cmd_openai_b91() {
   local p; p="$(py)"
   case "${1:-readiness}" in
     prepare-config) shift; with_backend_env "$p" scripts/prepare_provider_config.py "$@" ;;
-    owner-verify|authorize|billing-approve|go)
+    owner-verify|authorize|billing-approve|go|reconcile)
       # Git Bash (mintty) gives Python no console: use winpty only when a human terminal is attached.
       if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
         with_backend_env winpty "$p" scripts/openai_activation.py "$@"

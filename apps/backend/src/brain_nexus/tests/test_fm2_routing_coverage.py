@@ -134,15 +134,14 @@ def test_media_image_requests_are_refused_until_ceilings_and_tagging_exist(resol
         "task_id": "img1", "brief": "a calm chart", "width": 1024, "height": 1024, "n": 1,
         "purpose": "thumbnail"}.items() if k in ImageTask.model_fields})
     prepared = prepare_image(task, tenant_id="t", brand_id="b", correlation_id="c", provider_id="openai")
+    # final mission integration: media/provider_tasks.py now tags the routing purpose and an explicit quality,
+    # keeping its own media purpose under "media_purpose"
+    opts = prepared.request.options
+    assert opts[mr.PURPOSE_OPTION] == "image_generation" and opts["media_purpose"] == "thumbnail"
+    assert opts["quality"] == "low" and opts["n"] == 1
+    # tagged correctly, an image request is still refused: no OWNER_VERIFIED per-image ceiling exists
     with pytest.raises(ProviderError) as e:
         resolver(prepared.request)
-    # media/provider_tasks.py puts its own media purpose under the routing key "purpose" (not a routing purpose)
-    assert e.value.kind is ErrorKind.INVALID_REQUEST and "purpose" in e.value.message
-    # tagged correctly, an image request is still refused: no OWNER_VERIFIED per-image ceiling exists
-    tagged = prepared.request.model_copy(update={"options": {"size": "1024x1024", "quality": "low", "n": 1,
-                                                             mr.PURPOSE_OPTION: "image_generation"}})
-    with pytest.raises(ProviderError) as e:
-        resolver(tagged)
     assert e.value.kind in (ErrorKind.NOT_AUTHORIZED, ErrorKind.UNSUPPORTED)
 
 
