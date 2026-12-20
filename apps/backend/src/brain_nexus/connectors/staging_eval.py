@@ -452,6 +452,11 @@ def smoke_plan(data: dict[str, Any] | None, config_problem: str | None, tenant: 
                 routed = mr.resolve(req, routes, rates)
                 rate = rates[("openai", routed.model_id or "")]
                 wc = mr.worst_case_microcredits(routed, rate)
+                if wc is not None:  # Final mission fm-2-ai: plan with the amount the gateway really reserves
+                    from brain_nexus.connectors import gateway_policy as _gp
+
+                    g = _gp.estimate_cost(routed, rate)
+                    wc = None if g is None else max(wc, g)
                 row.update(model_id=routed.model_id, rate_source=rate.source, worst_case_microcredits=wc)
                 if rate.source != "OWNER_VERIFIED":
                     refusals.append(f"{req.operation.value}: rate source {rate.source} is not OWNER_VERIFIED")

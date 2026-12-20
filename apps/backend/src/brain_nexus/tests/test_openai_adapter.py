@@ -333,7 +333,11 @@ def test_image_url_only_answer_is_not_downloaded(rec):
 
 def test_speech_bytes_go_to_sink(rec):
     store = MockAssetStore()
-    a = make(rec, store=store)
+    # Final mission fm-2-ai (intentional): the legacy endpoint is OFF by default (deprecated models only)
+    with pytest.raises(ProviderError) as off:
+        run(make(rec, store=store), req(Operation.SPEECH, messages=(), input_texts=("Hi",), options={"voice": "v"}))
+    assert off.value.kind is ErrorKind.UNSUPPORTED and not rec.requests
+    a = make(rec, store=store, legacy_speech_enabled=True)
     audio = b"ID3-FAKE-MP3-BYTES"
     rec.reply(200, raw=audio, headers={"content-type": "audio/mpeg", "x-request-id": "req_tts"})
     r = run(a, req(Operation.SPEECH, messages=(), input_texts=("Hello world",), options={"voice": "voice-cfg"}))

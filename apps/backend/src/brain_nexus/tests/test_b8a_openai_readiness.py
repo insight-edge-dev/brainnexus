@@ -98,7 +98,11 @@ def test_cost_reasoning_is_part_of_output_and_inconsistent_usage_is_unknown():
 def test_cost_non_token_units_unchanged():
     r = RateSnapshot(provider_id="openai", model_id="m", version="v", unit="image", input_microcredits_per_unit=0,
                      output_microcredits_per_unit=40000, source="OWNER_VERIFIED")
-    assert actual_cost(Usage(input_units=0, output_units=1), r) == 40000
+    # Final mission fm-2-ai (intentional expected-value change): a real per-image rate is a CEILING; the provider
+    # reports image TOKENS, so an actual cost is not derivable (UNKNOWN => the gateway keeps the reserved ceiling,
+    # ESTIMATED, until reconciliation). Synthetic per-image rates keep the exact per-unit cost.
+    assert actual_cost(Usage(input_units=0, output_units=1), r) is None
+    assert actual_cost(Usage(input_units=0, output_units=1), r.model_copy(update={"source": "SYNTHETIC"})) == 40000
 
 
 # ---- adapter usage mapping + text reasoning effort (real SDK on a MockTransport) ------------------------------------

@@ -475,7 +475,8 @@ def image_ceiling_problem(request: ProviderRequest, ceilings: dict[tuple[str, st
     if not isinstance(size, str) or not isinstance(quality, str) or "auto" in (size, quality):
         return "IMAGE_SIZE_QUALITY_REQUIRED"
     n = request.options.get("n", 1)
-    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 4:
+    # Final mission fm-2-ai: the adapter always sends n=1 and returns one asset; n>1 would be silently ignored
+    if not isinstance(n, int) or isinstance(n, bool) or n != 1:
         return "IMAGE_COUNT_INVALID"
     c = ceilings.get((request.provider_id, request.model_id or "", size, quality))
     if c is None or c.max_microcredits_per_image is None or c.source != "OWNER_VERIFIED":

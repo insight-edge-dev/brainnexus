@@ -199,6 +199,8 @@ def estimated_units(r: ProviderRequest, unit: str) -> tuple[int, int] | None:
 def estimate_cost(r: ProviderRequest, rate: RateSnapshot | None) -> int | None:
     if rate is None:
         return None
+    if rate.source != "SYNTHETIC" and rate.unit in ("token", "1k_tokens"):
+        return strict_token_estimate(r, rate)  # Final mission fm-2-ai: real money => strict upper bound
     units = estimated_units(r, rate.unit)
     if units is None:
         return None
@@ -206,6 +208,53 @@ def estimate_cost(r: ProviderRequest, rate: RateSnapshot | None) -> int | None:
     if (tin and rate.input_microcredits_per_unit is None) or (tout and rate.output_microcredits_per_unit is None):
         return None
     return tin * (rate.input_microcredits_per_unit or 0) + tout * (rate.output_microcredits_per_unit or 0)
+
+
+# ---- Final mission fm-2-ai: strict token bound for non-synthetic (money) rates ----------------------------------
+# ``estimated_units`` assumes ~2 characters per token. That is not an upper bound: digits, punctuation and non-Latin
+# scripts can take one token per character or more, so an actual charge could exceed the reservation. For any rate
+# that is not SYNTHETIC the input is bounded by UTF-8 BYTES instead (a byte-level BPE tokenizer never emits more
+# tokens than input bytes), plus a fixed per-message framing allowance. Output is bounded by ``max_output_units``,
+# which the adapter sends as the provider's hard output limit (Responses ``max_output_tokens`` includes reasoning
+# tokens; Realtime ``max_output_tokens`` includes audio tokens). Image INPUT parts need the rate's owner-verified
+# ``image_input_max_units_per_image``; SPEECH needs ``audio_output_microcredits_per_unit`` (Realtime speech), and its
+# output is priced at max(text output, audio output). Image GENERATION is never token-estimable (per-image ceilings).
+MESSAGE_FRAMING_UNITS = 16
+SPEECH_FRAMING_UNITS = 256  # Realtime session framing + the adapter's fixed read-aloud instruction (< 200 bytes)
+
+
+def _nonneg(v: int | None) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def strict_token_estimate(r: ProviderRequest, rate: RateSnapshot) -> int | None:
+    i_rate, o_rate = _nonneg(rate.input_microcredits_per_unit), _nonneg(rate.output_microcredits_per_unit)
+    if i_rate is None or o_rate is None or rate.unit not in ("token", "1k_tokens"):
+        return None
+    if r.operation is Operation.IMAGE:
+        return None
+    text_bytes = sum(len(t.encode("utf-8")) for t in r.input_texts)
+    text_bytes += sum(len((p.text or "").encode("utf-8")) for m in r.messages for p in m.parts)
+    if r.json_schema is not None:
+        text_bytes += len(json.dumps(r.json_schema, sort_keys=True).encode("utf-8"))
+    image_parts = sum(1 for m in r.messages for p in m.parts if p.kind == "image_ref")
+    tin = text_bytes + MESSAGE_FRAMING_UNITS * max(1, len(r.messages))
+    if image_parts:
+        per_image = _nonneg(rate.image_input_max_units_per_image)
+        if not per_image:
+            return None  # no owner-verified bound for input images: refuse (COST_UNKNOWN)
+        tin += image_parts * per_image
+    out_rate = o_rate
+    if r.operation is Operation.SPEECH:
+        a_rate = _nonneg(rate.audio_output_microcredits_per_unit)
+        if a_rate is None:
+            return None  # token-priced speech without an audio output price: not boundable
+        out_rate = max(o_rate, a_rate)
+        tin += SPEECH_FRAMING_UNITS + len(str(r.options.get("instructions") or "").encode("utf-8"))
+    tout = 0 if r.operation is Operation.EMBEDDING else r.max_output_units
+    if rate.unit == "1k_tokens":
+        return math.ceil(tin / 1000) * i_rate + math.ceil(tout / 1000) * out_rate
+    return tin * i_rate + tout * out_rate
 
 
 def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
@@ -361,6 +410,7 @@ def response_problem(r: ProviderRequest, resp: ProviderResponse, *, synthetic: b
 __all__ = [
     "REAL_ENABLED_ENV", "CONFIG_ENV", "DEFAULT_CONFIG_PATH", "GatewaySettings", "ProviderTimeouts", "StagedLimits",
     "load_gateway_settings", "real_execution_enabled", "backoff_delay", "estimate_cost", "estimated_units",
+    "strict_token_estimate",
     "actual_cost", "rate_admissible", "schema_problem", "schema_errors", "request_problem", "response_problem",
     "safe_text",
 ]

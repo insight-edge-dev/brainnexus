@@ -127,6 +127,12 @@ class OpenAIAdapterConfig:
     max_asset_bytes: int = 20 * 1024 * 1024    # multimodal input size bound
     # Batch 8 lane A: model id -> reasoning effort sent on TEXT/STRUCTURED requests (None = parameter omitted).
     text_reasoning_effort: dict[str, str] | None = None
+    # Final mission fm-2-ai: SPEECH. Models listed here are served over the Realtime API (WebSocket; see
+    # ``openai_realtime_speech.py``). Every other speech model would use the legacy ``/v1/audio/speech`` endpoint,
+    # which is OFF unless ``legacy_speech_enabled`` (its only models are deprecated: shutdown 2027-01-06).
+    realtime_speech_models: tuple[str, ...] = ()
+    legacy_speech_enabled: bool = False
+    realtime_max_script_chars: int = 2000      # ~2,000 chars fits 4,096 audio tokens (204.8 s) with margin
 
 
 def _default_client_factory(**kwargs: Any) -> Any:  # pragma: no cover - only reachable in an approved real run
@@ -311,7 +317,12 @@ class OpenAIAdapter:
             call, finish = self._prepare_embedding(request, timeout)
         elif op is Operation.IMAGE:
             call, finish = self._prepare_image(request, timeout)
+        elif request.model_id in self.config.realtime_speech_models:  # Final mission fm-2-ai
+            call, finish = self._prepare_realtime_speech(request, timeout_s, cancel)
         else:
+            if not self.config.legacy_speech_enabled:
+                raise ProviderError(ErrorKind.UNSUPPORTED, "legacy /v1/audio/speech is disabled (its models are "
+                                    "deprecated); configure the model under realtime_speech_models")
             call, finish = self._prepare_speech(request, timeout)
         if cancel.cancelled:
             raise ProviderError(ErrorKind.CANCELLED, "cancelled before send")
@@ -582,13 +593,56 @@ class OpenAIAdapter:
         return call, finish
 
 
+    # speech over the Realtime API (final mission fm-2-ai) ------------------------------------------------------------
+    def _prepare_realtime_speech(self, request: ProviderRequest, timeout_s: float, cancel: CancelToken):
+        from brain_nexus.connectors.adapters import openai_realtime_speech as rt
+
+        if len(request.input_texts) != 1 or not request.input_texts[0].strip():
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "speech needs exactly one non-empty input_text")
+        text = request.input_texts[0]
+        if len(text) > self.config.realtime_max_script_chars:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "speech script too long for one bounded realtime response "
+                                                           "(split it)")
+        voice = request.options.get("voice")
+        if not isinstance(voice, str) or voice not in rt.sdk_voices():
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "speech requires an explicit built-in realtime voice")
+        fmt = request.options.get("response_format", "wav")
+        if fmt != "wav":
+            raise ProviderError(ErrorKind.UNSUPPORTED, "realtime speech produces wav (16-bit 24 kHz mono) only")
+        if not 1 <= request.max_output_units <= rt.REALTIME_MAX_OUTPUT_TOKENS:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "realtime speech max_output_units must be 1..4096")
+        instr = request.options.get("instructions")
+        if instr is not None and (not isinstance(instr, str) or len(instr) > 500):
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "instructions must be text of at most 500 characters")
+        model = request.model_id or ""
+
+        def call():
+            return rt.run_realtime_speech(self._client, model=model, script=text, voice=voice, instructions=instr,
+                                          max_output_tokens=request.max_output_units, timeout_s=timeout_s,
+                                          connect_timeout_s=self.config.connect_timeout_s, cancel=cancel)
+
+        def finish(res: Any, latency_ms: int) -> ProviderResponse:
+            wav = rt.pcm_to_wav(res.pcm)
+            asset = self._sink(wav, "audio/wav", {"provider_id": self.provider_id, "model_id": request.model_id,
+                                                  "request_id": res.response_ref, "duration_ms": res.duration_ms,
+                                                  "synthetic": False})
+            del wav
+            return ProviderResponse(
+                idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
+                operation=request.operation, asset=asset, usage=res.usage, provider_request_ref=res.response_ref,
+                latency_ms=latency_ms, synthetic=False)
+
+        return call, finish
+
+
 def adapter_config_from(data: dict[str, Any], *, provider_id: str = "openai") -> OpenAIAdapterConfig:
     """Build the adapter config from the ``providers.<id>`` section of the provider config file (no secrets in it)."""
     sec = (data.get("providers") or {}).get(provider_id)
     if not isinstance(sec, dict):
         raise ValueError(f"provider config has no section for {provider_id}")
     allowed = {"enabled", "api_key_env", "base_url", "default_timeout_s", "connect_timeout_s", "store_responses",
-               "image_response_format", "image_detail", "text_reasoning_effort"}
+               "image_response_format", "image_detail", "text_reasoning_effort",
+               "realtime_speech_models", "legacy_speech_enabled", "realtime_max_script_chars"}  # + fm-2-ai
     if set(sec) - allowed:
         raise ValueError("provider config section has unknown keys")
     kw: dict[str, Any] = {k: sec[k] for k in sec if k != "api_key_env" and sec[k] is not None}
@@ -601,6 +655,16 @@ def adapter_config_from(data: dict[str, Any], *, provider_id: str = "openai") ->
     if tre is not None and (not isinstance(tre, dict) or not all(
             isinstance(k, str) and k and isinstance(v, str) and v for k, v in tre.items())):
         raise ValueError("text_reasoning_effort must map model ids to effort strings")
+    rsm = kw.get("realtime_speech_models")
+    if rsm is not None:
+        if not isinstance(rsm, list) or not all(isinstance(m, str) and m for m in rsm):
+            raise ValueError("realtime_speech_models must be a list of model ids")
+        kw["realtime_speech_models"] = tuple(rsm)
+    if not isinstance(kw.get("legacy_speech_enabled", False), bool):
+        raise ValueError("legacy_speech_enabled must be a boolean")
+    mx = kw.get("realtime_max_script_chars", 2000)
+    if not isinstance(mx, int) or isinstance(mx, bool) or not 1 <= mx <= 5000:
+        raise ValueError("realtime_max_script_chars must be 1..5000")
     return OpenAIAdapterConfig(provider_id=provider_id, api_key_ref=SecretRef(env_var=sec.get("api_key_env") or "OPENAI_API_KEY"),
                                **kw)
 
