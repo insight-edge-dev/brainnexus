@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
@@ -340,6 +340,25 @@ class BrainRegistryResponse(ResponseModel):
     synthetic: Literal[True] = True
 
 
+import re as _re  # noqa: E402
+
+_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?Z$")
+
+
+def _canonical_echo_ts(value: Any, key: str = "") -> Any:
+    """Echoed request JSON: a ``*_at`` UTC string accepted at input as YYYY-MM-DDTHH:MM[:SS[.f]]Z is emitted in the
+    wire form YYYY-MM-DDTHH:MM:SS.mmmZ (same instant; Batch 7 integration). Anything else is returned unchanged."""
+    if isinstance(value, dict):
+        return {k: _canonical_echo_ts(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_canonical_echo_ts(v, key) for v in value]
+    if isinstance(value, str) and key.endswith("_at"):
+        m = _ECHO_TS.match(value)
+        if m:
+            return f"{m.group(1)}:{m.group(2) or '00'}.{(m.group(3) or '').ljust(3, '0')[:3]}Z"
+    return value
+
+
 class BrainExecutionOut(ResponseModel):
     execution_id: str
     status: str
@@ -361,6 +380,13 @@ class BrainExecutionOut(ResponseModel):
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
     synthetic: Literal[True] = True
+
+    # The objective and every agent payload (plan, step outputs, result) can echo request timestamps such as W04
+    # observed_at; they are emitted in the canonical wire form.
+    @field_validator("objective", "context", "plan", "steps", "result", "failure", "events", mode="before")
+    @classmethod
+    def _wire_timestamps(cls, v: Any) -> Any:
+        return _canonical_echo_ts(v)
 
 
 class BrainExecutionList(Page):

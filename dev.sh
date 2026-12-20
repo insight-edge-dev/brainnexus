@@ -200,16 +200,22 @@ wait_http() { # url seconds
   local i; for i in $(seq 1 "$2"); do curl -fs -o /dev/null --max-time 2 "$1" && return 0; sleep 1; done; return 1
 }
 
+# Local content-addressed media store for the sandbox backend (git-ignored .local; Batch 7). An explicit
+# BN_MEDIA_STORE_DIR wins. Tests use their own temporary store; deployment never inherits this default.
+MEDIA_STORE_DIR="$ROOT/.local/media"
+
 cmd_backend() {
   port_busy "$BACKEND_PORT" && die "port $BACKEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   sandbox_db require || die "sandbox database not ready (see above)"
   local p; p="$(py)"
   ensure_approver_token  # Batch 5 lane E
   load_sandbox_env
+  mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
   local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}")"  # Batch 5 lane E
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
+    BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" \
     BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20

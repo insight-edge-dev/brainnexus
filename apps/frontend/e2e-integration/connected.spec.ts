@@ -756,8 +756,9 @@ test("content studio: a Central Brain result opens its plan with step outcomes",
   await page.goto("/studio");
   await expect(page.getByTestId("generate-button")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("engine-select").selectOption("central_brain");
-  await page.getByLabel("Content topic").fill("Saving habits (synthetic)");
-  await page.getByLabel("Content brief").fill("Short synthetic brief for the Central Brain plan view.");
+  // A V1-supported educational objective (an unsupported one is correctly DENIED before planning: INTENT_UNSUPPORTED).
+  await page.getByLabel("Content topic").fill("Saving habits");
+  await page.getByLabel("Content brief").fill("Create educational WhatsApp content explaining basic saving habits");
   await page.getByTestId("generate-button").click();
   await expect(page.getByTestId("studio-result")).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("studio-brain-plan-toggle").click();
@@ -798,7 +799,8 @@ test("media: a static creative renders locally, previews and downloads, and stay
   await page.getByTestId("render-action").selectOption("static");
   await page.getByTestId("render-headline").fill("Integration render (synthetic)");
   const submit = page.getByTestId("render-submit");
-  test.skip(await submit.isDisabled(), `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  // The skip message is read only when the button is disabled: the reason element exists only then.
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
   await submit.click();
   const r = page.getByTestId("render-result");
   await expect(r).toBeVisible({ timeout: 60_000 });

@@ -119,7 +119,9 @@ function VideoSource({ disabled, onPick }: { disabled: boolean; onPick: (storybo
   );
 }
 
-export function RenderPanel({ mode, brand, onRendered }: { mode: ApiMode; brand: string; onRendered: () => void }) {
+/** ``storeNotConfigured``: the library reported MEDIA_STORE_NOT_CONFIGURED; rendering would be refused (503), so the
+ * action is disabled with that reason instead of failing after the click. */
+export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null }: { mode: ApiMode; brand: string; onRendered: () => void; storeNotConfigured?: string | null }) {
   const offline = mode === "offline-demo";
   const id = useId();
   const loadRenderer = useCallback(() => creativeApi.renderer(), []);
@@ -142,6 +144,7 @@ export function RenderPanel({ mode, brand, onRendered }: { mode: ApiMode; brand:
   let reason: string | null = null;
   if (offline) reason = "Offline Demo Mode: rendering needs the backend";
   else if (rs && !rs.available) reason = `Rendering not available: ${rs.reason}`;
+  else if (storeNotConfigured) reason = `Rendering not available: the media store is not configured (${storeNotConfigured})`;
   else if (!brand) reason = "No brand in scope";
   else if (action === "static" && !headline.trim()) reason = "A headline is required";
   else if (action === "video" && videoUnavailable) reason = "The video renderer (FFmpeg) is not available in this backend";

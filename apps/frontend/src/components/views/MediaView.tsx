@@ -532,7 +532,7 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                   serves the file; the header inspection itself does not decode or play media (playback tested: false).
                 </span>
               </Notice>
-              <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} />
+              <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
               <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
                 <div data-testid="media-library-state" data-state={r.state}>
                   <Library r={r} brand={brand} offline={offline} />
