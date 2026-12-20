@@ -1,0 +1,111 @@
+"""Typed platform connector descriptors (Final mission fm-5-connectors; sandbox, pre-T00).
+
+One descriptor per known platform (``config.settings.PlatformPolicy.known``). Deterministic code, never an agent,
+decides whether a platform may be touched at all:
+
+* ``whatsapp`` / ``youtube``: ENABLED_PLANNING (client planning scope: 7 WhatsApp Channels + 3 YouTube channels,
+  ``reference/current_handoff/CLIENT_SCOPE_CONFIRMATION.json``). Live publishing stays OFF; every adapter that could
+  reach a platform ships disabled and fails closed.
+* ``instagram`` / ``x`` / ``telegram`` / ``google_seo``: DISABLED_BY_SCOPE ("other_platforms_off").
+* ``facebook``: EXCLUDED.
+* ``website``: PENDING_SCOPE (website scope awaits an owner decision; deployment/activation HELD).
+
+``require_enabled`` is the single deny point every platform entry point calls first.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+PlatformState = Literal["ENABLED_PLANNING", "DISABLED_BY_SCOPE", "EXCLUDED", "PENDING_SCOPE"]
+PublishingMethod = Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED", "NONE"]
+ACCESSED = "2026-12-21"
+
+
+class SourceRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    url: str
+    accessed: str = ACCESSED
+    note: str
+
+
+class ConnectorDescriptor(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    platform: str
+    label: str
+    state: PlatformState
+    planning_channel_count: int
+    publishing_method: PublishingMethod
+    fallback_method: PublishingMethod
+    oauth_supported: bool
+    analytics_source: Literal["DISABLED", "NONE"]
+    feedback_source: Literal["DISABLED", "NONE"]
+    live_enabled: Literal[False] = False
+    reason: str
+    sources: tuple[SourceRef, ...] = ()
+
+
+WA_NO_API = SourceRef(
+    url="https://developers.facebook.com/docs/whatsapp/cloud-api/",
+    note="Cloud API overview lists Messaging, Calling and Groups; no Channels/Newsletter publishing API is documented. "
+         "RC4 C102: never assume the Business Messaging API is a Channels API; manual admin workflow is the path.")
+YT_INSERT = SourceRef(url="https://developers.google.com/youtube/v3/docs/videos/insert",
+                      note="videos.insert: OAuth scope youtube.upload (or youtube / youtube.force-ssl / youtubepartner)")
+
+DESCRIPTORS: dict[str, ConnectorDescriptor] = {d.platform: d for d in (
+    ConnectorDescriptor(
+        platform="whatsapp", label="WhatsApp Channels", state="ENABLED_PLANNING", planning_channel_count=7,
+        publishing_method="MANUAL_ADMIN", fallback_method="MANUAL_ADMIN", oauth_supported=False,
+        analytics_source="DISABLED", feedback_source="DISABLED",
+        reason="planning scope; no documented official Channels publishing API: manual admin work order + receipt; "
+               "live publishing OFF", sources=(WA_NO_API,)),
+    ConnectorDescriptor(
+        platform="youtube", label="YouTube", state="ENABLED_PLANNING", planning_channel_count=3,
+        publishing_method="API_PREPARED_DISABLED", fallback_method="MANUAL_ADMIN", oauth_supported=True,
+        analytics_source="DISABLED", feedback_source="DISABLED",
+        reason="planning scope; Data API request prepared but never sent (adapter disabled, live publishing OFF); "
+               "OAuth client and channel authorization pending", sources=(YT_INSERT,)),
+    *(ConnectorDescriptor(platform=p, label=label, state="DISABLED_BY_SCOPE", planning_channel_count=0,
+                          publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
+                          analytics_source="NONE", feedback_source="NONE",
+                          reason="disabled by client scope (other_platforms_off); no connector, no activation")
+      for p, label in (("instagram", "Instagram"), ("x", "X"), ("telegram", "Telegram"),
+                       ("google_seo", "Google SEO"))),
+    ConnectorDescriptor(platform="facebook", label="Facebook", state="EXCLUDED", planning_channel_count=0,
+                        publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
+                        analytics_source="NONE", feedback_source="NONE",
+                        reason="excluded by client scope; no connector, no activation"),
+    ConnectorDescriptor(platform="website", label="Website", state="PENDING_SCOPE", planning_channel_count=0,
+                        publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
+                        analytics_source="NONE", feedback_source="NONE",
+                        reason="website scope pending owner decision; deployment/activation HELD"),
+)}
+ENABLED = frozenset(p for p, d in DESCRIPTORS.items() if d.state == "ENABLED_PLANNING")
+
+
+class PlatformDenied(Exception):
+    def __init__(self, platform: str, code: str, message: str):
+        super().__init__(message)
+        self.platform, self.code, self.message, self.status = platform, code, message, 403
+
+
+def descriptor(platform: str) -> ConnectorDescriptor | None:
+    return DESCRIPTORS.get(platform)
+
+
+def require_enabled(platform: str) -> ConnectorDescriptor:
+    """The deny point. Unknown -> UNKNOWN_PLATFORM; anything not ENABLED_PLANNING -> its own refusal code."""
+    d = DESCRIPTORS.get(platform)
+    if d is None:
+        raise PlatformDenied(platform, "UNKNOWN_PLATFORM", f"unknown platform {platform!r}")
+    if d.state == "PENDING_SCOPE":
+        raise PlatformDenied(platform, "WEBSITE_SCOPE_PENDING", d.reason)
+    if d.state != "ENABLED_PLANNING":
+        raise PlatformDenied(platform, "PLATFORM_DISABLED", d.reason)
+    return d
+
+
+__all__ = ["ConnectorDescriptor", "DESCRIPTORS", "ENABLED", "PlatformDenied", "SourceRef", "descriptor",
+           "require_enabled", "ACCESSED"]
