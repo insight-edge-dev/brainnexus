@@ -38,6 +38,27 @@ import re
 from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.b6f_params import (  # noqa: F401  (caller-data rows, shared with the API)
+    ServerRequest,
+    Subscription,
+    Webhook,
+    Invoice,
+    InvoiceChange,
+    LifecycleEvent,
+    Lane,
+    AccessProbe,
+    Revocation,
+    TenantUsage,
+    ExportRequest,
+    DeletionRequest,
+    ProviderRight,
+    CockpitMetric,
+    OpsRecord,
+    OptimizationCandidate,
+    InheritedDecision,
+    EvidenceRef,
+    CommercialGate,
+)
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal
@@ -94,19 +115,6 @@ def _config_hold(name: str, cfg: OwnerConfig | None) -> str | None:
 
 
 # ==== W31 ===========================================================================================
-class ServerRequest(SkillModel):
-    request_id: str
-    units: int
-    billable: bool = True
-    at: str
-
-
-class Subscription(SkillModel):
-    plan_id: str
-    status: Literal["active", "expired", "cancelled"]
-    expires_at: str
-    grace_approval_ref: str | None = None
-    period_units_used: int = 0
 
 
 class EntitlementInput(SkillModel):
@@ -156,16 +164,6 @@ def plan_entitlements(rt: StepRuntime, inp: EntitlementInput) -> HandlerResult:
     if expired and in_grace:
         findings.append("expired plan served under an approved grace reference (grace days from the catalog)")
     return _done(_ev("W31", 1, "V4C19", rows, findings, [], None))
-
-
-class Webhook(SkillModel):
-    event_id: str
-    kind: Literal["payment.captured", "payment.pending", "payment.failed", "refund"]
-    tenant_id: str
-    amount_units: int
-    sent_at: str
-    payload: str
-    signature: str | None = None
 
 
 class WebhookInput(SkillModel):
@@ -221,25 +219,6 @@ def webhook_boundary(rt: StepRuntime, inp: WebhookInput) -> HandlerResult:
                      inp.prior_sha256))
 
 
-class Invoice(SkillModel):
-    invoice_id: str
-    tenant_id: str
-    issued: bool
-    content_sha256: str
-
-
-class InvoiceChange(SkillModel):
-    invoice_id: str
-    new_content_sha256: str
-
-
-class LifecycleEvent(SkillModel):
-    event_id: str
-    kind: Literal["downgrade", "upgrade", "expiry", "renewal"]
-    effective_at: str
-    to_plan_id: str | None = None
-
-
 class InvoiceInput(SkillModel):
     scope: ScopeRef
     as_of: str
@@ -283,13 +262,6 @@ def invoice_lifecycle(rt: StepRuntime, inp: InvoiceInput) -> HandlerResult:
 NICHE_KEYS = frozenset({"niche_id", "display_name", "lanes", "language", "auto_publish", "topics"})
 
 
-class Lane(SkillModel):
-    lane_id: str
-    platform: str
-    restricted: bool = False
-    verified: bool = False
-
-
 class OnboardingInput(SkillModel):
     scope: ScopeRef
     niche_config: dict[str, Any]
@@ -312,28 +284,6 @@ def self_service_onboarding(rt: StepRuntime, inp: OnboardingInput) -> HandlerRes
     if not inp.niche_config.get("niche_id"):
         holds.append("niche_id missing: nothing to onboard")
     return _done(_ev("W32", 1, "V4C22", rows, findings, holds, None))
-
-
-class AccessProbe(SkillModel):
-    probe_id: str
-    actor_tenant: str
-    target_tenant: str
-    surface: Literal["api", "export", "sse"]
-    observed: Literal["DENIED", "ALLOWED", "NOT_RUN"]
-    synthetic: bool = True
-
-
-class Revocation(SkillModel):
-    grant_id: str
-    revoked_at: str
-    last_access_at: str | None = None
-
-
-class TenantUsage(SkillModel):
-    tenant_id: str
-    used_units: int
-    quota_units: int | None
-    halted: bool = False
 
 
 class IsolationInput(SkillModel):
@@ -377,24 +327,6 @@ def tenant_isolation(rt: StepRuntime, inp: IsolationInput) -> HandlerResult:
     return _done(_ev("W32", 2, "V4C23", rows, findings + p0, [], inp.prior_sha256, p0=bool(p0)))
 
 
-class ExportRequest(SkillModel):
-    request_id: str
-    requester_tenant: str
-    subject_tenant: str
-    assets: tuple[str, ...]
-
-
-class DeletionRequest(SkillModel):
-    record_id: str
-    legal_hold: bool = False
-    retention_until: str | None = None
-
-
-class ProviderRight(SkillModel):
-    asset_id: str
-    export_allowed: bool | None
-
-
 class PrivacyInput(SkillModel):
     scope: ScopeRef
     as_of: str
@@ -435,11 +367,6 @@ def privacy_portability(rt: StepRuntime, inp: PrivacyInput) -> HandlerResult:
 
 
 # ==== W33 ===========================================================================================
-class CockpitMetric(SkillModel):
-    metric_id: str
-    value: float | None
-    observed_status: Literal["GREEN", "AMBER", "RED", "UNKNOWN"]
-    visibility: Literal["public", "private"]
 
 
 class CockpitAction(SkillModel):
@@ -473,14 +400,6 @@ def founder_cockpit(rt: StepRuntime, inp: CockpitInput) -> HandlerResult:
     return _done(_ev("W33", 1, "V4C25", rows, findings, [], None))
 
 
-class OpsRecord(SkillModel):
-    record_id: str
-    brand_id: str
-    label: str
-    value: float | None
-    supplier_cost: float | None = None
-
-
 class ViewInput(SkillModel):
     scope: ScopeRef
     viewer: Literal["client", "team"]
@@ -505,15 +424,6 @@ def operational_views(rt: StepRuntime, inp: ViewInput) -> HandlerResult:
     dropped = len(inp.records) - len(in_scope)
     return _done(_ev("W33", 2, "V4C26", rows, [f"{dropped} other-brand record(s) excluded"] if dropped else [], [],
                      inp.prior_sha256))
-
-
-class OptimizationCandidate(SkillModel):
-    candidate_id: str
-    baseline_units: float
-    candidate_units: float
-    independent_regression: Literal["PASS", "FAIL"] | None
-    regression_run_by: str | None = None
-    proposed_by: str
 
 
 class OptimizationInput(SkillModel):
@@ -547,14 +457,6 @@ def consumption_optimization(rt: StepRuntime, inp: OptimizationInput) -> Handler
 ID_RE = re.compile(r"^(T\d{2}|W\d{2}|A\d{2}|C\d{3}|O\d{2}|V4C\d{2}|ADR-\d{4})$")
 
 
-class InheritedDecision(SkillModel):
-    decision_id: str
-    mapped_to: tuple[str, ...]
-    changed: bool = False
-    change_record: str | None = None
-    rollback_tested: bool | None = None
-
-
 class ClosureInput(SkillModel):
     scope: ScopeRef
     known_ids: tuple[str, ...]  # registry/task ids from the pinned registry (filled by the builder)
@@ -584,13 +486,6 @@ def decision_closure(rt: StepRuntime, inp: ClosureInput) -> HandlerResult:
 
 GATES = ("T19", "T47", "T50", "T51")
 GATE_STEP = {"T19": 2, "T47": 3, "T50": 4, "T51": 5}
-
-
-class EvidenceRef(SkillModel):
-    item: str
-    ref: str | None
-    kind: Literal["staging_actual", "native_receipt", "manual", "synthetic"]
-    synthetic: bool
 
 
 class GateInput(SkillModel):
@@ -625,12 +520,6 @@ def mission72_gate(rt: StepRuntime, inp: GateInput) -> HandlerResult:
     rows.append({"gate": inp.gate, "gate_status": "PENDING", "release_authorized": False, "live_label": False})
     holds = [f"{inp.gate}: PENDING independent human gate (never passed by an agent)"]
     return _done(_ev("W34", GATE_STEP[inp.gate], "V4C28", rows, findings, holds, inp.prior_sha256))
-
-
-class CommercialGate(SkillModel):
-    gate_id: str
-    status: Literal["VERIFIED", "PENDING", "HELD", "FAILED"]
-    evidence_synthetic: bool
 
 
 class BetaInput(SkillModel):

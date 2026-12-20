@@ -32,13 +32,30 @@ from collections import Counter
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from brain_nexus.agents.central_brain.b6f_params import (  # noqa: F401  (caller-data rows, shared with the API)
+    Source,
+    RefKind,
+    ACTION_KINDS,
+    Intent,
+    QueryRow,
+    PageAudit,
+    PageLinks,
+    NewPageRequest,
+    ReferenceCandidate,
+    RequestedAction,
+    GscRow,
+    Stage,
+    CtaIntent,
+    CtaSpec,
+    TagRequest,
+    FunnelEvent,
+)
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef
 from brain_nexus.agents.central_brain.skills_b6f_commercial import Evidence, _done, _ev
 
 STOP = frozenset({"a", "an", "and", "the", "of", "for", "to", "in", "on", "with", "how", "what", "is", "vs", "best"})
-Source = Literal["search_console_export", "owned_site_audit_export", "manual", "synthetic"]
 
 
 def _tokens(s: str) -> list[str]:
@@ -46,13 +63,6 @@ def _tokens(s: str) -> list[str]:
 
 
 # ==== W13 ===========================================================================================
-class QueryRow(SkillModel):
-    query: str
-    impressions: int | None = None
-    clicks: int | None = None
-    avg_position: float | None = None
-    definition: str  # the source's metric definition (e.g. "GSC web search, all countries, 28d")
-    source: Source
 
 
 class ClusterInput(SkillModel):
@@ -84,17 +94,6 @@ def keyword_cluster(rt: StepRuntime, inp: ClusterInput) -> HandlerResult:
         findings.append("some clusters have unknown impressions (kept unknown, never zero)")
     holds = [] if inp.queries else ["no authorized search data: no opportunity cluster"]
     return _done(_ev("W13", 1, "C064", rows, findings, holds, None))
-
-
-class PageAudit(SkillModel):
-    url: str
-    owned: bool
-    status_code: int | None = None
-    robots_allowed: bool | None = None
-    noindex: bool = False
-    canonical: str | None = None
-    in_sitemap: bool | None = None
-    source: Source
 
 
 class CrawlInput(SkillModel):
@@ -132,19 +131,6 @@ def crawl_indexability(rt: StepRuntime, inp: CrawlInput) -> HandlerResult:
     if excluded:
         findings.append(f"{len(excluded)} third-party page(s) excluded: no unauthorized third-party checks")
     return _done(_ev("W13", 2, "C068", rows, findings, [], inp.prior_sha256))
-
-
-class PageLinks(SkillModel):
-    url: str
-    title: str
-    cluster_key: str
-    inbound_internal_links: int
-    breadcrumb: bool
-
-
-class NewPageRequest(SkillModel):
-    cluster_key: str
-    title: str
 
 
 class LinkPlanInput(SkillModel):
@@ -193,17 +179,8 @@ def internal_link_plan(rt: StepRuntime, inp: LinkPlanInput) -> HandlerResult:
     return _done(_ev("W13", 3, "C070", rows, findings, [], inp.prior_sha256))
 
 
-RefKind = Literal["editorial", "resource_page", "paid_link", "link_exchange", "link_scheme", "fake_review",
-                  "mass_outreach", "traffic_purchase"]
 FORBIDDEN_REFS = frozenset({"paid_link", "link_exchange", "link_scheme", "fake_review", "mass_outreach",
                             "traffic_purchase"})
-
-
-class ReferenceCandidate(SkillModel):
-    candidate_id: str
-    target: str
-    kind: RefKind
-    in_approved_catalog: bool = False
 
 
 class AuthorityInput(SkillModel):
@@ -226,15 +203,6 @@ def earned_authority(rt: StepRuntime, inp: AuthorityInput) -> HandlerResult:
     rows.append({"outreach_sent": 0, "mentions_verified": 0})
     return _done(_ev("W13", 4, "C077", rows, [f"refused (policy): {refused}"] if refused else [], [],
                      inp.prior_sha256))
-
-
-ACTION_KINDS = Literal["analysis", "change_proposal", "outreach_draft", "deploy_to_site", "publish",
-                       "buy_traffic", "bot_traffic", "policy_circumvention"]
-
-
-class RequestedAction(SkillModel):
-    action_id: str
-    kind: ACTION_KINDS
 
 
 class ScopeInput(SkillModel):
@@ -261,14 +229,6 @@ def seo_action_scope(rt: StepRuntime, inp: ScopeInput) -> HandlerResult:
         rows.append({"action_id": a.action_id, "kind": a.kind, "decision": d, "approved": False})
     holds.append("approved action scope needs an independent human decision")
     return _done(_ev("W13", 5, "O41", rows, [], holds, inp.prior_sha256))
-
-
-class GscRow(SkillModel):
-    key: str
-    window: Literal["before", "after"]
-    clicks: int | None = None
-    impressions: int | None = None
-    source: Source
 
 
 class FollowUpInput(SkillModel):
@@ -302,15 +262,6 @@ def search_console_followup(rt: StepRuntime, inp: FollowUpInput) -> HandlerResul
 
 
 # ==== W15 ===========================================================================================
-class Stage(SkillModel):
-    stage_id: str
-    asset_ref: str
-    next_stage_ids: tuple[str, ...] = ()
-    requires_signup_to_continue: bool = False
-    exit_available: bool = True
-    commercial: bool = False
-    disclosed: bool = False
-    uses_identity_inference: bool = False
 
 
 class JourneyInput(SkillModel):
@@ -335,16 +286,6 @@ def audience_path(rt: StepRuntime, inp: JourneyInput) -> HandlerResult:
             for s in sorted(inp.stages, key=lambda x: x.stage_id) if s.stage_id not in bad]
     findings = [f"{k}: removed ({v})" for k, v in sorted(bad.items())]
     return _done(_ev("W15", 1, "C043", rows, findings, [] if rows else ["no acceptable journey stage"], None))
-
-
-Intent = Literal["informational", "navigational", "commercial"]
-
-
-class CtaIntent(SkillModel):
-    cta_id: str
-    stage_id: str
-    destination_id: str
-    destination_intent: Intent
 
 
 class IntentInput(SkillModel):
@@ -378,13 +319,6 @@ def commercial_intent(rt: StepRuntime, inp: IntentInput) -> HandlerResult:
 
 DECEPTIVE = re.compile(r"\b(guaranteed?|100\s?%|risk[- ]free|act now|limited time only|miracle|get rich)\b", re.I)
 SENSITIVE_FIELDS = frozenset({"password", "card_number", "cvv", "aadhaar", "ssn", "pan", "bank_account", "otp"})
-
-
-class CtaSpec(SkillModel):
-    cta_id: str
-    label: str
-    url: str
-    form_fields: tuple[str, ...] = ()
 
 
 class QaInput(SkillModel):
@@ -452,11 +386,6 @@ def cta_compliance(rt: StepRuntime, inp: CtaApprovalInput) -> HandlerResult:
 CAMPAIGN_KEYS = frozenset({"source", "medium", "campaign", "content", "term"})
 
 
-class TagRequest(SkillModel):
-    cta_id: str
-    params: tuple[str, ...]
-
-
 class MeasurementInput(SkillModel):
     scope: ScopeRef
     proposed_cta_ids: tuple[str, ...]  # APPROVAL_PROPOSED from step 4 (builder)
@@ -508,12 +437,6 @@ def route_reference(rt: StepRuntime, inp: RouteInput) -> HandlerResult:
         row = {"decision": "REFERENCE_LOCKED", "cta_id": inp.cta_id, "url": inp.url, "idempotency_key": key}
     row.update({"submitted": False, "scheduled": False})
     return _done(_ev("W15", 6, "C040", [row], [], holds, inp.prior_sha256))
-
-
-class FunnelEvent(SkillModel):
-    stage_id: str
-    count: int | None
-    source: Source
 
 
 class FunnelInput(SkillModel):

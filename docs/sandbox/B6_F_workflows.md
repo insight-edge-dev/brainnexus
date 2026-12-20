@@ -73,3 +73,21 @@ only on fixtures marked SYNTHETIC_FIXTURE, and their outputs are `synthetic: tru
 Revert the lane commits. The new modules and tests are self-contained. Remove the two marked blocks in `skills.py`
 and the marked block in `planner.py`, then restore the expected values in `test_cb_registry.py`, `test_cb_skills.py`,
 `test_cb_api.py` and `test_cb_w06_youtube.py`. There is no migration and no schema change.
+
+## End-to-end wiring (follow-up)
+- Contract: `agents/central_brain/b6f_params.py` (pydantic only; caller-data rows shared with the handlers),
+  `ObjectiveRequest.b6f: B6FParams` (validator `_b6f_alone`: platform `seo`/`journey`/`commercial`/`release` is used
+  exactly for these requests and no other structured mode), IntentKinds `SEO_DIAGNOSTICS`, `AUDIENCE_JOURNEY`,
+  `SUBSCRIPTION_ENTITLEMENTS`, `SAAS_TENANCY`, `MULTIVERSE_MONITORING`, `ENGINEERING_CERTIFICATION`; `WORKFLOW_FOR`
+  and approval reasons (`B6F_APPROVAL_REASONS`) in `planner.py`.
+- Pipeline `agents/central_brain/b6f_pipeline.py`: context (`b6f_request` UNTRUSTED; `commercial_config` from
+  `config.commercial_pending` for W31; `registry_ids` from the pinned registry for W34), step inputs by index, finalize
+  (sealed chain; any hold or P0 -> HELD with the evidence; else one PENDING approval, author = requester), decision
+  recorded only. Hooks: `service.py` (build_inputs, finalize, decision, `submit_b6f`), `pipeline.extra_context`,
+  `context.py` planning-channel platforms, `intent.py`.
+- Fail-closed builder inputs (no registry in the sandbox): W15 destinations never verified, no consent basis, link
+  rules unknown; W31 no signing key. So W13 (action scope), W15, W31 (PENDING_OWNER) and W34 (gates) always end HELD;
+  W32/W33 reach a pending independent approval when clean.
+- Router `sandbox/b6f_router.py` (one marked line in `app.py`): `POST|GET /sandbox/v1/{seo-diagnostics, journeys,
+  subscriptions, tenancy, monitoring, certification}/runs`; response models `B6FRunResult`/`B6FRunList`; client
+  principals refused; publisher/brand_editor only; Idempotency-Key required (replay, 409 on a different body).
