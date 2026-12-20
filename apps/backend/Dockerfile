@@ -3,10 +3,11 @@
 # (same image, different command). Build from the REPOSITORY ROOT so the root .dockerignore (allowlist) applies:
 #   docker build -f apps/backend/Dockerfile -t brain-nexus-backend:<git-sha> .
 # No secret is ever copied or baked in: configuration is injected at runtime (docs/operations/CONFIGURATION.md).
-# Release builds pass digest-pinned base images (T01 image lock), e.g.
-#   --build-arg PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:<digest> --build-arg UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17@sha256:<digest>
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17
+# Base images are pinned by registry (multi-arch index) digest, resolved 2026-12-20 from the local pull via
+# `docker image inspect -f '{{.RepoDigests}}'` (B9-6). Refresh deliberately (security updates): re-resolve, rebuild,
+# rescan (`docker scout cves`), record in docs/operations/SECURITY_VERIFICATION.md. T01 image lock stays REVIEW_PENDING.
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9
 
 FROM ${UV_IMAGE} AS uv
 
