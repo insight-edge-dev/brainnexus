@@ -1482,3 +1482,24 @@ def _b8b_finalize(self: CentralBrain, execution_id: str, tenant_id: str, brand_i
 CentralBrain.build_inputs = _b8b_build_inputs  # type: ignore[method-assign]
 CentralBrain.finalize = _b8b_finalize  # type: ignore[method-assign]
 # end Batch 8 lane B
+
+# Batch 8 lane E: a W13/W15 request may name one format variant (``W13Input.variant`` / ``W15Input.variant``); the
+# run's format is then that variant, which the planner maps to the variant capability for exactly one step. Without
+# a variant the request (format = workflow id) is unchanged.
+_b8e_submit_b6f_before = CentralBrain.submit_b6f
+
+
+def _b8e_submit_b6f(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                    correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params.data(), "variant", None) if params.workflow in ("W13", "W15") else None
+    if variant is None:
+        return _b8e_submit_b6f_before(self, p, brand_id, params, idem, correlation_id)
+    from brain_nexus.agents.central_brain.b6f_params import PLATFORM
+
+    wf, plat = params.workflow, PLATFORM[params.workflow]
+    req = ObjectiveRequest(objective=f"{b6f_pipeline.TITLES[wf]} evidence run for brand {brand_id}",
+                           brand_id=brand_id, platform=plat, channel_id=plat, format=variant, b6f=params)
+    return self.submit(p, req, f"b6f-{wf.lower()}:{idem}", correlation_id)
+
+
+CentralBrain.submit_b6f = _b8e_submit_b6f  # type: ignore[method-assign]

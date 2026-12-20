@@ -345,7 +345,7 @@ def test_w06_factcheck_wired_blocks_and_records_report():
 def test_no_new_executable_pair_and_wired_steps_registered():
     from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
     pairs = {(i.role_id, i.capability_id) for i in IMPLEMENTATIONS}
-    assert pairs == set(SANDBOX_EXECUTION_POLICY) and len(SANDBOX_EXECUTION_POLICY) == 124
+    assert pairs == set(SANDBOX_EXECUTION_POLICY) and len(SANDBOX_EXECUTION_POLICY) == 135  # 124 after Batch 7 + 11 lane E variants; lane B adds none
     for wf, role, cap in WIRED_STEPS:
         impl = REG.implementation(role, cap, wf)
         assert impl is not None and impl.version.endswith("+b8b") and impl.uses_provider is False

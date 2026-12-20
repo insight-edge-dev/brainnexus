@@ -847,3 +847,16 @@ B6F_APPROVAL_REASONS["W25"] = (
     "T19/T47/T50/T51 stay PENDING: steps 1-5 are candidate evidence for an independent reviewer, step 6 is a "
     "go/no-go request only (T50 needs an authorized named human after T47) and step 7 (the T51 canary) is BLOCKED",
     "nothing is deployed, enabled, flagged, published or released")
+# Batch 8 lane E: W13/W15 format variants (skills_b8e_seo, skills_b8e_journey). A W13/W15 request whose format names a
+# variant routes exactly one step to the variant capability (RC4 roleMappings (role, capability, W13|W15) for the
+# step's owner); every other format keeps the Batch 6 pins, so default plans select the same capabilities. W15
+# ("journey") also admits the enabled YouTube and WhatsApp Channels labels, because the journey spans those channels
+# (C059/C060/C062/C103); Instagram/Facebook/X/Telegram labels stay excluded, so their capabilities never route.
+from brain_nexus.agents.central_brain.skills_b8e_journey import FORMAT_VARIANTS as _B8E_JOURNEY_VARIANTS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b8e_seo import FORMAT_VARIANTS as _B8E_SEO_VARIANTS  # noqa: E402
+
+PLATFORM_LABELS["journey"] = PLATFORM_LABELS["journey"] | {"YouTube", "WhatsApp Channels"}
+for (_w, _i), _by_format in {**_B8E_SEO_VARIANTS, **_B8E_JOURNEY_VARIANTS}.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
