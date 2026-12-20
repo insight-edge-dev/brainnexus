@@ -116,7 +116,19 @@ def main(argv: list[str]) -> int:
         chains = audit_verify(s)
         print(json.dumps({"environment": s.env, "database": s.db.name, "audit_chains": chains}))
         return 0 if all(c["valid"] for c in chains.values()) else 2
-    raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify")
+    if cmd == "post-restore":
+        # FM-7: run once after restoring a backup into this database, before traffic is routed to it.
+        if "--confirm-restored" not in argv:
+            raise SystemExit("post-restore revokes every active session (all users sign in again); "
+                             "re-run with --confirm-restored after a restore")
+        with bootstrap._admin_conn(s, s.db.name) as conn, conn.cursor() as cur:
+            revoked = deploy_safety.revoke_restored_sessions(cur)
+            conn.commit()
+        print(json.dumps({"environment": s.env, "database": s.db.name, "sessions_revoked": sum(revoked.values()),
+                          "tenants": sorted(revoked)}))
+        return 0
+    raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify|"
+                     "post-restore --confirm-restored")
 
 
 if __name__ == "__main__":

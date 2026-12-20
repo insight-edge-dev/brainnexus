@@ -1,0 +1,9 @@
+# Accepted Trivy findings (FM-7). Each entry needs: id, package, why it is not exploitable here, review date.
+# Adding an entry requires review; prefer fixing (upgrade/remove). Unfixed OS findings are not listed: image_scan.sh
+# only fails on FIXABLE HIGH/CRITICAL.
+
+# aws-smithy-json 0.62.3 in temporalio 1.37.0's bundled Rust bridge (sdk-core Cargo.lock). DoS by deeply nested JSON
+# against smithy-rs generated SERVERS (GHSA-8ffr-xgwf-xj56); BRAIN NEXUS runs no smithy server and the Temporal
+# bridge only acts as a client of our own Temporal service. Fix arrives with a temporalio release that bumps it
+# (temporalio 1.38.0 exists; upgrade needs a reviewed lock change). Review by 2027-01-31.
+CVE-2026-18140

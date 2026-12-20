@@ -114,3 +114,24 @@ def lock_timeout(raw: str | None, *, deployed: bool) -> str | None:
     if not _LOCK_TIMEOUT_RE.match(value):
         raise RuntimeError(f"BN_MIGRATION_LOCK_TIMEOUT must look like 5s, 500ms or 2min (got {value!r})")
     return value
+
+
+# ---- FM-7: a restore never resurrects revoked trust (QA501-Q07-03) ---------------------------------------------
+# A backup taken before a logout/revocation still holds that session as active. After any restore every session
+# that is still active in the restored copy is revoked (reason 'revoked'; the 0013 guard trigger only allows the
+# revocation columns to change, and a revoked session is immutable), so every user must sign in again through the
+# identity provider, which re-applies current membership, account status and MFA. Run as the migration/admin login
+# (``deploy_db.py post-restore``); returns per-tenant counts, never tokens or digests.
+POST_RESTORE_REVOKE_SQL = (
+    "UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'revoked' "
+    "WHERE revoked_at IS NULL RETURNING tenant_id"
+)
+
+
+def revoke_restored_sessions(cursor) -> dict[str, int]:
+    """Revoke every still-active session on a DB-API cursor (admin connection). Returns ``{tenant_id: count}``."""
+    cursor.execute(POST_RESTORE_REVOKE_SQL)
+    counts: dict[str, int] = {}
+    for (tenant,) in cursor.fetchall():
+        counts[tenant] = counts.get(tenant, 0) + 1
+    return counts

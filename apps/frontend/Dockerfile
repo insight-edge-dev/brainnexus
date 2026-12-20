@@ -4,7 +4,7 @@
 # Secrets: none at build time. The backend token (BN_SANDBOX_API_TOKEN) and base URL are read server-side by the
 # BFF route at runtime; no NEXT_PUBLIC_* variable may ever hold a secret (they are inlined into the bundle).
 # Base image pinned by registry (multi-arch index) digest, resolved 2026-12-20 from the local pull (B9-6); refresh
-# deliberately and rescan (docs/operations/SECURITY_VERIFICATION.md). T01 image lock stays REVIEW_PENDING.
+# deliberately and rescan with tools/ci/image_scan.sh (docs/operations/SECURITY_VERIFICATION.md). T01 image lock stays REVIEW_PENDING.
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 FROM ${NODE_IMAGE} AS deps
@@ -21,6 +21,11 @@ RUN npx next build
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+# FM-7: the standalone server needs only `node`. The base image's package managers are removed from the runtime
+# stage: its bundled npm carried every fixable Trivy finding (tar, glob, minimatch: 22 HIGH + 6 MEDIUM), and
+# yarn/corepack are unused. Debian bookworm is kept (trixie scanned with more HIGH findings; SECURITY_VERIFICATION.md).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

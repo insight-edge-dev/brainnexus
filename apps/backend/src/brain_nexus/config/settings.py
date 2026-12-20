@@ -77,6 +77,21 @@ REQUIRED_WHEN_DEPLOYED = ("BN_PG_HOST", "BN_PG_PORT", "BN_DB_NAME", "BN_DB_OWNER
                           "BN_WATCHDOG_URL")
 
 
+# FM-7: third-party tracing exporters (LangSmith / LangChain). Enabling one would send prompts and state to an
+# external service (an unauthorized external request) and routes payloads through the vulnerable orjson
+# (PYSEC-2026-4403..4406, no fixed release). Refused in EVERY environment; names only in the error.
+TRACING_FLAGS = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
+TRACING_CREDENTIALS = ("LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
+
+
+def refuse_external_tracing(get) -> None:
+    """Fail closed if an external tracing exporter is enabled or credentialed (``get(name) -> str | None``)."""
+    on = [k for k in TRACING_FLAGS if (get(k) or "").strip().lower() in TRUTHY]
+    creds = [k for k in TRACING_CREDENTIALS if (get(k) or "").strip()]
+    if on or creds:
+        raise SettingsError("external tracing is not authorized; unset " + ", ".join(on + creds))
+
+
 def _host_port(value: str, key: str) -> tuple[str, int]:
     host, sep, port = value.rpartition(":")
     if not sep or not host or not port.isdigit() or not (1 <= int(port) <= 65535):
@@ -206,6 +221,7 @@ def load_settings() -> Settings:
     env = src.env
     if (src.get("BN_LIVE_PUBLISHING") or "").lower() in TRUTHY:
         raise SettingsError("live publishing cannot be enabled (Production HOLD)")
+    refuse_external_tracing(src.get)
     runtime = load_runtime_config(src)
     key_hex = src.get("BN_PROTO_AUDIT_HMAC_KEY")
     try:
