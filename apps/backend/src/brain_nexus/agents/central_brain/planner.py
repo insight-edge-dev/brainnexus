@@ -731,3 +731,14 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
                and (plan.workflow_id, s.workflow_step_index) in STEP_CAPABILITY}
     errors = tuple(e for e in res.errors if e not in allowed)
     return ValidationResult(valid=not errors, errors=errors)
+# Batch 6 lane C: editorial format variants on platforms enabled in the sandbox (skills_b6c_editorial). A variant
+# runs on its platform only, for its format only; VARIANT_DEFAULTS tells the service to build the variant's inputs
+# exactly as for the default capability.
+EDITORIAL_FORMAT_VARIANTS: dict[tuple[str, int, str], dict[str, str]] = {
+    ("W12", 2, "whatsapp"): {"opening_hook": "C020"},
+}
+VARIANT_DEFAULTS: dict[tuple[str, str], str] = {("W12", "C020"): "C096"}
+for (_w, _i, _p), _by_format in EDITORIAL_FORMAT_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, _p, _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}

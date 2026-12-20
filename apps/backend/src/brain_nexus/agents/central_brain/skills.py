@@ -475,3 +475,11 @@ from brain_nexus.agents.central_brain.skills_b6c_research import B6C_RESEARCH_IM
 IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_RESEARCH_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B6C_RESEARCH_IMPLEMENTATIONS)
+# Batch 6 lane C: editorial format variants (skills_b6c_editorial): A15 C020 opening hook at W12 step 2 (whatsapp),
+# built from the W12 A15 C096 draft handler and models above; routed only for format "opening_hook".
+from brain_nexus.agents.central_brain.skills_b6c_editorial import editorial_implementations  # noqa: E402
+
+B6C_EDITORIAL_IMPLEMENTATIONS = editorial_implementations(DraftInput, DraftOutput, draft_copy)
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6C_EDITORIAL_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B6C_EDITORIAL_IMPLEMENTATIONS)
