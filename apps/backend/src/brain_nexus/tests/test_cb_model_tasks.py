@@ -4,6 +4,8 @@ lane A ``BudgetedHandle.execute`` signature."""
 
 from types import SimpleNamespace
 
+from brain_nexus.agents.central_brain.intelligence.provider_schema import strict_schema as _strict_schema
+from brain_nexus.connectors.gateway_policy import schema_problem as _schema_problem
 import pytest
 from pydantic import Field, ValidationError
 
@@ -127,7 +129,8 @@ def test_valid_structured_answer_is_used_with_usage_and_evals():
     r = run_model_task(rt_for(h), task(), fallback=lambda: FALLBACK)
     assert not r.fallback_used and r.output.summary == "Two basics." and r.model_id == "fake-model"
     req = h.requests[0]
-    assert req.operation is Operation.STRUCTURED and req.json_schema == Out.model_json_schema()
+    assert req.operation is Operation.STRUCTURED and req.json_schema == _strict_schema(Out.model_json_schema())  # B7 integration: the wire carries the derived strict schema the gateway accepts (raw $defs schema is refused)
+    assert _schema_problem(req.json_schema) is None
     assert req.schema_name == "Out" and req.tenant_id == T and req.brand_id == B and req.run_id == "exec-1"
     assert req.idempotency_key == "exec-1:s1:draft_copy" and req.correlation_id == "corr-1"
     assert r.usage.requests == 1 and r.usage.input_units == 100 and r.usage.output_units == 20

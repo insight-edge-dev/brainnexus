@@ -353,6 +353,12 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
     handle = getattr(rt, "handle", None)
     if handle is None or not callable(getattr(handle, "execute", None)):
         return _deterministic(task, binding, prompt, fb, "NO_PROVIDER_HANDLE", hooks=hooks)
+    # Batch 7 integration: pydantic schemas carry $defs/refs that the gateway's supported subset refuses
+    # (REQUEST_INVALID), so every provider-mode task sends the derived strict schema; the answer's added nulls are
+    # removed and the task model still validates it below (found by B7 lane A).
+    from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
+    if not isinstance(handle, GatewaySchemaHandle):
+        handle = GatewaySchemaHandle(handle)
 
     allowed = task.citable_ids(prompt.included_ids)  # dropped or non-citable evidence cannot be cited
     messages = list(prompt.messages)

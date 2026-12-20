@@ -5,6 +5,8 @@ the provider handle is a local fake with the lane A ``BudgetedHandle.execute`` s
 
 from __future__ import annotations
 
+from brain_nexus.agents.central_brain.intelligence.provider_schema import strict_schema as _strict_schema
+from brain_nexus.connectors.gateway_policy import schema_problem as _schema_problem
 import hashlib
 import json
 from dataclasses import replace
@@ -216,7 +218,8 @@ def test_mock_path_valid_output(kind):
     assert h.generated == 0 and len(h.requests) == 1  # only BudgetedHandle.execute
     req = h.requests[0]
     assert req.operation is spec.operation and req.complexity is spec.complexity
-    assert req.max_output_units == spec.max_output_units and req.json_schema == spec.output_model.model_json_schema()
+    assert req.max_output_units == spec.max_output_units and req.json_schema == _strict_schema(spec.output_model.model_json_schema())  # B7 integration: the wire carries the derived strict schema the gateway accepts (raw $defs schema is refused)
+    assert _schema_problem(req.json_schema) is None
     assert req.tenant_id == T and req.brand_id == B and req.run_id == "exec-1"
     assert req.idempotency_key == f"exec-1:s1:{kind}"
     p = res.provenance
