@@ -368,7 +368,11 @@ backup_sandbox() { # -> prints backup dir
   local ts dir; ts="$(date -u +%Y%m%dT%H%M%SZ)"; dir="$BACKUP_DIR/$ts"
   mkdir -p "$dir"
   local user; user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2)"
-  MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump"
+  infra_ready || { rmdir "$dir" 2>/dev/null; die "infra is not running (no backup taken): ./dev.sh infra up"; }
+  if ! MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump" \
+     || [ ! -s "$dir/$SANDBOX_DB.dump" ]; then
+    mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "pg_dump failed or produced an empty dump; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
+  fi
   [ -f "$STATE_FILE" ] && cp -p "$STATE_FILE" "$dir/sandbox_state.json"
   (cd "$dir" && sha256sum ./* >SHA256SUMS)
   (cd "$dir" && sha256sum -c --quiet SHA256SUMS) && printf '%s\n' "$ts" >"$BACKUP_DIR/LATEST"  # pointer to the newest verified backup
