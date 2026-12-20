@@ -10,7 +10,10 @@ order (RC4 C102 "Manual work order and receipt"). ``MockPlatformAdapter`` exists
 from __future__ import annotations
 
 import uuid
+from datetime import timezone
 from typing import Any
+
+from brain_nexus.core.contracts import format_utc
 
 from brain_nexus.publishing.platforms.descriptors import require_enabled
 from brain_nexus.publishing.platforms.formats import WhatsAppUpdate, YouTubeMetadata
@@ -20,16 +23,19 @@ YT_UPLOAD_URI = "https://youtube.googleapis.com/upload/youtube/v3/videos"
 
 def prepare_youtube(meta: YouTubeMetadata, *, asset_sha256: str, channel_id: str) -> dict[str, Any]:
     require_enabled("youtube")
-    status: dict[str, Any] = {"privacyStatus": meta.privacy_status}
+    # snake_case mirror of the Data API v3 fields (privacyStatus, publishAt, selfDeclaredMadeForKids, categoryId):
+    # the wire contract is snake_case everywhere; the (disabled) adapter maps names 1:1 when it is ever enabled.
+    status: dict[str, Any] = {"privacy_status": meta.privacy_status}
     if meta.publish_at is not None:
-        status["publishAt"] = meta.publish_at.isoformat()
+        at = meta.publish_at if meta.publish_at.tzinfo else meta.publish_at.replace(tzinfo=timezone.utc)
+        status["publish_at"] = format_utc(at)
     if meta.self_declared_made_for_kids is not None:
-        status["selfDeclaredMadeForKids"] = meta.self_declared_made_for_kids
+        status["self_declared_made_for_kids"] = meta.self_declared_made_for_kids
     snippet: dict[str, Any] = {"title": meta.title, "description": meta.description, "tags": list(meta.tags)}
     if meta.category_id:
-        snippet["categoryId"] = meta.category_id
+        snippet["category_id"] = meta.category_id
     return {"method": "videos.insert", "http_method": "POST", "uri": YT_UPLOAD_URI,
-            "query": {"part": "snippet,status", "uploadType": "resumable"},
+            "query": {"part": "snippet,status", "upload_type": "resumable"}, "field_names": "snake_case_mirror",
             "body": {"snippet": snippet, "status": status},
             "media": {"asset_sha256": asset_sha256, "mime_type": meta.mime_type or "video/*"},
             "channel_id": channel_id, "auth": "oauth:youtube.upload (vault reference; unresolved)",
