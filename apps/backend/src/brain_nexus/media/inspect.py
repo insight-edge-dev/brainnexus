@@ -44,7 +44,7 @@ class MediaInfo(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    format: Literal["png", "jpeg", "gif", "svg", "wav", "mp4", "mp3", "unknown"]  # mp3: Batch 9 lane 4
+    format: Literal["png", "jpeg", "gif", "svg", "wav", "mp4", "mp3", "webm", "unknown"]  # mp3: B9-4; webm: fm-4
     mime_type: str | None
     kind: Literal["image", "audio", "video", "unknown"]
     byte_size: int = Field(ge=0)
@@ -269,6 +269,8 @@ _SNIFF = (
     # Batch 9 lane 4: provider speech (MP3). Header only: the duration is measured after decoding with FFmpeg.
     (lambda b: b[:3] == b"ID3" or (len(b) > 1 and b[0] == 0xFF and b[1] & 0xE0 == 0xE0 and b[1] & 0x06 != 0),
      "mp3", "audio/mpeg", "audio", lambda b: {}),
+    # final mission fm-4-media: WebM delivery profiles (EBML magic; header only, codecs come from the FFmpeg probe)
+    (lambda b: b[:4] == b"\x1a\x45\xdf\xa3" and b"webm" in b[:64], "webm", "video/webm", "video", lambda b: {}),
 )
 
 

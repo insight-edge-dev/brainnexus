@@ -14,8 +14,10 @@ Each rendered file is stored in the brand-scoped content-addressed ``LocalAssetS
 a mock provider output) and a per-use rights decision. Synthetic or unknown-rights assets are publish BLOCKED; the
 YouTube profiles stay PROPOSED (a QA PASS has no approval effect).
 
-Media capabilities run from the owning step's pipeline through ``invoke_capability`` (registry authorization for the
-exact mapped (role, capability, workflow) triple, typed input/output validation, the role's tool allowlist):
+Media capabilities run from the owning step's pipeline through ``invoke_capability``, which executes a one-step plan
+for the exact mapped (role, capability, workflow) triple in the Central Brain ``StepEngine`` (final mission fm-4-media,
+``capability_runtime``: plan validation, authorization, tool allowlist, typed input/output, inline-media guard,
+synthetic evidence receipt) and persists the run record as a JSON asset:
 A19 C028 pacing, A20 C025 thumbnail concept selection, A21 C029 audio QA, A21 C032 localization (human translations
 only), A22 C063 encoding QA on the real MP4. Workflow plans and their digests are unchanged.
 
@@ -118,6 +120,19 @@ class CapabilityRun(BaseModel):
     tools_used: tuple[str, ...]
     output: dict[str, Any] | None
     error: str | None = None
+    # Final mission fm-4-media: every run goes through the Central Brain step engine (capability_runtime)
+    runtime: Literal["central_brain.step_engine"] = "central_brain.step_engine"
+    failure_class: str | None = None
+    execution_id: str | None = None
+    step_id: str | None = None
+    plan_sha256: str | None = None
+    evidence_id: str | None = None
+    evidence_digest: str | None = None
+    evidence_synthetic: bool = True
+    manifest_version: str | None = None
+    workflow_version: str | None = None
+    record_sha256: str | None = None  # the persisted run record (JSON asset in the brand-scoped store)
+    record_download_path: str | None = None
 
 
 class RenderBundle(BaseModel):
@@ -167,19 +182,6 @@ def _store(ctx: RenderContext, role: str, data: bytes, *, synthetic: bool, deriv
 
 
 # ---- capability invocation from the owning step's pipeline --------------------------------------------------
-class _AllowlistRuntime:
-    def __init__(self, tools: tuple[str, ...]):
-        self.tools, self.used = frozenset(tools), []
-
-    def use_tool(self, name: str) -> None:
-        if name not in self.tools:
-            raise PermissionError(f"tool {name!r} is not in the role allowlist")
-        self.used.append(name)
-
-    def generate(self, prompt: str) -> Any:  # media handlers never call a provider (uses_provider=False)
-        raise PermissionError("media capability invoked without a provider reservation")
-
-
 def _registry(ctx: RenderContext) -> Any:
     if ctx.registry is None:
         from brain_nexus.agents.central_brain.service import default_registry
@@ -190,29 +192,21 @@ def _registry(ctx: RenderContext) -> Any:
 
 def invoke_capability(ctx: RenderContext, role_id: str, capability_id: str, workflow_id: str,
                       inputs: dict[str, Any]) -> CapabilityRun:
-    """Run one registered media handler for an exact mapped (role, capability, workflow) triple."""
-    from brain_nexus.core.contracts import Decision
+    """Run one registered media handler for an exact mapped (role, capability, workflow) triple through the Central
+    Brain ``StepEngine`` (one-step plan, full engine gates; see ``capability_runtime``) and persist its run record."""
+    from brain_nexus.media.render.capability_runtime import run_media_capability, run_record
 
-    reg = _registry(ctx)
-    d = reg.authorize_step(role_id, capability_id, workflow_id)
-    impl = reg.implementation(role_id, capability_id, workflow_id)
-    if d.decision is not Decision.ALLOW or impl is None:
-        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="DENIED",
-                             warnings=(), tools_used=(), output=None, error=str(d.reason))
-    if impl.uses_provider:
-        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="DENIED",
-                             warnings=(), tools_used=(), output=None,
-                             error="provider-backed capabilities run only through the step engine")
-    rt = _AllowlistRuntime(reg.agents[role_id].allowed_tools)
-    try:
-        inp = impl.input_model.model_validate(inputs)
-        hr = impl.handler(rt, inp)
-        out = impl.output_model.model_validate(hr.output.model_dump(mode="json")).model_dump(mode="json")
-    except (ValueError, PermissionError) as e:
-        return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id, status="FAILED",
-                             warnings=(), tools_used=tuple(rt.used), output=None, error=str(e)[:400])
-    return CapabilityRun(role_id=role_id, capability_id=capability_id, workflow_id=workflow_id,
-                         status=hr.status.value, warnings=tuple(hr.warnings), tools_used=tuple(rt.used), output=out)
+    run = run_media_capability(registry=_registry(ctx), gateway=ctx.gateway, tenant_id=ctx.tenant_id,
+                               brand_id=ctx.brand_id, correlation_id=ctx.correlation_id, role_id=role_id,
+                               capability_id=capability_id, workflow_id=workflow_id, inputs=inputs)
+    rec = ctx.store.put(ctx.tenant_id, ctx.brand_id,
+                        run_record(run, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, as_of=ctx.as_of),
+                        Provenance(source="synthetic", license_status="SYNTHETIC", synthetic=True,
+                                   recorded_by=ctx.recorded_by),
+                        label=f"capability run {role_id}/{capability_id}/{workflow_id} ({run['status']})")
+    return CapabilityRun(**run, record_sha256=rec.sha256,
+                         record_download_path=f"/sandbox/v1/creative/assets/{rec.sha256}/download"
+                                              f"?brand_id={ctx.brand_id}")
 
 
 # ---- provider requests (gateway only) -----------------------------------------------------------------------
@@ -353,7 +347,8 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                   narration: str | None = None, translations: tuple[dict[str, Any], ...] = (),
                   dims: tuple[int, int] | None = None, fps: int | None = None, burn_in: bool = True,
                   max_duration_ms: int | None = None, preview: bool = True, srt_override: str | None = None,
-                  allow_uncleared_provider_voice: bool = False) -> RenderBundle:
+                  allow_uncleared_provider_voice: bool = False,
+                  target_locales: tuple[str, ...] = ()) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_video import CaptionOutput, StoryboardOutput
     from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
 
@@ -458,13 +453,16 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
             "tenant_id": ctx.tenant_id, "brand_id": ctx.brand_id, "correlation_id": ctx.correlation_id,
             "voice": {"task_id": f"vo-{sb.storyboard_sha256[:16]}",
                       "script": (narration or " ".join(" ".join(s.on_screen_lines) for s in shots) or "-")[:5000]},
-            "provider_id": "mock", "measured": inspect_bytes(audio_bytes).model_dump(mode="json")}))
-        if translations:  # A21 C032: localized sidecars from human translations only
+            "provider_id": "mock", "measured": inspect_bytes(audio_bytes).model_dump(mode="json"),
+            "loudness": _loudness(audio_bytes)}))
+        # A21 C032: localized sidecars from human translations only. Final mission fm-4-media: a requested target
+        # locale without a human translation still runs C032, which HOLDS that locale (never machine-translated).
+        locales = list(dict.fromkeys([*target_locales, *(t["locale"] for t in translations)]))
+        if locales:
             segs = [{"text": " ".join(s.on_screen_lines) or "-", "start_ms": round(s.start_s * 1000),
                      "end_ms": round(s.end_s * 1000)} for s in shots]
             run = invoke_capability(ctx, "A21", "C032", workflow_id, {
-                "source_segments": segs, "target_locales": [t["locale"] for t in translations],
-                "translations": list(translations)})
+                "source_segments": segs, "target_locales": locales, "translations": list(translations)})
             runs.append(run)
             for tr in (run.output or {}).get("tracks", []):
                 if tr["status"] == "READY" and tr.get("vtt"):
@@ -512,6 +510,14 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                         capability_runs=tuple(runs), checks=checks)
 
 
+def _loudness(data: bytes) -> dict[str, Any] | None:
+    """Final mission fm-4-media: EBU R128 measurement of the audio actually muxed (None without FFmpeg)."""
+    from brain_nexus.media.loudness import measure_bytes
+
+    rec = measure_bytes(data, ".wav")
+    return None if rec is None else rec.model_dump(mode="json")
+
+
 def stage_audio(a: raudio.AudioInput | None, work: Path) -> raudio.AudioInput | None:
     """Batch 9 lane 4: copy an audio input into the render's working directory (``assemble`` only reads staged
     files), re-verifying its content hash first."""
@@ -536,22 +542,23 @@ def _sync(srt: str, duration_ms: int, shots: Any) -> dict[str, Any]:
 def render_short_from_w09(ctx: RenderContext, storyboard: Any, captions: Any = None, *,
                           audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
                           translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
-                          fps: int | None = None, burn_in: bool = True, preview: bool = True) -> RenderBundle:
+                          fps: int | None = None, burn_in: bool = True, preview: bool = True,
+                          target_locales: tuple[str, ...] = ()) -> RenderBundle:
     """W09 A18 C022 ``StoryboardOutput`` (+ A21 C031 ``CaptionOutput``) -> YouTube Shorts MP4 (9:16)."""
     return _render_video(ctx, fmt="short_video", workflow_id="W09", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
-                         preview=preview)
+                         preview=preview, target_locales=target_locales)
 
 
 def render_longform_from_w08(ctx: RenderContext, storyboard: Any, captions: Any = None, *,
                              audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
                              translations: tuple[dict[str, Any], ...] = (), dims: tuple[int, int] | None = None,
                              fps: int | None = None, burn_in: bool = True, max_duration_ms: int | None = None,
-                             preview: bool = True) -> RenderBundle:
+                             preview: bool = True, target_locales: tuple[str, ...] = ()) -> RenderBundle:
     """W08 A18 C022 ``StoryboardOutput`` (+ captions) -> long-form MP4 (16:9). ``max_duration_ms`` renders a sample."""
     return _render_video(ctx, fmt="long_video", workflow_id="W08", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
-                         max_duration_ms=max_duration_ms, preview=preview)
+                         max_duration_ms=max_duration_ms, preview=preview, target_locales=target_locales)
 
 
 __all__ = ["CapabilityRun", "RenderBundle", "RenderContext", "RenderedAsset", "invoke_capability",

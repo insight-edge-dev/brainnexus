@@ -34,6 +34,7 @@ from brain_nexus.media.render.pipelines import (
     RenderBundle,
     RenderContext,
     RenderedAsset,
+    _loudness,
     _store,
     invoke_capability,
     render_static_creative,
@@ -123,7 +124,8 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
         runs.append(invoke_capability(ctx, "A21", "C029", workflow_id, {
             "tenant_id": ctx.tenant_id, "brand_id": ctx.brand_id, "correlation_id": ctx.correlation_id,
             "voice": {"task_id": task_id, "script": script or "-", "voice_id": voice_id, "language": language},
-            "provider_id": provider_id, "measured": inspect_bytes(bed).model_dump(mode="json")}))
+            "provider_id": provider_id, "measured": inspect_bytes(bed).model_dump(mode="json"),
+            "loudness": _loudness(bed)}))  # final mission fm-4-media: EBU R128 of the placeholder
     issues = [r for r in runs if r.status in ("DENIED", "FAILED")]
     ok = sync["in_sync"] and not issues
     return RenderBundle(kind="voiceover", workflow_id=workflow_id, status="RENDERED" if ok else "RENDERED_WITH_ISSUES",

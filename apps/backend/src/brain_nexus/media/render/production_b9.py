@@ -166,6 +166,7 @@ def voiceover_from_speech(ctx: RenderContext, *, audio: bytes, mime: str, ref: p
             mixed = _store(ctx, "voiceover_mix", res.path.read_bytes(), synthetic=True, derived_from=res.derived_from,
                            label="provider voice ducked over a SYNTHETIC bed (internal preview; publish BLOCKED)")
             assets += [bed_a, mixed]
+        runs = _voice_qa(ctx, ing, segments, workflow_id, language)  # final mission fm-4-media: A21 C029
     except pa.ProviderMediaError as e:
         return RenderBundle(kind="voiceover", workflow_id=workflow_id, status="INPUT_INVALID",
                             reason=f"{e.code}: {e}"[:500], synthetic=False)
@@ -176,11 +177,30 @@ def voiceover_from_speech(ctx: RenderContext, *, audio: bytes, mime: str, ref: p
                         status="RENDERED" if sync.get("in_sync") else "RENDERED_WITH_ISSUES",
                         reason=f"provider voice ingested ({ref.provider_id}/{ref.model_id}); measured "
                                f"{ing.measured_duration_ms} ms; cues re-timed; rights UNKNOWN => publish BLOCKED",
-                        assets=tuple(assets), synthetic=False,
+                        assets=tuple(assets), synthetic=False, capability_runs=runs,
                         checks={"voice_generated": True, "provider_generated": True, "placeholder": False,
                                 "measured_duration_ms": ing.measured_duration_ms, "subtitle_sync": sync,
                                 "ducked_mix": mixed is not None, "model_id": ref.model_id,
                                 "request_ref": ref.request_ref})
+
+
+def _voice_qa(ctx: RenderContext, ing: Any, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
+              language: str) -> tuple[Any, ...]:
+    """Final mission fm-4-media: A21 C029 (W08/W09 only) on the decoded provider voice: measured WAV + EBU R128."""
+    if workflow_id not in ("W08", "W09"):
+        return ()
+    from brain_nexus.media.inspect import inspect_bytes
+    from brain_nexus.media.loudness import measure_bytes
+    from brain_nexus.media.render.pipelines import invoke_capability
+
+    wav = ctx.store.get(ctx.tenant_id, ctx.brand_id, ing.wav.sha256)
+    loud = measure_bytes(wav, ".wav")
+    script = " ".join(s.text for s in segments)[:5000] or "-"
+    return (invoke_capability(ctx, "A21", "C029", workflow_id, {
+        "tenant_id": ctx.tenant_id, "brand_id": ctx.brand_id, "correlation_id": ctx.correlation_id,
+        "voice": {"task_id": f"vo-{ing.wav.sha256[:16]}", "script": script, "language": language},
+        "provider_id": "mock", "measured": inspect_bytes(wav).model_dump(mode="json"),
+        "loudness": None if loud is None else loud.model_dump(mode="json")}),)
 
 
 def voiceover_via_gateway(ctx: RenderContext, task: Any, *, segments: list[subtitles.ScriptSegment],

@@ -29,7 +29,7 @@ Batch 7 lane C (every route has a typed ``response_model``): real local renderin
 from __future__ import annotations
 
 import os
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -138,6 +138,9 @@ class RenderVideoBody(_Body):
     fps: int | None = Field(default=None, ge=1, le=60)
     max_duration_ms: int | None = Field(default=None, ge=1000, le=600_000)
     burn_in: bool = True
+    # final mission fm-4-media: requested caption locales; one without a human translation is HELD by A21 C032
+    target_locales: list[Annotated[str, Field(pattern=r"^[a-z]{2}(-[A-Z]{2})?$")]] = Field(default_factory=list,
+                                                                                         max_length=10)
 
 
 class RenderW10Body(_Body):
@@ -192,11 +195,17 @@ class LifecycleBody(_Body):
 
 
 _PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt",
-                          "audio/mpeg"})  # audio/mpeg: Batch 9 lane 4 (provider speech)
+                          "audio/mpeg", "video/webm"})  # audio/mpeg: B9-4 (provider speech); webm: fm-4 delivery
 
 
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "audio/wav": "wav", "text/vtt": "vtt",
-        "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif", "audio/mpeg": "mp3"}
+        "application/x-subrip": "srt", "image/svg+xml": "svg", "image/gif": "gif", "audio/mpeg": "mp3",
+        "video/webm": "webm", "application/json": "json"}  # fm-4-media: webm delivery, capability-run records
+
+
+_RANGE_RESPONSES: dict[int | str, dict[str, Any]] = {  # final mission fm-4-media
+    206: {"description": "one byte range (Range: bytes=start-end | start- | -suffix); Content-Range set"},
+    416: {"description": "range not satisfiable; Content-Range: bytes */size"}}
 
 
 def _download_mime(info_mime: str | None, data: bytes) -> str:
@@ -399,13 +408,13 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if body.cover is not None:
             if body.workflow_id == "W10":
                 raise SandboxError(422, "VALIDATION_FAILED", "cover concepts are W08/W09 outputs")
-            return render.render_thumbnail_from_cover(ctx, body.cover, workflow_id=body.workflow_id,
-                                                      fmt="short_video" if body.variant == "9:16" else "long_video",
-                                                      image_format=body.image_format)
+            return _registered(p, b, render.render_thumbnail_from_cover(  # final mission fm-4-media: registered
+                ctx, body.cover, workflow_id=body.workflow_id,
+                fmt="short_video" if body.variant == "9:16" else "long_video", image_format=body.image_format))
         if body.headline is None:
             raise SandboxError(422, "VALIDATION_FAILED", "headline or cover is required")
-        return render.render_thumbnail(ctx, headline=body.headline, variant=body.variant,
-                                       image_format=body.image_format, workflow_id=body.workflow_id)
+        return _registered(p, b, render.render_thumbnail(ctx, headline=body.headline, variant=body.variant,
+                                                         image_format=body.image_format, workflow_id=body.workflow_id))
 
     @r.post("/render/video", response_model=render.RenderBundle)
     def render_video(body: RenderVideoBody, request: Request,
@@ -421,15 +430,18 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if body.format == "short_video":
             return _registered(p, b, render.render_short_from_w09(ctx, body.storyboard, body.captions,
                                                                   translations=tr, dims=dims, fps=body.fps,
-                                                                  burn_in=body.burn_in))
+                                                                  burn_in=body.burn_in,
+                                                                  target_locales=tuple(body.target_locales)))
         return _registered(p, b, render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr,
                                                                  dims=dims, fps=body.fps, burn_in=body.burn_in,
-                                                                 max_duration_ms=body.max_duration_ms))
+                                                                 max_duration_ms=body.max_duration_ms,
+                                                                 target_locales=tuple(body.target_locales)))
 
     @r.get("/assets/{sha}/download", response_class=Response,
            responses={200: {"description": "the stored bytes; X-Content-SHA256 carries the verified content hash",
-                            "content": {m: {} for m in sorted(set(_EXT))}}})
-    def download(sha: str, brand_id: str | None = Query(default=None),
+                            "content": {m: {} for m in sorted(set(_EXT))}},
+                      **_RANGE_RESPONSES})
+    def download(sha: str, request: Request, brand_id: str | None = Query(default=None),
                  authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
@@ -438,7 +450,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         except AssetCorrupted as e:
             raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
         mime = _download_mime(rec.info.mime_type, data)
-        return Response(content=data, media_type=mime, headers={
+        return _ranged(request, data, mime, sha, {  # final mission fm-4-media: single byte ranges (206/416)
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
             "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
@@ -450,14 +462,18 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def _backend() -> Literal["local", "s3"]:
         return "s3" if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3" else "local"
 
-    def _registered(p: Principal, b: str, bundle: render.RenderBundle) -> render.RenderBundle:
-        """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE)."""
+    def _registered(p: Principal, b: str, bundle: Any) -> Any:
+        """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE).
+        Final mission fm-4-media: also the persisted capability-run records (``capability_runs[].record_sha256``)."""
         st, be = store(), _backend()
         pol, _ = media_retention.load_policy(p.scope.tenant_id)  # Batch 9 lane 4: per-tenant retention
-        for a in bundle.assets:
-            rec = st.head(p.scope.tenant_id, b, a.asset_sha256)
-            key = (st._obj_keys(p.scope.tenant_id, b, a.asset_sha256)[0] if be == "s3"
-                   else f"{p.scope.tenant_id}/{b}/objects/{a.asset_sha256[:2]}/{a.asset_sha256}")
+        runs = getattr(bundle, "capability_runs", None) or getattr(bundle, "runs", ())
+        shas = list(dict.fromkeys([*(a.asset_sha256 for a in bundle.assets),
+                                   *(r.record_sha256 for r in runs if r.record_sha256)]))
+        for sha in shas:
+            rec = st.head(p.scope.tenant_id, b, sha)
+            key = (st._obj_keys(p.scope.tenant_id, b, sha)[0] if be == "s3"
+                   else f"{p.scope.tenant_id}/{b}/objects/{sha[:2]}/{sha}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
                                 actor_human=p.human, use="any",
                                 retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
@@ -527,8 +543,9 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/assets/{sha}/preview", response_class=Response,
            responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",
-                            "content": {m: {} for m in sorted(_PREVIEWABLE)}}})
-    def preview_asset(sha: str, brand_id: str | None = Query(default=None),
+                            "content": {m: {} for m in sorted(_PREVIEWABLE)}},
+                      **_RANGE_RESPONSES})
+    def preview_asset(sha: str, request: Request, brand_id: str | None = Query(default=None),
                       authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
@@ -539,7 +556,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         mime = _download_mime(rec.info.mime_type, data)
         if mime not in _PREVIEWABLE:
             raise SandboxError(415, "NOT_PREVIEWABLE", f"{mime} has no inline preview; use the download")
-        return Response(content=data, media_type=mime, headers={
+        return _ranged(request, data, mime, sha, {  # final mission fm-4-media: single byte ranges (206/416)
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
             "Content-Disposition": "inline", "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
@@ -614,6 +631,70 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         return media_retention.sweep(registry(), p.scope.tenant_id, b)
 
+    # ---- Final mission fm-4-media: media capabilities on stored assets (Central Brain step engine) ----------
+    def _cap_call(p: Principal, b: str, request: Request, fn: Any, **kw: Any) -> Any:
+        try:
+            res = fn(_ctx(p, b, request), **kw)
+        except stored_caps.StoredAssetMissing as e:
+            raise SandboxError(404, "NOT_FOUND", "asset not found") from e
+        except stored_caps.NothingToClear as e:
+            raise SandboxError(422, "NOTHING_TO_CLEAR", str(e)) from e
+        except AssetCorrupted as e:
+            raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
+        return _registered(p, b, res)
+
+    @r.post("/qa/encoding", response_model=stored_caps.MediaCapabilityResponse)
+    def qa_encoding(body: EncodingQABody, request: Request,
+                    authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _cap_call(p, b, request, stored_caps.encoding_qa, asset_sha256=body.asset_sha256, fmt=body.format,
+                         workflow_id=body.workflow_id, manifest_duration_ms=body.manifest_duration_ms)
+
+    @r.post("/qa/audio", response_model=stored_caps.MediaCapabilityResponse)
+    def qa_audio(body: AudioQABody, request: Request, authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _cap_call(p, b, request, stored_caps.audio_qa, asset_sha256=body.asset_sha256,
+                         workflow_id=body.workflow_id, script=body.script, language=body.language,
+                         max_duration_ms=body.max_duration_ms)
+
+    @r.post("/localize", response_model=stored_caps.MediaCapabilityResponse)
+    def localize(body: LocalizeBody, request: Request, authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _cap_call(p, b, request, stored_caps.localize, workflow_id=body.workflow_id,
+                         source_segments=[x.model_dump(mode="json") for x in body.source_segments],
+                         target_locales=list(body.target_locales),
+                         translations=[t.model_dump(mode="json") for t in body.translations],
+                         glossary=[g.model_dump(mode="json") for g in body.glossary],
+                         source_asset_sha256=body.source_asset_sha256)
+
+    @r.post("/audio/clearance", response_model=stored_caps.MediaCapabilityResponse)
+    def audio_clearance(body: AudioClearanceBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        items = None if not body.assets else [(a.asset_sha256, a.role, a.title) for a in body.assets]
+        return _cap_call(p, b, request, stored_caps.audio_clearance, workflow_id=body.workflow_id, items=items)
+
+    @r.get("/delivery/profiles", response_model=media_delivery.ProfilesReport)
+    def delivery_profiles(authorization: str | None = Header(default=None)) -> Any:
+        svc.principal(authorization)
+        return media_delivery.report()
+
+    @r.post("/render/delivery", response_model=DeliveryApiResponse)
+    def render_delivery(body: DeliveryBody, request: Request, authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        try:
+            res = media_delivery.transcode_delivery(_ctx(p, b, request), asset_sha256=body.asset_sha256,
+                                                    profile_id=body.profile_id)
+        except AssetNotFound as e:
+            raise SandboxError(404, "NOT_FOUND", "asset not found") from e
+        except AssetCorrupted as e:
+            raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
+        out = DeliveryApiResponse(**res, source_asset_sha256=body.asset_sha256)
+        if out.asset is not None:
+            _registered(p, b, render.RenderBundle(kind="long_video", workflow_id=None, status="RENDERED", reason="-",
+                                                  assets=(out.asset,)))
+        return out
+
     return r
 
 
@@ -623,6 +704,81 @@ class ThumbnailComposeBody(_Body):  # Batch 9 lane 4
     base_asset_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     template_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
     image_format: Literal["png", "jpeg"] = "jpeg"
+
+
+# Final mission fm-4-media: request bodies, single-range responses -----------------------------------------------
+from fastapi.responses import JSONResponse  # noqa: E402
+
+from brain_nexus.agents.central_brain.skills_media_b6 import GlossaryTerm  # noqa: E402
+from brain_nexus.media import http_range  # noqa: E402
+from brain_nexus.media.render import delivery as media_delivery  # noqa: E402
+from brain_nexus.media.render import stored_capabilities as stored_caps  # noqa: E402
+
+Sha = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Locale = Annotated[str, Field(pattern=r"^[a-z]{2}(-[A-Z]{2})?$")]
+
+
+class EncodingQABody(_Body):
+    asset_sha256: Sha
+    format: Literal["short_video", "long_video"]
+    workflow_id: Literal["W08", "W09"]
+    manifest_duration_ms: int | None = Field(default=None, ge=0, le=86_400_000)
+
+
+class AudioQABody(_Body):
+    asset_sha256: Sha
+    workflow_id: Literal["W08", "W09"]
+    script: str = Field(min_length=1, max_length=5000)
+    language: Locale = "en"
+    max_duration_ms: int | None = Field(default=None, ge=500, le=86_400_000)
+
+
+class LocalizeBody(_Body):
+    workflow_id: Literal["W08", "W09"]
+    source_segments: list[subtitles.ScriptSegment] = Field(min_length=1, max_length=500)
+    target_locales: list[Locale] = Field(min_length=1, max_length=20)
+    translations: list[Translation] = Field(default_factory=list, max_length=20)
+    glossary: list[GlossaryTerm] = Field(default_factory=list, max_length=200)
+    source_asset_sha256: Sha | None = None
+
+
+class ClearanceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_sha256: Sha
+    role: Literal["music", "sfx", "voice", "ambience"] = "music"
+    title: str = Field(default="", max_length=200)
+
+
+class AudioClearanceBody(_Body):
+    workflow_id: Literal["W10", "W26"]
+    assets: list[ClearanceItem] = Field(default_factory=list, max_length=200)  # empty: every stored audio asset
+
+
+class DeliveryBody(_Body):
+    asset_sha256: Sha
+    profile_id: Literal["vp9_opus_webm", "av1_opus_webm"] | None = None  # None: BN_MEDIA_VIDEO_CODEC
+
+
+class DeliveryApiResponse(media_delivery.DeliveryResponse):
+    asset: render.RenderedAsset | None = None
+
+
+def _ranged(request: Request, data: bytes, mime: str, sha: str, headers: dict[str, str]) -> Response:
+    """Full 200, single-range 206 or 416. Called only after scope, role and content-hash checks."""
+    etag = f'"{sha}"'
+    h = {**headers, "Accept-Ranges": "bytes", "ETag": etag}
+    rng = http_range.parse_range(request.headers.get("range"), len(data), if_range=request.headers.get("if-range"),
+                                 etag=etag)
+    if rng == http_range.UNSATISFIABLE:
+        return JSONResponse(status_code=416, headers={"Content-Range": f"bytes */{len(data)}", "Accept-Ranges": "bytes",
+                                                      "Cache-Control": "private, no-store"},
+                            content={"error_code": "RANGE_NOT_SATISFIABLE", "message": "requested range is outside "
+                                     "the asset", "size": len(data)})
+    if rng is None:
+        return Response(content=data, media_type=mime, headers=h)
+    start, end = rng
+    return Response(content=data[start:end + 1], status_code=206, media_type=mime,
+                    headers={**h, "Content-Range": f"bytes {start}-{end}/{len(data)}"})
 
 
 __all__ = ["STORE_ENV", "build_media_router"]
