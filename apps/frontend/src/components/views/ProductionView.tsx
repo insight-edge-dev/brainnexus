@@ -1,22 +1,43 @@
 "use client";
 
 /**
- * /production (Batch 9 lane 5): end-to-end production runs over the lane 3 API (/sandbox/v1/production/runs).
- * One click = one run with its own Idempotency-Key. The backend runs the deterministic stages (plan, draft, claims,
- * compliance, creative, local render, approval request, prepared-not-published) and reports holds honestly; this page
- * decides nothing. Publishing stays OFF and every asset is publish BLOCKED. Disabled with its reason while the endpoint
- * is absent (plain 404/405) and in Offline Demo Mode. Types are TODO-regen (see lib/production-client.ts).
+ * /production (Batch 9 lane 5 over lane 3's /sandbox/v1/production/*): start a production run (Idempotency-Key per
+ * click), list run summaries, expand one to its 19 stages (GET /runs/{id}) with status, reason and provenance kind.
+ * Only provenance kind `real` is ever called AI-generated. `waiting_for` links to /approvals for an approval; Advance
+ * (POST /runs/{id}/advance) is offered only to the requester and the backend decides. ai_mode `real` is never offered
+ * (disabled with its reason). Nothing is published (published: false); every asset is publish BLOCKED.
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { BrandList } from "../../contracts/generated";
+import type { BrandList, ContextResponse } from "../../contracts/generated";
 import { assetDownloadUrl, assetPreviewUrl, previewKind } from "../../lib/creative-client";
-import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
-import { PRODUCTION_SCENARIOS, productionApi, type ProductionRun, type ProductionRunList, type ProductionScenario } from "../../lib/production-client";
+import {
+  CONSOLE_AI_MODES,
+  PRODUCTION_PIPELINES,
+  REAL_MODE_REASON,
+  isAwaiting,
+  productionApi,
+  provenanceKind,
+  provenanceText,
+  readAi,
+  readMedia,
+  readWaiting,
+  type ProductionPipeline,
+  type ProductionRunList,
+  type ProductionRunOut,
+  type ProductionRunSummary,
+  type StageOut,
+} from "../../lib/production-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { useSandbox } from "../../lib/use-sandbox";
+import { validateWire } from "../../contracts/validate";
+import { opaqueFor, SandboxApiError } from "../../lib/sandbox-client";
+import { MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS } from "../../mock/production";
+import { MOCK_CONTEXT } from "../../mock/session";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
@@ -26,14 +47,20 @@ import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 
-const OFFLINE: Optional<ProductionRunList> = { available: false, reason: "Offline Demo Mode: production runs need the backend" };
+const LIST_SAMPLE: Optional<ProductionRunList> = { available: true, data: MOCK_PRODUCTION_RUNS };
 
-const SCENARIO_TEXT: Record<ProductionScenario, string> = {
-  whatsapp: "WhatsApp post (W05/W06)",
-  shorts: "YouTube Short (W08)",
-  longform: "Long-form video (W09)",
-  static: "Static creative (W06)",
-  carousel: "Carousel (W10)",
+function offlineProductionSample(): Promise<Optional<ProductionRunList>> {
+  const v = validateWire(MOCK_PRODUCTION_RUNS, "$", opaqueFor("production/runs"));
+  if (!v.ok) return Promise.reject(new SandboxApiError(`Offline sample violates the snake_case/UTC wire contract: ${v.errors[0]}`, 0, "WIRE_CONTRACT", null, false));
+  return Promise.resolve(LIST_SAMPLE);
+}
+
+const PIPELINE_TEXT: Record<ProductionPipeline, string> = {
+  whatsapp: "WhatsApp post",
+  shorts: "YouTube Short",
+  longform: "Long-form video",
+  static: "Static creative",
+  carousel: "Carousel",
 };
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -41,7 +68,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Workspace · Production"
       title="Production Runs"
-      subtitle="Run a content production end to end on the sandbox: plan, draft, claims, compliance, creative, local rendering and an approval request. Nothing is published, spent or sent to a provider from this page; holds are shown as holds."
+      subtitle="Run a content production end to end on the sandbox through 19 stages, from research to an optimization proposal. Nothing is published, spent or sent to a provider from this page; holds are shown as holds."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -53,105 +80,61 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
-function tone(status: string): "ok" | "warn" | "bad" {
+function badge(status: string): string {
   const s = status.toUpperCase();
-  if (["FAILED", "ERROR", "REFUSED", "INPUT_INVALID"].some((x) => s.includes(x))) return "bad";
-  if (["HELD", "HOLD", "BLOCKED", "PENDING", "SKIPPED", "WAITING"].some((x) => s.includes(x))) return "warn";
-  return "ok";
+  if (["FAILED", "REJECTED", "BLOCKED"].some((x) => s.includes(x))) return "badge-bad";
+  if (["HELD", "HOLD", "PENDING", "WAITING", "AWAITING", "RUNNING", "NOT_APPLICABLE"].some((x) => s.includes(x))) return "badge-warn";
+  return "badge-ok";
 }
 
-function RunCard({ r, brand }: { r: ProductionRun; brand: string }) {
-  const stages = Array.isArray(r.stages) ? r.stages : [];
-  const assets = Array.isArray(r.assets) ? r.assets : [];
+function StageMediaList({ s, brand }: { s: StageOut; brand: string }) {
+  const media = readMedia(s);
+  if (media.length === 0) return null;
   return (
-    <li className="card card-pad stack" style={{ boxShadow: "none" }} data-testid="production-run" data-status={r.status}>
-      <div className="row">
-        <strong className="grow">
-          {r.scenario ? humanize(r.scenario) : "Scenario not reported"} · <code title={r.run_id}>{shortId(r.run_id, 12)}</code>
-        </strong>
-        <span className={`badge badge-${tone(r.status) === "ok" ? "ok" : tone(r.status) === "warn" ? "warn" : "bad"}`}>{humanize(r.status)}</span>
-        <span className="badge badge-bad">publish: {r.publish ?? "BLOCKED"}</span>
-        {r.synthetic !== false && <SyntheticLabel />}
-      </div>
-      <p className="small muted" style={{ margin: 0 }}>
-        {r.created_at ? `${formatUtc(r.created_at)} · ` : ""}real provider calls {typeof r.real_provider_calls === "number" ? formatInt(r.real_provider_calls) : "Not reported"}
-        {r.execution_id ? (
-          <>
-            {" "}
-            · Central Brain execution <Link href="/runs">{shortId(r.execution_id, 12)}</Link>
-          </>
-        ) : null}
-      </p>
-      {stages.length > 0 && (
-        <div className="table-wrap">
-          <table data-testid="production-stages">
-            <caption>Stages</caption>
-            <thead>
-              <tr>
-                <th scope="col">Stage</th>
-                <th scope="col">Status</th>
-                <th scope="col">Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stages.map((s, i) => (
-                <tr key={`${s.stage}-${i}`} data-status={s.status}>
-                  <td>{humanize(s.stage)}</td>
-                  <td>
-                    <span className={`badge badge-${tone(s.status) === "ok" ? "ok" : tone(s.status) === "warn" ? "warn" : "bad"}`}>{humanize(s.status)}</span>
-                  </td>
-                  <td className="small">{s.reason ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {(r.holds ?? []).length > 0 && <Notice tone="warn">Holds: {(r.holds ?? []).join("; ")}</Notice>}
-      {assets.length > 0 && (
-        <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {assets.map((a) => {
-            const kind = previewKind(a.mime_type, a.mime_type);
-            const pv = assetPreviewUrl(brand, a.asset_sha256);
-            const dl = assetDownloadUrl(brand, a.asset_sha256);
-            return (
-              <li key={a.asset_sha256} className="stack" data-testid="production-asset" data-mime={a.mime_type}>
-                <span className="small">
-                  {humanize(a.role ?? "asset")} · {a.mime_type} · <code>{shortId(a.asset_sha256, 12)}</code> (rendered locally, publish BLOCKED)
-                  {dl ? (
-                    <>
-                      {" "}
-                      · <a href={dl} download={a.asset_sha256.slice(0, 12)}>Download</a>
-                    </>
-                  ) : null}
-                </span>
-                {pv && kind === "image" && (
-                  // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
-                  <img src={pv} alt={a.label ?? `Rendered ${a.role ?? "asset"}`} style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain" }} />
-                )}
-                {pv && kind === "video" && <video src={pv} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 280 }} />}
-                {pv && kind === "audio" && <audio src={pv} controls preload="metadata" />}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </li>
+    <ul className="stack" style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>
+      {media.map((m) => {
+        const kind = previewKind(m.mime, m.mime);
+        const pv = assetPreviewUrl(brand, m.sha);
+        const dl = assetDownloadUrl(brand, m.sha);
+        return (
+          <li key={m.sha} className="stack" data-testid="production-media" data-mime={m.mime ?? ""}>
+            <span className="small">
+              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? "BLOCKED"}
+              {dl ? (
+                <>
+                  {" "}
+                  · <a href={dl} download={m.sha.slice(0, 12)}>Download</a>
+                </>
+              ) : null}
+            </span>
+            {pv && kind === "image" && (
+              // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
+              <img src={pv} alt={`Stage ${s.index} media`} style={{ maxWidth: "100%", maxHeight: 240, objectFit: "contain" }} />
+            )}
+            {pv && kind === "video" && <video src={pv} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 240 }} />}
+            {pv && kind === "audio" && <audio src={pv} controls preload="metadata" />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabledReason: string | null; onStarted: (r: ProductionRun) => void }) {
-  const id = useId();
-  const [scenario, setScenario] = useState<ProductionScenario>("whatsapp");
-  const [topic, setTopic] = useState("");
+function RunDetail({ run, brand, actorId, offline, onChanged }: { run: ProductionRunOut; brand: string; actorId: string | null; offline: boolean; onChanged: (r: ProductionRunOut) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reason = disabledReason ?? (!brand ? "No brand in scope" : null);
-  async function start() {
+  const waiting = readWaiting(run.waiting_for);
+  const ai = readAi(run.ai);
+  const requester = !!actorId && actorId === run.requested_by;
+  let advanceReason: string | null = null;
+  if (offline) advanceReason = "Offline Demo Mode: advancing needs the backend";
+  else if (!requester) advanceReason = `Only the requester (${run.requested_by}) can advance this run`;
+  else if (!isAwaiting(run.run_status)) advanceReason = `Nothing to advance: the run is ${humanize(run.run_status)}`;
+  async function advance() {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await productionApi.start({ brand_id: brand, scenario, topic: topic.trim() || null }, newKey()));
+      onChanged(await productionApi.advance(run.run_id, newKey()));
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -159,34 +142,178 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
     }
   }
   return (
+    <div className="stack" data-testid="production-detail" data-status={run.run_status}>
+      <p className="small" style={{ margin: 0 }}>
+        {run.workflow_id} · channel {run.channel_id} · requested by {run.requested_by} · updated {formatUtc(run.updated_at)} · published{" "}
+        <strong data-testid="production-published">{run.published === false || run.published === undefined ? "no" : "UNEXPECTED"}</strong>
+      </p>
+      {waiting && (
+        <Notice tone="warn">
+          <span data-testid="production-waiting">
+            Waiting for stage <strong>{humanize(waiting.stage ?? "not reported")}</strong>
+            {waiting.reason ? `: ${waiting.reason}` : ""}
+            {waiting.approval_id ? (
+              <>
+                {" "}
+                — approval <code>{shortId(waiting.approval_id, 12)}</code> is decided by a different, independent approver in <Link href="/approvals">Approvals</Link>.
+              </>
+            ) : null}
+          </span>
+        </Notice>
+      )}
+      <p className="small" style={{ margin: 0 }} data-testid="production-ai" data-effective={ai.effective ?? ""}>
+        AI mode requested {ai.requested ?? "not reported"}, effective {ai.effective ?? "not reported"}.
+        {ai.refusals.length > 0 ? ` Real-execution gate refusals: ${ai.refusals.join("; ")}.` : " No real-execution gate refusal recorded."}
+      </p>
+      <div className="table-wrap">
+        <table data-testid="production-stages">
+          <caption>Stages (provenance: only “real” is AI-generated)</caption>
+          <thead>
+            <tr>
+              {["#", "Stage", "Status", "Reason", "Provenance"].map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {run.stages.map((s) => {
+              const kind = provenanceKind(s);
+              return (
+                <tr key={s.index} data-testid="production-stage" data-status={s.status} data-provenance={kind ?? "unknown"}>
+                  <td>{s.index}</td>
+                  <td>{s.name}</td>
+                  <td>
+                    <span className={`badge ${badge(s.status)}`}>{humanize(s.status)}</span>
+                  </td>
+                  <td className="small">
+                    {s.reason || "—"}
+                    <StageMediaList s={s} brand={brand} />
+                  </td>
+                  <td className="small">{provenanceText(kind)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="btn-row">
+        <button type="button" className="btn" disabled={busy || !!advanceReason} title={advanceReason ?? ""} onClick={advance} data-testid="production-advance">
+          <Icon name="refresh" size={14} /> {busy ? "Advancing…" : "Advance"}
+        </button>
+      </div>
+      {advanceReason && (
+        <p className="small muted" data-testid="production-advance-reason">
+          {advanceReason}. The backend decides whether the run can continue.
+        </p>
+      )}
+      {error && <Notice tone="bad">{error}</Notice>}
+    </div>
+  );
+}
+
+function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSummary; brand: string; actorId: string | null; offline: boolean; initial?: ProductionRunOut | null }) {
+  const [open, setOpen] = useState(!!initial);
+  const [run, setRun] = useState<ProductionRunOut | null>(initial ?? null);
+  const [error, setError] = useState<string | null>(null);
+  async function toggle() {
+    if (open) return setOpen(false);
+    setOpen(true);
+    setError(null);
+    try {
+      setRun(offline ? MOCK_PRODUCTION_RUN : await productionApi.get(s.run_id));
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+  const status = run?.run_status ?? s.run_status;
+  return (
+    <li className="card card-pad stack" style={{ boxShadow: "none" }} data-testid="production-run" data-status={status} data-run={s.run_id}>
+      <div className="row">
+        <strong className="grow">
+          {PIPELINE_TEXT[s.pipeline] ?? s.pipeline} · {s.topic} · <code title={s.run_id}>{shortId(s.run_id, 12)}</code>
+        </strong>
+        <span className={`badge ${badge(status)}`}>{humanize(status)}</span>
+        <span className="badge badge-bad">publish: BLOCKED</span>
+        <SyntheticLabel />
+        <button type="button" className="btn btn-sm" onClick={toggle} aria-expanded={open} data-testid="production-run-toggle">
+          {open ? "Hide stages" : "Show stages"}
+        </button>
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>
+        {formatUtc(s.created_at)} ·{" "}
+        {Object.entries(s.counts ?? {})
+          .map(([k, v]) => `${humanize(k)} ${v}`)
+          .join(" · ") || "no stage counts"}
+      </p>
+      {open && error && <Notice tone="bad">{error}</Notice>}
+      {open && !run && !error && <p className="small muted">Loading stages…</p>}
+      {open && run && <RunDetail run={run} brand={brand} actorId={actorId} offline={offline} onChanged={setRun} />}
+    </li>
+  );
+}
+
+function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabledReason: string | null; onStarted: (r: ProductionRunOut) => void }) {
+  const id = useId();
+  const [pipeline, setPipeline] = useState<ProductionPipeline>("whatsapp");
+  const [aiMode, setAiMode] = useState<(typeof CONSOLE_AI_MODES)[number]>("mock");
+  const [topic, setTopic] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const t = topic.trim();
+  const reason = disabledReason ?? (!brand ? "No brand in scope" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}) }, newKey()));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dis = busy || !!reason;
+  return (
     <section className="card" data-testid="production-start">
       <div className="card-head">
         <div>
           <h2>
             Start a production run <SyntheticLabel />
           </h2>
-          <p>POST /sandbox/v1/production/runs with an Idempotency-Key per click. Model output is the deterministic mock unless a separately authorized evaluation is active.</p>
+          <p>POST /sandbox/v1/production/runs with an Idempotency-Key per click (202 new run, 200 replay).</p>
         </div>
       </div>
       <div className="card-body stack">
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`${id}-s`}>Scenario</label>
-            <select id={`${id}-s`} className="select" value={scenario} disabled={busy || !!reason} onChange={(e) => setScenario(e.target.value as ProductionScenario)} data-testid="production-scenario">
-              {PRODUCTION_SCENARIOS.map((s) => (
-                <option key={s} value={s}>
-                  {SCENARIO_TEXT[s]}
+            <label htmlFor={`${id}-p`}>Pipeline</label>
+            <select id={`${id}-p`} className="select" value={pipeline} disabled={busy || !!disabledReason} onChange={(e) => setPipeline(e.target.value as ProductionPipeline)} data-testid="production-pipeline">
+              {PRODUCTION_PIPELINES.map((p) => (
+                <option key={p} value={p}>
+                  {PIPELINE_TEXT[p]}
                 </option>
               ))}
             </select>
           </div>
+          <div className="field">
+            <label htmlFor={`${id}-m`}>AI mode</label>
+            <select id={`${id}-m`} className="select" value={aiMode} disabled={busy || !!disabledReason} onChange={(e) => setAiMode(e.target.value as (typeof CONSOLE_AI_MODES)[number])} data-testid="production-ai-mode">
+              <option value="mock">Mock (synthetic, not AI-generated)</option>
+              <option value="deterministic">Deterministic (no model)</option>
+              <option value="real" disabled>
+                Real: {REAL_MODE_REASON}
+              </option>
+            </select>
+          </div>
           <div className="field span-2">
-            <label htmlFor={`${id}-t`}>Topic (optional; the backend picks a configured one otherwise)</label>
-            <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!reason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
+            <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the backend uses its default otherwise)</label>
+            <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
           </div>
         </div>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={busy || !!reason} title={reason ?? ""} onClick={start} data-testid="production-submit">
+          <button type="button" className="btn btn-primary" disabled={dis} title={reason ?? ""} onClick={start} data-testid="production-submit">
             <Icon name="activity" size={14} /> {busy ? "Running…" : "Run production"}
           </button>
         </div>
@@ -204,11 +331,15 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
 export function ProductionView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
+  const ctx = useConsoleResource<ContextResponse>(mode, sandboxApi.context, MOCK_CONTEXT);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
-  const load = useCallback(() => (brand ? productionApi.list(brand) : Promise.resolve<Optional<ProductionRunList>>({ available: false, reason: "no brand in scope" })), [brand]);
-  const runs = useConsoleResource<Optional<ProductionRunList>>(mode, load, OFFLINE);
-  const [latest, setLatest] = useState<ProductionRun | null>(null);
+  // Offline: the sample passes the same wire check as a backend response, with the same opaque `counts` map
+  // (stage status keys such as PASS are data, not wire keys).
+  const load = useCallback(() => (offline ? offlineProductionSample() : productionApi.list()), [offline]);
+  const runs = useSandbox<Optional<ProductionRunList>>("connected-sandbox", load);
+  const [latest, setLatest] = useState<ProductionRunOut | null>(null);
+  const actorId = ctx.state.data?.actor_id ?? null;
   return (
     <ResourceGate resources={[brands]} header={<Header />} loadingLabel="Loading production runs…" rows={2}>
       {() => {
@@ -231,7 +362,14 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
               />
               {latest && (
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }} data-testid="production-latest">
-                  <RunCard r={latest} brand={brand} />
+                  <RunRow
+                    key={latest.run_id}
+                    s={{ run_id: latest.run_id, run_status: latest.run_status, pipeline: latest.pipeline, brand_id: latest.brand_id, topic: latest.topic, counts: {}, created_at: latest.created_at, synthetic: true }}
+                    brand={brand}
+                    actorId={actorId}
+                    offline={offline}
+                    initial={latest}
+                  />
                 </ul>
               )}
               <section className="card" data-testid="production-runs">
@@ -240,24 +378,25 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
                     <h2>
                       Recent runs <SyntheticLabel />
                     </h2>
-                    <p>GET /sandbox/v1/production/runs for the brand in scope.</p>
+                    <p>GET /sandbox/v1/production/runs (summaries for this principal, filtered to the brand in scope); expand a run for its stages.</p>
                   </div>
                 </div>
                 <div className="card-body">
-                  <SectionState state={runs.state} retry={runs.retry} what="Production runs" contract="GET /sandbox/v1/production/runs?brand_id=" testId="production-runs-state">
-                    {(list) =>
-                      list.items.length === 0 ? (
+                  <SectionState state={runs.state} retry={runs.retry} what="Production runs" contract="GET /sandbox/v1/production/runs" testId="production-runs-state">
+                    {(list) => {
+                      const items = list.items.filter((r) => !brand || r.brand_id === brand);
+                      return items.length === 0 ? (
                         <p className="muted small" data-testid="production-empty">
                           No production run yet for this brand.
                         </p>
                       ) : (
                         <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                          {list.items.map((r) => (
-                            <RunCard key={r.run_id} r={r} brand={brand} />
+                          {items.map((r) => (
+                            <RunRow key={r.run_id} s={r} brand={brand} actorId={actorId} offline={offline} />
                           ))}
                         </ul>
-                      )
-                    }
+                      );
+                    }}
                   </SectionState>
                 </div>
               </section>
