@@ -117,3 +117,101 @@ __all__ = ["AssetListResponse", "AssetValidateResponse", "CompositionResponse", 
            "PreparedRequestView", "RenderBundle", "RendererStatusResponse", "RightsCheckResponse",
            "SubtitleCheckResponse", "SubtitlesResponse", "TaskPrepareResponse", "TransformResponse",
            "UploadedAssetResponse"]
+
+
+# ---- Batch 8 lane C: subtitle sync, image generation, lifecycle -------------------------------------------------
+class SubtitleSyncResponse(_Out):
+    in_sync: bool
+    errors: list[str]
+    readability_warnings: list[str]
+    cues: int
+    media_duration_ms: int
+    last_cue_end_ms: int
+    max_start_drift_ms: int
+    tolerance_ms: int
+    method: str
+    synthetic: Literal[True] = True
+
+
+class ImageGenerateResponse(_Out):
+    operation: Literal["image"]
+    task_id: str
+    prepared: str
+    spec_sha256: str | None = None
+    decision: str
+    reason: str | None = None
+    error_kind: str | None = None
+    asset: dict[str, Any] | None = None
+    used_in_render: Literal[False]
+    provider_generated_pixels: Literal[False]
+    presented_as: str
+    asset_is_mock: bool
+    note: str | None = None
+    synthetic: Literal[True]
+
+
+class PublishEligibility(_Out):
+    eligible: bool
+    status: Literal["BLOCKED", "NEEDS_HUMAN_APPROVAL"]
+    reasons: list[str]
+    approval_effect: Literal["NONE"]
+
+
+class MediaAssetRecord(_Out):
+    asset_id: str
+    sha256: str
+    brand_id: str
+    backend: Literal["local", "s3"]
+    storage_key: str
+    mime_type: str | None = None
+    kind: str | None = None
+    byte_size: int
+    width: int | None = None
+    height: int | None = None
+    duration_ms: int | None = None
+    label: str
+    source: str
+    license_status: str
+    synthetic: bool
+    provenance: dict[str, Any]
+    rights_status: Literal["BLOCKED", "CLEARED_PENDING_HUMAN"]
+    retention_days: int
+    expires_at: str | None = None
+    expired_by_date: bool
+    state: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    registered_by: str
+    registered_human: bool
+    created_at: str | None = None
+
+
+class LifecycleEvent(_Out):
+    event_id: str
+    event: Literal["REGISTERED", "SOFT_DELETED", "RESTORED", "EXPIRED", "PURGE_REQUESTED"]
+    state_after: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    actor_id: str
+    actor_human: bool
+    reason: str | None = None
+    created_at: str | None = None
+
+
+class AssetLifecycleResponse(_Out):
+    asset: MediaAssetRecord
+    history: list[LifecycleEvent]
+    publish: PublishEligibility
+    physical_purge: Literal["OWNER_OPERATION_PENDING"] = "OWNER_OPERATION_PENDING"
+    synthetic: Literal[True] = True
+
+
+class LifecycleListResponse(_Out):
+    items: list[MediaAssetRecord]
+    store_backend: Literal["local", "s3"]
+    synthetic: Literal[True] = True
+
+
+class LifecycleExpireResponse(_Out):
+    expired: int
+    synthetic: Literal[True] = True
+
+
+__all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "LifecycleEvent", "LifecycleExpireResponse",
+            "LifecycleListResponse", "MediaAssetRecord", "PublishEligibility", "SubtitleSyncResponse"]
