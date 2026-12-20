@@ -73,8 +73,11 @@ TOKEN_EXCHANGE_FAILED = "TOKEN_EXCHANGE_FAILED"
 CLIENT_SECRET_UNAVAILABLE = "CLIENT_SECRET_UNAVAILABLE"
 DISCOVERY_FAILED = "DISCOVERY_FAILED"
 ORIGIN_NOT_ALLOWED = "ORIGIN_NOT_ALLOWED"
+ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"  # batch 8 lane D: per-tenant account status
+ACCOUNT_DISABLED = "ACCOUNT_DISABLED"
 MAX_HTTP_BYTES = 64 * 1024
-DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner"})
+DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner",
+                                      "tenant_admin"})  # batch 8 lane D: tenant_admin needs MFA too
 DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).
@@ -89,7 +92,8 @@ LOGIN_TTL_S = 600  # a login transaction lives at most 10 minutes and is single-
 
 # Internal vs client roles (names already used by the sandbox routers / cockpit).
 INTERNAL_ROLES = frozenset({"founder", "publisher", "brand_editor", "sandbox_approver", "sandbox_reviewer",
-                            "viewer", "agent"})
+                            "viewer", "agent",
+                            "tenant_admin"})  # batch 8 lane D: tenant identity administration (privileged)
 
 
 class OidcError(AuthError):
@@ -604,7 +608,9 @@ def resolve_claims(claims: Mapping[str, Any], *, issuer: str, mapping: RoleMappi
         stripped = roles & mfa.privileged_roles
         roles = roles - stripped
     if not roles:
-        raise OidcError(NO_ROLES, "no permitted role for this membership", ErrorCode.FORBIDDEN)
+        err = OidcError(NO_ROLES, "no permitted role for this membership", ErrorCode.FORBIDDEN)
+        err.mfa_withheld = bool(stripped)  # type: ignore[attr-defined]  # batch 8 lane D: denied-login audit
+        raise err
     acr = claims.get("acr") if isinstance(claims.get("acr"), str) else None
     amr_raw = claims.get("amr")
     amr = tuple(a for a in amr_raw if isinstance(a, str))[:16] if isinstance(amr_raw, list) else ()
@@ -725,17 +731,26 @@ class OidcAuthenticator:
 
     def complete_login_detail(self, *, state: str, code: str, redirect_uri: str) -> tuple[Resolution, dict[str, Any]]:
         tx = self._take_transaction(state)
-        if redirect_uri != tx.redirect_uri:
-            raise OidcError(REDIRECT_NOT_ALLOWED, "redirect URI differs from the login transaction",
-                            ErrorCode.VALIDATION_FAILED)
-        if not isinstance(code, str) or not code or len(code) > 2048:
-            raise OidcError(MALFORMED_TOKEN, "authorization code missing")
-        tokens = self.exchanger.exchange(token_endpoint=self.config.token_endpoint, code=code,
-                                         redirect_uri=tx.redirect_uri, code_verifier=tx.code_verifier,
-                                         client_id=self.config.client_id)
-        claims = self.tokens.validate_id_token(tokens.id_token, nonce=tx.nonce)
-        res = resolve_claims(claims, issuer=self.config.issuer, mapping=self.config.role_mapping,
-                             memberships=self.memberships, requested=tx.requested, mfa=self.config.mfa)
+        claims: dict[str, Any] | None = None
+        try:
+            if redirect_uri != tx.redirect_uri:
+                raise OidcError(REDIRECT_NOT_ALLOWED, "redirect URI differs from the login transaction",
+                                ErrorCode.VALIDATION_FAILED)
+            if not isinstance(code, str) or not code or len(code) > 2048:
+                raise OidcError(MALFORMED_TOKEN, "authorization code missing")
+            tokens = self.exchanger.exchange(token_endpoint=self.config.token_endpoint, code=code,
+                                             redirect_uri=tx.redirect_uri, code_verifier=tx.code_verifier,
+                                             client_id=self.config.client_id)
+            claims = self.tokens.validate_id_token(tokens.id_token, nonce=tx.nonce)
+            res = resolve_claims(claims, issuer=self.config.issuer, mapping=self.config.role_mapping,
+                                 memberships=self.memberships, requested=tx.requested, mfa=self.config.mfa)
+        except AuthError as e:
+            # batch 8 lane D: denied-login audit context (requested scope; the subject only from a validated token,
+            # and only for hashing by the caller). Never token contents.
+            e.login_scope = tx.requested  # type: ignore[attr-defined]
+            sub = claims.get("sub") if claims else None
+            e.login_subject = sub if isinstance(sub, str) else None  # type: ignore[attr-defined]
+            raise
         return res, claims
 
     # -- bearer access tokens (API clients) -------------------------------------------------------------

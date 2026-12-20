@@ -30,7 +30,8 @@ from sqlalchemy import Connection, text
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import EventStatus, Scope
-from brain_nexus.core.oidc import Membership
+from brain_nexus.core.oidc import ACCOUNT_DISABLED, ACCOUNT_SUSPENDED, Membership, OidcError
+from brain_nexus.core.contracts import ErrorCode
 from brain_nexus.core.sessions import (DEFAULT_ABSOLUTE_S, DEFAULT_IDLE_S, SessionError, SessionRecord,
                                        check_timeouts)
 
@@ -84,6 +85,15 @@ class DbMembershipStore:
                 " m.kind, m.human FROM tenant_memberships m JOIN users u ON u.user_id = m.user_id"
                 " WHERE u.issuer = :i AND u.subject = :s AND u.disabled_at IS NULL AND m.active"
                 " AND m.tenant_id = :t"), {"i": issuer, "s": subject, "t": tenant_id}).mappings().all()
+            # batch 8 lane D: account status (per tenant; migration 0017) and the global disable flag
+            st = conn.execute(text(
+                "SELECT u.disabled_at IS NOT NULL AS gone, s.status FROM users u LEFT JOIN tenant_account_status s"
+                " ON s.user_id = u.user_id AND s.tenant_id = :t WHERE u.issuer = :i AND u.subject = :s"),
+                {"i": issuer, "s": subject, "t": tenant_id}).mappings().first()
+        if st is not None and (st["gone"] or st["status"] == "disabled"):
+            raise OidcError(ACCOUNT_DISABLED, "this account is disabled", ErrorCode.FORBIDDEN)
+        if st is not None and st["status"] == "suspended":
+            raise OidcError(ACCOUNT_SUSPENDED, "this account is suspended in this tenant", ErrorCode.FORBIDDEN)
         return [Membership(issuer=issuer, subject=subject, actor_id=r["actor_id"], tenant_id=r["tenant_id"],
                            brand_id=r["brand_id"], property_id=r["property_id"], roles=frozenset(r["roles"]),
                            kind=r["kind"], human=r["human"], membership_id=str(r["membership_id"]),
@@ -233,6 +243,11 @@ class DbSessionStore:
                     {"m": row["membership_id"]}).scalar():
                 self._revoke_row(conn, row, "revoked", "auth.session_revoked")
                 failure = SessionError("NO_SESSION", "the membership behind this session was revoked")
+            elif row["user_id"] is not None and (conn.execute(text(  # batch 8 lane D: account status
+                    "SELECT status FROM tenant_account_status WHERE tenant_id = :t AND user_id = :u"),
+                    {"t": row["tenant_id"], "u": row["user_id"]}).scalar() or "active") != "active":
+                self._revoke_row(conn, row, "revoked", "auth.session_revoked")
+                failure = SessionError("ACCOUNT_SUSPENDED", "this account is suspended or disabled in this tenant")
             else:
                 if touch and now > _epoch(row["last_seen_at"]):
                     row = conn.execute(text(f"UPDATE auth_sessions SET last_seen_at=:t WHERE session_row_id=:r"

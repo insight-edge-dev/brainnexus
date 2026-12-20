@@ -444,6 +444,46 @@ cmd_stop() {
   [ "$any" = 1 ] || say "nothing to stop (no PID files in .run/). Infra keeps running; use ./dev.sh infra stop."
 }
 
+# ---- Batch 8 lane D: development-only loopback OIDC provider (opt-in; default sandbox behaviour unchanged) ----
+#   ./dev.sh idp up|stop|status|env|seed   synthetic users, no passwords, 127.0.0.1 only, refused in staging/production
+#   Point the backend at it: copy `./dev.sh idp env` into the root .env, then restart the backend.
+#   `./dev.sh idp seed` grants the synthetic users memberships in bn_sandbox_dev (needs migration 0017).
+IDP_PORT="${BN_DEV_IDP_PORT:-8189}"
+cmd_idp() {
+  local p; p="$(py)"
+  case "${1:-status}" in
+    up)
+      port_busy "$IDP_PORT" && die "port $IDP_PORT is already in use"
+      start_bg dev-idp "$BACKEND" "$p" -I scripts/dev_oidc_provider.py --host 127.0.0.1 --port "$IDP_PORT" \
+        --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
+        --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin"
+      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 20 || die "dev IdP did not start; see .run/dev-idp.log"
+      record_listener dev-idp "$IDP_PORT"
+      say "backend env for the dev IdP: ./dev.sh idp env (add to the root .env, restart the backend)" ;;
+    stop)
+      local f="$RUN_DIR/dev-idp.pid" pid winpid
+      [ -f "$f" ] || { say "dev IdP is not running"; return 0; }
+      read -r pid winpid <"$f" || true
+      if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
+      else kill "$pid" 2>/dev/null || true; fi
+      rm -f "$f"; say "dev IdP stopped" ;;
+    status)
+      if curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration"; then
+        say "dev IdP up at http://127.0.0.1:$IDP_PORT (DEVELOPMENT ONLY, synthetic users)"
+      else say "dev IdP not running (./dev.sh idp up)"; fi
+      curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/auth/v1/readiness" 2>/dev/null | sed 's/^/  backend readiness: /' || true
+      echo ;;
+    env)
+      "$p" -I "$BACKEND/scripts/dev_oidc_provider.py" --host 127.0.0.1 --port "$IDP_PORT" --print-env \
+        --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
+        --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin" ;;
+    seed) with_backend_env "$p" scripts/dev_identity_seed.py --issuer "http://127.0.0.1:$IDP_PORT" "${@:2}" ;;
+    *) die "usage: ./dev.sh idp up|stop|status|env|seed" ;;
+  esac
+}
+[ "${1:-}" = idp ] && { shift; cmd_idp "$@"; exit $?; }
+# ---- end Batch 8 lane D ----
+
 case "${1:-help}" in
   up) cmd_up ;;
   setup) cmd_setup ;;

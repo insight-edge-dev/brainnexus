@@ -104,6 +104,19 @@ class AuthStatus(_Strict):
     dev_tokens_allowed: bool
 
 
+class ReadinessCheck(_Strict):  # batch 8 lane D
+    check_id: str
+    status: str  # PASS | FAIL | PENDING
+    reason: str
+
+
+class IdpReadiness(_Strict):  # batch 8 lane D
+    status: str  # READY | NOT_READY | PENDING
+    env: str
+    checks: list[ReadinessCheck]
+    missing: list[str]
+
+
 class LogoutResponse(_Strict):
     revoked: bool
     logout_url: str | None
@@ -125,7 +138,8 @@ def _pending() -> JSONResponse:
 
 
 def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
-                      env: str, memberships: Any = None, origins: frozenset[str] | None = None) -> APIRouter:
+                      env: str, memberships: Any = None, origins: frozenset[str] | None = None,
+                      on_denied: Any = None, readiness: Any = None) -> APIRouter:
     r = APIRouter(prefix="/auth/v1")
     dev_ok = env in ("development", "test")
     allowed_origins = origins if origins is not None else _default_origins(authenticator)
@@ -155,6 +169,16 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
                 "rp_logout_available": bool(a and a.config.end_session_endpoint),
                 "session_cookie": SESSION_COOKIE, "dev_tokens_allowed": dev_ok}
 
+    @r.get("/readiness", response_model=IdpReadiness)
+    def idp_readiness_view() -> dict[str, Any]:
+        """Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values)."""
+        if readiness is None:
+            from brain_nexus.config.environment import bootstrap_environment
+            from brain_nexus.core.identity_readiness import idp_readiness
+
+            return idp_readiness(bootstrap_environment())
+        return readiness()
+
     @r.post("/login", response_model=LoginStartResponse)
     def login(body: LoginStartRequest):
         if authenticator is None:
@@ -176,6 +200,8 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
             res, claims = authenticator.complete_login_detail(state=body.state, code=body.code,
                                                               redirect_uri=body.redirect_uri)
         except AuthError as e:
+            if on_denied is not None:  # batch 8 lane D: denied-login audit (reason + subject hash only)
+                on_denied(e)
             return _auth_error(e)
         sessions.revoke(bn_session)  # never reuse a pre-login session (fixation)
         m = res.membership
@@ -256,6 +282,7 @@ def build_default_auth_router() -> APIRouter:
 
 # ---- Batch 7 lane B: app wiring + principal-resolution hook ---------------------------------------------------
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES as _DEFAULT_PRIVILEGED  # noqa: E402  batch 8 lane D
 
 
 @dataclass(frozen=True)
@@ -275,6 +302,7 @@ class AuthRuntime:
     authenticator: OidcAuthenticator | None
     memberships: Any
     origins: frozenset[str]
+    admin: Any = None  # batch 8 lane D: core.identity_admin.IdentityAdmin
 
 
 class RefuseBearerAuthenticator:
@@ -323,7 +351,24 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
     rt = AuthRuntime(env=env, sessions=sessions, authenticator=auth, memberships=memberships,
                      origins=_origins_from_env(src, auth))
     sandbox.auth_runtime = rt
-    app.include_router(build_auth_router(auth, sessions, env=env, memberships=memberships, origins=rt.origins))
+    # ---- Batch 8 lane D: denied-login audit, IdP readiness, tenant identity administration ----
+    from brain_nexus.core.identity_admin import AdminPolicy, IdentityAdmin, record_login_denied
+    from brain_nexus.core.identity_readiness import idp_readiness
+    from brain_nexus.sandbox.auth_admin_router import build_auth_admin_router
+
+    def _on_denied(e: AuthError) -> None:
+        sc = getattr(e, "login_scope", None)
+        reason = "MFA_REQUIRED" if getattr(e, "mfa_withheld", False) else getattr(e, "reason", e.code.value)
+        record_login_denied(sandbox.db, sandbox.settings, reason=reason,
+                            tenant_id=sc.tenant_id if sc else None, brand_id=sc.brand_id if sc else None,
+                            property_id=sc.property_id if sc else None,
+                            issuer=auth.config.issuer if auth else None, subject=getattr(e, "login_subject", None))
+
+    app.include_router(build_auth_router(auth, sessions, env=env, memberships=memberships, origins=rt.origins,
+                                         on_denied=_on_denied, readiness=lambda: idp_readiness(src)))
+    rt.admin = IdentityAdmin(sandbox.db, sandbox.settings, sessions, AdminPolicy.from_sources(src, auth))
+    app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
+    # ---- end Batch 8 lane D ----
 
     @app.middleware("http")
     async def _bn_session_cookie(request: Request, call_next):
@@ -364,6 +409,13 @@ def session_principal(svc: Any, authorization: str | None):
         raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
     if ctx.method not in SAFE_METHODS and ctx.origin not in rt.origins:
         raise SandboxError(403, "CSRF_ORIGIN_DENIED", "cookie-authenticated request from a non-allowlisted origin")
+    # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
+    # without MFA never carries them, whatever was stored).
+    privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
+    if not rec.mfa and rec.principal.roles & privileged:
+        from dataclasses import replace
+
+        return replace(rec.principal, roles=rec.principal.roles - privileged)
     return rec.principal
 
 
@@ -371,4 +423,6 @@ __all__ = ["build_auth_router", "build_default_auth_router", "LoginStartRequest"
            "CallbackRequest", "SessionView", "AuthStatus", "LogoutResponse",
            # batch 7 lane B
            "SessionUser", "SessionMembership", "AuthRuntime", "RefuseBearerAuthenticator", "install_auth",
-           "session_principal", "SAFE_METHODS"]
+           "session_principal", "SAFE_METHODS",
+           # batch 8 lane D
+           "ReadinessCheck", "IdpReadiness"]
