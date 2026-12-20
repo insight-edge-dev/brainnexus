@@ -43,7 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
-from brain_nexus.agents.central_brain.production_b9c_ai import StageAI
+from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -143,6 +143,118 @@ class StageOut(BaseModel):
     finished_at: str | None
 
 
+# ---- Final mission fm-3-brain: "what the AI is doing" (typed, snake_case, derived from the stored stages) ----------
+class ActivityStage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    key: str
+    name: str
+    status: StageState
+
+
+class ActivityRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_id: str | None
+    role_id: str | None
+    capability_id: str | None
+    status: str | None
+
+
+class ActivityOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage_index: int
+    stage_key: str
+    status: StageState
+    summary: str
+    provenance_kind: str
+    origin: str
+    ai_generated: bool
+
+
+class ActivityAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["independent_approval", "recorded_observations"]
+    stage_key: str
+    approval_id: str | None
+    endpoint: str
+    rule: str
+
+
+class ActivityHold(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage_index: int
+    stage_key: str
+    status: StageState
+    reason: str
+
+
+class StatusCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    count: int
+
+
+class KindCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    count: int
+
+
+class ActivityBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mock_reserved_units: int
+    mock_used_units: int
+    provider_requests: int
+    mock_requests: int
+    real_requests: int
+    real_spent_microcredits: int
+    run_ceiling_microcredits: int | None
+    real_spend_authorized: Literal[False] = False
+
+
+class ModelAuthority(BaseModel):
+    """Model output never decides these (ADR-0029 output guard + deterministic gates); constant by design."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    can_approve: Literal[False] = False
+    can_publish: Literal[False] = False
+    can_authorize_spend: Literal[False] = False
+    can_change_scope: Literal[False] = False
+    guard_findings: int = 0
+
+
+class RunActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    phase: Literal["running", "waiting_for_human", "waiting_for_evidence", "finished"]
+    headline: str
+    current_stage: ActivityStage | None
+    active_component: str
+    active_task_kind: str | None
+    active_roles: list[ActivityRole]
+    workflow_id: str
+    workflow_execution_id: str | None
+    latest_output: ActivityOutput | None
+    required_action: ActivityAction | None
+    holds: list[ActivityHold]
+    budget: ActivityBudget
+    status_counts: list[StatusCount]
+    origin_counts: list[KindCount]
+    ai_generated_stages: int
+    model_authority: ModelAuthority
+    ai_mode: dict[str, Any]
+    synthetic: Literal[True] = True
+
+
 class ProductionRunOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -160,6 +272,7 @@ class ProductionRunOut(BaseModel):
     ai: dict[str, Any]
     stages: list[StageOut]
     invariants: dict[str, Any]
+    activity: RunActivity
     version: str
     created_at: str
     updated_at: str
@@ -177,6 +290,7 @@ class ProductionRunSummary(BaseModel):
     brand_id: str
     topic: str
     counts: dict[str, int]
+    status_counts: list[StatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
     created_at: str
     synthetic: Literal[True] = True
 
@@ -308,7 +422,8 @@ class ProductionCoordinator:
                 "property_id": row["property_id"], "topic": obj["topic"],
                 "channel_id": (res.get("state") or {}).get("channel") or "",
                 "requested_by": row["actor_id"], "waiting_for": res.get("waiting_for"), "ai": res.get("ai") or {},
-                "stages": stages, "invariants": res.get("invariants") or {}, "version": VERSION,
+                "stages": stages, "invariants": res.get("invariants") or {},
+                "activity": activity(stages, res, obj, row), "version": VERSION,
                 "created_at": format_utc(row["created_at"]), "updated_at": format_utc(row["updated_at"]),
                 "published": False, "real_spend_authorized": False, "synthetic": True}
 
@@ -322,7 +437,9 @@ class ProductionCoordinator:
             counts[s["status"]] = counts.get(s["status"], 0) + 1
         return {"run_id": str(row["execution_id"]), "run_status": res.get("run_status", "RUNNING"),
                 "pipeline": row["objective"]["pipeline"], "brand_id": row["brand_id"],
-                "topic": row["objective"]["topic"], "counts": counts, "created_at": format_utc(row["created_at"]),
+                "topic": row["objective"]["topic"], "counts": counts,
+                "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
+                "created_at": format_utc(row["created_at"]),
                 "synthetic": True}
 
     def list(self, p: Any, limit: int = 50) -> list[dict[str, Any]]:
@@ -439,6 +556,9 @@ class ProductionCoordinator:
                     s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
                 prov = prov or rec.evidence.pop("_provenance", None) or {}
                 s.provenance = {**DETERMINISTIC, **prov}
+                # Final mission fm-3-brain: one UI-facing origin label per stage (real_provider | mock_provider |
+                # deterministic | human_approved_knowledge | human_decision | recorded_observations).
+                s.provenance.setdefault("origin", ORIGIN.get(str(s.provenance.get("kind")), "deterministic"))
                 s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
                 s.artifacts = list(dict.fromkeys(rec.artifacts))
                 s.media = st.pop("_media", [])
@@ -487,6 +607,131 @@ class ProductionCoordinator:
         return out
 
 
+STAGE_COMPONENTS: dict[str, tuple[str, str | None]] = {
+    "research": ("Central Brain research: W02/W03 source records + research planning (advisory)", "brain_research_plan"),
+    "opportunity_discovery": ("Central Brain opportunity discovery (advisory)", "brain_opportunity_discovery"),
+    "topic_selection": ("Central Brain topic prioritization (the calendar topic policy decides)", "brain_topic_ideation"),
+    "content_strategy": ("Central Brain brand content strategy (advisory)", "brain_content_strategy"),
+    "agent_delegation": ("Central Brain planner: deterministic registry plan; decomposition + agent selection "
+                         "proposals admitted by registry policy", "brain_decomposition"),
+    "script_generation": ("workflow agents of the generation run (shared engine)", None),
+    "brand_memory": ("brand memory retrieval (human-approved knowledge; similarity + duplicate detection)", None),
+    "claim_extraction": ("claim ledger + claim extraction (all UNVERIFIED)", "brain_financial_claims"),
+    "evidence_matching": ("deterministic claim-to-evidence mapping (claims pipeline)", None),
+    "compliance": ("deterministic content policy + financial compliance assistance (advisory)",
+                   "brain_compliance_assist"),
+    "creative_direction": ("creative direction (advisory) + creative specification", "brain_creative_direction"),
+    "image_generation": ("provider gateway image task", None),
+    "voiceover": ("provider gateway speech task + local voiceover", None),
+    "video_composition": ("local renderers (synthetic SANDBOX layouts)", None),
+    "evaluation": ("structured content evaluation (advisory, never a gate)", "brain_evaluation"),
+    "approval": ("independent human approver (existing approval service)", None),
+    "scheduling": ("W14 scheduling preparation (publish BLOCKED_BY_POLICY)", None),
+    "performance": ("W16 performance analysis on recorded observations", None),
+    "optimization": ("W18 optimization + optimization proposals (advisory, never applied)", "brain_optimization"),
+}
+_ROLE_STAGES = frozenset({"agent_delegation", "script_generation", "brand_memory", "claim_extraction",
+                          "evidence_matching", "compliance", "creative_direction", "evaluation"})
+
+
+def _provs(stage: dict[str, Any]) -> list[dict[str, Any]]:
+    p = stage.get("provenance") or {}
+    return [p, *[a for a in p.get("advisory_tasks") or [] if isinstance(a, dict)]]
+
+
+def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, Any], row: dict[str, Any]
+             ) -> dict[str, Any]:
+    """Final mission fm-3-brain: the run's current activity for the UI, derived only from the stored record."""
+    waiting = res.get("waiting_for") or None
+    by_key = {s["key"]: s for s in stages}
+    cur = by_key.get(waiting["stage"]) if waiting else next((s for s in stages if s["status"] == "PENDING"), None)
+    finished = res.get("run_status") not in (None, "RUNNING") and not waiting and cur is None
+    if waiting:
+        phase = "waiting_for_evidence" if waiting.get("run_status") == "AWAITING_EVIDENCE" else "waiting_for_human"
+    else:
+        phase = "finished" if finished or cur is None else "running"
+    done = [s for s in stages if s["status"] in FINAL and s["status"] != "NOT_APPLICABLE"]
+    last = done[-1] if done else None
+    roles = ((by_key.get("agent_delegation") or {}).get("evidence") or {}).get("plan_steps") or []
+    action = None
+    if waiting:
+        aid = waiting.get("approval_id")
+        if aid:
+            action = {"kind": "independent_approval", "stage_key": waiting["stage"], "approval_id": aid,
+                      "endpoint": f"POST /sandbox/v1/approvals/{aid}/decision",
+                      "rule": "an independent approver decides; the requester is refused SELF_APPROVAL; the run "
+                              "never decides"}
+        else:
+            action = {"kind": "recorded_observations", "stage_key": waiting["stage"], "approval_id": None,
+                      "endpoint": f"POST /sandbox/v1/production/runs/{row['execution_id']}/advance",
+                      "rule": "recorded first-party observations only, synthetic flag stated honestly"}
+    budget = {"mock_reserved_units": 0, "mock_used_units": 0, "provider_requests": 0, "mock_requests": 0,
+              "real_requests": 0, "real_spent_microcredits": 0}
+    origins: dict[str, int] = {}
+    guard = 0
+    for s in stages:
+        if s["status"] == "PENDING":
+            continue
+        o = str((s.get("provenance") or {}).get("origin") or "deterministic")
+        origins[o] = origins.get(o, 0) + 1
+        for p in _provs(s):
+            r = p.get("reservation") or {}
+            budget["mock_reserved_units"] += int(r.get("units") or 0)
+            budget["mock_used_units"] += int(r.get("units_used") or 0)
+            guard += len(p.get("guard_findings") or [])
+            for q in p.get("requests") or []:
+                if not isinstance(q, dict):
+                    continue
+                budget["provider_requests"] += 1
+                if q.get("synthetic", True):
+                    budget["mock_requests"] += 1
+                else:
+                    budget["real_requests"] += 1
+                    budget["real_spent_microcredits"] += int(q.get("cost_microcredits") or 0)
+    counts: dict[str, int] = {}
+    for s in stages:
+        counts[s["status"]] = counts.get(s["status"], 0) + 1
+    comp, task_kind = STAGE_COMPONENTS.get(cur["key"], ("", None)) if cur else ("none (run finished)", None)
+    if waiting and action:
+        headline = (f"Waiting for {action['kind'].replace('_', ' ')} at stage {cur['index']} ({cur['name']})"
+                    if cur else "Waiting")
+    elif cur is not None:
+        headline = f"Stage {cur['index']} of {len(STAGES)}: {cur['name']}"
+    else:
+        headline = f"Finished: {res.get('run_status', 'RUNNING')}"
+    ai = res.get("ai") or {}
+    return {
+        "phase": phase, "headline": headline,
+        "current_stage": ({k: cur[k] for k in ("index", "key", "name", "status")} if cur else None),
+        "active_component": comp, "active_task_kind": task_kind,
+        "active_roles": ([{"step_id": r.get("step_id"), "role_id": r.get("role_id"),
+                           "capability_id": r.get("capability_id"), "status": r.get("status")} for r in roles]
+                         if cur is not None and cur["key"] in _ROLE_STAGES else []),
+        "workflow_id": SCENARIOS[obj["pipeline"]].workflow_id,
+        "workflow_execution_id": ((res.get("state") or {}).get("run") or {}).get("execution_id"),
+        "latest_output": ({"stage_index": last["index"], "stage_key": last["key"], "status": last["status"],
+                           "summary": str(last.get("reason") or "")[:400],
+                           "provenance_kind": str((last.get("provenance") or {}).get("kind") or "deterministic"),
+                           "origin": str((last.get("provenance") or {}).get("origin") or "deterministic"),
+                           "ai_generated": bool((last.get("provenance") or {}).get("ai_generated"))}
+                          if last else None),
+        "required_action": action,
+        "holds": [{"stage_index": s["index"], "stage_key": s["key"], "status": s["status"],
+                   "reason": str(s.get("reason") or "")[:400]} for s in stages
+                  if s["status"] in ("HELD", "BLOCKED", "FAILED")],
+        "budget": {**budget, "run_ceiling_microcredits": ai.get("max_microcredits"), "real_spend_authorized": False},
+        "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
+        "origin_counts": [{"kind": k, "count": v} for k, v in sorted(origins.items())],
+        "ai_generated_stages": sum(1 for s in stages if (s.get("provenance") or {}).get("ai_generated") is True),
+        "model_authority": {"can_approve": False, "can_publish": False, "can_authorize_spend": False,
+                            "can_change_scope": False, "guard_findings": guard},
+        "ai_mode": {"requested_mode": ai.get("requested_mode", obj.get("ai_mode")),
+                    "effective_mode": ai.get("effective_mode"),
+                    "real_gate_refusals": [r.get("code") for r in ai.get("real_gate_refusals") or []]},
+        "synthetic": True,
+    }
+
+
 def _scope(p: Any, row: dict[str, Any]) -> Any:
     from brain_nexus.core.contracts import Scope
 
@@ -505,6 +750,20 @@ def _knowledge(svc: Any, p: Any, brand: str) -> list[dict[str, str]]:
         if content:
             out.append({"item_id": str(r.get("item_id")), "text": content[:600],
                         "source_ref": str(r.get("source_ref") or "")[:500]})
+    return out
+
+
+def _metric_points(obs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Recorded observations as ``MetricPoint`` inputs (name normalised; at most 30)."""
+    import re
+
+    out = []
+    for n, o in enumerate(obs[:30]):
+        name = re.sub(r"[^a-z0-9_]", "_", str(o.get("metric") or "metric").lower()).strip("_") or "metric"
+        if not name[0].isalpha():
+            name = "m_" + name
+        out.append({"item_id": f"obs{n + 1}", "name": name[:61], "value": float(o.get("value") or 0.0),
+                    "period": f"{str(o.get('window_start_at'))[:10]}..{str(o.get('window_end_at'))[:10]}"[:40]})
     return out
 
 
@@ -545,9 +804,21 @@ class _Ctx:
 
     def _task(self, rec: StageRecord, key: str, inp: dict[str, Any], name: str) -> tuple[dict[str, Any], dict]:
         out, prov = self.ai.run(key, inp)
+        kn = [k.get("item_id") for k in (inp.get("knowledge") or [])]
+        prov["knowledge_basis"] = {"human_approved_items": len(kn), "item_ids": kn[:8],
+                                   "source": "db:memory_items (human APPROVED, trusted, code-supplied)"}
         self.runner._art(self.st, rec, f"{name}.json", {"output": out, "provenance": prov})
         rec.evidence["output"] = out
         return out, prov
+
+    def _advisory(self, rec: StageRecord, key: str, inp: dict[str, Any], name: str) -> tuple[dict[str, Any], dict]:
+        """Final mission fm-3-brain: an advisory task next to a deterministic stage (its output never decides)."""
+        out, prov = self.ai.run(key, inp)
+        self.runner._art(self.st, rec, f"{name}.json", {"output": out, "provenance": prov})
+        rec.evidence.setdefault("advisory", {})[name] = out
+        return out, {k: prov[k] for k in ("kind", "origin", "task_kind", "answer_source", "model_id", "provider_id",
+                                          "synthetic", "ai_generated", "fallback_reason", "guard_findings",
+                                          "reservation", "budget", "requests") if k in prov}
 
     def _steps(self) -> dict[str, dict[str, Any]]:
         return {s["capability_id"]: s for s in (self.st.get("full") or {}).get("steps", [])}
@@ -565,7 +836,11 @@ class _Ctx:
         self.st["memory_search"] = rec.evidence.pop("memory_search", None)
         rec.evidence["selection"] = sel.evidence
         rec.reason = rec.reason.split("; memory search")[0] + " (synthetic fixture research records, labelled)"
-        return {**DETERMINISTIC, "inputs": "synthetic_fixture (W02/W03 through the source connector gateway)"}
+        plan, aprov = self._advisory(rec, "research", {"question": self.req["topic"], "max_steps": 4,
+                                                       "knowledge": self._kn()}, "research_plan")
+        rec.reason += f"; research plan {len(plan['questions'])} question(s) ({aprov['kind']}, advisory)"
+        return {**DETERMINISTIC, "inputs": "synthetic_fixture (W02/W03 through the source connector gateway)",
+                "advisory_tasks": [aprov]}
 
     # 2 ------------------------------------------------------------------------------------------------------------
     def s_opportunity_discovery(self, rec: StageRecord) -> dict[str, Any]:
@@ -626,8 +901,45 @@ class _Ctx:
         self.st["approval_id"] = full.get("approval_id")
         self.st["payload_sha256"] = (full.get("result") or {}).get("payload_sha256")
         spend = (full.get("plan") or {}).get("spend") or {}
+        advisory = self._delegation_advice(rec, full)
         return {**DETERMINISTIC, "planner": "deterministic registry plan (pinned registry)",
-                "execution_id": full["execution_id"], "generation_provider": spend.get("provider")}
+                "execution_id": full["execution_id"], "generation_provider": spend.get("provider"),
+                "advisory_tasks": advisory}
+
+    def _delegation_advice(self, rec: StageRecord, full: dict[str, Any]) -> list[dict[str, Any]]:
+        """Final mission fm-3-brain: goal decomposition + agent selection (advisory) and the deterministic admission
+        of the proposal (``admit_delegation`` = ``CentralRegistry.authorize_step`` per pair). The executed plan is
+        the deterministic registry plan; a proposal never changes it."""
+        from brain_nexus.agents.central_brain.intelligence.tasks import AgentSelectionOut, admit_delegation
+
+        wf = self.spec.workflow_id
+        plan_steps = [{"step_id": s.get("step_id"), "role_id": s.get("role_id"), "capability_id": s.get("capability_id"),
+                       "disposition": s.get("disposition")} for s in (full.get("plan") or {}).get("steps") or []]
+        ran = {s.get("step_id"): s.get("status") for s in full.get("steps") or []}
+        for s in plan_steps:
+            s["status"] = ran.get(s["step_id"])
+        rec.evidence["plan_steps"] = plan_steps[:30]
+        dec, p1 = self._advisory(rec, "agent_delegation", {"goal": f"educate beginners: {self.req['topic']}",
+                                                           "workflow_id": wf, "max_steps": 5,
+                                                           "knowledge": self._kn()}, "decomposition")
+        sel, p2 = self._advisory(rec, "agent_selection", {"need": f"{self.req['topic']} ({self.spec.platform})",
+                                                          "workflow_id": wf, "max_roles": 3}, "agent_selection")
+        reg = getattr(self.co.svc.brain, "registry", None)
+        planned = {(s["role_id"], s["capability_id"]) for s in plan_steps}
+        if reg is not None:
+            decision = admit_delegation(AgentSelectionOut.model_validate(sel), reg, wf).model_dump(mode="json")
+            for it in decision["items"]:
+                it["in_executed_plan"] = (it["role_id"], it["capability_id"]) in planned
+        else:
+            decision = {"workflow_id": wf, "items": [], "decided_by": "deterministic_registry_policy",
+                        "note": "registry unavailable: nothing admitted"}
+        rec.evidence["delegation_admission"] = decision
+        rec.evidence["coordination"] = {"subtasks": len(dec.get("subtasks") or []),
+                                        "proposed_pairs": len(sel.get("selections") or []),
+                                        "admitted_pairs": sum(1 for i in decision["items"] if i["decision"] == "ALLOW"),
+                                        "executed_plan_pairs": len(planned),
+                                        "plan_changed_by_model": False}
+        return [p1, p2]
 
     # 6 ------------------------------------------------------------------------------------------------------------
     @_needs("full")
@@ -655,7 +967,17 @@ class _Ctx:
             raise _Held("NO_RETRIEVAL_HITS: brand memory search returned nothing for the topic", rec.evidence)
         rec.reason = (f"memory search {mem['hits']} hit(s) (synthetic local embeddings); "
                       f"{len(self._kn())} approved knowledge item(s) used as trusted context")
-        return {**DETERMINISTIC, "embedder": mem.get("embedder_id"), "real_embeddings": mem.get("real_embeddings")}
+        dups = ((rec.evidence["plan_retrieval"].get("result_memory_evidence") or {}).get("prior_content_duplicates")
+                or {})
+        rec.evidence["duplicate_detection"] = {"objective": len(dups.get("objective") or []),
+                                               "draft": len(dups.get("draft") or []),
+                                               "method": "exact hash / cosine distance on synthetic local embeddings",
+                                               "effect": "INFO finding only"}
+        return {**DETERMINISTIC, "embedder": mem.get("embedder_id"), "real_embeddings": mem.get("real_embeddings"),
+                "origin": "human_approved_knowledge",
+                "knowledge_basis": {"human_approved_items": len(self._kn()),
+                                    "item_ids": [k["item_id"] for k in self._kn()][:8],
+                                    "source": "db:memory_items (human APPROVED) + memory search (context only)"}}
 
     # 8 ------------------------------------------------------------------------------------------------------------
     @_needs("full")
@@ -843,7 +1165,8 @@ class _Ctx:
         self.st["approval"] = True
         rec.reason = (f"{item['decision']} by {item.get('approver_id')} ({item.get('approver_kind')}); "
                       "SANDBOX_SYNTHETIC approvals never satisfy the release_human gate")
-        return {**DETERMINISTIC, "decided_by": "independent approver (existing approval service)"}
+        return {**DETERMINISTIC, "decided_by": "independent approver (existing approval service)",
+                "origin": "human_decision"}
 
     def co_actor(self) -> str:
         return self.runner._actors["author"]
@@ -881,7 +1204,9 @@ class _Ctx:
             w16 = {"execution_id": w["execution_id"], "approval_id": w.get("approval_id"), "status": w["status"],
                    "verdict": w.get("verdict"), "evidence_synthetic_only": w.get("evidence_synthetic_only"),
                    "failure": f"{w.get('failure_code')}: {w.get('failure_message')}",
-                   "synthetic_observations": sum(1 for o in obs if o["synthetic"])}
+                   "synthetic_observations": sum(1 for o in obs if o["synthetic"]),
+                   # Final mission fm-3-brain: compact metric points for the stage-19 optimization task.
+                   "metrics": _metric_points(obs)}
             self.st["w16"] = w16
             self.runner._art(self.st, rec, "performance.json", w)
         rec.evidence = dict(w16)
@@ -899,13 +1224,22 @@ class _Ctx:
                 raise _Held(f"W16 report {dec}", rec.evidence)
         rec.reason = (f"W16 {w16['status']}, verdict {w16.get('verdict')}; "
                       f"{w16['synthetic_observations']} synthetic (labelled) observation(s); recorded evidence only")
-        return {**DETERMINISTIC, "inputs": "caller-recorded observations (synthetic flag preserved)"}
+        return {**DETERMINISTIC, "inputs": "caller-recorded observations (synthetic flag preserved)",
+                "origin": "recorded_observations"}
 
     # 19 -----------------------------------------------------------------------------------------------------------
     @_needs("w16")
     def s_optimization(self, rec: StageRecord) -> dict[str, Any]:
         self.runner._s13_optimization(self.spec, self.st, rec)
-        return {**DETERMINISTIC, "applied": False}
+        metrics = (self.st.get("w16") or {}).get("metrics") or []
+        advisory: list[dict[str, Any]] = []
+        if metrics:
+            out, aprov = self._advisory(rec, "optimization", {"objective": f"improve: {self.req['topic']}",
+                                                              "metrics": metrics, "max_items": 4}, "optimization")
+            rec.evidence["advisory_proposals"] = {"count": len(out.get("proposals") or []), "applied": False,
+                                                  "requires_human_decision": True}
+            advisory.append(aprov)
+        return {**DETERMINISTIC, "applied": False, "advisory_tasks": advisory}
 
     # invariants -----------------------------------------------------------------------------------------------------
     def invariants(self) -> dict[str, Any]:
@@ -920,5 +1254,5 @@ class _Ctx:
 for _i, _k, _n in STAGES:
     assert hasattr(_Ctx, f"s_{_k}"), _k
 
-__all__ = ["KIND", "STAGES", "ProductionAdvance", "ProductionCoordinator", "ProductionError", "ProductionRunCreate",
+__all__ = ["KIND", "STAGES", "RunActivity", "activity", "ProductionAdvance", "ProductionCoordinator", "ProductionError", "ProductionRunCreate",
            "ProductionRunList", "ProductionRunOut", "ProductionStageModel", "runs_dir", "stage_model"]

@@ -28,6 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.intelligence.guard import guard_output
+from brain_nexus.agents.central_brain.intelligence.mock_answers import SyntheticAnswerHandle
 from brain_nexus.agents.central_brain.model_tasks import (
     ModelTask,
     ModelTaskRecord,
@@ -120,6 +121,9 @@ class BrainProvenance(BaseModel):
     attempts: int
     guard_findings: tuple[str, ...]
     live_validated: Literal[False] = False
+    # Final mission fm-3-brain: where the accepted output came from (never "provider" for a synthetic answer).
+    answer_source: Literal["deterministic_fallback", "mock_synthetic_template", "mock_adapter", "provider"] = (
+        "deterministic_fallback")
 
 
 class BrainTaskResult(BaseModel):
@@ -147,8 +151,12 @@ def _audit(rt: Any, audit: Callable[[dict], None] | None, event: dict) -> None:
 
 def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_id: str | None = None,
                    capability_id: str | None = None, registry: Any = None,
-                   audit: Callable[[dict], None] | None = None) -> BrainTaskResult:
-    """Run one intelligence task on the step runtime ``rt`` (binding + handle from the engine)."""
+                   audit: Callable[[dict], None] | None = None, mock_answers: bool = True) -> BrainTaskResult:
+    """Run one intelligence task on the step runtime ``rt`` (binding + handle from the engine).
+
+    ``mock_answers`` (final mission fm-3-brain): a synthetic answer of the ``mock`` provider is replaced by the task's
+    schema-valid synthetic template (``mock_answers.SyntheticAnswerHandle``) so mock runs exercise the real guard /
+    validation path; real (non-synthetic) answers are never touched."""
     data = inp if isinstance(inp, spec.input_model) else spec.input_model.model_validate(
         inp.model_dump() if isinstance(inp, BaseModel) else inp)
     binding: TaskBinding | None = getattr(rt, "binding", None)
@@ -161,10 +169,15 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
                      max_output_units=spec.max_output_units, repair_budget=spec.repair_budget,
                      parameters=params, evidence=evidence, citable=spec.citable)
     bounded = rt
+    handle = getattr(rt, "handle", None)
+    synth: SyntheticAnswerHandle | None = None
+    if mock_answers and handle is not None and callable(getattr(handle, "execute", None)):
+        synth = SyntheticAnswerHandle(handle, lambda: spec.fallback(data, ctx).model_dump(mode="json"))
+        handle = synth
     if binding is not None:  # context bound: the stricter of the engine's and the spec's
         bounded = SimpleNamespace(
             binding=replace(binding, max_context_chars=min(binding.max_context_chars, spec.max_context_chars)),
-            handle=getattr(rt, "handle", None), step=getattr(rt, "step", None))
+            handle=handle, step=getattr(rt, "step", None))
     res = run_model_task(bounded, task, fallback=lambda: spec.fallback(data, ctx), sanitize=guard_output,
                          checks=lambda out: spec.checks(out, data, ctx))
     if res.guard_findings:
@@ -181,7 +194,10 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
         fallback_used=res.fallback_used, fallback_reason=res.fallback_reason,
         input_sha256=sha256_json(data.model_dump(mode="json")),
         evidence_sha256={e.evidence_id: hashlib.sha256(e.text.encode()).hexdigest() for e in evidence},
-        prompt_sha256=res.prompt.sha256, attempts=len(res.attempts), guard_findings=res.guard_findings)
+        prompt_sha256=res.prompt.sha256, attempts=len(res.attempts), guard_findings=res.guard_findings,
+        answer_source=("deterministic_fallback" if res.fallback_used else
+                       "mock_synthetic_template" if synth is not None and synth.substituted else
+                       "mock_adapter" if res.synthetic else "provider"))
     return BrainTaskResult(output=res.output, provenance=prov, record=res.record())
 
 

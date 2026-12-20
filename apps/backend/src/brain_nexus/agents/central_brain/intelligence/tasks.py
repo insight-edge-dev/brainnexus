@@ -119,7 +119,9 @@ class AgentSelectionIn(SkillModel):
 
 class Selection(SkillModel):
     role_id: Annotated[str, Field(pattern=r"^A\d{2}$")]
-    capability_id: Annotated[str, Field(pattern=r"^C\d{3}$")]
+    # Final mission fm-3-brain: the registry also has orchestration (O03) and V5 (V5C01) capability ids; the old
+    # C-only pattern made the deterministic fallback raise for workflows such as W06 (found by the production run).
+    capability_id: Annotated[str, Field(pattern=r"^(C\d{3}|O\d{2}|V\dC\d{2})$")]
     rationale: Short
 
 

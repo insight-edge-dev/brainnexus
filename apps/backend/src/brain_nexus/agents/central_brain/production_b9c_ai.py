@@ -30,12 +30,16 @@ from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, ru
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
 from brain_nexus.agents.central_brain.intelligence.tasks import (
+    AGENT_SELECTION,
     COMPLIANCE_ASSIST,
     CONTENT_STRATEGY,
     CREATIVE_DIRECTION,
+    DECOMPOSITION,
     EVALUATION,
     FINANCIAL_CLAIMS,
     OPPORTUNITY_DISCOVERY,
+    OPTIMIZATION,
+    RESEARCH_PLAN,
     TOPIC_IDEATION,
 )
 from brain_nexus.agents.central_brain.model_tasks import TaskBinding
@@ -52,7 +56,17 @@ PRODUCTION_TASKS: dict[str, BrainTaskSpec] = {
     "compliance": COMPLIANCE_ASSIST,
     "creative_direction": CREATIVE_DIRECTION,
     "evaluation": EVALUATION,
+    # Final mission fm-3-brain: research planning (stage 1), goal decomposition (stage 5) and optimization proposals
+    # (stage 19) run as advisory tasks next to the deterministic stage work.
+    "research": RESEARCH_PLAN,
+    "agent_delegation": DECOMPOSITION,
+    "optimization": OPTIMIZATION,
 }
+# Tasks a stage runs in addition to its own (key -> spec); admitted/decided by deterministic code only.
+AUX_TASKS: dict[str, BrainTaskSpec] = {"agent_selection": AGENT_SELECTION}
+ALL_TASKS: dict[str, BrainTaskSpec] = {**PRODUCTION_TASKS, **AUX_TASKS}
+# Output origin per provenance kind (what the UI shows; human-approved knowledge is labelled by the stage).
+ORIGIN = {"real": "real_provider", "mock": "mock_provider", "deterministic": "deterministic"}
 # Calling identity per stage: an existing pinned (role, capability, workflow) attribution, as in the staging
 # evaluation harness (attribution only: this registers no capability).
 ATTRIBUTION = {"role_id": "A15", "capability_id": "C096", "workflow_id": "W12"}
@@ -100,7 +114,7 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
     scope = ai.scope
     model_ids: list[str | None] = []
     routes_refused: list[str] = []
-    for key, spec in PRODUCTION_TASKS.items():
+    for key, spec in ALL_TASKS.items():
         m, why = se.route_for(data, se.probe_request(scope.tenant_id, scope.brand_id, spec.operation,
                                                      spec.complexity, TASK_PURPOSE[spec.task_kind]))
         model_ids.append(m)
@@ -171,7 +185,7 @@ class StageAI:
 
     def run(self, stage_key: str, inp: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         """Run the stage's task; returns (output as JSON, provenance)."""
-        spec = PRODUCTION_TASKS[stage_key]
+        spec = ALL_TASKS[stage_key]
         att = ATTRIBUTION
         rid = None
         units = 0
@@ -236,8 +250,10 @@ class StageAI:
                 self.effective_mode == "real") else None),
             "input_sha256": p.input_sha256, "prompt_sha256": p.prompt_sha256, "attempts": p.attempts,
             "guard_findings": list(p.guard_findings), "live_validated": False,
+            # Final mission fm-3-brain: the accepted answer's source and the UI-facing origin label.
+            "answer_source": p.answer_source, "origin": ORIGIN[kind],
         }
         return res.output.model_dump(mode="json"), prov
 
 
-__all__ = ["ATTRIBUTION", "AiMode", "PRODUCTION_TASKS", "StageAI", "default_real_gate"]
+__all__ = ["ALL_TASKS", "ATTRIBUTION", "AUX_TASKS", "AiMode", "ORIGIN", "PRODUCTION_TASKS", "StageAI", "default_real_gate"]
