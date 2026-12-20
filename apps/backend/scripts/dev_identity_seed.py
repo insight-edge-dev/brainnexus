@@ -3,7 +3,9 @@
 Opt-in (``./dev.sh idp seed``); idempotent (existing active memberships are kept); never runs in staging/production.
 Needs migrations through ``0017_identity_admin``. Grants are server-side administration records (``created_by
 dev-identity-seed``): this is the bootstrap of the first tenant admin, which the admin API cannot do (no
-self-elevation). Writes nothing else: no approvals, spend limits or authorizations.
+self-elevation). Writes nothing else: no approvals, spend limits or authorizations. The operator and approver
+memberships are ``human = false``: these are synthetic identities, so any sandbox decision they make is recorded
+``approver_human = false`` (and, like every sandbox decision, ``SANDBOX_SYNTHETIC``) and can never satisfy a gate.
 
   dev-admin            tenant_admin                     tenant-wide (no brand)
   dev-operator         publisher + sandbox_approver     brand scope
@@ -26,12 +28,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from dev_oidc_provider import SYNTHETIC_USERS, RefusedToStart, check_allowed  # noqa: E402
 
-PLAN = (  # user id, actor id, roles, tenant-wide
-    ("dev-admin", "dev-tenant-admin", ("tenant_admin",), True),
-    ("dev-operator", "dev-operator", ("publisher", "sandbox_approver"), False),
-    ("dev-approver", "dev-approver", ("sandbox_approver",), False),
-    ("dev-approver-nomfa", "dev-approver-nomfa", ("sandbox_approver",), False),
-    ("dev-suspended", "dev-suspended", ("publisher",), False),
+PLAN = (  # user id, actor id, roles, tenant-wide, human (administration needs a human principal)
+    ("dev-admin", "dev-tenant-admin", ("tenant_admin",), True, True),
+    ("dev-operator", "dev-operator", ("publisher", "sandbox_approver"), False, False),
+    ("dev-approver", "dev-approver", ("sandbox_approver",), False, False),
+    ("dev-approver-nomfa", "dev-approver-nomfa", ("sandbox_approver",), False, False),
+    ("dev-suspended", "dev-suspended", ("publisher",), False, False),
 )
 
 
@@ -42,7 +44,7 @@ def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[st
 
     store = DbMembershipStore(db)
     out = []
-    for uid, actor, roles, wide in PLAN:
+    for uid, actor, roles, wide, human in PLAN:
         sub = SYNTHETIC_USERS[uid]["sub"]
         brand = None if wide else brand_id
         with db.engine.begin() as conn:
@@ -55,7 +57,7 @@ def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[st
             out.append(f"kept    {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
         else:
             store.grant(issuer=issuer, subject=sub, actor_id=actor, tenant_id=tenant_id, brand_id=brand,
-                        property_id=None, roles=roles, created_by="dev-identity-seed")
+                        property_id=None, roles=roles, human=human, created_by="dev-identity-seed")
             out.append(f"granted {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
     with db.engine.begin() as conn:  # the suspended synthetic user
         conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})

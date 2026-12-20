@@ -1,0 +1,441 @@
+"use client";
+
+/**
+ * /admin: tenant identity administration (Batch 8 lane D) over /sandbox/v1/admin/* (real backend calls only).
+ * Memberships (grant, change roles, remove), account status (active / suspended / disabled), sessions (revoke one /
+ * all of an actor) and recent denied sign-ins. Every action is either a real call or disabled with the backend's
+ * reason: the backend decides (OIDC session with MFA, tenant_admin, no self-administration, configured role maxima).
+ * Identities shown are the IdP subject and actor id; nothing here reads or shows a token.
+ */
+import { useCallback, useState } from "react";
+import type { ApiMode } from "../../lib/mode";
+import { authApi } from "../../lib/auth-client";
+import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
+import { useSandbox } from "../../lib/use-sandbox";
+import { errText } from "../forms/shared";
+import { useShellStatus } from "../shell/ShellStatus";
+import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+
+function useConnected<T>(offline: boolean, loader: () => Promise<T>) {
+  return useSandbox<T>(offline ? "offline-demo" : "connected-sandbox", loader);
+}
+
+function when(v: string | null | undefined): string {
+  return v ? new Date(v).toLocaleString() : "—";
+}
+
+export function AdminView({ mode }: { mode: ApiMode }) {
+  const offline = mode === "offline-demo";
+  const access = useConnected(offline, useCallback(() => adminApi.access(), []));
+  const a = access.state.data;
+  const can = !!a?.can_administer;
+  const disabledReason = offline
+    ? "Offline Demo Mode: administration needs the connected backend."
+    : a && !a.can_administer
+      ? (ADMIN_REASON_TEXT[a.reason ?? ""] ?? `Not permitted (${a.reason ?? "unknown"}).`)
+      : access.state.status === "error"
+        ? access.state.error?.status === 401
+          ? "Signed out: sign in as a tenant admin."
+          : `Access check failed: ${access.state.error?.message ?? "unknown error"}`
+        : "Checking access…";
+  return (
+    <>
+      <PageHeader
+        eyebrow="Administration · Identity"
+        title="Tenant administration"
+        subtitle="Memberships, roles, account status and sessions for this tenant. The backend authorizes every action; administrators can never change their own access."
+      />
+      <div className="stack" data-testid="admin-page" data-can-administer={can ? "yes" : "no"}>
+        <AccessCard offline={offline} access={a} reason={can ? null : disabledReason} onChange={access.refresh} />
+        <MembershipsCard offline={offline} access={a} can={can} reason={disabledReason} />
+        <SessionsCard offline={offline} can={can} reason={disabledReason} />
+        <DenialsCard offline={offline} can={can} reason={disabledReason} />
+      </div>
+    </>
+  );
+}
+
+function AccessCard({ offline, access, reason, onChange }: { offline: boolean; access: AdminAccess | null; reason: string | null; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shell = useShellStatus();
+  const status = useConnected(offline, useCallback(() => authApi.status(), []));
+  const st = status.state.data;
+  const loginAvailable = !offline && !!st?.available && st.data.login_available === true;
+  const tenant = access?.tenant_id ?? null;
+  async function signIn() {
+    if (!tenant) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: null });
+      const url = adminIdpUrl(r.authorization_url);
+      if (!url) throw new Error("The backend returned an identity provider URL this console will not open (https, or loopback http in development only).");
+      window.location.assign(url);
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  }
+  async function signOut() {
+    setBusy(true);
+    try {
+      await authApi.logout();
+      shell.refreshAuth();
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const signedInOidc = access?.auth_method === "oidc";
+  return (
+    <section className="card" data-testid="admin-access">
+      <div className="card-head">
+        <h2>Access</h2>
+      </div>
+      {access && (
+        <dl className="kv">
+          <dt>Acting as</dt>
+          <dd data-testid="admin-actor">{access.actor_id}</dd>
+          <dt>Tenant</dt>
+          <dd>
+            <code>{access.tenant_id}</code>
+          </dd>
+          <dt>Sign-in</dt>
+          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Sandbox dev principal (cannot administer)"}</dd>
+          <dt>MFA</dt>
+          <dd>{access.mfa ? "Verified for this session" : "Not verified"}</dd>
+        </dl>
+      )}
+      {reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
+      {error && <Notice tone="bad">{error}</Notice>}
+      <div className="row">
+        {!signedInOidc && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="admin-signin"
+            disabled={busy || !loginAvailable || !tenant}
+            title={loginAvailable ? "" : "Sign-in unavailable: no identity provider configured"}
+            onClick={signIn}
+          >
+            Sign in as tenant admin (tenant-wide)
+          </button>
+        )}
+        {signedInOidc && (
+          <button type="button" className="btn" data-testid="admin-signout" disabled={busy} onClick={signOut}>
+            Sign out
+          </button>
+        )}
+      </div>
+      {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until the backend reports an identity provider (development: ./dev.sh idp up).</p>}
+    </section>
+  );
+}
+
+function RolePicker({ roles, value, onChange, disabled, testId }: { roles: string[]; value: string[]; onChange: (v: string[]) => void; disabled: boolean; testId: string }) {
+  return (
+    <span className="row" data-testid={testId}>
+      {roles.map((r) => (
+        <label key={r} className="chip">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={value.includes(r)}
+            onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))}
+            data-role={r}
+          />{" "}
+          {r}
+        </label>
+      ))}
+    </span>
+  );
+}
+
+function MembershipsCard({ offline, access, can, reason }: { offline: boolean; access: AdminAccess | null; can: boolean; reason: string }) {
+  const list = useConnected(offline || !can, useCallback(() => adminApi.memberships(true), []));
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const assignable = access?.assignable_roles ?? [];
+  async function act(fn: () => Promise<string>) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      setMsg({ tone: "ok", text: await fn() });
+      list.refresh();
+    } catch (e) {
+      setMsg({ tone: "bad", text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const items = list.state.data?.items ?? [];
+  return (
+    <section className="card" data-testid="admin-memberships">
+      <div className="card-head">
+        <h2>Memberships &amp; roles</h2>
+      </div>
+      {!can && <Notice tone="warn">{reason}</Notice>}
+      {msg && (
+        <Notice tone={msg.tone}>
+          <span data-testid="admin-result">{msg.text}</span>
+        </Notice>
+      )}
+      {can && list.state.status === "error" && <Notice tone="bad">{list.state.error?.message}</Notice>}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No memberships in this tenant" />}
+      {can && items.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Actor</th>
+                <th>Scope</th>
+                <th>Roles</th>
+                <th>Account</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((m) => (
+                <MembershipRow key={m.membership_id} m={m} self={m.actor_id === access?.actor_id} assignable={assignable} busy={busy} act={act} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <GrantForm can={can} assignable={assignable} busy={busy} act={act} />
+    </section>
+  );
+}
+
+function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership; self: boolean; assignable: string[]; busy: boolean; act: (fn: () => Promise<string>) => void }) {
+  const [roles, setRoles] = useState<string[]>(m.roles);
+  const [status, setStatus] = useState(m.account_status);
+  const [why, setWhy] = useState("");
+  const locked = !m.active || self || busy;
+  const lockReason = self ? "You cannot change your own access." : !m.active ? "Removed memberships are immutable." : "";
+  return (
+    <tr data-testid="admin-membership-row" data-actor={m.actor_id} data-active={m.active ? "yes" : "no"} data-status={m.account_status}>
+      <td>
+        <strong>{m.actor_id}</strong>
+        <div className="muted">
+          subject <code>{m.subject}</code> · last sign-in {when(m.last_login_at)}
+        </div>
+      </td>
+      <td>{m.brand_id ? <code>{m.brand_id}</code> : "Tenant-wide"}</td>
+      <td>
+        <RolePicker roles={Array.from(new Set([...assignable, ...m.roles]))} value={roles} onChange={setRoles} disabled={locked} testId="admin-role-picker" />
+        {m.mfa_required_roles.length > 0 && <div className="muted">MFA required for: {m.mfa_required_roles.join(", ")}</div>}
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="admin-save-roles"
+          disabled={locked || roles.length === 0}
+          title={lockReason}
+          onClick={() => act(async () => {
+            const r = await adminApi.updateRoles(m.membership_id, roles);
+            return `Roles of ${m.actor_id} set to ${r.roles.join(", ")}; ${r.revoked_sessions ?? 0} session(s) revoked.`;
+          })}
+        >
+          Save roles
+        </button>
+      </td>
+      <td>
+        <StatusBadge value={m.account_status} />
+        {m.active && (
+          <span className="row">
+            <select aria-label={`Account status of ${m.actor_id}`} data-testid="admin-status-select" value={status} disabled={self || busy || m.account_status === "disabled"} onChange={(e) => setStatus(e.target.value)}>
+              {["active", "suspended", "disabled"].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <input aria-label="Reason" placeholder="Reason" data-testid="admin-status-reason" value={why} disabled={self || busy} onChange={(e) => setWhy(e.target.value)} maxLength={256} />
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-testid="admin-status-apply"
+              disabled={self || busy || !why.trim() || status === m.account_status || m.account_status === "disabled"}
+              title={self ? "You cannot change your own access." : m.account_status === "disabled" ? "Disabled is terminal." : ""}
+              onClick={() => act(async () => {
+                const r = await adminApi.setStatus(m.user_id, status, why.trim());
+                return `Account of ${m.actor_id}: ${r.previous_status} → ${r.status}; ${r.revoked_sessions} session(s) revoked.`;
+              })}
+            >
+              Apply
+            </button>
+          </span>
+        )}
+      </td>
+      <td>
+        {m.active ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            data-testid="admin-remove"
+            disabled={locked}
+            title={lockReason}
+            onClick={() => act(async () => {
+              const r = await adminApi.remove(m.membership_id);
+              return `Membership of ${m.actor_id} removed; ${r.revoked_sessions ?? 0} session(s) revoked.`;
+            })}
+          >
+            Remove
+          </button>
+        ) : (
+          <span className="muted">Removed {when(m.revoked_at)} by {m.revoked_by ?? "—"}</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: string[]; busy: boolean; act: (fn: () => Promise<string>) => void }) {
+  const [subject, setSubject] = useState("");
+  const [actor, setActor] = useState("");
+  const [brand, setBrand] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const off = !can || busy;
+  const actorOk = /^[A-Za-z0-9_.:-]{1,128}$/.test(actor);
+  const client = roles.includes("client_viewer");
+  return (
+    <form
+      className="stack"
+      data-testid="admin-grant-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        act(async () => {
+          const r = await adminApi.grant({ subject: subject.trim(), actor_id: actor, brand_id: brand.trim() || null, roles, kind: client ? "client" : "internal" });
+          return `Granted ${r.roles.join(", ")} to ${r.actor_id}.`;
+        });
+      }}
+    >
+      <h3>Grant a membership</h3>
+      <label>
+        IdP subject <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
+      </label>
+      <label>
+        Actor id <input data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
+      </label>
+      <label>
+        Brand (empty = tenant-wide) <input data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
+      </label>
+      <RolePicker roles={assignable} value={roles} onChange={setRoles} disabled={off} testId="admin-grant-roles" />
+      <button type="submit" className="btn btn-primary" data-testid="admin-grant-submit" disabled={off || !subject.trim() || !actorOk || roles.length === 0}>
+        Grant
+      </button>
+    </form>
+  );
+}
+
+function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean; reason: string }) {
+  const list = useConnected(offline || !can, useCallback(() => adminApi.sessions(), []));
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  async function act(fn: () => Promise<number>, what: string) {
+    setMsg(null);
+    try {
+      setMsg({ tone: "ok", text: `${what}: ${await fn()} session(s) revoked.` });
+      list.refresh();
+    } catch (e) {
+      setMsg({ tone: "bad", text: errText(e) });
+    }
+  }
+  const items = list.state.data?.items ?? [];
+  return (
+    <section className="card" data-testid="admin-sessions">
+      <div className="card-head">
+        <h2>Active sessions</h2>
+      </div>
+      {!can && <Notice tone="warn">{reason}</Notice>}
+      {msg && (
+        <Notice tone={msg.tone}>
+          <span data-testid="admin-session-result">{msg.text}</span>
+        </Notice>
+      )}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No active sessions" />}
+      {can && items.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Actor</th>
+                <th>Roles</th>
+                <th>MFA</th>
+                <th>Last seen</th>
+                <th>Expires</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((s) => (
+                <tr key={s.session_id} data-testid="admin-session-row" data-actor={s.actor_id}>
+                  <td>
+                    {s.actor_id} <span className="muted">{s.brand_id ?? "tenant-wide"}</span>
+                  </td>
+                  <td>{s.roles.join(", ")}</td>
+                  <td>{s.mfa ? "Yes" : "No"}</td>
+                  <td>{when(s.last_seen_at)}</td>
+                  <td>{when(s.absolute_expires_at)}</td>
+                  <td className="row">
+                    <button type="button" className="btn btn-sm" data-testid="admin-revoke-session" onClick={() => act(async () => (await adminApi.revokeSession(s.session_id)).revoked_sessions, `Session of ${s.actor_id}`)}>
+                      Revoke
+                    </button>
+                    <button type="button" className="btn btn-sm btn-danger" data-testid="admin-revoke-actor" onClick={() => act(async () => (await adminApi.revokeActor(s.actor_id)).revoked_sessions, `All sessions of ${s.actor_id}`)}>
+                      Revoke all for user
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean; reason: string }) {
+  const list = useConnected(offline || !can, useCallback(() => adminApi.denials(), []));
+  const items = list.state.data?.items ?? [];
+  return (
+    <section className="card" data-testid="admin-denials">
+      <div className="card-head">
+        <h2>Denied sign-ins</h2>
+      </div>
+      <p className="muted">From the tenant&apos;s tamper-evident audit chain: reason and a keyed subject hash only (never token contents).</p>
+      {!can && <Notice tone="warn">{reason}</Notice>}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No denied sign-ins recorded" />}
+      {can && items.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Reason</th>
+                <th>Subject hash</th>
+                <th>Requested brand</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((d) => (
+                <tr key={d.chain_index} data-testid="admin-denial-row" data-reason={d.reason ?? ""}>
+                  <td>{when(d.recorded_at)}</td>
+                  <td>
+                    <code>{d.reason ?? "—"}</code>
+                  </td>
+                  <td>
+                    <code>{d.subject_hash ?? "—"}</code>
+                  </td>
+                  <td>{d.brand_id ?? "tenant-wide"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

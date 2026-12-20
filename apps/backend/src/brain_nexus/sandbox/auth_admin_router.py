@@ -148,11 +148,11 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
         p = rec.principal
         if rec.auth_method != "oidc":
             return "ADMIN_SESSION_REQUIRED"
-        if is_client(p) or not p.human:
-            return "FORBIDDEN"
         current = [m for m in rt.sessions.memberships_view(rec) if m["current"]]
         if not current or ADMIN_ROLE not in current[0]["roles"]:
             return "ADMIN_ROLE_REQUIRED"
+        if is_client(p) or not p.human:
+            return "FORBIDDEN"
         if not rec.mfa or ADMIN_ROLE not in p.roles:
             return "MFA_REQUIRED"  # held by the membership, withheld without MFA (checked on every request)
         if p.scope.brand_id is not None:

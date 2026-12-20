@@ -379,6 +379,10 @@ def test_operator_action_then_independent_mfa_approval(app, idp, admin_engine):
                 json=body)
     assert r.status_code == 200, r.text
     assert r.json()["decision"] == "GO" and r.json()["approver_id"] == "dev-approver"
+    with admin_engine.begin() as c:  # a synthetic identity's decision is never recorded as human
+        row = c.execute(text("SELECT approver_human, approver_kind FROM approvals WHERE approval_id = :a"),
+                        {"a": appr}).one()
+    assert tuple(row) == (False, "SANDBOX_SYNTHETIC")
     assert ap.post("/auth/v1/logout").json()["revoked"] is True
     assert ap.get("/sandbox/v1/context").status_code == 401
 
