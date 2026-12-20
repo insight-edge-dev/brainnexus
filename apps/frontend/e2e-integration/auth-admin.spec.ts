@@ -112,7 +112,7 @@ test("dev IdP: admin sign-in, operator action, independent MFA approval, admin r
   expect(ch, "a synthetic WhatsApp channel for the brand").toBeTruthy();
   const created = await api(op, "POST", "/api/sandbox/content-requests", {
     brand_id: BRAND, property_id: PROPERTY, platform: "whatsapp", channel_id: ch!.channel_id,
-    brief: "Weekly product tips for customers (synthetic e2e)", format: "text", engine: "central_brain",
+    brief: "Create educational WhatsApp content explaining basic risk management in forex trading (synthetic e2e)", format: "text", engine: "central_brain",
   });
   expect([200, 201, 202]).toContain(created.status);
   const requestId = String(created.json.request_id);

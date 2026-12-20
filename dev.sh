@@ -474,7 +474,7 @@ cmd_demo() {
 cmd_openai() {
   local p; p="$(py)"
   case "${1:-readiness}" in
-    readiness|smoke-plan) (cd "$ROOT" && PYTHONPATH="$BACKEND/src" "$p" "$BACKEND/scripts/staging_eval.py" "$@") ;;
+    readiness|smoke-plan) with_backend_env "$p" scripts/staging_eval.py "$@" ;;  # sandbox DB env for --db (integration fix)
     *) die "usage: ./dev.sh openai readiness [--db] [--human] | smoke-plan" ;;
   esac
 }
