@@ -358,3 +358,49 @@ def test_installed_sdk_supports_every_operation_the_adapter_uses():
     assert {"model", "prompt", "n", "size", "quality", "output_format", "response_format", "timeout"} <= \
         params(Images.generate)
     assert {"model", "input", "voice", "response_format", "instructions", "timeout"} <= params(Speech.create)
+
+
+# ---- CLI (dry by default; --live refuses with zero network) -------------------------------------------------------
+@pytest.fixture
+def cli(monkeypatch):
+    import importlib.util
+
+    for v in ("OPENAI_API_KEY", "BN_PROVIDER_REAL_ENABLED", "BN_STAGING_EVAL_SHUTDOWN"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("BN_CONFIG_FILES", "0")
+    monkeypatch.setenv("BN_PROVIDER_CONFIG", str(TEMPLATE))
+    spec = importlib.util.spec_from_file_location("bn_staging_eval_cli", BACKEND / "scripts" / "staging_eval.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def lines(capsys) -> list[dict]:
+    return [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.strip()]
+
+
+def test_cli_readiness_and_smoke_plan(cli, capsys):
+    assert cli.main(["readiness"]) == 0
+    out = lines(capsys)[0]
+    assert out["event"] == "readiness" and out["credential"] == "absent" and out["network_calls"] == 0
+    assert len(out["purposes"]) == 10 and len(out["tasks"]) == 12 and len(out["route_refusals"]) == 12
+    assert out["sdk"]["installed_version"] == "3.63.0"
+    assert cli.main(["smoke-plan"]) == 2
+    plan = lines(capsys)[0]
+    assert plan["request_count"] == 2 and plan["worst_case_status"] == "UNKNOWN" and plan["network_calls"] == 0
+
+
+def test_cli_live_paths_refuse_with_zero_network(cli, capsys):
+    assert cli.main(["evaluate", "--live", "--max-microcredits", "5000000", "--actor", "op-1"]) == 2
+    out = lines(capsys)
+    refused = out[-1]
+    assert refused["event"] == "refused" and refused["network_calls"] == 0
+    assert {"REAL_EXECUTION_DISABLED", "CONFIRM_SPEND_MISSING", "NO_APPROVED_SPEND_CAP", "DB_GATES_NOT_CHECKED",
+            "ROUTE_OR_PRICE_UNKNOWN", "CREDENTIAL_ABSENT", "ADAPTER_DISABLED"} <= set(refused["codes"])
+    assert cli.main(["evaluate"]) == 0 and lines(capsys)[0]["event"] == "evaluation-plan"
+    assert cli.main(["evaluate", "--task", "brain_nope"]) == 2
+    capsys.readouterr()
+    assert cli.main(["smoke", "--live", "--confirm-spend", "--max-microcredits", "100"]) == 2  # provider_smoke
+    smoke = lines(capsys)
+    assert smoke[-1]["event"] == "refused" and smoke[-1]["network_calls"] == 0
+    assert "REAL_EXECUTION_DISABLED" in smoke[-1]["codes"]
