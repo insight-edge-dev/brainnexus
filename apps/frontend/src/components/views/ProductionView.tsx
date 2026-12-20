@@ -21,6 +21,7 @@ import {
   isAwaiting,
   productionApi,
   provenanceKind,
+  provenanceOrigin,
   provenanceText,
   readAi,
   readMedia,
@@ -46,6 +47,7 @@ import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
+import { ProductionActivityPanel, ProductionRecovery } from "./ProductionActivity";
 
 const LIST_SAMPLE: Optional<ProductionRunList> = { available: true, data: MOCK_PRODUCTION_RUNS };
 
@@ -161,6 +163,8 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
           </span>
         </Notice>
       )}
+      {run.activity && <ProductionActivityPanel a={run.activity} />}
+      <ProductionRecovery run={run} actorId={actorId} offline={offline} />
       <p className="small" style={{ margin: 0 }} data-testid="production-ai" data-effective={ai.effective ?? ""}>
         AI mode requested {ai.requested ?? "not reported"}, effective {ai.effective ?? "not reported"}.
         {ai.refusals.length > 0 ? ` Real-execution gate refusals: ${ai.refusals.join("; ")}.` : " No real-execution gate refusal recorded."}
@@ -191,7 +195,19 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
                     {s.reason || "—"}
                     <StageMediaList s={s} brand={brand} />
                   </td>
-                  <td className="small">{provenanceText(kind)}</td>
+                  <td className="small">
+                    {provenanceText(kind)}
+                    {(() => {
+                      const o = provenanceOrigin(s);
+                      return o.origin || o.answer_source ? (
+                        <div className="cell-sub" data-testid="production-stage-origin">
+                          origin {o.origin ?? "not reported"}
+                          {o.answer_source ? ` · answer source ${o.answer_source}` : ""}
+                          {o.ai_generated ? " · AI-generated" : ""}
+                        </div>
+                      ) : null;
+                    })()}
+                  </td>
                 </tr>
               );
             })}
