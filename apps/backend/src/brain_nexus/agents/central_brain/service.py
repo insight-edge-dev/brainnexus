@@ -1352,3 +1352,61 @@ CentralBrain.__post_init__ = _b7f_post_init  # type: ignore[method-assign]
 CentralBrain._build_inputs = _b7f_build_inputs  # type: ignore[method-assign]
 CentralBrain.finalize = _b7f_finalize  # type: ignore[method-assign]
 # end Batch 7 lane F
+
+
+# Batch 7 lane D: supporting-role annexes (config/routing_proposals.py, PROPOSED, default OFF). After an owner step
+# completes, every enabled proposal for that step runs its supporting (role, capability) pairs through
+# skills_b7d_routing.run_supporting and records each result as a ``routing`` event. The step's return value, the
+# plan, the approval and the final status are unchanged; with BN_ROUTING_PROPOSALS unset nothing runs at all.
+from brain_nexus.config.routing_proposals import enabled_proposals as _b7d_enabled  # noqa: E402
+
+_b7d_execute_step_before = CentralBrain.execute_step
+
+
+def _b7d_execute_step(self: CentralBrain, execution_id: str, tenant_id: str, brand_id: str, step_id: str,
+                      plan_sha256: str, prior: dict[str, dict[str, Any]], attempt: int,
+                      inject: dict | None = None) -> dict[str, Any]:
+    res = _b7d_execute_step_before(self, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
+                                   inject)
+    if not _b7d_enabled():
+        return res
+    from brain_nexus.agents.central_brain.skills_b7d_routing import supporting_runs
+    row = self._row(tenant_id, brand_id, execution_id)
+    plan = ExecutionPlan.model_validate(row["plan"])
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    ctx = ExecutionContext.model_validate(row["context"])
+    for proposal, run in supporting_runs(self.registry, plan.workflow_id, step.workflow_step_index, ctx,
+                                         res["status"], res["output"]):
+        self.store.record(tenant_id, brand_id, execution_id, "routing",
+                          {"routing_proposal": proposal.proposal_id, "proposal_status": proposal.status,
+                           "after_step": step_id, "advisory": True, "supporting_run": run},
+                          step_id=step_id, role_id=run["role_id"], capability_id=run["capability_id"],
+                          audit_type="brain.supporting.recorded")
+    return res
+
+
+CentralBrain.execute_step = _b7d_execute_step  # type: ignore[method-assign]
+# Batch 7 lane D: A08 C009 receives C008's W03 step-3 inputs plus a snapshot of the brand's published-content index
+# (``CentralBrain.published_index``; default NoPublishedIndex = coverage NONE, so no question is ever reported
+# unanswered without an index). Every other step's inputs are unchanged.
+from brain_nexus.agents.central_brain.skills_b7d_research import NoPublishedIndex as _B7DNoIndex  # noqa: E402
+
+CentralBrain.published_index = _B7DNoIndex()  # type: ignore[attr-defined]  # class default; tests may override
+_b7d_build_inputs_before = CentralBrain.build_inputs
+
+
+def _b7d_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                      execution_id: str = "") -> dict[str, Any]:
+    inputs = _b7d_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    if plan.workflow_id == "W03" and step.capability_id == "C009":
+        snap = self.published_index.snapshot(ctx.scope.tenant_id, ctx.scope.brand_id or "")  # type: ignore[attr-defined]
+        inputs = {**inputs, "published_index": snap.model_dump(mode="json")}
+    if plan.workflow_id in ("W08", "W09") and step.capability_id == "C057":  # C058/C021 inputs + recorded sources
+        knowledge = (ctx.get("topic_knowledge").value or []) if ctx.get("topic_knowledge") else []
+        inputs = {**inputs, "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge if k.get("source_ref")}}
+    return inputs
+
+
+CentralBrain.build_inputs = _b7d_build_inputs  # type: ignore[method-assign]

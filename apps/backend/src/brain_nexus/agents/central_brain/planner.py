@@ -804,3 +804,35 @@ B6F_APPROVAL_REASONS: dict[str, tuple[str, ...]] = {
     "W34": ("T19/T47/T50/T51/T48 stay PENDING for independent human gates: this run never produces acceptance "
             "evidence, authorizes a release, sets a live label or enables billing",),
 }
+# Batch 7 lane D: A08 C009 unanswered-question mining, a W03 step 3 format variant of the pinned C008 (RC4
+# roleMappings (A08, C009, W03); workflows[W03].steps[2] owner A08). Routed only for format "unanswered_questions";
+# every other format keeps the C008 pin, so default W03 plans are unchanged.
+PLATFORM_STEP_CAPABILITY[("W03", 3, "research", "unanswered_questions")] = "C009"
+STEP_PIN_ALTERNATIVES[("W03", 3)] = STEP_PIN_ALTERNATIVES.get(("W03", 3), frozenset()) | {"C009"}
+# Batch 7 lane D: A15 C057 description and references at W08/W09 step 1 (skills_b7d_description). Implementing C057
+# would make it outrank C058/C021 (same YouTube platform, lower id), so today's selection is pinned explicitly
+# (setdefault). C057 runs only when the PROPOSED, default-OFF proposal RP-W08-W09-DESCRIPTION-REFERENCES is enabled;
+# it returns a superset of the same script contract, so its inputs are C058's/C021's (VARIANT_DEFAULTS).
+from brain_nexus.config.routing_proposals import enabled_proposals as _b7d_enabled  # noqa: E402
+
+_B7D_C057_STEPS = {("W08", 1): "C058", ("W09", 1): "C021"}
+_B7D_C057_FMT = "b7d:proposal:C057"  # internal pin key; a request format is never honoured as this key
+for (_w, _i), _c in _B7D_C057_STEPS.items():
+    STEP_CAPABILITY.setdefault((_w, _i), _c)
+    STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {"C057"}
+    VARIANT_DEFAULTS[(_w, "C057")] = _c
+    PLATFORM_STEP_CAPABILITY[(_w, _i, "youtube", _B7D_C057_FMT)] = "C057"
+_b7d_route_before = Planner.route
+
+
+def _b7d_route(self: Planner, workflow_id: str, index: int, role_id: str, platform: str,
+               fmt: str | None = None) -> RoutingDecision:
+    if fmt == _B7D_C057_FMT:
+        fmt = None
+    if ((workflow_id, index) in _B7D_C057_STEPS and platform == "youtube"
+            and "RP-W08-W09-DESCRIPTION-REFERENCES" in _b7d_enabled()):
+        fmt = _B7D_C057_FMT
+    return _b7d_route_before(self, workflow_id, index, role_id, platform, fmt)
+
+
+Planner.route = _b7d_route  # type: ignore[method-assign]

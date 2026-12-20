@@ -39,7 +39,8 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 55  # roles with >= 1 executable capability (B6 F: +4)
+    assert c["implemented"] == c["tested"] == c["executable"] == 61  # roles with >= 1 executable capability (B6 F: +4)
+    # Batch 7 lane D: +6 roles (A49 A56 A57 A58 A59 A60: W21 supporting reviews, PROPOSED routing default OFF)
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
     # W20 variants only (C035 O46 O03: same pairs), W08 2 new (C058 C052) + W08 variants of C022/C031/C056/C027/C039,
@@ -75,7 +76,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # A38 C127; new roles A23 A26 A33 A34
     # Batch 6 lane D: 6 new (A19 C028, A20 C025, A21 C029 C032, A22 C063, A43 C030; existing step routes pinned);
     # no new role (all five roles were already executable)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 116  # integration: 83 + 6 (C) + 21 (F) + 6 (D)
+    # Batch 7 lane D: 7 new (A49 O49, A56 O56, A57 O57, A58 O58, A59 O59, A60 O60 for W21 only; A08 C009 as a W03
+    # step 3 format variant of C008) + 1 (A15 C057 at W08/W09 step 1, opt-in proposal; C058/C021 pinned)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 124  # integration: 83 + 6 (C) + 21 (F) + 6 (D) + 8 (B7 D)
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -92,7 +95,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A17", "A24", "A25",  # W11 (A15/A28/A41 add a W11 capability or variant)
         "A36", "A39", "A35",  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
         "A05", "A06", "A08", "A11",  # Batch 4 lane E: W02 historical backfill (A05), W03 live signals (A06/A08/A11)
-        "A23", "A26", "A33", "A34"}  # Batch 6 lane F: W13 search intelligence / organic authority, W15 journey / intent
+        "A23", "A26", "A33", "A34",  # Batch 6 lane F: W13 search intelligence / organic authority, W15 journey / intent
+        "A49", "A56", "A57", "A58", "A59", "A60"}  # Batch 7 lane D: W21 supporting prompt reviews (proposal, default OFF)
     assert reg.agent_status("A07") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
