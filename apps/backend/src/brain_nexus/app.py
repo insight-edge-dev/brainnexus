@@ -21,6 +21,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_s
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
+from brain_nexus.sandbox.auth_router import build_default_auth_router  # Batch 6 lane E
 from brain_nexus.sandbox.calendar_router import build_calendar_router
 from brain_nexus.sandbox.context_router import build_context_router
 from brain_nexus.sandbox.evidence_router import build_evidence_router
@@ -135,6 +136,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
+    app.include_router(build_default_auth_router())  # Batch 6 lane E: /auth/v1 (OIDC foundation; IdP PENDING)
 
     @app.get("/healthz")
     def healthz() -> dict:
