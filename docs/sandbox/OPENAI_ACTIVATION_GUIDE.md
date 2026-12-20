@@ -31,7 +31,7 @@ If a human-only command reports `INTERACTIVE_TERMINAL_REQUIRED` in your console,
 
 | # | Who | Action | Command |
 |---|---|---|---|
-| 0 | operator | Generate the git-ignored config: routes and rates marked `AI_DOCS_READ`, adapter disabled. Use `--force` to refresh it; a backup is kept. This is not an approval. | `.\dev.ps1 openai prepare-config --force` |
+| 0 | operator (done 2026-12-21; rerun only to refresh) | Generate the git-ignored config: routes and rates marked `AI_DOCS_READ`, adapter disabled. Use `--force` to refresh it; a backup is kept. This is not an approval. | `.\dev.ps1 openai prepare-config --force` |
 | 1 | Owner | **Owner verification.** First re-check the model ids and prices on the official pages listed in `.local/providers.json` → `_generated.sources` (see the table below). The command makes the file OWNER_VERIFIED, enables the adapter and records its SHA-256. | `.\dev.ps1 openai owner-verify --name "<owner full name>" --actor-id <owner actor id> --evidence-ref <dated decision ref>` |
 | 2 | Owner | **Provider authorization.** Approves the staging evaluation only, with the model allow-list. It also writes the named-human staging authorization and the registry override. | `.\dev.ps1 openai authorize --name "<owner full name>" --actor-id <owner actor id> --evidence-ref <ref> --models gpt-6-luna` |
 | 3 | Independent `billing_approver` | **Billing approval** of USD 5 total / 0.05 per request / 0.50 per run / 1.00 per day, or lower. It expires in ≤ 7 days. This step also **names the operator**. | `.\dev.ps1 openai billing-approve --name "<billing approver full name>" --actor-id <billing actor id> --evidence-ref <ref> --operator-id <operator id> --operator-name "<operator name>"` (optional: `--max-microcredits N --per-request N --per-run N --daily N --expires-days D`) |
@@ -42,10 +42,7 @@ If a human-only command reports `INTERACTIVE_TERMINAL_REQUIRED` in your console,
 | 8 | `billing_approver` | **Usage reconciliation.** Compare the `usage-reconciliation` lines from step 7 with the OpenAI usage export. For each `UNCERTAIN` request, settle or release it; it is never re-sent. | `.\dev.ps1 openai reconcile --name "<billing approver full name>" --actor-id <billing actor id> --evidence-ref <usage export ref> --request-key <key> --actual-microcredits <N>` (or `--no-charge`) |
 | 9 | Owner | Rotate the API key after the run. | console + root `.env` (editor; never echoed) |
 
-> **Before step 8 works:** `dev.sh` must also forward `reconcile`. Main has to add `reconcile` to the
-> `owner-verify|authorize|billing-approve|go)` case in the Batch 9 `dev.sh` block. Until main does that, a Git Bash
-> window can run the script directly with the same flags (it then uses the runtime environment's database settings):
-> `apps/backend/.venv/Scripts/python.exe apps/backend/scripts/openai_activation.py reconcile …`.
+`dev.sh` forwards `reconcile` like the other human-only commands (integrated in `e57b13e`).
 
 Step 7, as the operator in PowerShell:
 
