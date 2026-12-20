@@ -17,6 +17,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
+import { StagingReadiness } from "./StagingReadiness";
 
 const SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
 
@@ -163,6 +164,7 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
             <Notice tone="warn">Provider readiness is not available: {r.reason}. Nothing is assumed; real provider execution stays disabled.</Notice>
           </div>
         )}
+        <StagingReadiness mode={mode} />
       </div>
     </>
         );

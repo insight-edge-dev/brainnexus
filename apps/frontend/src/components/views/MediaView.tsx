@@ -37,6 +37,7 @@ import { formatInt, humanize, shortId } from "../../lib/format";
 import { MOCK_CREATIVE_ASSETS, MOCK_CREATIVE_PROFILES, MOCK_CREATIVE_VALIDATE } from "../../mock/creative";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { RenderPanel } from "./MediaRender";
+import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -623,6 +624,7 @@ export function MediaView({ mode }: { mode: ApiMode }) {
             <Header onRefresh={offline ? undefined : () => [assets, profiles].forEach((x) => x.refresh())} />
             <div className="stack" data-testid="media">
               {offline && <OfflineSampleNotice what="media records" />}
+              <DevPrincipalSwitch mode={mode} />
               <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <Notice tone="info" icon="info">
                 <span data-testid="media-render-scope">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
+import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
 
 /**
  * Same-origin BFF proxy for Connected Sandbox Mode.
@@ -54,7 +55,9 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
   const session = req.cookies.get("__Host-bn_session")?.value;
-  const token = process.env.BN_SANDBOX_API_TOKEN;
+  // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
+  // labels fall back to the default token). Each token is pinned to its own scope by the backend.
+  const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
   if (!token && !session) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",

@@ -21,6 +21,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { MOCK_AUTH_STATUS, MOCK_CONTEXT } from "../../mock/session";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
@@ -257,6 +258,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
             <Header />
             <div className="stack" data-testid="session">
               {offline && <OfflineSampleNotice what="principal values" />}
+              <DevPrincipalSwitch mode={mode} />
               <section className="card" data-testid="session-principal" data-actor={c.actor_id}>
                 <div className="card-head">
                   <div>
