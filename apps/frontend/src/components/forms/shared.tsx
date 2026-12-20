@@ -134,3 +134,10 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
     </div>
   );
 }
+
+/** Final mission FM-6: the principal's roles from GET /sandbox/v1/context (null offline or until loaded). Display
+ * only: pass to `roleBlock` (lib/roles.ts) to disable a control with its reason; the backend still authorizes. */
+export function useActorRoles(mode: ApiMode): string[] | null {
+  const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  return state.data?.roles ?? null;
+}

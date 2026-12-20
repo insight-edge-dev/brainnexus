@@ -138,3 +138,74 @@ export function heldReasons(e: Pick<BrainExecutionOut, "result" | "failure">): s
   if (f) out.push(`Failure: ${f}`);
   return out;
 }
+
+// ---- Final mission FM-6: "what is the AI doing" summary of one Central Brain execution ----
+// Built only from fields the backend already records (plan steps, step views, status, approval, result holds). Output
+// payloads are never rendered raw: only their top-level field names are listed. Amounts are not in this record, so
+// budget is described by the cost reservation ids the steps carry (amounts live on Spend & Usage).
+
+export interface StepActivity {
+  step_id: string;
+  role_id: string;
+  capability_id: string | null;
+  status: string;
+  tools_used: string[];
+  output_fields: string[];
+  confidence: number | null;
+  reservation_id: string | null;
+  next_handoff: string | null;
+  evidence_count: number;
+}
+
+export interface AiActivity {
+  /** RUNNING: the step in progress (first planned step without a recorded outcome); otherwise null. */
+  active: { step_id: string; role_id: string; capability_id: string | null; index: number; total: number } | null;
+  completed: number;
+  total: number;
+  steps: StepActivity[];
+  reservations: string[];
+  approval: string;
+  held: string[];
+}
+
+/** contracts.py ExecutionStatus: only these are in progress; every other status is terminal for the Brain. */
+const IN_PROGRESS = new Set(["RECEIVED", "PLANNED", "RUNNING"]);
+
+export function readActivity(e: Pick<BrainExecutionOut, "status" | "plan" | "steps" | "result" | "failure" | "approval_id">): AiActivity {
+  const plan = readPlan(e.plan);
+  const planned = plan?.steps ?? [];
+  const steps: StepActivity[] = [];
+  for (const raw of e.steps ?? []) {
+    const x = rec(raw);
+    if (!x || !s(x.step_id)) continue;
+    const out = rec(x.output);
+    steps.push({
+      step_id: x.step_id as string,
+      role_id: s(x.role_id) ?? "",
+      capability_id: s(x.capability_id),
+      status: s(x.status) ?? "UNKNOWN",
+      tools_used: list(x.tools_used),
+      output_fields: out ? Object.keys(out).slice(0, 12) : [],
+      confidence: typeof x.confidence === "number" ? x.confidence : null,
+      reservation_id: s(x.reservation_id),
+      next_handoff: s(x.next_handoff),
+      evidence_count: Array.isArray(x.evidence_ids) ? x.evidence_ids.length : 0,
+    });
+  }
+  const done = new Set(steps.map((x) => x.step_id));
+  const total = planned.length || steps.length;
+  let active: AiActivity["active"] = null;
+  const status = (e.status ?? "").toUpperCase();
+  if (IN_PROGRESS.has(status)) {
+    const i = planned.findIndex((p) => !done.has(p.step_id));
+    if (i >= 0) active = { step_id: planned[i].step_id, role_id: planned[i].role_id, capability_id: planned[i].capability_id, index: i + 1, total };
+  }
+  const reservations = [...new Set(steps.map((x) => x.reservation_id).filter((x): x is string => !!x))];
+  const a = plan?.approval;
+  const approval = e.approval_id
+    ? `Waiting on / decided in Approvals (approval ${e.approval_id.slice(0, 8)}…) by ${a?.approver_role ?? "a named approver"}, never the requester.`
+    : a
+      ? `Required before anything proceeds: ${a.level ?? "level not recorded"} by ${a.approver_role ?? "an approver"} (not yet requested).`
+      : "No approval recorded for this execution.";
+  return { active, completed: steps.filter((x) => x.status !== "FAILED").length, total, steps, reservations, approval, held: heldReasons(e) };
+}
