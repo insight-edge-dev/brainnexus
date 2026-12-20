@@ -8,6 +8,15 @@
 /** RFC 3339 UTC timestamp, exactly YYYY-MM-DDTHH:MM:SS.mmmZ */
 export type UtcTimestamp = string;
 
+export interface AccessProbe {
+  "actor_tenant": string;
+  "observed": "DENIED" | "ALLOWED" | "NOT_RUN";
+  "probe_id": string;
+  "surface": "api" | "export" | "sse";
+  "synthetic"?: boolean;
+  "target_tenant": string;
+}
+
 export interface Ack {
   "record_id": string;
   "schema_version"?: string;
@@ -319,6 +328,51 @@ export interface AuditResponse {
   "synthetic"?: true;
 }
 
+export interface AuthStatus {
+  "dev_tokens_allowed": boolean;
+  "login_available": boolean;
+  "oidc": string;
+  "reason": string | null;
+  "rp_logout_available": boolean;
+  "session_cookie": string;
+}
+
+export interface B6FRunList {
+  "items": B6FRunResult[];
+  "next_cursor"?: string | null;
+  "synthetic"?: true;
+}
+
+export interface B6FRunResult {
+  "acceptance_evidence"?: false;
+  "applied"?: false;
+  "approval_decision"?: string | null;
+  "approval_id"?: string | null;
+  "approval_level"?: string | null;
+  "created_at"?: string | null;
+  "evidence_status"?: string | null;
+  "execution_id": string;
+  "failure_code"?: string | null;
+  "failure_message"?: string | null;
+  "gates_pending"?: string[];
+  "holds"?: string[];
+  "payload"?: string | null;
+  "published"?: false;
+  "spec_workflow_id"?: string | null;
+  "status": string;
+  "steps"?: B6FStepSummary[];
+  "synthetic"?: true;
+  "workflow"?: string | null;
+}
+
+export interface B6FStepSummary {
+  "capability_id": string;
+  "findings"?: string[];
+  "holds"?: string[];
+  "status": string;
+  "step": number;
+}
+
 export interface BrainAgentItem {
   "allowed_tools": string[];
   "department": string;
@@ -376,6 +430,34 @@ export interface BrainRegistryResponse {
   "registry_sha256": string;
   "routing"?: "deterministic_rules_v1";
   "source": Record<string, unknown>;
+  "synthetic"?: true;
+}
+
+export interface BrainTaskReadiness {
+  "blockers": string[];
+  "complexity": string;
+  "fallback"?: "deterministic";
+  "input_schema": string;
+  "live_validated"?: false;
+  "max_context_chars": number;
+  "max_output_units": number;
+  "model_ready": boolean;
+  "operation": string;
+  "output_schema": string;
+  "repair_budget": number;
+  "task_kind": string;
+  "template_id": string;
+  "template_version": string;
+  "tests": string[];
+  "title": string;
+}
+
+export interface BrainTaskReadinessList {
+  "checked_at": string;
+  "items": BrainTaskReadiness[];
+  "live_validated": number;
+  "model_ready": number;
+  "real_provider_calls"?: 0;
   "synthetic"?: true;
 }
 
@@ -528,6 +610,12 @@ export interface CalendarSlot {
   "synthetic"?: true;
 }
 
+export interface CallbackRequest {
+  "code": string;
+  "redirect_uri": string;
+  "state": string;
+}
+
 export interface CapacityLimitsCreate {
   "account_quota_per_hour"?: number | null;
   "benchmark_tasks_per_worker_hour"?: number | null;
@@ -537,6 +625,16 @@ export interface CapacityLimitsCreate {
   "max_workers": number;
   "memory_ceiling_pct"?: number;
   "memory_per_worker_pct": number;
+}
+
+export interface CertificationRunCreate {
+  "authorized_client_scopes"?: string[];
+  "brand_id"?: string | null;
+  "commercial_gates"?: CommercialGate[];
+  "decisions"?: InheritedDecision[];
+  "gates"?: GateChecklistIn[];
+  "note"?: string | null;
+  "requested_client_scopes"?: string[];
 }
 
 export interface ChannelConfigItem {
@@ -578,6 +676,11 @@ export interface ChannelList {
   "items": ChannelItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface CockpitActionIn {
+  "action_id": string;
+  "target_brand_id": string;
 }
 
 export interface CockpitCardOut {
@@ -653,6 +756,13 @@ export interface CockpitMeasureOut {
   "status": "MEASURED" | "MISSING";
   "unit": "count";
   "value": number | null;
+}
+
+export interface CockpitMetric {
+  "metric_id": string;
+  "observed_status": "GREEN" | "AMBER" | "RED" | "UNKNOWN";
+  "value": number | null;
+  "visibility": "public" | "private";
 }
 
 export interface CockpitReportCreate {
@@ -757,6 +867,18 @@ export interface CockpitStreamOut {
   "stream_sha256": string;
   "stream_status": "VERIFIED" | "STALE" | "EMPTY" | "DISCONNECTED" | "NOT_PERMITTED";
   "synthetic"?: true;
+}
+
+export interface CommercialGate {
+  "evidence_synthetic": boolean;
+  "gate_id": string;
+  "status": "VERIFIED" | "PENDING" | "HELD" | "FAILED";
+}
+
+export interface CompositionBody {
+  "brand_id"?: string | null;
+  "pacing_rules"?: PacingRules;
+  "storyboard": Storyboard;
 }
 
 export interface ConnectorCredentialOut {
@@ -1139,6 +1261,31 @@ export interface CreditWalletOut {
   "wallet_exists": boolean;
 }
 
+export interface CtaDestinationIn {
+  "cta_id": string;
+  "regulated_destination"?: boolean;
+}
+
+export interface CtaIntent {
+  "cta_id": string;
+  "destination_id": string;
+  "destination_intent": "informational" | "navigational" | "commercial";
+  "stage_id": string;
+}
+
+export interface CtaSpec {
+  "cta_id": string;
+  "form_fields"?: string[];
+  "label": string;
+  "url": string;
+}
+
+export interface DeletionRequest {
+  "legal_hold"?: boolean;
+  "record_id": string;
+  "retention_until"?: string | null;
+}
+
 export type EventStatus = "accepted" | "rejected" | "duplicate";
 
 export interface EvidenceDefinitionsOut {
@@ -1164,6 +1311,13 @@ export interface EvidenceMethodOut {
   "method": string;
 }
 
+export interface EvidenceRef {
+  "item": string;
+  "kind": "staging_actual" | "native_receipt" | "manual" | "synthetic";
+  "ref": string | null;
+  "synthetic": boolean;
+}
+
 export interface EvidenceTicketOut {
   "action": string;
   "metric": string;
@@ -1177,6 +1331,13 @@ export interface ExecutionStepOut {
   "role_id": string;
   "status": string;
   "step_id": string;
+}
+
+export interface ExportRequest {
+  "assets": string[];
+  "request_id": string;
+  "requester_tenant": string;
+  "subject_tenant": string;
 }
 
 export interface FactoryAlternativeOut {
@@ -1214,6 +1375,26 @@ export interface FactoryRolesOut {
 export interface FactoryTargetCreate {
   "metric": "queue_age_minutes" | "sla_miss_rate" | "throughput_per_hour" | "capability_coverage";
   "value": number;
+}
+
+export interface FunnelEvent {
+  "count": number | null;
+  "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
+  "stage_id": string;
+}
+
+export interface GateChecklistIn {
+  "checklist": string[];
+  "evidence"?: EvidenceRef[];
+  "gate": "T19" | "T47" | "T50" | "T51";
+}
+
+export interface GscRow {
+  "clicks"?: number | null;
+  "impressions"?: number | null;
+  "key": string;
+  "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
+  "window": "before" | "after";
 }
 
 export interface GuardianRunList {
@@ -1295,6 +1476,51 @@ export interface HealthResponse {
   "worker_heartbeat": string;
 }
 
+export interface ImageTask {
+  "brief": string;
+  "height": number;
+  "n"?: number;
+  "purpose"?: "thumbnail" | "cover" | "feed_visual" | "scene_still";
+  "task_id": string;
+  "width": number;
+}
+
+export interface InheritedDecision {
+  "change_record"?: string | null;
+  "changed"?: boolean;
+  "decision_id": string;
+  "mapped_to": string[];
+  "rollback_tested"?: boolean | null;
+}
+
+export interface Invoice {
+  "content_sha256": string;
+  "invoice_id": string;
+  "issued": boolean;
+  "tenant_id": string;
+}
+
+export interface InvoiceChange {
+  "invoice_id": string;
+  "new_content_sha256": string;
+}
+
+export interface JourneyRunCreate {
+  "allowed_hosts"?: string[];
+  "asset_intent": "informational" | "navigational" | "commercial";
+  "brand_id"?: string | null;
+  "cta_intents"?: CtaIntent[];
+  "ctas"?: CtaSpec[];
+  "destinations"?: CtaDestinationIn[];
+  "eligible_destinations"?: string[];
+  "funnel_events"?: FunnelEvent[];
+  "funnel_stage_order"?: string[];
+  "note"?: string | null;
+  "stages"?: Stage[];
+  "tags"?: TagRequest[];
+  "target_platform": string;
+}
+
 export interface K01Envelope {
   "actor_id": string;
   "brand_id": string | null;
@@ -1307,13 +1533,20 @@ export interface K01Envelope {
   "occurred_at": UtcTimestamp;
   "payload_ref": string;
   "property_id": string | null;
-  "provenance": Provenance;
+  "provenance": brain_nexus__core__contracts__Provenance;
   "received_at": UtcTimestamp;
   "schema_version": string;
   "status": EventStatus;
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface Lane {
+  "lane_id": string;
+  "platform": string;
+  "restricted"?: boolean;
+  "verified"?: boolean;
 }
 
 export interface LifecycleCheckCreate {
@@ -1324,6 +1557,31 @@ export interface LifecycleCheckCreate {
   "endpoints"?: (Record<string, unknown>)[];
   "note"?: string | null;
   "trigger"?: "scheduled_check" | "usage_event" | "lifecycle_event" | "authorized_request";
+}
+
+export interface LifecycleEvent {
+  "effective_at": string;
+  "event_id": string;
+  "kind": "downgrade" | "upgrade" | "expiry" | "renewal";
+  "to_plan_id"?: string | null;
+}
+
+export interface LoginStartRequest {
+  "brand_id"?: string | null;
+  "property_id"?: string | null;
+  "redirect_uri": string;
+  "tenant_id": string;
+}
+
+export interface LoginStartResponse {
+  "authorization_url": string;
+  "expires_in_s": number;
+  "state": string;
+}
+
+export interface LogoutResponse {
+  "logout_url": string | null;
+  "revoked": boolean;
 }
 
 export interface ManualEvidenceCreate {
@@ -1393,6 +1651,14 @@ export interface MediaMetadata {
   "tenant_id": string;
 }
 
+export interface MemoryList {
+  "brand_id": string;
+  "embedder_id": string;
+  "items": (Record<string, unknown>)[];
+  "real_embeddings": "DISABLED" | "ENABLED";
+  "synthetic": boolean;
+}
+
 export interface MetricDefinitionOut {
   "aggregation": "sum" | "latest" | "ratio";
   "denominator": string | null;
@@ -1400,6 +1666,22 @@ export interface MetricDefinitionOut {
   "label": string;
   "people": boolean;
   "unit": string;
+}
+
+export interface MonitoringRunCreate {
+  "actions"?: CockpitActionIn[];
+  "brand_id"?: string | null;
+  "candidates"?: OptimizationCandidate[];
+  "decision_actions"?: string[];
+  "metrics"?: CockpitMetric[];
+  "note"?: string | null;
+  "records"?: OpsRecord[];
+  "viewer"?: "client" | "team";
+}
+
+export interface NewPageRequest {
+  "cluster_key": string;
+  "title": string;
 }
 
 export interface OnboardingCheckOut {
@@ -1510,6 +1792,50 @@ export interface OnboardingResult {
   "spec_workflow_id"?: string | null;
   "status": string;
   "synthetic"?: true;
+}
+
+export interface OpsRecord {
+  "brand_id": string;
+  "label": string;
+  "record_id": string;
+  "supplier_cost"?: number | null;
+  "value": number | null;
+}
+
+export interface OptimizationCandidate {
+  "baseline_units": number;
+  "candidate_id": string;
+  "candidate_units": number;
+  "independent_regression": "PASS" | "FAIL" | null;
+  "proposed_by": string;
+  "regression_run_by"?: string | null;
+}
+
+export interface PacingRules {
+  "hook_max_ms"?: number;
+  "max_same_length_run"?: number;
+  "max_shot_ms"?: number;
+  "min_shot_ms"?: number;
+  "source"?: string;
+}
+
+export interface PageAudit {
+  "canonical"?: string | null;
+  "in_sitemap"?: boolean | null;
+  "noindex"?: boolean;
+  "owned": boolean;
+  "robots_allowed"?: boolean | null;
+  "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
+  "status_code"?: number | null;
+  "url": string;
+}
+
+export interface PageLinks {
+  "breadcrumb": boolean;
+  "cluster_key": string;
+  "inbound_internal_links": number;
+  "title": string;
+  "url": string;
 }
 
 export interface PipelineRedraftOut {
@@ -1824,11 +2150,6 @@ export interface PromptVersionOut {
   "version_id": string;
 }
 
-export interface Provenance {
-  "permission_ref": string;
-  "source_id": string;
-}
-
 export interface ProviderHealthItem {
   "approved_cap_microcredits": number;
   "circuit_state": "CLOSED" | "OPEN" | "HALF_OPEN";
@@ -1848,6 +2169,20 @@ export interface ProviderHealthList {
   "items": ProviderHealthItem[];
   "real_execution": "DISABLED" | "ENABLED";
   "synthetic"?: true;
+}
+
+export interface ProviderRight {
+  "asset_id": string;
+  "export_allowed": boolean | null;
+}
+
+export interface QueryRow {
+  "avg_position"?: number | null;
+  "clicks"?: number | null;
+  "definition": string;
+  "impressions"?: number | null;
+  "query": string;
+  "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
 }
 
 export interface ReceiptItem {
@@ -1954,6 +2289,18 @@ export interface RecoveryResumeResult {
   "synthetic"?: true;
 }
 
+export interface ReferenceCandidate {
+  "candidate_id": string;
+  "in_approved_catalog"?: boolean;
+  "kind": "editorial" | "resource_page" | "paid_link" | "link_exchange" | "link_scheme" | "fake_review" | "mass_outreach" | "traffic_purchase";
+  "target": string;
+}
+
+export interface RequestedAction {
+  "action_id": string;
+  "kind": "analysis" | "change_proposal" | "outreach_draft" | "deploy_to_site" | "publish" | "buy_traffic" | "bot_traffic" | "policy_circumvention";
+}
+
 export interface ResearchBackfillCreate {
   "brand_id"?: string | null;
   "content_window_end_at"?: string | null;
@@ -2031,6 +2378,24 @@ export interface ResearchSignalsCreate {
   "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
 }
 
+export interface Revocation {
+  "grant_id": string;
+  "last_access_at"?: string | null;
+  "revoked_at": string;
+}
+
+export interface RightsBody {
+  "as_of": string;
+  "assets": RightsItem[];
+  "brand_id"?: string | null;
+  "use": string;
+}
+
+export interface RightsItem {
+  "asset_sha256": string;
+  "provenance"?: brain_nexus__media__rights__Provenance | null;
+}
+
 export interface RoleProposalCreate {
   "acceptance": string[];
   "authority_level"?: "L1" | "L2" | "L3" | "L4";
@@ -2050,6 +2415,16 @@ export interface RoleProposalCreate {
   "timeout_s"?: number;
   "tools": string[];
   "workflow_ids": string[];
+}
+
+export interface Scene {
+  "asset_sha256"?: string | null;
+  "duration_ms": number;
+  "narration"?: string;
+  "on_screen_text"?: string;
+  "scene_id": string;
+  "transition"?: "cut" | "crossfade" | "none";
+  "visual"?: string;
 }
 
 export interface ScheduleIntentList {
@@ -2087,6 +2462,12 @@ export interface Scope {
   "tenant_id": string;
 }
 
+export interface ScriptSegment {
+  "end_ms"?: number | null;
+  "start_ms"?: number | null;
+  "text": string;
+}
+
 export interface SecurityControlsOut {
   "controls_kept": string[];
   "events": string[];
@@ -2104,6 +2485,44 @@ export interface SecurityOperationOut {
   "description": string;
   "grantable": boolean;
   "operation": string;
+}
+
+export interface SeoDiagnosticsRunCreate {
+  "actions"?: RequestedAction[];
+  "brand_id"?: string | null;
+  "design"?: "none" | "pre_post" | "controlled";
+  "new_page_requests"?: NewPageRequest[];
+  "note"?: string | null;
+  "pages_audit"?: PageAudit[];
+  "pages_links"?: PageLinks[];
+  "queries"?: QueryRow[];
+  "reference_candidates"?: ReferenceCandidate[];
+  "search_console_rows"?: GscRow[];
+}
+
+export interface ServerRequest {
+  "at": string;
+  "billable"?: boolean;
+  "request_id": string;
+  "units": number;
+}
+
+export interface SessionScope {
+  "brand_id": string | null;
+  "property_id": string | null;
+  "tenant_id": string;
+}
+
+export interface SessionView {
+  "absolute_expires_in_s": number;
+  "actor_id": string;
+  "audience": string;
+  "auth_method": string;
+  "human": boolean;
+  "idle_expires_in_s": number;
+  "roles": string[];
+  "scope": SessionScope;
+  "session_id": string;
 }
 
 export interface SpendProviderItem {
@@ -2127,6 +2546,17 @@ export interface SpendResponse {
   "synthetic"?: true;
 }
 
+export interface Stage {
+  "asset_ref": string;
+  "commercial"?: boolean;
+  "disclosed"?: boolean;
+  "exit_available"?: boolean;
+  "next_stage_ids"?: string[];
+  "requires_signup_to_continue"?: boolean;
+  "stage_id": string;
+  "uses_identity_inference"?: boolean;
+}
+
 export interface StepItem {
   "agent_role": string;
   "error_code"?: string | null;
@@ -2134,6 +2564,81 @@ export interface StepItem {
   "started_at"?: UtcTimestamp | null;
   "status": string;
   "step": string;
+}
+
+export interface Storyboard {
+  "fps": number;
+  "frame": unknown[];
+  "qa_invalidated"?: boolean;
+  "scenes": Scene[];
+  "storyboard_id": string;
+  "version"?: number;
+}
+
+export interface Subscription {
+  "expires_at": string;
+  "grace_approval_ref"?: string | null;
+  "period_units_used"?: number;
+  "plan_id": string;
+  "status": "active" | "expired" | "cancelled";
+}
+
+export interface SubscriptionRunCreate {
+  "brand_id"?: string | null;
+  "invoice_changes"?: InvoiceChange[];
+  "invoices"?: Invoice[];
+  "lifecycle"?: LifecycleEvent[];
+  "note"?: string | null;
+  "requests"?: ServerRequest[];
+  "subscription"?: Subscription | null;
+  "webhooks"?: Webhook[];
+}
+
+export interface SubtitleCheckBody {
+  "brand_id"?: string | null;
+  "format": "srt" | "vtt";
+  "media_duration_ms"?: number | null;
+  "text": string;
+}
+
+export interface SubtitlesBody {
+  "brand_id"?: string | null;
+  "language"?: string | null;
+  "media_duration_ms"?: number | null;
+  "segments": ScriptSegment[];
+}
+
+export interface TagRequest {
+  "cta_id": string;
+  "params": string[];
+}
+
+export interface TaskBody {
+  "brand_id"?: string | null;
+  "image"?: ImageTask | null;
+  "kind": "image" | "voiceover";
+  "provider_id"?: string;
+  "voiceover"?: VoiceTask | null;
+}
+
+export interface TenancyRunCreate {
+  "brand_id"?: string | null;
+  "deletions"?: DeletionRequest[];
+  "exports"?: ExportRequest[];
+  "lanes"?: Lane[];
+  "niche_config": Record<string, unknown>;
+  "note"?: string | null;
+  "probes"?: AccessProbe[];
+  "provider_rights"?: ProviderRight[];
+  "revocations"?: Revocation[];
+  "usage"?: TenantUsage[];
+}
+
+export interface TenantUsage {
+  "halted"?: boolean;
+  "quota_units": number | null;
+  "tenant_id": string;
+  "used_units": number;
 }
 
 export interface ThinkTankCreate {
@@ -2249,6 +2754,13 @@ export interface ThinkTankResult {
 export interface ThinkTankVoteOut {
   "option_id": string;
   "votes": number;
+}
+
+export interface TransformBody {
+  "brand_id"?: string | null;
+  "format": "short_video" | "long_video";
+  "storyboard": Storyboard;
+  "target_id": string;
 }
 
 export interface UsageAllocationWeight {
@@ -2484,6 +2996,13 @@ export interface ValidationError {
   "type": string;
 }
 
+export interface VoiceTask {
+  "language"?: string;
+  "script": string;
+  "task_id": string;
+  "voice_id"?: string | null;
+}
+
 export interface WatchdogFreezeOut {
   "actions": string[];
   "frozen_at": string;
@@ -2532,6 +3051,16 @@ export interface WatchdogStateOut {
   "truncated"?: boolean;
 }
 
+export interface Webhook {
+  "amount_units": number;
+  "event_id": string;
+  "kind": "payment.captured" | "payment.pending" | "payment.failed" | "refund";
+  "payload": string;
+  "sent_at": string;
+  "signature"?: string | null;
+  "tenant_id": string;
+}
+
 export interface WorkflowExecutionItem {
   "attempt": number;
   "closed_at"?: UtcTimestamp | null;
@@ -2560,4 +3089,24 @@ export interface WorkloadSampleCreate {
   "sla_misses"?: number;
   "window_start": string;
   "workers": number;
+}
+
+export interface brain_nexus__core__contracts__Provenance {
+  "permission_ref": string;
+  "source_id": string;
+}
+
+export interface brain_nexus__media__rights__Provenance {
+  "derived_from"?: string[];
+  "expires_at"?: string | null;
+  "license_evidence_ref"?: string | null;
+  "license_status"?: "CLEARED" | "PENDING" | "UNKNOWN" | "EXPIRED" | "RESTRICTED" | "SYNTHETIC";
+  "licensor"?: string | null;
+  "provider_id"?: string | null;
+  "recorded_by"?: string | null;
+  "request_id"?: string | null;
+  "source": "manual_upload" | "provider_generated" | "sandbox_rendered" | "brand_template" | "third_party" | "synthetic";
+  "synthetic"?: boolean;
+  "territories"?: string[];
+  "uses"?: string[];
 }
