@@ -1,6 +1,6 @@
 """Embedding preparation for brand memory (batch 6 lane H; sandbox, pre-T00).
 
-* ``VECTOR_DIM``: the dimension of ``memory_embeddings.embedding`` (migration ``0013_memory_embeddings`` reads it
+* ``VECTOR_DIM``: the dimension of ``memory_embeddings.embedding`` (migration ``0012_memory_embeddings`` reads it
   from here). It is a *sandbox* dimension chosen for the local synthetic embedder; it is NOT the dimension of any
   provider model. No provider embedding model is selected (PENDING_OWNER): adopting one means a new migration with
   that model's dimension and a re-embedding job, decided by the owner.

@@ -15,8 +15,8 @@
   applied by this schema.
 * No ANN index yet (sandbox volumes are tiny; an exact scan is used). Index choice is deferred to real volumes.
 
-Revision ID: 0013_memory_embeddings
-Revises: 0010_provider_requests
+Revision ID: 0012_memory_embeddings
+Revises: 0011_staging_usage
 """
 
 from alembic import op
@@ -24,8 +24,8 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 from brain_nexus.memory.embeddings import VECTOR_DIM
 
-revision = "0013_memory_embeddings"
-down_revision = "0010_provider_requests"
+revision = "0012_memory_embeddings"
+down_revision = "0011_staging_usage"
 branch_labels = None
 depends_on = None
 

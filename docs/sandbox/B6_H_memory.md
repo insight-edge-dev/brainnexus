@@ -18,7 +18,7 @@ independent human reviewer. All data and vectors are **synthetic**; nothing here
 | Optimization proposals (`PROPOSED` only, `auto_apply=false`, DB-enforced) | `derive_proposals`, `proposals` |
 | Synthetic labelled eval set (10 docs / 8 queries, fictional brand) + recall@k / precision@k / MRR | `memory/evaluation.py` |
 | Read-only API `GET /sandbox/v1/memory/{search,feedback,learning,proposals,jobs}` | `memory/sandbox_router.py` |
-| Migration `0013_memory_embeddings` (down_revision `0010_provider_requests`) | `migrations/versions/0013_memory_embeddings.py` |
+| Migration `0012_memory_embeddings` (down_revision `0011_staging_usage`, relinearized at integration) | `migrations/versions/0012_memory_embeddings.py` |
 
 Invariant: model output enters as `approval_state=PENDING` (DB CHECK: a model-origin chunk can never start APPROVED),
 is returned with `verification=UNVERIFIED` and `verified_financial_knowledge=false`, and never appears in
