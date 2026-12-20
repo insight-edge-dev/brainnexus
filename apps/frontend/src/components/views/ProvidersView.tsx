@@ -12,10 +12,10 @@ import { providersApi, type ProviderHealthItem, type ProviderHealthList, type Pr
 import { MOCK_PROVIDERS } from "../../mock/providers";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
-import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
-import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { ResourceGate } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 
 const SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
@@ -143,24 +143,11 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const load = useCallback(() => providersApi.health(), []);
   const res = useConsoleResource<ProvidersResult>(mode, load, SAMPLE);
-  if (res.state.status === "error" && res.state.error) {
-    return (
-      <>
-        <Header />
-        <ConnectionError error={res.state.error} onRetry={res.retry} />
-      </>
-    );
-  }
-  if (!res.state.data) {
-    return (
-      <>
-        <Header />
-        <LoadingState label="Loading provider readiness…" rows={2} />
-      </>
-    );
-  }
-  const r = res.state.data;
   return (
+    <ResourceGate resources={[res]} header={<Header />} loadingLabel="Loading provider readiness…" rows={2}>
+      {() => {
+        const r = res.state.data as ProvidersResult;
+        return (
     <>
       <Header onRefresh={offline ? undefined : res.refresh} />
       <div className="stack">
@@ -178,5 +165,8 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
         )}
       </div>
     </>
+        );
+      }}
+    </ResourceGate>
   );
 }
