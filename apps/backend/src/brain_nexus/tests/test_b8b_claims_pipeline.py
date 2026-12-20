@@ -351,3 +351,19 @@ def test_no_new_executable_pair_and_wired_steps_registered():
         assert impl is not None and impl.version.endswith("+b8b") and impl.uses_provider is False
         assert "claims_pipeline" in impl.output_model.model_fields
         assert REG.is_mapped(role, cap, wf)
+
+
+def test_model_assist_switch_is_off_by_default_and_only_reserves_when_on(monkeypatch):
+    from brain_nexus.agents.central_brain.claims_b8b_wiring import model_assist_enabled, wire_claims_pipeline
+    from brain_nexus.agents.central_brain.skills_factcheck import FACTCHECK_IMPLEMENTATIONS
+    from brain_nexus.agents.central_brain.skills import W12_IMPLEMENTATIONS
+    monkeypatch.delenv("BN_CLAIMS_MODEL_ASSIST", raising=False)
+    assert model_assist_enabled() is False
+    base = W12_IMPLEMENTATIONS + FACTCHECK_IMPLEMENTATIONS
+    off = {(i.role_id, i.capability_id, tuple(sorted(i.workflows))): i.uses_provider for i in wire_claims_pipeline(base)}
+    on = {(i.role_id, i.capability_id, tuple(sorted(i.workflows))): i.uses_provider
+          for i in wire_claims_pipeline(base, model_assist=True)}
+    assert off[("A43", "C034", ("W12",))] is False and on[("A43", "C034", ("W12",))] is True
+    assert on[("A16", "C038", ("W06",))] is True and on[("A16", "C038", ("W11",))] is False  # W11 untouched
+    monkeypatch.setenv("BN_CLAIMS_MODEL_ASSIST", "1")
+    assert model_assist_enabled() is True

@@ -13,13 +13,16 @@ HOLD into BLOCKED (deterministic BLOCK findings), never relax a decision. No new
 
 The step input gains optional ``claims_evidence`` / ``claims_brief`` / ``prior_content`` (filled by the service hook
 ``b8b_claims_inputs`` from the run's context and brand memory); the step output gains ``claims_pipeline`` (the
-``ClaimsPipelineReport``). Model assistance runs only when the engine binds a provider-mode handle to the step; with
-no handle (the default: these steps reserve nothing) every task takes its deterministic fallback.
+``ClaimsPipelineReport``). Model assistance runs only when the engine binds a provider-mode handle to the step: that needs
+``BN_CLAIMS_MODEL_ASSIST=1`` (the wired steps then reserve a step budget) and an engine in ``model_task_mode="provider"``
+with an authorized, approved gateway; by default these steps reserve nothing and every task takes its deterministic
+fallback.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -103,7 +106,7 @@ def _merge_factcheck(hr: HandlerResult, report: ClaimsPipelineReport | None, out
 
 def _wrap(impl: Implementation, workflows: frozenset[str], text_of: Callable[[Any], str],
           merge: Callable[..., HandlerResult], knowledge_of: Callable[[Any], Iterable[Any]] = lambda b: (),
-          tests: tuple[str, ...] = ()) -> Implementation:
+          tests: tuple[str, ...] = (), model_assist: bool = False) -> Implementation:
     in_model, out_model = _models(impl.input_model, impl.output_model)
     base_in, handler = impl.input_model, impl.handler
 
@@ -115,25 +118,36 @@ def _wrap(impl: Implementation, workflows: frozenset[str], text_of: Callable[[An
 
     wired.__name__ = f"{getattr(handler, '__name__', 'handler')}_with_claims_pipeline"
     return dataclasses.replace(impl, workflows=workflows, input_model=in_model, output_model=out_model,
-                               handler=wired, tests=impl.tests + tests, version=f"{impl.version}+b8b")
+                               handler=wired, tests=impl.tests + tests, version=f"{impl.version}+b8b",
+                               uses_provider=impl.uses_provider or model_assist)
 
 
 def _narrative(b: Any) -> str:
     return b.payload.split(NARRATIVE_END, 1)[0]
 
 
-def wire_claims_pipeline(impls: tuple[Implementation, ...]) -> tuple[Implementation, ...]:
+def model_assist_enabled() -> bool:
+    """``BN_CLAIMS_MODEL_ASSIST=1`` (default OFF): the wired steps reserve a step budget so that, in an engine
+    running ``model_task_mode="provider"`` for an authorized staging evaluation, the assisting tasks get a
+    ``BudgetedHandle``. OFF keeps plans byte-identical (no reservation, deterministic fallbacks only)."""
+    return os.environ.get("BN_CLAIMS_MODEL_ASSIST", "").strip() == "1"
+
+
+def wire_claims_pipeline(impls: tuple[Implementation, ...], model_assist: bool | None = None
+                         ) -> tuple[Implementation, ...]:
     """``impls`` with the wired steps replaced in place (W11 keeps the unchanged A16 C038)."""
+    ma = model_assist_enabled() if model_assist is None else model_assist
     out: list[Implementation] = []
     for i in impls:
         key = (i.role_id, i.capability_id)
         if key == ("A43", "C034") and i.workflows == frozenset({"W12"}):
             out.append(_wrap(i, i.workflows, lambda b: b.payload, _merge_review,
-                             tests=(f"{TEST}::test_w12_review_wired_blocks_misleading_promotion",)))
+                             tests=(f"{TEST}::test_w12_review_wired_blocks_misleading_promotion",), model_assist=ma))
         elif key == ("A22", "C039") and i.workflows in (frozenset({"W09"}), frozenset({"W08"})) \
                 and i.input_model is CreativeQAInput and i.output_model is CreativeQAOutput:
             out.append(_wrap(i, i.workflows, _narrative, _merge_review,
-                             tests=(f"{TEST}::test_w09_w08_inspection_wired_keeps_decision_and_adds_report",)))
+                             tests=(f"{TEST}::test_w09_w08_inspection_wired_keeps_decision_and_adds_report",),
+                             model_assist=ma))
         elif key == ("A16", "C038") and "W06" in i.workflows and i.input_model is FactCheckInput \
                 and i.output_model is FactCheckOutput:
             rest = i.workflows - {"W06"}
@@ -141,7 +155,8 @@ def wire_claims_pipeline(impls: tuple[Implementation, ...]) -> tuple[Implementat
                 out.append(dataclasses.replace(i, workflows=rest))
             out.append(_wrap(i, frozenset({"W06"}), lambda b: b.payload, _merge_factcheck,
                              knowledge_of=lambda b: b.knowledge,
-                             tests=(f"{TEST}::test_w06_factcheck_wired_blocks_and_records_report",)))
+                             tests=(f"{TEST}::test_w06_factcheck_wired_blocks_and_records_report",),
+                             model_assist=ma))
         else:
             out.append(i)
     return tuple(out)
@@ -188,4 +203,5 @@ def prior_content(dups_items: Iterable[dict[str, Any]], dups_chunks: Iterable[di
     return out[:20]
 
 
-__all__ = ["EXTRA_INPUTS", "WIRED_STEPS", "evidence_from_context", "prior_content", "wire_claims_pipeline"]
+__all__ = ["EXTRA_INPUTS", "WIRED_STEPS", "evidence_from_context", "model_assist_enabled", "prior_content",
+           "wire_claims_pipeline"]
