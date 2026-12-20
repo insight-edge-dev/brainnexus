@@ -54,3 +54,29 @@ intended expected-list change). Offline only; connected-mode rendering against a
 
 ## Rollback
 `git revert` the lane G commits; no backend, schema, contract or dependency change is involved.
+
+## Follow-up: wired to the real lane contracts (local types until regen)
+Local types in `apps/frontend/src/contracts/pending.ts`, transcribed from the lane branches' response models
+(lane H `memory/sandbox_router.py` + `memory/intelligence.py`; lane E `sandbox/auth_router.py`; lane B
+`central_brain/intelligence/router.py` + `base.py`). Main swaps them for generated types at integration and deletes the file.
+
+- `/memory` (lane H): `GET /sandbox/v1/memory/search|feedback|learning|proposals|jobs`. Each section loads on its own
+  (`SectionState`: plain 404/405 → unavailable, 403 → "not permitted for this principal", other errors inline with Retry).
+  Search form (q, k 1–50, domain, verified_only) is disabled offline. Trust rule `memoryTrust`: VERIFIED only if the
+  backend says VERIFIED **and** `approval_state` is APPROVED; model-origin items are never shown as verified financial
+  knowledge, even if a row claimed it. Real embeddings state + embedder id shown from the response.
+- `/session` (lane E): new BFF `app/api/auth/[...path]/route.ts` → `/auth/v1/{status,session}` (GET) and
+  `{login,callback,logout}` (POST) only; forwards only the `__Host-bn_session` cookie and passes its Set-Cookie back;
+  never attaches a bearer token. Page shows IdP status ("Sign-in unavailable: identity provider decision pending" when
+  `oidc=PENDING`), session (401 → signed out), a sign-in button enabled only when `login_available` (and a https
+  `authorization_url`), sign-out only when signed in, plus the build note that sign-in cannot complete (no verifier).
+  `/auth/callback` posts `{state, code, redirect_uri}` once and strips them from the URL. Roles are display only.
+- `/readiness` (lane B): `GET /sandbox/v1/brain/intelligence/tasks` → task table (operation, complexity, schemas,
+  fallback, model_ready, live_validated, blockers) and totals; real provider calls shown as returned (0).
+- `/media`: unchanged probe (lane D still running).
+Removed proposed paths: `/sandbox/v1/auth/session`, `/sandbox/v1/brands/{id}/memory`. Still proposed:
+`GET /sandbox/v1/media` list, `GET /sandbox/v1/brain/workflows`.
+
+Tests after follow-up: tsc/eslint clean, build OK, Playwright offline **213 passed** (b6-lane-g.spec 15 tests).
+Integration notes: memory views need a brand-scoped internal principal (a multi-brand dev token gets 403, shown as such);
+the auth BFF must be reachable on the allowlisted redirect origin for `/auth/callback`.

@@ -23,10 +23,15 @@ import { MOCK_BRAIN_EXECUTIONS, MOCK_BRAIN_REGISTRY } from "../../mock/readiness
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, Notice, PageHeader, StatusBadge } from "../ui/primitives";
-import { ApiUnavailable, ResourceGate } from "../ui/resource";
+import { ApiUnavailable, ResourceGate, SectionState } from "../ui/resource";
+import type { BrainTaskReadinessList } from "../../contracts/pending";
+import { optionalGet, type Optional } from "../../lib/optional";
+import { MOCK_BRAIN_TASKS } from "../../mock/intelligence";
 import { OfflineSampleNotice } from "../ui/workflow";
 
 const PROVIDERS_SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
+const TASKS_SAMPLE: Optional<BrainTaskReadinessList> = { available: true, data: MOCK_BRAIN_TASKS };
+const TASKS_CONTRACT = "GET /sandbox/v1/brain/intelligence/tasks → BrainTaskReadinessList";
 
 /** Mirrors registry.agent_status (Central Brain): the first rule that holds names why an agent is not executable. */
 const BLOCK_REASON: Record<Exclude<BrainAgentItem["status"], "EXECUTABLE">, string> = {
@@ -39,6 +44,7 @@ const BLOCK_REASON: Record<Exclude<BrainAgentItem["status"], "EXECUTABLE">, stri
 const registryApi = {
   registry: () => sandboxGet<BrainRegistryResponse>("brain/registry"),
   executions: () => sandboxGet<BrainExecutionList>("brain/executions?limit=25"),
+  tasks: () => optionalGet<BrainTaskReadinessList>("brain/intelligence/tasks", "intelligence task readiness"),
 };
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -89,6 +95,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
   const providers = useConsoleResource<ProvidersResult>(mode, useCallback(() => providersApi.health(), []), PROVIDERS_SAMPLE);
   const registry = useConsoleResource<BrainRegistryResponse>(mode, registryApi.registry, MOCK_BRAIN_REGISTRY);
   const execs = useConsoleResource<BrainExecutionList>(mode, registryApi.executions, MOCK_BRAIN_EXECUTIONS);
+  const tasks = useConsoleResource<Optional<BrainTaskReadinessList>>(mode, registryApi.tasks, TASKS_SAMPLE);
   const all = [providers, registry, execs];
   return (
     <ResourceGate resources={all} header={<Header />} loadingLabel="Loading AI execution status and registry…" kpis={4} rows={2}>
@@ -102,7 +109,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
         const count = (k: string) => (typeof r.counts[k] === "number" ? String(r.counts[k]) : "Unknown");
         return (
           <>
-            <Header onRefresh={offline ? undefined : () => all.forEach((x) => x.refresh())} />
+            <Header onRefresh={offline ? undefined : () => [...all, tasks].forEach((x) => x.refresh())} />
             <div className="stack" data-testid="readiness">
               {offline && <OfflineSampleNotice what="registry, provider and execution values" />}
               <section className="card" data-testid="ai-execution">
@@ -133,6 +140,74 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
                   <p className="muted">
                     Per-provider detail: <Link href="/providers">Provider Readiness</Link>. Synthetic mock output is never real evidence.
                   </p>
+                </div>
+              </section>
+              <section className="card" data-testid="brain-tasks">
+                <div className="card-head">
+                  <div>
+                    <h2>
+                      Intelligence tasks: model readiness <SyntheticLabel />
+                    </h2>
+                    <p>Each task&apos;s template, schemas and budgets. &quot;Model ready&quot; means the mock path and deterministic fallback are tested; no task is live-validated against a real model.</p>
+                  </div>
+                </div>
+                <div className="card-body stack">
+                  <SectionState state={tasks.state} retry={tasks.retry} what="Intelligence task readiness" contract={TASKS_CONTRACT} testId="brain-tasks-state">
+                    {(t) => (
+                      <>
+                        <dl className="kv">
+                          <dt>Model ready</dt>
+                          <dd data-testid="tasks-model-ready">
+                            {t.model_ready} of {t.items.length}
+                          </dd>
+                          <dt>Live validated</dt>
+                          <dd data-testid="tasks-live-validated" data-value={t.live_validated}>
+                            {t.live_validated} of {t.items.length}
+                          </dd>
+                          <dt>Real provider calls</dt>
+                          <dd data-testid="tasks-real-calls">{t.real_provider_calls}</dd>
+                          <dt>Checked</dt>
+                          <dd>{formatUtc(t.checked_at)}</dd>
+                        </dl>
+                        {t.items.length === 0 ? (
+                          <EmptyState icon="cpu" title="No intelligence tasks registered" testId="tasks-empty" />
+                        ) : (
+                          <div className="table-wrap">
+                            <table>
+                              <caption>Intelligence task readiness (read-only)</caption>
+                              <thead>
+                                <tr>
+                                  {["Task", "Operation", "Complexity", "Output schema", "Fallback", "Model ready", "Live validated", "Blockers"].map((h) => (
+                                    <th key={h} scope="col">
+                                      {h}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {t.items.map((x) => (
+                                  <tr key={x.task_kind} data-testid="brain-task" data-task={x.task_kind} data-model-ready={String(x.model_ready)} data-live-validated={String(x.live_validated)}>
+                                    <th scope="row">
+                                      {x.title} <code>{x.task_kind}</code>
+                                    </th>
+                                    <td>{x.operation}</td>
+                                    <td>{x.complexity}</td>
+                                    <td>
+                                      <code>{x.output_schema}</code>
+                                    </td>
+                                    <td>{humanize(x.fallback)}</td>
+                                    <td>{x.model_ready ? "Yes (mock path)" : "No"}</td>
+                                    <td data-testid="task-live">{String(x.live_validated) === "true" ? "Yes" : "No"}</td>
+                                    <td data-testid="task-blockers">{x.blockers.length ? x.blockers.join("; ") : "None"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </SectionState>
                 </div>
               </section>
               <div className="grid grid-kpi" data-testid="registry-counts">

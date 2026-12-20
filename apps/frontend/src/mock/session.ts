@@ -10,3 +10,14 @@ export const MOCK_CONTEXT: ContextResponse = {
   scopes: [{ tenant_id: "tenant-synthetic-1", brand_id: "brand-synthetic-a", property_id: null }],
   synthetic: true,
 };
+
+/** SYNTHETIC lane E auth status sample: no identity provider configured (owner decision pending). */
+export const MOCK_AUTH_STATUS: import("../contracts/pending").AuthStatus & { synthetic: true } = {
+  oidc: "PENDING",
+  reason: "IDP_DECISION_PENDING",
+  login_available: false,
+  rp_logout_available: false,
+  session_cookie: "__Host-bn_session",
+  dev_tokens_allowed: true,
+  synthetic: true,
+};

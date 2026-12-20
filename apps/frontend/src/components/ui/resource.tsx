@@ -72,3 +72,57 @@ export function ApiUnavailable({ what, reason, contract, testId = "api-unavailab
     </div>
   );
 }
+
+/**
+ * One optional section inside a page: its own loading line, inline error (403 is shown as "not permitted for this
+ * principal", never retried silently), the absent-endpoint state, or its children. Other sections keep rendering.
+ */
+export function SectionState<T>({
+  state,
+  retry,
+  what,
+  contract,
+  testId,
+  children,
+}: {
+  state: SandboxState<{ available: true; data: T } | { available: false; reason: string }>;
+  retry: () => void;
+  what: string;
+  contract: string;
+  testId: string;
+  children: (data: T) => ReactNode;
+}) {
+  if (state.status === "error" && state.error) {
+    const e = state.error;
+    const forbidden = e.status === 403;
+    return (
+      <div className={`notice ${forbidden ? "warn" : "bad"}`} data-testid={testId} data-state={forbidden ? "FORBIDDEN" : "ERROR"}>
+        <Icon name={forbidden ? "lock" : "alert"} size={16} />
+        <div>
+          {forbidden ? (
+            <>
+              {what}: not permitted for this principal ({e.message}). The backend decides scope; nothing is shown instead.
+            </>
+          ) : (
+            <>
+              {what} could not be loaded: {e.message} (<code>{e.error_code}</code>).{" "}
+              <button type="button" className="btn btn-sm" onClick={retry}>
+                Retry
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+  const d = state.data;
+  if (!d) {
+    return (
+      <p className="muted" data-testid={testId} data-state="LOADING" role="status">
+        <span className="spinner" aria-hidden="true" /> Loading {what.toLowerCase()}…
+      </p>
+    );
+  }
+  if (!d.available) return <ApiUnavailable what={what} reason={d.reason} contract={contract} testId={testId} />;
+  return <>{children(d.data)}</>;
+}
