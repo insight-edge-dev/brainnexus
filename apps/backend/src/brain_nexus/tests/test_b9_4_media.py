@@ -126,8 +126,13 @@ def test_lgpl_only_policy_refuses_a_gpl_build_but_images_still_render(tmp_path, 
 
 
 @needs_ffmpeg
-def test_no_usable_encoder_in_preference_is_renderer_unavailable(tmp_path, monkeypatch):
-    monkeypatch.setenv(ffmpeg_caps.ENCODERS_ENV, "libopenh264")  # not in this build
+def test_no_usable_encoder_in_preference_is_renderer_unavailable(tmp_path, monkeypatch, request):
+    monkeypatch.setenv(ffmpeg_caps.ENCODERS_ENV, "libopenh264")
+    # Host-independent: some FFmpeg builds (e.g. the CI runner's) do ship libopenh264, so the trial encode is forced
+    # to fail rather than relying on the encoder being absent from the local build.
+    monkeypatch.setattr(ffmpeg_caps, "_trial", lambda exe, encoder: False)
+    ffmpeg_caps.clear_cache()
+    request.addfinalizer(ffmpeg_caps.clear_cache)
     c = engine.capabilities()
     assert c.status == "RENDERER_UNAVAILABLE" and "no usable H.264 encoder" in c.reason
     sb, cap, _ = samples.w09_outputs()

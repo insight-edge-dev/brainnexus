@@ -5,6 +5,7 @@ revision, FORCE RLS and the HMAC audit chain. Never addresses a persistent datab
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import uuid
@@ -31,7 +32,11 @@ def _load():
 def _harness_container(settings) -> str:
     out = subprocess.run(["docker", "ps", "--filter", f"publish={settings.pg_port}", "--format", "{{.Names}}"],
                          capture_output=True, text=True, check=True).stdout.split()
-    assert len(out) == 1 and out[0].startswith("bn-ci-pg-"), f"expected the throwaway test container, got {out}"
+    # Local runs: ./dev.sh test backend names its throwaway container bn-ci-pg-*. GitHub Actions: the job's own
+    # Postgres service container (auto-named, destroyed with the runner) under BN_TEST_PG_DISPOSABLE=1.
+    ci_service = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("BN_TEST_PG_DISPOSABLE") == "1"
+    assert len(out) == 1 and (out[0].startswith("bn-ci-pg-") or ci_service), \
+        f"expected the throwaway test container, got {out}"
     return out[0]
 
 
