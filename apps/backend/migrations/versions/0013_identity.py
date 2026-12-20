@@ -194,6 +194,7 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS auth_session_lookup(text)")
     op.execute("DROP TABLE IF EXISTS auth_sessions")
     op.execute("DROP FUNCTION IF EXISTS auth_sessions_guard()")
+    op.execute("DROP POLICY IF EXISTS users_visible ON users")  # depends on tenant_memberships
     op.execute("DROP TABLE IF EXISTS tenant_memberships")
     op.execute("DROP FUNCTION IF EXISTS tenant_memberships_guard()")
     op.execute("DROP TABLE IF EXISTS users")
