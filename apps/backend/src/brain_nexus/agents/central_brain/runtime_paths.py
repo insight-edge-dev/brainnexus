@@ -28,8 +28,7 @@ TYPED_ENDPOINTS: dict[tuple[str, str, str], str] = {}
 # Lane fm-4-media (merged on development/batch4-laptop, de67995): the six media handlers run as one-step ExecutionPlans
 # through StepEngine (media/render/pipelines.invoke_capability -> media/render/capability_runtime) from these typed
 # endpoints (prefix /sandbox/v1/creative). Registered only when that runtime module is present, so a branch without it
-# reports the triples as unreached. A20 C025 W10 has a valid one-step plan but NO endpoint feeds it: not listed
-# (technically incomplete).
+# reports the triples as unreached. A20 C025 W10 is fed by /render/thumbnail/concepts (fm-4 follow-up).
 _C = "/sandbox/v1/creative"
 FM4_MEDIA_ENDPOINTS: dict[tuple[str, str, str], str] = {
     **{("A19", "C028", w): f"POST {_C}/render/video (capability_runtime, StepEngine)" for w in ("W08", "W09")},
@@ -41,6 +40,8 @@ FM4_MEDIA_ENDPOINTS: dict[tuple[str, str, str], str] = {
     **{("A22", "C063", w): f"POST {_C}/render/video | POST {_C}/qa/encoding (StepEngine)" for w in ("W08", "W09")},
     ("A43", "C030", "W10"): f"POST {_C}/render/carousel (slideshow) | POST {_C}/audio/clearance (StepEngine)",
     ("A43", "C030", "W26"): f"POST {_C}/audio/clearance (StepEngine)",
+    # fm-4 follow-up (915f0e2): W10 step 3 cover from stored brand-scoped imagery
+    ("A20", "C025", "W10"): f"POST {_C}/render/thumbnail/concepts (stored_capabilities.cover_from_concepts, StepEngine)",
 }
 
 

@@ -24,7 +24,7 @@ PENDING_FM4_MEDIA: frozenset[tuple[str, str, str]] = frozenset({
     ("A21", "C032", "W08"), ("A21", "C032", "W09"),
     ("A22", "C063", "W08"), ("A22", "C063", "W09"),
     ("A43", "C030", "W10"), ("A43", "C030", "W26")})
-KNOWN_TECHNICALLY_INCOMPLETE: frozenset[tuple[str, str, str]] = frozenset({("A20", "C025", "W10")})
+KNOWN_TECHNICALLY_INCOMPLETE: frozenset[tuple[str, str, str]] = frozenset()  # A20 C025 W10 closed by fm-4 915f0e2
 
 
 def _expected_unreached() -> frozenset[tuple[str, str, str]]:
