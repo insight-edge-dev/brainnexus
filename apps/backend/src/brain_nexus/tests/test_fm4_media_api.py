@@ -158,3 +158,29 @@ def test_audio_qa_measures_loudness_and_video_render_holds_untranslated_locale(c
     assert client.get(f"{M}/assets/{d['asset']['asset_sha256']}/lifecycle", headers=H).status_code == 200
     assert client.post(f"{M}/render/delivery", headers=H_VIEW,
                        json={"asset_sha256": vid["asset_sha256"]}).status_code == 403
+
+
+def test_w10_cover_concepts_endpoint_runs_c025(client, tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    monkeypatch.setenv(STORE_ENV, str(tmp_path / "store"))
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360), "#335577").save(buf, format="PNG")
+    sha = client.post(f"{M}/assets", headers=H, content=buf.getvalue()).json()["sha256"]
+    body = {"workflow_id": "W10", "variant": "9:16", "concepts": [
+        {"concept_id": "up", "headline": "Uploaded image", "asset_sha256": sha},
+        {"concept_id": "tpl", "headline": "Save every week", "keywords": ["save"]}]}
+    assert client.post(f"{M}/render/thumbnail/concepts", headers=H_VIEW, json=body).status_code == 403
+    r = client.post(f"{M}/render/thumbnail/concepts", headers=H, json=body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    run = j["capability_runs"][0]
+    assert (run["role_id"], run["capability_id"], run["workflow_id"]) == ("A20", "C025", "W10")
+    assert run["runtime"] == "central_brain.step_engine" and j["checks"]["selected_concept_id"] == "tpl"
+    assert j["assets"][0]["publish_status"] == "BLOCKED"
+    for s in (j["assets"][0]["asset_sha256"], run["record_sha256"]):
+        assert client.get(f"{M}/assets/{s}/lifecycle", headers=H).status_code == 200
+    miss = {**body, "concepts": [{"concept_id": "m", "headline": "m", "asset_sha256": "0" * 64}]}
+    assert client.post(f"{M}/render/thumbnail/concepts", headers=H, json=miss).status_code == 404

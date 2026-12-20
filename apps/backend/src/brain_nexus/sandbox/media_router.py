@@ -674,6 +674,14 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         items = None if not body.assets else [(a.asset_sha256, a.role, a.title) for a in body.assets]
         return _cap_call(p, b, request, stored_caps.audio_clearance, workflow_id=body.workflow_id, items=items)
 
+    @r.post("/render/thumbnail/concepts", response_model=render.RenderBundle)
+    def thumbnail_concepts(body: CoverConceptsBody, request: Request,
+                           authorization: str | None = Header(default=None)) -> Any:
+        p, b = scope(authorization, body.brand_id, write=True)
+        return _cap_call(p, b, request, stored_caps.cover_from_concepts, workflow_id=body.workflow_id,
+                         variant=body.variant, concepts=[c.model_dump(mode="json") for c in body.concepts],
+                         template_id=body.template_id, image_format=body.image_format)
+
     @r.get("/delivery/profiles", response_model=media_delivery.ProfilesReport)
     def delivery_profiles(authorization: str | None = Header(default=None)) -> Any:
         svc.principal(authorization)
@@ -752,6 +760,22 @@ class ClearanceItem(BaseModel):
 class AudioClearanceBody(_Body):
     workflow_id: Literal["W10", "W26"]
     assets: list[ClearanceItem] = Field(default_factory=list, max_length=200)  # empty: every stored audio asset
+
+
+class CoverConcept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    concept_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+    headline: str = Field(min_length=1, max_length=120)
+    asset_sha256: Sha | None = None  # stored brand-scoped imagery; None = brand template background
+    keywords: list[str] = Field(default_factory=list, max_length=20)
+
+
+class CoverConceptsBody(_Body):
+    workflow_id: Literal["W08", "W09", "W10"]  # W10: static / carousel cover
+    variant: Literal["16:9", "9:16"]
+    concepts: list[CoverConcept] = Field(min_length=1, max_length=12)
+    template_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    image_format: Literal["png", "jpeg"] = "jpeg"
 
 
 class DeliveryBody(_Body):

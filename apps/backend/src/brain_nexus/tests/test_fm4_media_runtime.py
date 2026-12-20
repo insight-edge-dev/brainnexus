@@ -222,3 +222,35 @@ def test_vp9_opus_webm_delivery_transcode_of_a_render(tmp_path, monkeypatch):
     assert a.provenance["derived_from"] == [b.assets[0].asset_sha256] and a.publish_status == "BLOCKED"
     assert inspect_bytes(ctx.store.get(T, B, a.asset_sha256)).format == "webm"
     assert abs(r["probe"]["duration_ms"] - b.assets[0].duration_ms) <= 100
+
+
+def test_c025_w10_cover_from_stored_imagery_through_the_engine(tmp_path, engine_calls):
+    import io
+
+    from PIL import Image
+
+    ctx = _ctx(tmp_path)
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360), "#225588").save(buf, format="PNG")
+    up = ctx.store.put(T, B, buf.getvalue(), Provenance(source="manual_upload"), label="upload")
+    held = SC.cover_from_concepts(ctx, workflow_id="W10", variant="16:9", concepts=[
+        {"concept_id": "c1", "headline": "Budget basics", "asset_sha256": up.sha256}])
+    run = held.capability_runs[0]
+    assert engine_calls[-1][:3] == ("A20", "C025", "W10") and run.status == "HELD" and held.assets == ()
+    assert run.output["verdicts"][0]["rights"]["status"] == "BLOCKED"  # stored upload: licence UNKNOWN
+    buf2 = io.BytesIO()
+    Image.new("RGB", (640, 360), "#558822").save(buf2, format="PNG")
+    lic = ctx.store.put(T, B, buf2.getvalue(), Provenance(
+        source="third_party", license_status="CLEARED", license_evidence_ref="test-fixture/img-1", uses=("youtube",),
+        expires_at="2030-01-01T00:00:00Z"), label="licensed image (fixture)")
+    b = SC.cover_from_concepts(ctx, workflow_id="W10", variant="16:9", concepts=[
+        {"concept_id": "c1", "headline": "Budget basics", "asset_sha256": up.sha256},
+        {"concept_id": "c2", "headline": "Save weekly", "asset_sha256": lic.sha256, "keywords": ["save"]}])
+    assert b.checks["selected_concept_id"] == "c2" and b.workflow_id == "W10"
+    assert b.capability_runs[0].status == "NEEDS_REVIEW" and b.capability_runs[0].runtime == "central_brain.step_engine"
+    a = b.assets[0]
+    assert a.provenance["derived_from"] == [lic.sha256] and a.publish_status == "BLOCKED" and (a.width, a.height) == (
+        1280, 720)
+    with pytest.raises(SC.StoredAssetMissing):
+        SC.cover_from_concepts(ctx, workflow_id="W10", variant="16:9",
+                               concepts=[{"concept_id": "x", "headline": "x", "asset_sha256": "0" * 64}])
