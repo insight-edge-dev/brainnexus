@@ -144,3 +144,17 @@ def test_audio_qa_measures_loudness_and_video_render_holds_untranslated_locale(c
     vid = v.json()["assets"][0]
     part = client.get(vid["download_path"], headers={**H, "Range": "bytes=0-1023"})
     assert part.status_code == 206 and len(part.content) == 1024 and part.headers["content-type"] == "video/mp4"
+    assert client.get(f"{M}/delivery/profiles", headers=H_CL).status_code == 403
+    prof = client.get(f"{M}/delivery/profiles", headers=H_VIEW).json()
+    assert prof["owner_decision"] == "PENDING_OWNER" and {p["profile"]["profile_id"] for p in prof["profiles"]} == {
+        "h264_aac_mp4", "vp9_opus_webm", "av1_opus_webm"}
+    dv = client.post(f"{M}/render/delivery", headers=H, json={"asset_sha256": vid["asset_sha256"],
+                                                              "profile_id": "vp9_opus_webm"})
+    assert dv.status_code == 200, dv.text
+    d = dv.json()
+    assert d["status"] == "RENDERED" and d["asset"]["mime_type"] == "video/webm" and d["publish"] == "BLOCKED"
+    w = client.get(f"{M}/assets/{d['asset']['asset_sha256']}/preview", headers={**H, "Range": "bytes=0-3"})
+    assert w.status_code == 206 and w.content == b"\x1a\x45\xdf\xa3"
+    assert client.get(f"{M}/assets/{d['asset']['asset_sha256']}/lifecycle", headers=H).status_code == 200
+    assert client.post(f"{M}/render/delivery", headers=H_VIEW,
+                       json={"asset_sha256": vid["asset_sha256"]}).status_code == 403
