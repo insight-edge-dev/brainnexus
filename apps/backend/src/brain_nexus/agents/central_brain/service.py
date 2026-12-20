@@ -1410,3 +1410,75 @@ def _b7d_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx
 
 
 CentralBrain.build_inputs = _b7d_build_inputs  # type: ignore[method-assign]
+
+
+# Batch 8 lane B: inputs and result of the claims pipeline (claims_b8b_wiring.WIRED_STEPS). The wired steps also
+# receive the run's approved knowledge + retrieval-adapter items (``claims_evidence``), the objective text as data
+# (``claims_brief``) and prior brand content similar to the candidate (``prior_content``: memory_items content history
+# and memory_chunks content; advisory). At AWAITING_APPROVAL the step's ``claims_pipeline`` report is copied to
+# ``result.claims_pipeline`` and a ``policy`` event records its summary. Nothing here approves or relaxes anything.
+from brain_nexus.agents.central_brain.claims_b8b_wiring import WIRED_STEPS as _B8B_WIRED  # noqa: E402
+from brain_nexus.agents.central_brain.claims_b8b_wiring import evidence_from_context as _b8b_evidence  # noqa: E402
+from brain_nexus.agents.central_brain.claims_b8b_wiring import prior_content as _b8b_prior  # noqa: E402
+
+_b8b_build_inputs_before = CentralBrain.build_inputs
+
+
+def _b8b_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                      execution_id: str = "") -> dict[str, Any]:
+    inputs = _b8b_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    if (plan.workflow_id, step.role_id, step.capability_id) not in _B8B_WIRED:
+        return inputs
+    c = b7f_with_memory_knowledge(ctx) if plan.workflow_id in B7F_WORKFLOWS else ctx
+    payload, brand = str(inputs.get("payload") or ""), ctx.scope.brand_id or ""
+    agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}), scope=ctx.scope)
+    dup_items: list[dict[str, Any]] = []
+    dup_chunks: list[dict[str, Any]] = []
+    if payload.strip():
+        try:
+            dup_items = self.memory.duplicates(agent, brand, payload, threshold=DUPLICATE_THRESHOLD)
+        except Exception:  # noqa: BLE001 - advisory only; absent rather than failing the review step
+            dup_items = []
+        try:
+            dup_chunks = self.memory_retrieval.similar_content(agent, brand, payload)
+        except Exception:  # noqa: BLE001
+            dup_chunks = []
+    objective = ctx.get("objective")
+    return {**inputs, "claims_evidence": _b8b_evidence(c),
+            "claims_brief": str(((objective.value or {}).get("text") if objective else "") or "")[:20_000],
+            "prior_content": _b8b_prior(dup_items, dup_chunks)}
+
+
+_b8b_finalize_before = CentralBrain.finalize
+
+
+def _b8b_finalize(self: CentralBrain, execution_id: str, tenant_id: str, brand_id: str, status: str,
+                  failure: dict | None, outputs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    out = _b8b_finalize_before(self, execution_id, tenant_id, brand_id, status, failure, outputs)
+    if out.get("status") != "AWAITING_APPROVAL":
+        return out
+    row = self._row(tenant_id, brand_id, execution_id)
+    plan = row.get("plan") or {}
+    rep = next(((outputs.get(s["step_id"]) or {}).get("claims_pipeline") for s in plan.get("steps", [])
+                if (plan.get("workflow_id"), s.get("role_id"), s.get("capability_id")) in _B8B_WIRED
+                and (outputs.get(s["step_id"]) or {}).get("claims_pipeline")), None)
+    result = dict(row.get("result") or {})
+    if not rep or not result or "claims_pipeline" in result:
+        return out
+    result["claims_pipeline"] = rep
+    with self.db.scoped(tenant_id, brand_id) as conn:
+        conn.execute(text("UPDATE brain_executions SET result=CAST(:r AS jsonb), updated_at=now()"
+                          " WHERE execution_id=:e AND status='AWAITING_APPROVAL'"),
+                     {"r": json.dumps(result, default=str), "e": row["execution_id"]})
+    self.store.record(tenant_id, brand_id, execution_id, "policy",
+                      {"claims_pipeline_sha256": rep.get("report_sha256"), "mode": rep.get("mode"),
+                       "summary": rep.get("summary"), "ai_generated": rep.get("ai_generated"),
+                       "requires_human_approval": True})
+    return out
+
+
+CentralBrain.build_inputs = _b8b_build_inputs  # type: ignore[method-assign]
+CentralBrain.finalize = _b8b_finalize  # type: ignore[method-assign]
+# end Batch 8 lane B

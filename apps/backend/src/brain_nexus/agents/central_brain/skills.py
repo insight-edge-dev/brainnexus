@@ -536,3 +536,10 @@ from brain_nexus.agents.central_brain.skills_b7e_w25 import B7E_W25_IMPLEMENTATI
 IMPLEMENTATIONS = IMPLEMENTATIONS + B7E_W25_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B7E_W25_IMPLEMENTATIONS)
+# Batch 8 lane B: the model-assisted financial claim pipeline (claims_b8b) runs inside the existing claims/compliance
+# steps W12 A43 C034, W09/W08 A22 C039 and W06 A16 C038 (claims_b8b_wiring: same pairs and handlers, findings can
+# only tighten a decision; W11 keeps the unchanged A16 C038). No new (role, capability) pair.
+from brain_nexus.agents.central_brain.claims_b8b_wiring import wire_claims_pipeline  # noqa: E402
+
+IMPLEMENTATIONS = wire_claims_pipeline(IMPLEMENTATIONS)
+# end Batch 8 lane B
