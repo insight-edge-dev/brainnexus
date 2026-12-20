@@ -1,0 +1,106 @@
+"""DEVELOPMENT-ONLY: grant the dev OIDC provider's synthetic users memberships in the sandbox (batch 8 lane D).
+
+Opt-in (``./dev.sh idp seed``); idempotent (existing active memberships are kept); never runs in staging/production.
+Needs migrations through ``0017_identity_admin``. Grants are server-side administration records (``created_by
+dev-identity-seed``): this is the bootstrap of the first tenant admin, which the admin API cannot do (no
+self-elevation). Writes nothing else: no approvals, spend limits or authorizations. The operator and approver
+memberships are ``human = false``: these are synthetic identities, so any sandbox decision they make is recorded
+``approver_human = false`` (and, like every sandbox decision, ``SANDBOX_SYNTHETIC``) and can never satisfy a gate.
+
+  dev-admin            tenant_admin                     tenant-wide (no brand)
+  dev-operator         publisher + sandbox_approver     brand scope
+  dev-approver         sandbox_approver                 brand scope
+  dev-approver-nomfa   sandbox_approver                 brand scope (withheld at login without MFA)
+  dev-suspended        publisher                        brand scope, account status ``suspended``
+
+  python scripts/dev_identity_seed.py --issuer http://127.0.0.1:8189 [--tenant tenant-synthetic-1]
+                                      [--brand brand-synthetic-a]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from dev_oidc_provider import SYNTHETIC_USERS, RefusedToStart, check_allowed  # noqa: E402
+
+PLAN = (  # user id, actor id, roles, tenant-wide, human (administration needs a human principal)
+    ("dev-admin", "dev-tenant-admin", ("tenant_admin",), True, True),
+    ("dev-operator", "dev-operator", ("publisher", "sandbox_approver"), False, False),
+    ("dev-approver", "dev-approver", ("sandbox_approver",), False, False),
+    ("dev-approver-nomfa", "dev-approver-nomfa", ("sandbox_approver",), False, False),
+    ("dev-suspended", "dev-suspended", ("publisher",), False, False),
+)
+
+
+def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[str]:
+    from sqlalchemy import text
+
+    from brain_nexus.core.identity_store import DbMembershipStore
+
+    store = DbMembershipStore(db)
+    out = []
+    for uid, actor, roles, wide, human in PLAN:
+        sub = SYNTHETIC_USERS[uid]["sub"]
+        brand = None if wide else brand_id
+        with db.engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})
+            exists = conn.execute(text(
+                "SELECT 1 FROM tenant_memberships m JOIN users u ON u.user_id = m.user_id WHERE m.tenant_id = :t"
+                " AND m.actor_id = :a AND m.active AND coalesce(m.brand_id, '') = coalesce(:b, '')"),
+                {"t": tenant_id, "a": actor, "b": brand}).first()
+        if exists:
+            out.append(f"kept    {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
+        else:
+            store.grant(issuer=issuer, subject=sub, actor_id=actor, tenant_id=tenant_id, brand_id=brand,
+                        property_id=None, roles=roles, human=human, created_by="dev-identity-seed")
+            out.append(f"granted {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
+    with db.engine.begin() as conn:  # the suspended synthetic user
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})
+        conn.execute(text("SELECT set_config('app.oidc_issuer', :i, true), set_config('app.oidc_subject', :s, true)"),
+                     {"i": issuer, "s": SYNTHETIC_USERS["dev-suspended"]["sub"]})
+        user = conn.execute(text("SELECT user_id FROM users WHERE issuer = :i AND subject = :s"),
+                            {"i": issuer, "s": SYNTHETIC_USERS["dev-suspended"]["sub"]}).scalar_one()
+        conn.execute(text(
+            "INSERT INTO tenant_account_status (tenant_id, user_id, status, reason, changed_by) VALUES (:t, :u,"
+            " 'suspended', 'synthetic demo: suspended account', 'dev-identity-seed') ON CONFLICT DO NOTHING"),
+            {"t": tenant_id, "u": user})
+    out.append("status  dev-suspended -> suspended")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="DEVELOPMENT-ONLY synthetic identity seed for the dev OIDC provider")
+    ap.add_argument("--issuer", required=True)
+    ap.add_argument("--tenant", default="tenant-synthetic-1")
+    ap.add_argument("--brand", default="brand-synthetic-a")
+    a = ap.parse_args(argv)
+    from urllib.parse import urlsplit
+
+    try:
+        check_allowed(urlsplit(a.issuer).hostname or "")
+    except RefusedToStart as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    from brain_nexus.config.settings import load_settings
+    from brain_nexus.infra.db import Database
+
+    settings = load_settings()
+    if settings.env != "development":
+        print("REFUSED: the dev identity seed only runs with BN_ENV=development", file=sys.stderr)
+        return 2
+    db = Database(settings.app_dsn())
+    try:
+        for line in seed(db, settings, issuer=a.issuer, tenant_id=a.tenant, brand_id=a.brand):
+            print(line)
+    finally:
+        db.dispose()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
