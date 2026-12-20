@@ -860,3 +860,19 @@ for (_w, _i), _by_format in {**_B8E_SEO_VARIANTS, **_B8E_JOURNEY_VARIANTS}.items
     for _fmt, _cid in _by_format.items():
         PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
         STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+
+# Batch 9 lane 2: W11 step 3 keeps C038 by default (C019 would otherwise win on the lower id); A16 C019 runs only for
+# an article request with format ``claim_ledger`` and receives C038's inputs. W15 step 1: A33 C101 for the journey
+# format ``whatsapp_invite`` (RC4 roleMappings (A16, C019, W11) and (A33, C101, W15); step owners A16 / A33).
+from brain_nexus.agents.central_brain.skills_b9b_journey import FORMAT_VARIANTS as _B9B_JOURNEY_VARIANTS  # noqa: E402
+
+STEP_CAPABILITY.setdefault(("W11", 3), "C038")
+EDITORIAL_FORMAT_VARIANTS[("W11", 3, "article")] = {"claim_ledger": "C019"}
+VARIANT_DEFAULTS[("W11", "C019")] = "C038"
+PLATFORM_STEP_CAPABILITY[("W11", 3, "article", "claim_ledger")] = "C019"
+STEP_PIN_ALTERNATIVES[("W11", 3)] = STEP_PIN_ALTERNATIVES.get(("W11", 3), frozenset()) | {"C019"}
+for (_w, _i), _by_format in _B9B_JOURNEY_VARIANTS.items():
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# end Batch 9 lane 2

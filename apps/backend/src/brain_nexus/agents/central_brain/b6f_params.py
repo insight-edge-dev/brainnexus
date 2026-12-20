@@ -341,6 +341,24 @@ class W13Input(_Row):
                      "content_freshness"] | None = None
 
 
+class InviteIn(_Row):
+    """Batch 9 lane 2 (C101): one WhatsApp channel invite on a permitted origin post. The post approval is looked up
+    by deterministic code in the requester's scope (``post_approval_id``); the caller never asserts it."""
+
+    invite_id: S
+    stage_id: S
+    post_approval_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{36}$")]
+    post_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    destination_url: S
+    origin_platform: S
+    origin_surface: S
+    promise: S
+    promise_kind: Literal["daily_digest", "update"]
+    delivery: Literal["origin_post", "direct_message"] = "origin_post"
+    requires_join_to_access: bool = False
+    incentive: S | None = None
+
+
 class W15Input(_Row):
     stages: _many(Stage, 50) = ()  # type: ignore[valid-type]
     asset_intent: Literal["informational", "navigational", "commercial"]
@@ -354,7 +372,10 @@ class W15Input(_Row):
     funnel_stage_order: _many(S, 20) = ()  # type: ignore[valid-type]
     funnel_events: _many(FunnelEvent, 50) = ()  # type: ignore[valid-type]
     # Batch 8 lane E: one W15 format variant (skills_b8e_journey); None keeps the default capabilities
-    variant: Literal["playlists", "end_screen", "youtube_diagnostics", "whatsapp_channel_review"] | None = None
+    # Batch 9 lane 2: + "whatsapp_invite" (A33 C101, skills_b9b_journey) and its optional ``invites`` rows
+    variant: Literal["playlists", "end_screen", "youtube_diagnostics", "whatsapp_channel_review",
+                     "whatsapp_invite"] | None = None
+    invites: _many(InviteIn, 20) = ()  # type: ignore[valid-type]
 
 
 class W31Input(_Row):

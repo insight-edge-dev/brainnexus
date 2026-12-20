@@ -1,63 +1,66 @@
-requirement_id,capability_id,role_id,platform,status,blocker,blocker_kind,next_action
-BUILD-C010,C010,A07,Cross-platform,BLOCKED,"A07 owns no step (supportingWorkflows W02/W05); needs a permitted public reference retrieval connector (disabled, entitlement unknown) and a real owned-content index (needs W14 verified placements)",external,L03 entitlement check + owner routing decision
-BUILD-C012,C012,A32,Cross-platform,BLOCKED,W12 step 6 is NOT_REACHED: step 5 has no publication confirmation (live publishing OFF); no authorized feedback ingestion (interface analytics.native_b8e.FeedbackSource ships disabled),external,authorize publishing (T50/T51) + feedback ingestion; then implement on the existing interface
-BUILD-C019,C019,A16,Cross-platform,HELD,claims area (Lane B); B6 decision: C038 report already carries the claim ledger and a step routes one capability,technical,Lane B / owner routing decision
-BUILD-C053,C053,A19,YouTube,BLOCKED,live-streaming entitlement and a stream-key vault reference are absent,external,account entitlement + vault reference
-BUILD-C054,C054,A32,YouTube,BLOCKED,W12 step 6 NOT_REACHED (no publication); YouTube community/poll account eligibility unverified,external,publishing authorization + account eligibility evidence
-BUILD-C055,C055,A30,YouTube,BLOCKED,A30 owns no step (supportingWorkflows W08/W14); metric needs native impression CTR/query discovery (no native analytics),external,owner routing decision + authorized YouTube analytics
-BUILD-C061,C061,A31,YouTube,BLOCKED,A31 owns no step (supportingWorkflows W12/W15); needs native performance and an approved editorial cadence,external,owner routing decision + approved brand profile
-BUILD-C080,C080,A19,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C081,C081,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C082,C082,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C083,C083,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C084,C084,A32,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C085,C085,A28,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C086,C086,A31,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C087,C087,A42,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C088,C088,A38,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C089,C089,A15,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C090,C090,A19,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C091,C091,A32,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C092,C092,A31,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C093,C093,A28,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C094,C094,A38,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C095,C095,A31,WhatsApp Channels,BLOCKED,A31 owns no step; needs an approved channel promise (brand profile not approved),external,owner routing decision + approved brand profile
-BUILD-C097,C097,A06,WhatsApp Channels,BLOCKED,needs verified event sources (no authorized trend/news connector; CHANNEL_UPDATE holds MISSING_CONTEXT) and the required approval,external,authorize a news/trend connector
-BUILD-C098,C098,A32,WhatsApp Channels,BLOCKED,W12 step 6 NOT_REACHED; eligible WhatsApp channel poll feature unverified,external,publishing authorization + feature eligibility
-BUILD-C099,C099,A17,WhatsApp Channels,BLOCKED,W11 runs on platform 'article' (Google / Search); C099 is WhatsApp; needs approved published updates (none: publishing OFF),external,owner routing decision + publication records
-BUILD-C100,C100,A30,WhatsApp Channels,BLOCKED,A30 owns no step; needs native channel discovery observations,external,owner routing decision + authorized native analytics
-BUILD-C101,C101,A33,WhatsApp Channels,NOT_STARTED,dependency-independent fail-closed variant possible at W15 step 1 (approved native post + ACTIVE WhatsApp destination registry entry); not done in the B8 time box,technical,implement as W15 step-1 variant (hold without an approved post reference)
-BUILD-C102,C102,A29,WhatsApp Channels,BLOCKED,publishing adapter: live publishing OFF; T47/T50/T51 pending,external,T50 GO then T51 canary
-BUILD-C104,C104,A31,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C105,C105,A17,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C106,C106,A15,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C107,C107,A32,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C108,C108,A29,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C109,C109,A42,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C110,C110,A30,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C111,C111,A33,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C112,C112,A06,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C113,C113,A15,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C114,C114,A15,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C115,C115,A20,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C116,C116,A32,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C117,C117,A28,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C118,C118,A42,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C119,C119,A38,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision
-BUILD-C120,C120,A34,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision
-BUILD-C123,C123,A36,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision
-BUILD-C124,C124,A34,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision
-BUILD-C128,C128,A39,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision
-BUILD-C129,C129,A36,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision
-T19,-,-,-,HELD,independent staging evidence not collected (sandbox only),external,L06 staging run
-T47,-,-,-,HELD,needs T19 + independent second reviewer,external,L06
-T50,-,-,-,HELD,named authorized human GO after T47; W25 step 6 is a request only,external,named human
-T51,-,-,-,HELD,single canary after T50; W25 step 7 BLOCKED,external,after T50
-W12,-,A29/A32,-,HELD,step 5 publish manual/blocked (live OFF); step 6 NOT_REACHED,external,T50/T51
-W13,-,A41,-,HELD,step 5 approved action scope needs an independent human; deploy/publish HELD (website); google_seo disposition PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED: analysis only,external,human review + isolation proof
-W15,-,A41/A29,-,HELD,no ACTIVE destination/consent/link-rule registry entries; step 6 prepare-only,external,human registry entries + approvals
-W25,-,A01/A45,-,HELD,go/no-go request only; canary BLOCKED,external,T47 -> T50 -> T51
-W31,-,A02/A45/A44,-,HELD,"plans, gateway, invoice policy PENDING_OWNER",external,owner commercial decisions
-W34,-,A44,-,HELD,T19/T47/T50/T51/T48 PENDING,external,independent gates
-RP-W21-DOMAIN-PROMPT-REVIEW,-,A49/A56-A60,-,IMPLEMENTED,ON in the sandbox profile (RC4 Q01); OFF in staging/production until ADR acceptance,external,owner/L00 ADR decision
-RP-W08-W09-DESCRIPTION-REFERENCES,-,A15,YouTube,IMPLEMENTED,opt-in in the sandbox (scenario runner reads C058/C021); OFF in staging/production until ADR acceptance,technical,"scenarios/runner.py accepts C057, then add to SANDBOX_DEFAULT_ON"
+requirement_id,capability_id,role_id,platform,status,blocker,blocker_kind,next_action,classification
+BUILD-C010,C010,A07,Cross-platform,BLOCKED,"A07 owns no step (supportingWorkflows W02/W05); needs a permitted public reference retrieval connector (disabled, entitlement unknown) and a real owned-content index (needs W14 verified placements)",external,L03 entitlement check + owner routing decision,Blocked by external authorization
+BUILD-C012,C012,A32,Cross-platform,BLOCKED,W12 step 6 is NOT_REACHED: step 5 has no publication confirmation (live publishing OFF); no authorized feedback ingestion (interface analytics.native_b8e.FeedbackSource ships disabled),external,authorize publishing (T50/T51) + feedback ingestion; then implement on the existing interface,Blocked by external authorization
+BUILD-C019,C019,A16,Cross-platform,IMPLEMENTED,none in the sandbox: A16 C019 runs at W11 step 3 for format claim_ledger (skills_b9b_claims; C038 stays the default pin); W06 keeps C038 (its format slot is the YouTube script format); independent review pending,-,named independent reviewer,Completed and tested
+BUILD-C053,C053,A19,YouTube,BLOCKED,live-streaming entitlement and a stream-key vault reference are absent,external,account entitlement + vault reference,Blocked by external authorization
+BUILD-C054,C054,A32,YouTube,BLOCKED,W12 step 6 NOT_REACHED (no publication); YouTube community/poll account eligibility unverified,external,publishing authorization + account eligibility evidence,Blocked by external authorization
+BUILD-C055,C055,A30,YouTube,BLOCKED,A30 owns no step (supportingWorkflows W08/W14); metric needs native impression CTR/query discovery (no native analytics),external,owner routing decision + authorized YouTube analytics,Blocked by external authorization
+BUILD-C061,C061,A31,YouTube,BLOCKED,A31 owns no step (supportingWorkflows W12/W15); needs native performance and an approved editorial cadence,external,owner routing decision + approved brand profile,Blocked by external authorization
+BUILD-C080,C080,A19,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C081,C081,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C082,C082,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C083,C083,A20,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C084,C084,A32,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C085,C085,A28,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C086,C086,A31,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C087,C087,A42,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C088,C088,A38,Instagram,BLOCKED,"Instagram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C089,C089,A15,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C090,C090,A19,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C091,C091,A32,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C092,C092,A31,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C093,C093,A28,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C094,C094,A38,Facebook,BLOCKED,"Facebook is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C095,C095,A31,WhatsApp Channels,BLOCKED,A31 owns no step; needs an approved channel promise (brand profile not approved),external,owner routing decision + approved brand profile,Blocked by external authorization
+BUILD-C097,C097,A06,WhatsApp Channels,BLOCKED,needs verified event sources (no authorized trend/news connector; CHANNEL_UPDATE holds MISSING_CONTEXT) and the required approval,external,authorize a news/trend connector,Blocked by external authorization
+BUILD-C098,C098,A32,WhatsApp Channels,BLOCKED,W12 step 6 NOT_REACHED; eligible WhatsApp channel poll feature unverified,external,publishing authorization + feature eligibility,Blocked by external authorization
+BUILD-C099,C099,A17,WhatsApp Channels,BLOCKED,W11 runs on platform 'article' (Google / Search); C099 is WhatsApp; needs approved published updates (none: publishing OFF),external,owner routing decision + publication records,Blocked by external authorization
+BUILD-C100,C100,A30,WhatsApp Channels,BLOCKED,A30 owns no step; needs native channel discovery observations,external,owner routing decision + authorized native analytics,Blocked by external authorization
+BUILD-C101,C101,A33,WhatsApp Channels,IMPLEMENTED,fail-closed W15 step-1 variant whatsapp_invite (skills_b9b_journey): holds until a GO post approval by a named human and ACTIVE destination + link-rule registry entries exist; never sends or posts,"external (registry entries, approval)",human registry entries + post approval; independent review,Completed and tested
+BUILD-C102,C102,A29,WhatsApp Channels,BLOCKED,publishing adapter: live publishing OFF; T47/T50/T51 pending,external,T50 GO then T51 canary,Blocked by external authorization
+BUILD-C104,C104,A31,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C105,C105,A17,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C106,C106,A15,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C107,C107,A32,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C108,C108,A29,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C109,C109,A42,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C110,C110,A30,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C111,C111,A33,Telegram,BLOCKED,"Telegram is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C112,C112,A06,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C113,C113,A15,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C114,C114,A15,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C115,C115,A20,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C116,C116,A32,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C117,C117,A28,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C118,C118,A42,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C119,C119,A38,X,BLOCKED,"X is disabled (no connector, no activation)",external,owner platform activation decision,Disabled by scope
+BUILD-C120,C120,A34,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision,Blocked by external authorization
+BUILD-C123,C123,A36,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision,Blocked by external authorization
+BUILD-C124,C124,A34,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision,Blocked by external authorization
+BUILD-C128,C128,A39,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision,Blocked by external authorization
+BUILD-C129,C129,A36,Own Website / First-party,BLOCKED,"website scope PENDING (Own Website / First-party, docs/h0 disposition CONFIRM_WEBSITE_OFF)",external,owner website scope decision,Blocked by external authorization
+T19,-,-,-,HELD,independent staging evidence not collected (sandbox only),external,L06 staging run,Blocked by external authorization
+T47,-,-,-,HELD,needs T19 + independent second reviewer,external,L06,Blocked by external authorization
+T50,-,-,-,HELD,named authorized human GO after T47; W25 step 6 is a request only,external,named human,Blocked by external authorization
+T51,-,-,-,HELD,single canary after T50; W25 step 7 BLOCKED,external,after T50,Blocked by external authorization
+W12,-,A29/A32,-,HELD,step 5 publish manual/blocked (live OFF); step 6 NOT_REACHED,external,T50/T51,Blocked by external authorization
+W13,-,A41,-,HELD,step 5 approved action scope needs an independent human; deploy/publish HELD (website); google_seo disposition PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED: analysis only,external,human review + isolation proof,Blocked by external authorization
+W15,-,A41/A29,-,HELD,no ACTIVE destination/consent/link-rule registry entries; step 6 prepare-only,external,human registry entries + approvals,Blocked by external authorization
+W25,-,A01/A45,-,HELD,go/no-go request only; canary BLOCKED,external,T47 -> T50 -> T51,Blocked by external authorization
+W31,-,A02/A45/A44,-,HELD,"plans, gateway, invoice policy PENDING_OWNER",external,owner commercial decisions,Blocked by external authorization
+W34,-,A44,-,HELD,T19/T47/T50/T51/T48 PENDING,external,independent gates,Blocked by external authorization
+RP-W21-DOMAIN-PROMPT-REVIEW,-,A49/A56-A60,-,IMPLEMENTED,ON in the sandbox profile (RC4 Q01); OFF in staging/production until ADR acceptance,external,owner/L00 ADR decision,Pending formal acceptance
+RP-W08-W09-DESCRIPTION-REFERENCES,-,A15,YouTube,IMPLEMENTED,opt-in in the sandbox (scenario runner reads C058/C021); OFF in staging/production until ADR acceptance,technical,"scenarios/runner.py accepts C057, then add to SANDBOX_DEFAULT_ON",Pending formal acceptance
+QA501-Q06-03,C019/C038/C034/C039,A16/A43/A22,Cross-platform,IMPLEMENTED,deterministic semantic claim matching (claims_b8b_semantic: lemma/synonym/number-unit/month typing; negation and direction refusals; never weaker than the lexical rule); embedding confirmation only for a VERIFIED non-synthetic space (none exists),-,independent review; owner thresholds,Completed and tested
+QA501-Q06-04,C034/C038,A43/A16,Cross-platform,IMPLEMENTED,claims pipeline wired into W10 step 6 (A43 C034) and W11 step 3 (A16 C038); findings only tighten; model assistance needs BN_CLAIMS_MODEL_ASSIST=1 + an authorized gateway (real cap 0),external (model-assist live run),authorized staging evaluation,Implemented but not live-validated
+CA44-C064..CA44-C079,C064-C079,A15/A17/A23-A26/A38,Google / Search,IMPLEMENTED,"google_seo disposition PROPOSED_DISABLED_ISOLATION_PROOF_REQUIRED: deny-state/isolation proof added (test_b9b_capabilities: no network/provider imports, W13 runs with sockets refused, caller data only, scope from context, publish gate DENY PLATFORM_DISABLED before any DB access); approval of the evidence is pending",external (approval of isolation evidence),L00 + independent reviewer sign the isolation evidence,Pending formal acceptance

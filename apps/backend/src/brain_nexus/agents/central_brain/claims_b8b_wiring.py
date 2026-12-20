@@ -43,6 +43,10 @@ EXTRA_INPUTS = frozenset({"claims_evidence", "claims_brief", "prior_content"})
 TEST = "test_b8b_claims_pipeline"
 WIRED_STEPS: frozenset[tuple[str, str, str]] = frozenset({
     ("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W08", "A22", "C039"), ("W06", "A16", "C038")})
+# Batch 9 lane 2: W10 step 6 (A43 C034 exact-version claims/rights review of the static/carousel creative), W11 step 3
+# (A16 C038 verified copy of the article) and the W11 step-3 claim-ledger variant (A16 C019, skills_b9b_claims) receive
+# the same service inputs and copy their report to the result. Same rules: findings only tighten; model never verifies.
+WIRED_STEPS = WIRED_STEPS | frozenset({("W10", "A43", "C034"), ("W11", "A16", "C038"), ("W11", "A16", "C019")})
 
 
 def _models(base_in: type, base_out: type) -> tuple[type, type]:
@@ -126,6 +130,21 @@ def _narrative(b: Any) -> str:
     return b.payload.split(NARRATIVE_END, 1)[0]
 
 
+# Batch 9 lane 2: W10 creative review text (caption + slide copy) and the test module of the B9 wiring
+B9_TEST = "test_b9b_claims"
+
+
+def _is_creative_review(i: Implementation) -> bool:
+    from brain_nexus.agents.central_brain.skills_creative import CreativeReviewInput, CreativeReviewOutput
+
+    return i.input_model is CreativeReviewInput and i.output_model is CreativeReviewOutput
+
+
+def _creative_text(b: Any) -> str:
+    slides = "\n".join(f"{s.headline}. {s.body}" for s in b.slides)
+    return f"{b.caption}\n{slides}".strip()
+
+
 def model_assist_enabled() -> bool:
     """``BN_CLAIMS_MODEL_ASSIST=1`` (default OFF): the wired steps reserve a step budget so that, in an engine
     running ``model_task_mode="provider"`` for an authorized staging evaluation, the assisting tasks get a
@@ -150,12 +169,21 @@ def wire_claims_pipeline(impls: tuple[Implementation, ...], model_assist: bool |
                              model_assist=ma))
         elif key == ("A16", "C038") and "W06" in i.workflows and i.input_model is FactCheckInput \
                 and i.output_model is FactCheckOutput:
-            rest = i.workflows - {"W06"}
+            rest = i.workflows - {"W06", "W11"}  # Batch 9 lane 2: W11 is wired too (was: W11 unchanged)
             if rest:
                 out.append(dataclasses.replace(i, workflows=rest))
             out.append(_wrap(i, frozenset({"W06"}), lambda b: b.payload, _merge_factcheck,
                              knowledge_of=lambda b: b.knowledge,
                              tests=(f"{TEST}::test_w06_factcheck_wired_blocks_and_records_report",),
+                             model_assist=ma))
+            if "W11" in i.workflows:
+                out.append(_wrap(i, frozenset({"W11"}), lambda b: b.payload, _merge_factcheck,
+                                 knowledge_of=lambda b: b.knowledge,
+                                 tests=(f"{B9_TEST}::test_w11_factcheck_wired_blocks_and_records_report",),
+                                 model_assist=ma))
+        elif key == ("A43", "C034") and i.workflows == frozenset({"W10"}) and _is_creative_review(i):
+            out.append(_wrap(i, i.workflows, _creative_text, _merge_review,  # Batch 9 lane 2
+                             tests=(f"{B9_TEST}::test_w10_review_wired_blocks_misleading_promotion",),
                              model_assist=ma))
         else:
             out.append(i)
