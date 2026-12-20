@@ -1635,6 +1635,32 @@ export interface ExportRequest {
   "subject_tenant": string;
 }
 
+export interface FFmpegCapabilities {
+  "aac_encoder"?: boolean;
+  "binary_name"?: string | null;
+  "binary_sha256"?: string | null;
+  "configure_flags"?: string[];
+  "decoders"?: Record<string, boolean>;
+  "enable_gpl"?: boolean;
+  "enable_nonfree"?: boolean;
+  "enable_version3"?: boolean;
+  "filters"?: Record<string, boolean>;
+  "h264_encoders_listed"?: string[];
+  "h264_trials"?: Record<string, boolean>;
+  "licence_class"?: "LGPL" | "GPL" | "NONFREE_NOT_REDISTRIBUTABLE" | "UNKNOWN";
+  "licence_decision"?: "PENDING_OWNER";
+  "path_source": "BN_FFMPEG_PATH" | "dev_wheel" | "none";
+  "pcm_encoder"?: boolean;
+  "policy"?: "any" | "lgpl_only";
+  "reason": string;
+  "selected_encoder_gpl"?: boolean | null;
+  "selected_h264_encoder"?: string | null;
+  "status": "AVAILABLE" | "RENDERER_UNAVAILABLE";
+  "subtitle_burn_in"?: boolean;
+  "synthetic"?: true;
+  "version"?: string | null;
+}
+
 export interface FactoryAlternativeOut {
   "feasible": boolean;
   "option": string;
@@ -1800,14 +1826,15 @@ export interface ImageGenerateResponse {
   "asset_is_mock": boolean;
   "decision": string;
   "error_kind"?: string | null;
+  "ingested"?: Record<string, unknown> | null;
   "note"?: string | null;
   "operation": "image";
   "prepared": string;
   "presented_as": string;
-  "provider_generated_pixels": false;
+  "provider_generated_pixels": boolean;
   "reason"?: string | null;
   "spec_sha256"?: string | null;
-  "synthetic": true;
+  "synthetic": boolean;
   "task_id": string;
   "used_in_render": false;
 }
@@ -1850,6 +1877,21 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InviteIn {
+  "delivery"?: "origin_post" | "direct_message";
+  "destination_url": string;
+  "incentive"?: string | null;
+  "invite_id": string;
+  "origin_platform": string;
+  "origin_surface": string;
+  "post_approval_id": string;
+  "post_sha256": string;
+  "promise": string;
+  "promise_kind": "daily_digest" | "update";
+  "requires_join_to_access"?: boolean;
+  "stage_id": string;
+}
+
 export interface Invoice {
   "content_sha256": string;
   "invoice_id": string;
@@ -1872,11 +1914,12 @@ export interface JourneyRunCreate {
   "eligible_destinations"?: string[];
   "funnel_events"?: FunnelEvent[];
   "funnel_stage_order"?: string[];
+  "invites"?: InviteIn[];
   "note"?: string | null;
   "stages"?: Stage[];
   "tags"?: TagRequest[];
   "target_platform": string;
-  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | null;
+  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | null;
 }
 
 export interface K01Envelope {
@@ -2109,7 +2152,7 @@ export interface MediaInfo {
   "byte_size": number;
   "channels"?: number | null;
   "duration_ms"?: number | null;
-  "format": "png" | "jpeg" | "gif" | "svg" | "wav" | "mp4" | "unknown";
+  "format": "png" | "jpeg" | "gif" | "svg" | "wav" | "mp4" | "mp3" | "unknown";
   "height"?: number | null;
   "inspected_by"?: "stdlib-header-parser.v1";
   "kind": "image" | "audio" | "video" | "unknown";
@@ -2203,6 +2246,22 @@ export interface MonitoringRunCreate {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface Observation {
+  "evidence_ref": string;
+  "measure_class"?: string;
+  "metric": string;
+  "missing_reason"?: string | null;
+  "observation_id": string;
+  "observed_at": string;
+  "platform": string;
+  "source": string;
+  "synthetic": boolean;
+  "unit"?: string;
+  "value": number;
+  "window_end_at": string;
+  "window_start_at": string;
 }
 
 export interface OnboardingCheckOut {
@@ -2560,6 +2619,68 @@ export interface PreparedRequestView {
   "options": Record<string, unknown>;
   "provider_id": string;
   "untrusted_input": true;
+}
+
+export interface ProductionAdvance {
+  "observations"?: Observation[];
+}
+
+export interface ProductionRunCreate {
+  "ai_mode"?: "deterministic" | "mock" | "real";
+  "brand_id": string;
+  "max_microcredits"?: number | null;
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "planned_date"?: string | null;
+  "property_id"?: string | null;
+  "slot_local"?: string | null;
+  "topic"?: string;
+}
+
+export interface ProductionRunList {
+  "items": ProductionRunSummary[];
+  "synthetic"?: true;
+}
+
+export interface ProductionRunOut {
+  "ai": Record<string, unknown>;
+  "brand_id": string;
+  "channel_id": string;
+  "created_at": string;
+  "invariants": Record<string, unknown>;
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "property_id": string | null;
+  "published"?: false;
+  "real_spend_authorized"?: false;
+  "requested_by": string;
+  "run_id": string;
+  "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
+  "stages": StageOut[];
+  "status": string;
+  "synthetic"?: true;
+  "topic": string;
+  "updated_at": string;
+  "version": string;
+  "waiting_for": Record<string, unknown> | null;
+  "workflow_id": string;
+}
+
+export interface ProductionRunSummary {
+  "brand_id": string;
+  "counts": Record<string, number>;
+  "created_at": string;
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "run_id": string;
+  "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
+  "synthetic"?: true;
+  "topic": string;
+}
+
+export interface ProductionStageModel {
+  "pipelines": Record<string, Record<string, unknown>>;
+  "provenance_kinds": string[];
+  "stages": StageDef[];
+  "statuses": string[];
+  "synthetic"?: true;
 }
 
 export interface PromptChangeCreate {
@@ -3059,6 +3180,13 @@ export interface RenderedAsset {
   "width"?: number | null;
 }
 
+export interface RendererCapabilitiesResponse {
+  "capabilities": FFmpegCapabilities;
+  "env": Record<string, string>;
+  "owner_decision"?: "PENDING_OWNER";
+  "production_image_ffmpeg"?: "NOT_INCLUDED";
+}
+
 export interface RendererStatusResponse {
   "ffmpeg_available": boolean;
   "ffmpeg_license": string;
@@ -3151,6 +3279,47 @@ export interface ResearchSignalsCreate {
   "signals"?: (Record<string, unknown>)[];
   "sources": (Record<string, unknown>)[];
   "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
+}
+
+export interface ResolvedTemplate {
+  "brand_approved": boolean;
+  "brand_id": string | null;
+  "font_family": string;
+  "font_file_verified": boolean;
+  "font_licence": string;
+  "label": string;
+  "name": string;
+  "palette": Record<string, string>;
+  "problems"?: string[];
+  "safe_areas": Record<string, Record<string, number>>;
+  "status": "SANDBOX_NOT_BRAND_APPROVED" | "PENDING_HUMAN_APPROVAL" | "APPROVED_BY_HUMAN_RECORD";
+  "synthetic": boolean;
+  "template_id": string;
+}
+
+export interface RetentionPolicy {
+  "auto_request_purge_synthetic"?: boolean;
+  "other_days"?: number;
+  "provider_generated_days"?: number;
+  "source"?: "SANDBOX_DEFAULT" | "CONFIG_FILE";
+  "synthetic_days"?: number;
+}
+
+export interface RetentionPolicyResponse {
+  "physical_delete"?: "NEVER_BY_CODE";
+  "policy": RetentionPolicy;
+  "policy_errors": string[];
+}
+
+export interface RetentionSweepResponse {
+  "expired": number;
+  "physical_delete": "NEVER_BY_CODE";
+  "physical_purge": string;
+  "policy": RetentionPolicy;
+  "policy_errors": string[];
+  "purge_needs_human_request": string[];
+  "purge_requested": string[];
+  "synthetic"?: true;
 }
 
 export interface Revocation {
@@ -3429,6 +3598,26 @@ export interface Stage {
   "video_id"?: string | null;
 }
 
+export interface StageDef {
+  "index": number;
+  "key": string;
+  "name": string;
+}
+
+export interface StageOut {
+  "artifacts": string[];
+  "evidence": Record<string, unknown>;
+  "finished_at": string | null;
+  "index": number;
+  "key": string;
+  "media": (Record<string, unknown>)[];
+  "name": string;
+  "provenance": Record<string, unknown>;
+  "reason": string;
+  "started_at": string | null;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+}
+
 export interface StagingAuthorizationCreate {
   "allowed_models": string[];
   "evidence_ref": string;
@@ -3675,6 +3864,13 @@ export interface TaskRouteOut {
   "task_kind": string;
 }
 
+export interface TemplatesResponse {
+  "approval_by_code": "NEVER";
+  "default_template_id": string;
+  "items": ResolvedTemplate[];
+  "load_errors": string[];
+}
+
 export interface TenancyRunCreate {
   "brand_id"?: string | null;
   "deletions"?: DeletionRequest[];
@@ -3808,6 +4004,15 @@ export interface ThinkTankResult {
 export interface ThinkTankVoteOut {
   "option_id": string;
   "votes": number;
+}
+
+export interface ThumbnailComposeBody {
+  "base_asset_sha256"?: string | null;
+  "brand_id"?: string | null;
+  "headline": string;
+  "image_format"?: "png" | "jpeg";
+  "template_id"?: string | null;
+  "variant": "16:9" | "9:16";
 }
 
 export interface TrackInfo {

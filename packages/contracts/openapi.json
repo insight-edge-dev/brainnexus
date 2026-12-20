@@ -10743,6 +10743,196 @@
         "title": "ExportRequest",
         "type": "object"
       },
+      "FFmpegCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "aac_encoder": {
+            "default": false,
+            "title": "Aac Encoder",
+            "type": "boolean"
+          },
+          "binary_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binary Name"
+          },
+          "binary_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binary Sha256"
+          },
+          "configure_flags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Configure Flags",
+            "type": "array"
+          },
+          "decoders": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "default": {},
+            "title": "Decoders",
+            "type": "object"
+          },
+          "enable_gpl": {
+            "default": false,
+            "title": "Enable Gpl",
+            "type": "boolean"
+          },
+          "enable_nonfree": {
+            "default": false,
+            "title": "Enable Nonfree",
+            "type": "boolean"
+          },
+          "enable_version3": {
+            "default": false,
+            "title": "Enable Version3",
+            "type": "boolean"
+          },
+          "filters": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "default": {},
+            "title": "Filters",
+            "type": "object"
+          },
+          "h264_encoders_listed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "H264 Encoders Listed",
+            "type": "array"
+          },
+          "h264_trials": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "default": {},
+            "title": "H264 Trials",
+            "type": "object"
+          },
+          "licence_class": {
+            "default": "UNKNOWN",
+            "enum": [
+              "LGPL",
+              "GPL",
+              "NONFREE_NOT_REDISTRIBUTABLE",
+              "UNKNOWN"
+            ],
+            "title": "Licence Class",
+            "type": "string"
+          },
+          "licence_decision": {
+            "const": "PENDING_OWNER",
+            "default": "PENDING_OWNER",
+            "title": "Licence Decision",
+            "type": "string"
+          },
+          "path_source": {
+            "enum": [
+              "BN_FFMPEG_PATH",
+              "dev_wheel",
+              "none"
+            ],
+            "title": "Path Source",
+            "type": "string"
+          },
+          "pcm_encoder": {
+            "default": false,
+            "title": "Pcm Encoder",
+            "type": "boolean"
+          },
+          "policy": {
+            "default": "any",
+            "enum": [
+              "any",
+              "lgpl_only"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "selected_encoder_gpl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Encoder Gpl"
+          },
+          "selected_h264_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected H264 Encoder"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "RENDERER_UNAVAILABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subtitle_burn_in": {
+            "default": false,
+            "title": "Subtitle Burn In",
+            "type": "boolean"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "path_source"
+        ],
+        "title": "FFmpegCapabilities",
+        "type": "object"
+      },
       "FactoryAlternativeOut": {
         "additionalProperties": false,
         "properties": {
@@ -11679,6 +11869,18 @@
             ],
             "title": "Error Kind"
           },
+          "ingested": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingested"
+          },
           "note": {
             "anyOf": [
               {
@@ -11704,7 +11906,6 @@
             "type": "string"
           },
           "provider_generated_pixels": {
-            "const": false,
             "title": "Provider Generated Pixels",
             "type": "boolean"
           },
@@ -11731,7 +11932,6 @@
             "title": "Spec Sha256"
           },
           "synthetic": {
-            "const": true,
             "title": "Synthetic",
             "type": "boolean"
           },
@@ -11992,6 +12192,106 @@
         "title": "InheritedDecision",
         "type": "object"
       },
+      "InviteIn": {
+        "additionalProperties": false,
+        "description": "Batch 9 lane 2 (C101): one WhatsApp channel invite on a permitted origin post. The post approval is looked up\nby deterministic code in the requester's scope (``post_approval_id``); the caller never asserts it.",
+        "properties": {
+          "delivery": {
+            "default": "origin_post",
+            "enum": [
+              "origin_post",
+              "direct_message"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "destination_url": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Destination Url",
+            "type": "string"
+          },
+          "incentive": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incentive"
+          },
+          "invite_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Invite Id",
+            "type": "string"
+          },
+          "origin_platform": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Origin Platform",
+            "type": "string"
+          },
+          "origin_surface": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Origin Surface",
+            "type": "string"
+          },
+          "post_approval_id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Post Approval Id",
+            "type": "string"
+          },
+          "post_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Post Sha256",
+            "type": "string"
+          },
+          "promise": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Promise",
+            "type": "string"
+          },
+          "promise_kind": {
+            "enum": [
+              "daily_digest",
+              "update"
+            ],
+            "title": "Promise Kind",
+            "type": "string"
+          },
+          "requires_join_to_access": {
+            "default": false,
+            "title": "Requires Join To Access",
+            "type": "boolean"
+          },
+          "stage_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Stage Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_id",
+          "stage_id",
+          "post_approval_id",
+          "post_sha256",
+          "destination_url",
+          "origin_platform",
+          "origin_surface",
+          "promise",
+          "promise_kind"
+        ],
+        "title": "InviteIn",
+        "type": "object"
+      },
       "Invoice": {
         "additionalProperties": false,
         "properties": {
@@ -12145,6 +12445,15 @@
             "title": "Funnel Stage Order",
             "type": "array"
           },
+          "invites": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/InviteIn"
+            },
+            "maxItems": 20,
+            "title": "Invites",
+            "type": "array"
+          },
           "note": {
             "anyOf": [
               {
@@ -12189,7 +12498,8 @@
                   "playlists",
                   "end_screen",
                   "youtube_diagnostics",
-                  "whatsapp_channel_review"
+                  "whatsapp_channel_review",
+                  "whatsapp_invite"
                 ],
                 "type": "string"
               },
@@ -13863,6 +14173,7 @@
               "svg",
               "wav",
               "mp4",
+              "mp3",
               "unknown"
             ],
             "title": "Format",
@@ -14504,6 +14815,99 @@
           "title"
         ],
         "title": "NewPageRequest",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "description": "A recorded first-party observation (W16 contract fields). ``synthetic`` must be stated honestly.",
+        "properties": {
+          "evidence_ref": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "measure_class": {
+            "default": "native",
+            "maxLength": 32,
+            "title": "Measure Class",
+            "type": "string"
+          },
+          "metric": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Metric",
+            "type": "string"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "observation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "platform": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Platform",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "unit": {
+            "default": "count",
+            "maxLength": 32,
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "window_end_at": {
+            "title": "Window End At",
+            "type": "string"
+          },
+          "window_start_at": {
+            "title": "Window Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observation_id",
+          "platform",
+          "metric",
+          "value",
+          "window_start_at",
+          "window_end_at",
+          "observed_at",
+          "source",
+          "evidence_ref",
+          "synthetic"
+        ],
+        "title": "Observation",
         "type": "object"
       },
       "OnboardingCheckOut": {
@@ -17038,6 +17442,404 @@
           "untrusted_input"
         ],
         "title": "PreparedRequestView",
+        "type": "object"
+      },
+      "ProductionAdvance": {
+        "additionalProperties": false,
+        "properties": {
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "maxItems": 50,
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "title": "ProductionAdvance",
+        "type": "object"
+      },
+      "ProductionRunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_mode": {
+            "default": "mock",
+            "enum": [
+              "deterministic",
+              "mock",
+              "real"
+            ],
+            "title": "Ai Mode",
+            "type": "string"
+          },
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "max_microcredits": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Microcredits"
+          },
+          "pipeline": {
+            "enum": [
+              "whatsapp",
+              "shorts",
+              "longform",
+              "static",
+              "carousel"
+            ],
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "planned_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Date"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "slot_local": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot Local"
+          },
+          "topic": {
+            "default": "Risk management basics for forex beginners",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "pipeline"
+        ],
+        "title": "ProductionRunCreate",
+        "type": "object"
+      },
+      "ProductionRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductionRunSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProductionRunList",
+        "type": "object"
+      },
+      "ProductionRunOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ai": {
+            "additionalProperties": true,
+            "title": "Ai",
+            "type": "object"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "invariants": {
+            "additionalProperties": true,
+            "title": "Invariants",
+            "type": "object"
+          },
+          "pipeline": {
+            "enum": [
+              "whatsapp",
+              "shorts",
+              "longform",
+              "static",
+              "carousel"
+            ],
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "real_spend_authorized": {
+            "const": false,
+            "default": false,
+            "title": "Real Spend Authorized",
+            "type": "boolean"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_status": {
+            "enum": [
+              "RUNNING",
+              "AWAITING_APPROVAL",
+              "AWAITING_EVIDENCE",
+              "AWAITING_REVIEW",
+              "COMPLETED",
+              "COMPLETED_WITH_HOLDS",
+              "REJECTED",
+              "FAILED"
+            ],
+            "title": "Run Status",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageOut"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting For"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "run_status",
+          "pipeline",
+          "workflow_id",
+          "brand_id",
+          "property_id",
+          "topic",
+          "channel_id",
+          "requested_by",
+          "waiting_for",
+          "ai",
+          "stages",
+          "invariants",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProductionRunOut",
+        "type": "object"
+      },
+      "ProductionRunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "pipeline": {
+            "enum": [
+              "whatsapp",
+              "shorts",
+              "longform",
+              "static",
+              "carousel"
+            ],
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_status": {
+            "enum": [
+              "RUNNING",
+              "AWAITING_APPROVAL",
+              "AWAITING_EVIDENCE",
+              "AWAITING_REVIEW",
+              "COMPLETED",
+              "COMPLETED_WITH_HOLDS",
+              "REJECTED",
+              "FAILED"
+            ],
+            "title": "Run Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_status",
+          "pipeline",
+          "brand_id",
+          "topic",
+          "counts",
+          "created_at"
+        ],
+        "title": "ProductionRunSummary",
+        "type": "object"
+      },
+      "ProductionStageModel": {
+        "additionalProperties": false,
+        "properties": {
+          "pipelines": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pipelines",
+            "type": "object"
+          },
+          "provenance_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provenance Kinds",
+            "type": "array"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageDef"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stages",
+          "pipelines",
+          "statuses",
+          "provenance_kinds"
+        ],
+        "title": "ProductionStageModel",
         "type": "object"
       },
       "PromptChangeCreate": {
@@ -20439,6 +21241,39 @@
         "title": "RenderedAsset",
         "type": "object"
       },
+      "RendererCapabilitiesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/FFmpegCapabilities"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Env",
+            "type": "object"
+          },
+          "owner_decision": {
+            "const": "PENDING_OWNER",
+            "default": "PENDING_OWNER",
+            "title": "Owner Decision",
+            "type": "string"
+          },
+          "production_image_ffmpeg": {
+            "const": "NOT_INCLUDED",
+            "default": "NOT_INCLUDED",
+            "title": "Production Image Ffmpeg",
+            "type": "string"
+          }
+        },
+        "required": [
+          "capabilities",
+          "env"
+        ],
+        "title": "RendererCapabilitiesResponse",
+        "type": "object"
+      },
       "RendererStatusResponse": {
         "additionalProperties": false,
         "properties": {
@@ -21095,6 +21930,232 @@
           "sources"
         ],
         "title": "ResearchSignalsCreate",
+        "type": "object"
+      },
+      "ResolvedTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_approved": {
+            "title": "Brand Approved",
+            "type": "boolean"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "font_family": {
+            "title": "Font Family",
+            "type": "string"
+          },
+          "font_file_verified": {
+            "title": "Font File Verified",
+            "type": "boolean"
+          },
+          "font_licence": {
+            "title": "Font Licence",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "palette": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Palette",
+            "type": "object"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "safe_areas": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Safe Areas",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "SANDBOX_NOT_BRAND_APPROVED",
+              "PENDING_HUMAN_APPROVAL",
+              "APPROVED_BY_HUMAN_RECORD"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "brand_id",
+          "name",
+          "status",
+          "brand_approved",
+          "palette",
+          "font_family",
+          "font_licence",
+          "font_file_verified",
+          "safe_areas",
+          "label",
+          "synthetic"
+        ],
+        "title": "ResolvedTemplate",
+        "type": "object"
+      },
+      "RetentionPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_request_purge_synthetic": {
+            "default": false,
+            "title": "Auto Request Purge Synthetic",
+            "type": "boolean"
+          },
+          "other_days": {
+            "default": 90,
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Other Days",
+            "type": "integer"
+          },
+          "provider_generated_days": {
+            "default": 90,
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Provider Generated Days",
+            "type": "integer"
+          },
+          "source": {
+            "default": "SANDBOX_DEFAULT",
+            "enum": [
+              "SANDBOX_DEFAULT",
+              "CONFIG_FILE"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic_days": {
+            "default": 30,
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Synthetic Days",
+            "type": "integer"
+          }
+        },
+        "title": "RetentionPolicy",
+        "type": "object"
+      },
+      "RetentionPolicyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "physical_delete": {
+            "const": "NEVER_BY_CODE",
+            "default": "NEVER_BY_CODE",
+            "title": "Physical Delete",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RetentionPolicy"
+          },
+          "policy_errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policy Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "policy",
+          "policy_errors"
+        ],
+        "title": "RetentionPolicyResponse",
+        "type": "object"
+      },
+      "RetentionSweepResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "expired": {
+            "title": "Expired",
+            "type": "integer"
+          },
+          "physical_delete": {
+            "const": "NEVER_BY_CODE",
+            "title": "Physical Delete",
+            "type": "string"
+          },
+          "physical_purge": {
+            "title": "Physical Purge",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RetentionPolicy"
+          },
+          "policy_errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policy Errors",
+            "type": "array"
+          },
+          "purge_needs_human_request": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Purge Needs Human Request",
+            "type": "array"
+          },
+          "purge_requested": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Purge Requested",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expired",
+          "purge_requested",
+          "purge_needs_human_request",
+          "policy",
+          "policy_errors",
+          "physical_delete",
+          "physical_purge"
+        ],
+        "title": "RetentionSweepResponse",
         "type": "object"
       },
       "Revocation": {
@@ -22791,6 +23852,126 @@
         "title": "Stage",
         "type": "object"
       },
+      "StageDef": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "key",
+          "name"
+        ],
+        "title": "StageDef",
+        "type": "object"
+      },
+      "StageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "PASS",
+              "HELD",
+              "BLOCKED",
+              "FAILED",
+              "WAITING",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "key",
+          "name",
+          "status",
+          "reason",
+          "provenance",
+          "evidence",
+          "artifacts",
+          "media",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "StageOut",
+        "type": "object"
+      },
       "StagingAuthorizationCreate": {
         "additionalProperties": false,
         "properties": {
@@ -24261,6 +25442,42 @@
         "title": "TaskRouteOut",
         "type": "object"
       },
+      "TemplatesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_by_code": {
+            "const": "NEVER",
+            "title": "Approval By Code",
+            "type": "string"
+          },
+          "default_template_id": {
+            "title": "Default Template Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedTemplate"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "load_errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Load Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "load_errors",
+          "approval_by_code",
+          "default_template_id"
+        ],
+        "title": "TemplatesResponse",
+        "type": "object"
+      },
       "TenancyRunCreate": {
         "additionalProperties": false,
         "description": "W32 run body: niche configuration, lanes, isolation probes, privacy requests (caller data).",
@@ -25207,6 +26424,75 @@
           "votes"
         ],
         "title": "ThinkTankVoteOut",
+        "type": "object"
+      },
+      "ThumbnailComposeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base_asset_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Asset Sha256"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "headline": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Headline",
+            "type": "string"
+          },
+          "image_format": {
+            "default": "jpeg",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "title": "Image Format",
+            "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "variant": {
+            "enum": [
+              "16:9",
+              "9:16"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "headline",
+          "variant"
+        ],
+        "title": "ThumbnailComposeBody",
         "type": "object"
       },
       "TrackInfo": {
@@ -32141,6 +33427,7 @@
           "200": {
             "content": {
               "application/x-subrip": {},
+              "audio/mpeg": {},
               "audio/wav": {},
               "image/gif": {},
               "image/jpeg": {},
@@ -32348,6 +33635,7 @@
         "responses": {
           "200": {
             "content": {
+              "audio/mpeg": {},
               "audio/wav": {},
               "image/gif": {},
               "image/jpeg": {},
@@ -32699,6 +33987,62 @@
         "summary": "Lifecycle Expire"
       }
     },
+    "/sandbox/v1/creative/lifecycle/sweep": {
+      "post": {
+        "operationId": "lifecycle_sweep_sandbox_v1_creative_lifecycle_sweep_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionSweepResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lifecycle Sweep"
+      }
+    },
     "/sandbox/v1/creative/profiles": {
       "get": {
         "operationId": "profiles_sandbox_v1_creative_profiles_get",
@@ -32913,6 +34257,62 @@
         "summary": "Render Thumb"
       }
     },
+    "/sandbox/v1/creative/render/thumbnail/compose": {
+      "post": {
+        "operationId": "thumbnail_compose_sandbox_v1_creative_render_thumbnail_compose_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThumbnailComposeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Thumbnail Compose"
+      }
+    },
     "/sandbox/v1/creative/render/video": {
       "post": {
         "operationId": "render_video_sandbox_v1_creative_render_video_post",
@@ -33125,6 +34525,114 @@
           }
         },
         "summary": "Renderer"
+      }
+    },
+    "/sandbox/v1/creative/renderer/capabilities": {
+      "get": {
+        "operationId": "renderer_capabilities_sandbox_v1_creative_renderer_capabilities_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RendererCapabilitiesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renderer Capabilities"
+      }
+    },
+    "/sandbox/v1/creative/retention": {
+      "get": {
+        "operationId": "retention_policy_sandbox_v1_creative_retention_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retention Policy"
       }
     },
     "/sandbox/v1/creative/rights/check": {
@@ -33405,6 +34913,68 @@
           }
         },
         "summary": "Prepare"
+      }
+    },
+    "/sandbox/v1/creative/templates": {
+      "get": {
+        "operationId": "list_templates_sandbox_v1_creative_templates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplatesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Templates"
       }
     },
     "/sandbox/v1/creative/transform": {
@@ -35898,6 +37468,282 @@
           }
         },
         "summary": "Impacts"
+      }
+    },
+    "/sandbox/v1/production/runs": {
+      "get": {
+        "operationId": "runs_sandbox_v1_production_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      },
+      "post": {
+        "operationId": "start_sandbox_v1_production_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/sandbox/v1/production/runs/{run_id}": {
+      "get": {
+        "operationId": "get_sandbox_v1_production_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get"
+      }
+    },
+    "/sandbox/v1/production/runs/{run_id}/advance": {
+      "post": {
+        "operationId": "advance_sandbox_v1_production_runs__run_id__advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionAdvance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Advance"
+      }
+    },
+    "/sandbox/v1/production/stages": {
+      "get": {
+        "operationId": "stages_sandbox_v1_production_stages_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionStageModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stages"
       }
     },
     "/sandbox/v1/prompts/optimizations": {
