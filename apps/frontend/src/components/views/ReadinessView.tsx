@@ -24,7 +24,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ApiUnavailable, ResourceGate, SectionState } from "../ui/resource";
-import type { BrainTaskReadinessList } from "../../contracts/pending";
+import type { BrainTaskReadinessList } from "../../contracts/generated";
 import { optionalGet, type Optional } from "../../lib/optional";
 import { MOCK_BRAIN_TASKS } from "../../mock/intelligence";
 import { OfflineSampleNotice } from "../ui/workflow";

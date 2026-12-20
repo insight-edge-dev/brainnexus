@@ -3,7 +3,7 @@
  * The session is an opaque HttpOnly cookie: nothing here reads, stores or sends a token. Roles in a session are
  * display only; the backend decides every authorization.
  */
-import type { AuthSessionView, AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/pending";
+import type { AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse, SessionView as AuthSessionView } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { absentReason, type Optional } from "./optional";
 import { SandboxApiError } from "./sandbox-client";

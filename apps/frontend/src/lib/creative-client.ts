@@ -1,5 +1,5 @@
 /**
- * Client for lane D creative/media tools (/sandbox/v1/creative/*). Local types (contracts/pending.ts) until regen.
+ * Client for lane D creative/media tools (/sandbox/v1/creative/*). Request bodies are generated; response types stay local (contracts/pending.ts, TODO-regen) until the routes declare response models.
  *
  * Reads: profiles (PROPOSED, never approvals), asset list / detail / validate. Tools: subtitle validation and the
  * rights check (pure checks; nothing is stored, rendered, sent or published). There is no upload, generation, render,
@@ -10,12 +10,11 @@ import type {
   CreativeAssetList,
   CreativeProfilesView,
   MediaLicenseStatus,
-  RightsCheckRequest,
   RightsCheckResponse,
   StoredAsset,
-  SubtitleCheckRequest,
   SubtitleCheckResponse,
 } from "../contracts/pending";
+import type { RightsBody as RightsCheckRequest, SubtitleCheckBody as SubtitleCheckRequest } from "../contracts/generated";
 import { absentReason, optionalGet, type Optional } from "./optional";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 

@@ -10,7 +10,7 @@
  */
 import { useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { AuthStatus } from "../../contracts/pending";
+import type { AuthStatus } from "../../contracts/generated";
 import { IDP_PENDING_TEXT, authApi, safeIdpUrl, type SessionResult } from "../../lib/auth-client";
 import type { Optional } from "../../lib/optional";
 import { errText } from "../forms/shared";
