@@ -33,6 +33,7 @@ from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillMode
 from brain_nexus.agents.central_brain.skills_video import COVER_FONT_PX, COVER_MAX_LINES, _bait
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation
 from brain_nexus.media.inspect import MediaInfo
+from brain_nexus.media.loudness import LoudnessRecord  # final mission fm-4-media
 from brain_nexus.media.rights import Provenance, rights_decision
 
 Fmt = Literal["short_video", "long_video"]
@@ -177,11 +178,13 @@ class AudioInput(SkillModel):
     provider_id: str = "mock"
     measured: MediaInfo | None = None  # from media.inspect on a stored local file
     max_duration_ms: int | None = Field(default=None, ge=500)
+    loudness: LoudnessRecord | None = None  # final mission fm-4-media: EBU R128 measured on the same file
 
 
 class AudioOutput(SkillModel):
     voiceover_task: dict[str, Any]
     qa: dict[str, Any] | None
+    loudness: LoudnessRecord | None = None  # final mission fm-4-media (reported; the target is a SANDBOX assumption)
     speech_synthesized: Literal[False] = False
     synthetic: Literal[True] = True
 
@@ -197,7 +200,7 @@ def audio_quality(rt: StepRuntime, inp: AudioInput) -> HandlerResult:
     qa = None
     if inp.measured is not None:
         qa = validation.validate_media(inp.measured, validation.voiceover_rules(inp.max_duration_ms)).model_dump()
-    out = AudioOutput(voiceover_task=task, qa=qa)
+    out = AudioOutput(voiceover_task=task, qa=qa, loudness=inp.loudness)
     if prep.status == "HELD":
         return HandlerResult(ResultStatus.HELD, out, (prep.reason,), 0.0)
     if qa is None:
@@ -205,7 +208,8 @@ def audio_quality(rt: StepRuntime, inp: AudioInput) -> HandlerResult:
                                                       "recorded voiceover for QA",), 0.0)
     if qa["verdict"] != "PASS":
         return HandlerResult(ResultStatus.NEEDS_REVIEW, out, (f"audio QA {qa['verdict']}",), 0.3)
-    return HandlerResult(ResultStatus.COMPLETED, out, (), 0.8)
+    return HandlerResult(ResultStatus.COMPLETED, out,
+                         tuple(f"loudness: {f}" for f in (inp.loudness.findings if inp.loudness else ())), 0.8)
 
 
 # ---- A21 C032 Localization ---------------------------------------------------------------------------------

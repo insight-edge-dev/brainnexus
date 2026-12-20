@@ -876,3 +876,14 @@ for (_w, _i), _by_format in _B9B_JOURNEY_VARIANTS.items():
         PLATFORM_STEP_CAPABILITY[(_w, _i, B6F_PLATFORM[_w], _fmt)] = _cid
         STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
 # end Batch 9 lane 2
+
+# Final mission fm-4-media: the media pipeline runs the Batch 6 lane D media capabilities as one-step plans through
+# the StepEngine (media/render/capability_runtime.py), at the workflow step their role owns. Each is declared a pin
+# alternative of exactly that step so the engine's validate_plan accepts the one-step plan; routing is unchanged
+# (nothing is added to PLATFORM_STEP_CAPABILITY, so no workflow plan selects them and every plan digest is unchanged).
+for (_w, _i), _cids in {("W08", 3): {"C028"}, ("W09", 3): {"C028"}, ("W08", 4): {"C029", "C032"},
+                        ("W09", 4): {"C029", "C032"}, ("W08", 5): {"C025"}, ("W09", 5): {"C025"},
+                        ("W10", 3): {"C025"}, ("W08", 7): {"C063"}, ("W09", 7): {"C063"}, ("W10", 6): {"C030"},
+                        ("W26", 2): {"C030"}}.items():
+    STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | frozenset(_cids)
+# end Final mission fm-4-media
