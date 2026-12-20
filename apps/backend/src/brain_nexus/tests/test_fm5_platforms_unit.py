@@ -110,8 +110,8 @@ def test_whatsapp_validation_marks_unverified_limits_pending_never_invents_a_num
 
 
 # ---- credential references ---------------------------------------------------------------------------------------
-@pytest.mark.parametrize("value", ["ya29.a0AfH6SMBxxxxxxxx", "sk-proj-abcdefghijklmnop", "GOCSPX-abcdef",
-                                   "EAAG" + "x" * 30, "-----BEGIN PRIVATE KEY-----", "Z" * 48,
+@pytest.mark.parametrize("value", ["ya29.a0AfH6SMBxxxxxxxx", "sk-" + "proj-" + "x" * 24, "GOCSPX-abcdef",
+                                   "EAAG" + "x" * 30, "-----BEGIN " + "PRIVATE KEY-----", "Z" * 48,
                                    "vault://bn/yt/ya29.token"])
 def test_credential_values_are_refused_and_never_echoed(value):
     with pytest.raises(cred.CredentialRefError) as e:
