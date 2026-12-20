@@ -150,6 +150,7 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     tenant, brand = scope_of(rt)
     task = ModelTask(
         task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
+        purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
                                           "financial": inp.financial},
         evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + (
@@ -216,6 +217,7 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     tenant, brand = scope_of(rt)
     task = ModelTask(
         task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
+        purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
         evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + tuple(
             EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)

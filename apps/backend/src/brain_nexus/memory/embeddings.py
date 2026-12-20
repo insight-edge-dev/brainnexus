@@ -150,7 +150,7 @@ class GatewayEmbedder(Embedder):
         key = "mememb:" + sha256("\x1f".join([self.tenant_id, self.brand_id, *texts]))[:40]
         req = ProviderRequest(idempotency_key=key, correlation_id=self.correlation_id, tenant_id=self.tenant_id,
                               brand_id=self.brand_id, provider_id=self.provider_id, operation=Operation.EMBEDDING,
-                              input_texts=tuple(texts))
+                              input_texts=tuple(texts), options={"purpose": "embeddings"})  # routing purpose
         self.calls += 1
         resp = self.execute(req)
         if not resp.synthetic:
