@@ -14,7 +14,7 @@
   ``ADD COLUMN ... DEFAULT`` and ``ALTER TYPE`` do not fire the append-only row triggers; no row is updated or deleted.
 
 Revision ID: 0015_memory_spaces
-Revises: 0012_memory_embeddings
+Revises: 0013_identity
 """
 
 from alembic import op
@@ -23,7 +23,7 @@ from brain_nexus.config.settings import load_settings
 from brain_nexus.memory.embeddings import VECTOR_DIM
 
 revision = "0015_memory_spaces"
-down_revision = "0012_memory_embeddings"
+down_revision = "0013_identity"
 branch_labels = None
 depends_on = None
 
