@@ -116,7 +116,8 @@ test("/demo lists a run, shows 14 stages with holds as holds, previews and downl
   await expect(sc).toContainText("reported as holds");
   const img = sc.locator("[data-testid=demo-media][data-kind=image]");
   await expect(img.getByTestId("demo-media-image")).toBeVisible();
-  expect(await img.getByTestId("demo-media-image").evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBe(1);
+  // FM-6: "visible" can precede decode on a loaded host; wait for the bytes instead of racing them (same assertion).
+  await expect.poll(() => img.getByTestId("demo-media-image").evaluate((e) => (e as HTMLImageElement).naturalWidth), { timeout: 10_000 }).toBe(1);
   await expect(img).toHaveAttribute("data-publish", "BLOCKED");
   await expect(img.getByTestId("demo-media-download")).toHaveAttribute("href", /\?download=1$/);
   const svg = sc.locator("[data-testid=demo-media][data-mime='image/svg+xml']");

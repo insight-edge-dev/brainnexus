@@ -96,16 +96,17 @@ function OfflineApprovals() {
                         <button
                           type="button"
                           className="btn btn-sm btn-success"
-                          disabled={!d.approvable}
-                          aria-describedby={d.approvable ? undefined : reasonId}
+                          // FM-6: offline there is no backend to record a decision, so this is never a dead "enabled" button.
+                          disabled
+                          aria-describedby={reasonId}
                           aria-label={`Approve ${item.title}`}
                           data-testid="approve-button"
                         >
                           <Icon name="check" size={13} /> Approve
                         </button>
-                        {!d.approvable && (
-                          <span id={reasonId} className="reason">{d.reason}</span>
-                        )}
+                        <span id={reasonId} className="reason">
+                          {d.approvable ? "Offline Demo Mode: decisions are recorded only by the backend in Connected Sandbox Mode" : d.reason}
+                        </span>
                       </td>
                     </tr>
                   );

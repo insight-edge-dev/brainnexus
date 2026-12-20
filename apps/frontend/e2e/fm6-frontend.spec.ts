@@ -6,7 +6,7 @@ import { contentRange, parseRange, proxyRange } from "../src/lib/http-range";
 import { ROLE_REQUIREMENTS, roleBlock } from "../src/lib/roles";
 import { registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
 import { fxBody, fxErrors, invoiceBody, invoiceErrors, rateErrors, type FxDraft, type InvoiceDraft, type RateDraft } from "../src/lib/usage-evidence";
-import { readActivity } from "../src/lib/runs-client";
+import { EVIDENCE_WORKFLOWS, parseRunInput, readActivity } from "../src/lib/runs-client";
 import type { RegistryEntryView } from "../src/contracts/generated";
 
 async function noBackend(page: Page): Promise<string[]> {
@@ -182,4 +182,24 @@ test("offline /media: templates, retention and renderer capabilities state hones
   await expect(c).toBeVisible({ timeout: 15_000 });
   for (const id of ["media-templates-state", "media-retention-state", "media-caps-state"]) await expect(c.getByTestId(id)).toContainText("not available in Offline Demo Mode");
   expect(calls).toEqual([]);
+});
+
+test("W25 launch-readiness is offered on /runs (contract endpoint) and needs launch_lanes; start disabled offline", async ({ page }) => {
+  expect(EVIDENCE_WORKFLOWS.find((w) => w.id === "W25")?.prefix).toBe("launch-readiness");
+  const bad = parseRunInput("W25", "{}");
+  expect(bad.ok).toBe(false);
+  expect(parseRunInput("W25", '{"launch_lanes": []}').ok).toBe(true);
+  const calls = await noBackend(page);
+  await page.goto("/runs");
+  await page.getByTestId("evidence-workflow-select").selectOption("W25");
+  await expect(page.getByTestId("evidence-form")).toHaveAttribute("data-workflow", "W25");
+  await expect(page.getByTestId("evidence-submit")).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("offline /approvals: no approve button is ever enabled without a backend to record the decision", async ({ page }) => {
+  await page.goto("/approvals");
+  const buttons = page.getByTestId("approve-button");
+  await expect(buttons.first()).toBeVisible({ timeout: 15_000 });
+  for (const b of await buttons.all()) await expect(b).toBeDisabled();
 });
