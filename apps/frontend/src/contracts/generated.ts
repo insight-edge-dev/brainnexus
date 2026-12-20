@@ -391,6 +391,21 @@ export interface AssetValidateResponse {
   "synthetic": true;
 }
 
+export interface AudioClearanceBody {
+  "assets"?: ClearanceItem[];
+  "brand_id"?: string | null;
+  "workflow_id": "W10" | "W26";
+}
+
+export interface AudioQABody {
+  "asset_sha256": string;
+  "brand_id"?: string | null;
+  "language"?: string;
+  "max_duration_ms"?: number | null;
+  "script": string;
+  "workflow_id": "W08" | "W09";
+}
+
 export interface AuditItem {
   "actor_id": string;
   "brand_id": string | null;
@@ -717,12 +732,24 @@ export interface CanaryPlanIn {
 export interface CapabilityRun {
   "capability_id": string;
   "error"?: string | null;
+  "evidence_digest"?: string | null;
+  "evidence_id"?: string | null;
+  "evidence_synthetic"?: boolean;
+  "execution_id"?: string | null;
+  "failure_class"?: string | null;
+  "manifest_version"?: string | null;
   "output": Record<string, unknown> | null;
+  "plan_sha256"?: string | null;
+  "record_download_path"?: string | null;
+  "record_sha256"?: string | null;
   "role_id": string;
+  "runtime"?: "central_brain.step_engine";
   "status": string;
+  "step_id"?: string | null;
   "tools_used": string[];
   "warnings": string[];
   "workflow_id": string;
+  "workflow_version"?: string | null;
 }
 
 export interface CapacityLimitsCreate {
@@ -794,6 +821,12 @@ export interface ChannelList {
   "items": ChannelItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface ClearanceItem {
+  "asset_sha256": string;
+  "role"?: "music" | "sfx" | "voice" | "ambience";
+  "title"?: string;
 }
 
 export interface CockpitActionIn {
@@ -987,6 +1020,20 @@ export interface CockpitStreamOut {
   "synthetic"?: true;
 }
 
+export interface CodecProfile {
+  "audio_codec": string;
+  "audio_encoder": string;
+  "container": "mp4" | "webm";
+  "encoder_licences": string[];
+  "licence_decision"?: "PENDING_OWNER";
+  "mime_type": string;
+  "patent_notes": string[];
+  "profile_id": "h264_aac_mp4" | "vp9_opus_webm" | "av1_opus_webm";
+  "sources": string[];
+  "video_codec": string;
+  "video_encoder": string | null;
+}
+
 export interface CommercialGate {
   "evidence_synthetic": boolean;
   "gate_id": string;
@@ -1172,6 +1219,22 @@ export interface ContinuityCheckCreate {
   "restore_receipt"?: Record<string, unknown> | null;
   "security_incidents"?: (Record<string, unknown>)[];
   "trigger"?: "scheduled_check" | "usage_event" | "lifecycle_event" | "authorized_request";
+}
+
+export interface CoverConcept {
+  "asset_sha256"?: string | null;
+  "concept_id": string;
+  "headline": string;
+  "keywords"?: string[];
+}
+
+export interface CoverConceptsBody {
+  "brand_id"?: string | null;
+  "concepts": CoverConcept[];
+  "image_format"?: "png" | "jpeg";
+  "template_id"?: string | null;
+  "variant": "16:9" | "9:16";
+  "workflow_id": "W08" | "W09" | "W10";
 }
 
 export interface CoverOutput {
@@ -1465,6 +1528,24 @@ export interface DeletionRequest {
   "retention_until"?: string | null;
 }
 
+export interface DeliveryApiResponse {
+  "approval_effect"?: "NONE";
+  "asset"?: RenderedAsset | null;
+  "probe": Record<string, unknown> | null;
+  "profile": CodecProfile | null;
+  "publish"?: "BLOCKED";
+  "reason": string;
+  "source_asset_sha256": string;
+  "status": "RENDERED" | "RENDERED_WITH_ISSUES" | "RENDERER_UNAVAILABLE" | "FAILED" | "INPUT_INVALID";
+  "synthetic"?: true;
+}
+
+export interface DeliveryBody {
+  "asset_sha256": string;
+  "brand_id"?: string | null;
+  "profile_id"?: "vp9_opus_webm" | "av1_opus_webm" | null;
+}
+
 export interface DesignOutput {
   "assets": AssetSpec[];
   "checks": Record<string, boolean>;
@@ -1495,6 +1576,14 @@ export interface DrillIn {
   "real_side_effect"?: boolean;
   "ref"?: string | null;
   "result": "PASS" | "FAIL" | "NOT_RUN";
+}
+
+export interface EncodingQABody {
+  "asset_sha256": string;
+  "brand_id"?: string | null;
+  "format": "short_video" | "long_video";
+  "manifest_duration_ms"?: number | null;
+  "workflow_id": "W08" | "W09";
 }
 
 export interface EvalAggregate {
@@ -1720,6 +1809,11 @@ export interface GateItemOut {
   "detail": string;
 }
 
+export interface GlossaryTerm {
+  "source": string;
+  "target": Record<string, string>;
+}
+
 export interface GscRow {
   "clicks"?: number | null;
   "impressions"?: number | null;
@@ -1865,6 +1959,7 @@ export interface ImageTask {
   "height": number;
   "n"?: number;
   "purpose"?: "thumbnail" | "cover" | "feed_visual" | "scene_still";
+  "quality"?: "low" | "medium" | "high";
   "task_id": string;
   "width": number;
 }
@@ -2030,6 +2125,16 @@ export interface LifecycleListResponse {
   "synthetic"?: true;
 }
 
+export interface LocalizeBody {
+  "brand_id"?: string | null;
+  "glossary"?: GlossaryTerm[];
+  "source_asset_sha256"?: string | null;
+  "source_segments": ScriptSegment[];
+  "target_locales": string[];
+  "translations"?: Translation[];
+  "workflow_id": "W08" | "W09";
+}
+
 export interface LoginDenialList {
   "items": LoginDenialOut[];
 }
@@ -2144,6 +2249,19 @@ export interface MediaAssetRecord {
   "width"?: number | null;
 }
 
+export interface MediaCapabilityResponse {
+  "approval_effect"?: "NONE";
+  "assets"?: RenderedAsset[];
+  "capability": "encoding_qa" | "audio_qa" | "localization" | "audio_clearance";
+  "publish"?: "BLOCKED";
+  "reason": string;
+  "runs": CapabilityRun[];
+  "source_assets": string[];
+  "status": "COMPLETED" | "NEEDS_REVIEW" | "HELD" | "DENIED" | "FAILED";
+  "synthetic"?: true;
+  "workflow_id": string;
+}
+
 export interface MediaInfo {
   "aspect"?: string | null;
   "audio_codec"?: string | null;
@@ -2152,7 +2270,7 @@ export interface MediaInfo {
   "byte_size": number;
   "channels"?: number | null;
   "duration_ms"?: number | null;
-  "format": "png" | "jpeg" | "gif" | "svg" | "wav" | "mp4" | "mp3" | "unknown";
+  "format": "png" | "jpeg" | "gif" | "svg" | "wav" | "mp4" | "mp3" | "webm" | "unknown";
   "height"?: number | null;
   "inspected_by"?: "stdlib-header-parser.v1";
   "kind": "image" | "audio" | "video" | "unknown";
@@ -2518,6 +2636,372 @@ export interface PipelineStepOut {
   "step_id": string;
 }
 
+export interface PlatformBlockerView {
+  "code": string;
+  "dependency": string;
+}
+
+export interface PlatformCancelBody {
+  "brand_id"?: string | null;
+  "reason": string;
+}
+
+export interface PlatformChannelConfigList {
+  "items": PlatformChannelConfigView[];
+}
+
+export interface PlatformChannelConfigUpdate {
+  "brand_id"?: string | null;
+  "credential_refs"?: PlatformCredentialRefView[];
+  "display_name": string;
+  "expected_version": number;
+  "manual_daily_capacity"?: number | null;
+  "oauth_redirect_uri"?: string | null;
+  "oauth_scopes"?: string[];
+  "property_id"?: string | null;
+  "timezone": string;
+}
+
+export interface PlatformChannelConfigView {
+  "channel_id": string;
+  "configured": boolean;
+  "credential_refs": PlatformCredentialRefView[];
+  "display_name": string;
+  "label": string;
+  "live_enabled": false;
+  "manual_daily_capacity": number | null;
+  "oauth_redirect_uri": string | null;
+  "oauth_scopes": string[];
+  "platform": "whatsapp" | "youtube";
+  "property_id": string | null;
+  "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED";
+  "synthetic": boolean;
+  "timezone": string;
+  "updated_at": string | null;
+  "updated_by": string | null;
+  "version": number;
+}
+
+export interface PlatformChannelHealthList {
+  "items": PlatformChannelHealthView[];
+}
+
+export interface PlatformChannelHealthView {
+  "adapter": "DISABLED";
+  "analytics_source": "DISABLED";
+  "blockers": PlatformBlockerView[];
+  "channel_id": string;
+  "configured": boolean;
+  "credentials": PlatformCredentialStatusView[];
+  "feedback_source": "DISABLED";
+  "kill_switch_engaged": boolean;
+  "label": string;
+  "live_enabled": false;
+  "oauth": PlatformOAuthStatusView | null;
+  "platform": "whatsapp" | "youtube";
+  "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED";
+  "readiness": "PREPARATION_READY" | "NOT_CONFIGURED";
+  "work_orders": PlatformStateCount[];
+}
+
+export interface PlatformConfigEventList {
+  "items": PlatformConfigEventView[];
+}
+
+export interface PlatformConfigEventView {
+  "actor_id": string;
+  "change": Record<string, unknown>;
+  "channel_id": string;
+  "created_at": string;
+  "version": number;
+}
+
+export interface PlatformConnectorList {
+  "items": PlatformConnectorView[];
+  "live_publishing_enabled"?: false;
+}
+
+export interface PlatformConnectorView {
+  "analytics_source": "DISABLED" | "NONE";
+  "fallback_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED" | "NONE";
+  "feedback_source": "DISABLED" | "NONE";
+  "label": string;
+  "live_enabled": false;
+  "oauth_supported": boolean;
+  "planning_channel_count": number;
+  "platform": string;
+  "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED" | "NONE";
+  "reason": string;
+  "sources": PlatformSourceView[];
+  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE";
+}
+
+export interface PlatformCredentialRefView {
+  "kind": string;
+  "ref": string;
+}
+
+export interface PlatformCredentialStatusView {
+  "kind": string;
+  "ref": string;
+  "status": "NOT_CONFIGURED" | "UNRESOLVED" | "RESOLVABLE";
+}
+
+export interface PlatformFeedbackItemView {
+  "count": number;
+  "kind": "question" | "feedback" | "poll_response" | "community_note";
+  "synthetic": boolean;
+  "text": string;
+}
+
+export interface PlatformFormatResultView {
+  "issues": PlatformIssueView[];
+  "platform": string;
+  "verdict": "VALID" | "VALID_WITH_PENDING_LIMITS" | "INVALID";
+}
+
+export interface PlatformImportCreate {
+  "brand_id"?: string | null;
+  "channel_id": string;
+  "kind": "analytics" | "feedback";
+  "period_end": string;
+  "period_start": string;
+  "rows": (Record<string, unknown>)[];
+  "synthetic": boolean;
+}
+
+export interface PlatformImportList {
+  "items": PlatformImportView[];
+}
+
+export interface PlatformImportView {
+  "channel_id": string;
+  "content_sha256": string;
+  "created_at": string;
+  "import_id": string;
+  "kind": "analytics" | "feedback";
+  "period_end": string;
+  "period_start": string;
+  "platform": "whatsapp" | "youtube";
+  "recorded_by": string;
+  "removed_pii": number;
+  "row_count": number;
+  "rows": (Record<string, unknown>)[];
+  "synthetic": true;
+}
+
+export interface PlatformIssueView {
+  "code": string;
+  "field": string;
+  "message": string;
+  "severity": "error" | "warning";
+  "source_url"?: string | null;
+}
+
+export interface PlatformLimitList {
+  "items": PlatformLimitView[];
+}
+
+export interface PlatformLimitView {
+  "accessed": string;
+  "field": string;
+  "note": string;
+  "platform": string;
+  "source_url": string;
+  "status": "VERIFIED" | "PENDING";
+  "unit": string;
+  "value": number | null;
+}
+
+export interface PlatformMetricView {
+  "definition": string;
+  "metric": string;
+  "segment": string | null;
+  "synthetic": boolean;
+  "value": number | null;
+}
+
+export interface PlatformNativeAnalyticsView {
+  "coverage": "NONE" | "SYNTHETIC" | "AUTHORIZED";
+  "metrics": PlatformMetricView[];
+  "platform": "whatsapp" | "youtube";
+  "reason": string;
+  "synthetic": boolean;
+}
+
+export interface PlatformNativeFeedbackView {
+  "coverage": "NONE" | "SYNTHETIC" | "AUTHORIZED";
+  "items": PlatformFeedbackItemView[];
+  "platform": "whatsapp" | "youtube";
+  "reason": string;
+  "synthetic": boolean;
+}
+
+export interface PlatformOAuthCallbackBody {
+  "brand_id"?: string | null;
+  "code"?: string | null;
+  "error"?: string | null;
+  "state": string;
+}
+
+export interface PlatformOAuthStartBody {
+  "brand_id"?: string | null;
+}
+
+export interface PlatformOAuthStartView {
+  "authorization_url_template": string;
+  "channel_id": string;
+  "client_id_ref": string;
+  "client_id_resolved": false;
+  "code_challenge": string;
+  "code_challenge_method": "S256";
+  "exchange_enabled": false;
+  "expires_at": string;
+  "redirect_uri": string;
+  "scopes": string[];
+  "state": string;
+  "state_id": string;
+  "token_stored": false;
+}
+
+export interface PlatformOAuthStatusView {
+  "connected": false;
+  "exchange_enabled": false;
+  "last_attempt_outcome": string | null;
+  "token_stored": false;
+}
+
+export interface PlatformQuotaBody {
+  "operations": PlatformQuotaOp[];
+}
+
+export interface PlatformQuotaDay {
+  "day": string;
+  "fits": boolean;
+  "units": number;
+  "uploads": number;
+}
+
+export interface PlatformQuotaOp {
+  "at": UtcTimestamp;
+  "method": string;
+}
+
+export interface PlatformQuotaView {
+  "code": string;
+  "days": PlatformQuotaDay[];
+  "ok": boolean;
+  "quota_source": "DOCUMENTED_DEFAULT";
+  "source_url": string;
+}
+
+export interface PlatformReadinessItem {
+  "blockers": PlatformBlockerView[];
+  "configured_count": number;
+  "live_enabled": false;
+  "planning_channel_count": number;
+  "platform": string;
+  "publish_path": string;
+  "state": string;
+}
+
+export interface PlatformReadinessView {
+  "brand_id": string;
+  "items": PlatformReadinessItem[];
+  "live_publishing_enabled"?: false;
+  "production"?: "HOLD";
+}
+
+export interface PlatformReceiptCreate {
+  "asset_sha256": string;
+  "brand_id"?: string | null;
+  "failure_code"?: "RATE_LIMITED" | "TEMPORARY_UNAVAILABLE" | "TIMEOUT" | "QUOTA_EXCEEDED" | "PERMISSION_DENIED" | "CREDENTIAL_MISSING" | "FORMAT_REJECTED" | "CHANNEL_NOT_FOUND" | "POLICY_REJECTED" | "UNKNOWN_OUTCOME" | null;
+  "kind": "PUBLISHED" | "FAILED";
+  "note"?: string | null;
+  "observed_at": UtcTimestamp;
+  "placement_url"?: string | null;
+  "synthetic": boolean;
+}
+
+export interface PlatformReceiptView {
+  "asset_sha256": string;
+  "created_at": string;
+  "failure_code": string | null;
+  "kind": "PUBLISHED" | "FAILED";
+  "note": string | null;
+  "observed_at": string;
+  "placement_url": string | null;
+  "receipt_id": string;
+  "recorded_by": string;
+  "recorded_human": boolean;
+  "synthetic": true;
+  "verdict": "MATCHED" | "MISMATCH" | "FAILURE_RECORDED";
+}
+
+export interface PlatformRequeueBody {
+  "brand_id"?: string | null;
+  "reason": string;
+  "reconciled_not_published"?: boolean;
+}
+
+export interface PlatformRetryDecisionView {
+  "action": "RETRY" | "RECONCILE" | "STOP";
+  "delay_seconds": number | null;
+  "reason": string;
+}
+
+export interface PlatformSourceView {
+  "accessed": string;
+  "note": string;
+  "url": string;
+}
+
+export interface PlatformStateCount {
+  "count": number;
+  "state": string;
+}
+
+export interface PlatformValidateBody {
+  "content": Record<string, unknown>;
+}
+
+export interface PlatformWorkOrderCreate {
+  "asset_sha256": string;
+  "brand_id"?: string | null;
+  "channel_id": string;
+  "content": Record<string, unknown>;
+  "intent_id"?: string | null;
+}
+
+export interface PlatformWorkOrderList {
+  "items": PlatformWorkOrderView[];
+}
+
+export interface PlatformWorkOrderView {
+  "asset_sha256": string;
+  "attempts": number;
+  "channel_id": string;
+  "created_at": string;
+  "created_by": string;
+  "format_verdict": "VALID" | "VALID_WITH_PENDING_LIMITS";
+  "idempotency_key": string;
+  "intent_id": string | null;
+  "last_failure": string | null;
+  "max_attempts": number;
+  "method": "manual_admin_work_order" | "videos.insert";
+  "platform": "whatsapp" | "youtube";
+  "prepared_request": Record<string, unknown>;
+  "published"?: false;
+  "receipts": PlatformReceiptView[];
+  "request_sha256": string;
+  "retry_decision"?: PlatformRetryDecisionView | null;
+  "sent": false;
+  "state": "PREPARED_HELD" | "RECEIPT_RECORDED" | "FAILED_RETRYABLE" | "FAILED_TERMINAL" | "RECONCILE_REQUIRED" | "CANCELLED";
+  "synthetic": boolean;
+  "updated_at": string;
+  "work_order_id": string;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -2621,8 +3105,107 @@ export interface PreparedRequestView {
   "untrusted_input": true;
 }
 
+export interface ProductionActivityAction {
+  "approval_id": string | null;
+  "endpoint": string;
+  "kind": "independent_approval" | "recorded_observations";
+  "rule": string;
+  "stage_key": string;
+}
+
+export interface ProductionActivityBudget {
+  "mock_requests": number;
+  "mock_reserved_units": number;
+  "mock_used_units": number;
+  "provider_requests": number;
+  "real_requests": number;
+  "real_spend_authorized"?: false;
+  "real_spent_microcredits": number;
+  "run_ceiling_microcredits": number | null;
+}
+
+export interface ProductionActivityHold {
+  "reason": string;
+  "stage_index": number;
+  "stage_key": string;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+}
+
+export interface ProductionActivityOutput {
+  "ai_generated": boolean;
+  "origin": string;
+  "provenance_kind": string;
+  "stage_index": number;
+  "stage_key": string;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+  "summary": string;
+}
+
+export interface ProductionActivityRole {
+  "capability_id": string | null;
+  "role_id": string | null;
+  "status": string | null;
+  "step_id": string | null;
+}
+
+export interface ProductionActivityStage {
+  "index": number;
+  "key": string;
+  "name": string;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+}
+
 export interface ProductionAdvance {
   "observations"?: Observation[];
+}
+
+export interface ProductionModelAuthority {
+  "can_approve"?: false;
+  "can_authorize_spend"?: false;
+  "can_change_scope"?: false;
+  "can_publish"?: false;
+  "guard_findings"?: number;
+}
+
+export interface ProductionOriginCount {
+  "count": number;
+  "kind": string;
+}
+
+export interface ProductionRecoveryOut {
+  "decided_by_this_run"?: boolean;
+  "recovery": RecoveryEventResult;
+  "run_id": string;
+  "subject_execution_id": string;
+  "synthetic"?: boolean;
+}
+
+export interface ProductionRecoveryRequest {
+  "note"?: string | null;
+  "requested_action"?: "assess" | "resume" | "rollback";
+  "trigger"?: "worker_failure" | "lost_heartbeat" | "timeout" | "connector_error" | "service_restart" | "corrupted_job" | "storage_failure";
+}
+
+export interface ProductionRunActivity {
+  "active_component": string;
+  "active_roles": ProductionActivityRole[];
+  "active_task_kind": string | null;
+  "ai_generated_stages": number;
+  "ai_mode": Record<string, unknown>;
+  "budget": ProductionActivityBudget;
+  "current_stage": ProductionActivityStage | null;
+  "headline": string;
+  "holds": ProductionActivityHold[];
+  "latest_output": ProductionActivityOutput | null;
+  "model_authority": ProductionModelAuthority;
+  "origin_counts": ProductionOriginCount[];
+  "phase": "running" | "waiting_for_human" | "waiting_for_evidence" | "finished";
+  "recovery_endpoint"?: string | null;
+  "required_action": ProductionActivityAction | null;
+  "status_counts": ProductionStatusCount[];
+  "synthetic"?: true;
+  "workflow_execution_id": string | null;
+  "workflow_id": string;
 }
 
 export interface ProductionRunCreate {
@@ -2642,6 +3225,7 @@ export interface ProductionRunList {
 }
 
 export interface ProductionRunOut {
+  "activity": ProductionRunActivity;
   "ai": Record<string, unknown>;
   "brand_id": string;
   "channel_id": string;
@@ -2671,6 +3255,7 @@ export interface ProductionRunSummary {
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "run_id": string;
   "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
+  "status_counts"?: ProductionStatusCount[];
   "synthetic"?: true;
   "topic": string;
 }
@@ -2680,6 +3265,27 @@ export interface ProductionStageModel {
   "provenance_kinds": string[];
   "stages": StageDef[];
   "statuses": string[];
+  "synthetic"?: true;
+}
+
+export interface ProductionStatusCount {
+  "count": number;
+  "status": string;
+}
+
+export interface ProfileStatus {
+  "available": boolean;
+  "profile": CodecProfile;
+  "reason": string;
+  "selected_default": boolean;
+}
+
+export interface ProfilesReport {
+  "configured": string;
+  "configured_valid": boolean;
+  "env"?: string;
+  "owner_decision"?: "PENDING_OWNER";
+  "profiles": ProfileStatus[];
   "synthetic"?: true;
 }
 
@@ -3142,6 +3748,7 @@ export interface RenderVideoBody {
   "height"?: number | null;
   "max_duration_ms"?: number | null;
   "storyboard": StoryboardOutput;
+  "target_locales"?: string[];
   "translations"?: Translation[];
   "width"?: number | null;
 }
