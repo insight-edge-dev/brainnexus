@@ -1,0 +1,34 @@
+{
+  "_comment": "BRAIN NEXUS demonstration brand (Batch 8 lane F). SYNTHETIC example configuration for the local sandbox demo only. It is NOT an approved brand profile, voice, palette, price, client permission or policy, and must never be presented as one. Copy to .local/demo/demo_brand.json to change it locally (git-ignored).",
+  "schema": "bn.demo_brand.v1",
+  "synthetic": true,
+  "approval_status": "NOT_APPROVED_SYNTHETIC_DEMO",
+  "tenant_id": "tenant-synthetic-1",
+  "tenant_name": "Tenant 1 (synthetic)",
+  "brand_id": "brand-demo-synthetic",
+  "brand_name": "Demo Brand (SYNTHETIC)",
+  "property_id": "property-demo-synthetic-1",
+  "property_slug": "demo-education-standard",
+  "voice_note": "Calm, plain-language financial education for beginners (synthetic demo note; not an approved voice).",
+  "palette_note": "Renders use the SANDBOX LAYOUT palette (labelled NOT BRAND APPROVED); no demo palette is approved.",
+  "category": "forex",
+  "planned_date_offset_days": 160,
+  "topics": [
+    "Risk management basics for forex beginners",
+    "Stop-loss basics for forex beginners",
+    "Position sizing basics for forex beginners",
+    "Leverage basics for forex beginners",
+    "Trading journal basics for forex beginners",
+    "Risk per trade basics for forex beginners"
+  ],
+  "knowledge": [
+    {"title": "Risk management in practice",
+     "content": "Risk management means deciding in advance how much of your account you are prepared to lose on a single trade, and writing that limit down before you open any position at all."},
+    {"title": "Placing a stop-loss",
+     "content": "A stop-loss order closes a position at a pre-set level to limit a loss. Place it where your trade idea is proven wrong, not at a distance chosen only to feel comfortable."},
+    {"title": "Leverage in practice",
+     "content": "Leverage increases both potential gains and potential losses. A small move against a highly leveraged position can remove a large share of the account in a short time."},
+    {"title": "Sizing each position",
+     "content": "Position sizing links the distance to your stop-loss with the amount you are willing to risk, so every trade risks a similar, planned share of the account balance."}
+  ]
+}

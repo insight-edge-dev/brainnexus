@@ -26,7 +26,7 @@ function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
   const kind = previewKind(a.mime_type, a.mime_type);
   const source = typeof a.provenance.source === "string" ? a.provenance.source : "not recorded";
   return (
-    <li className="card card-pad stack" style={{ boxShadow: "none" }} data-testid="render-asset" data-mime={a.mime_type} data-publish={a.publish_status}>
+    <li className="card card-pad stack" style={{ boxShadow: "none" }} data-testid="render-asset" data-mime={a.mime_type} data-publish={a.publish_status} data-sha={a.asset_sha256}>
       <div className="row">
         <strong className="grow">
           {humanize(a.role)} · {a.mime_type}

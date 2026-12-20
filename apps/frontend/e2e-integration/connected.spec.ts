@@ -770,25 +770,37 @@ test("content studio: a Central Brain result opens its plan with step outcomes",
 });
 
 test("media: an asset preview renders only for a reported image/video type, otherwise an honest state", async ({ page }) => {
+  // Batch 8 lane F: isolated fixture. The test first renders its own synthetic static creative through the BFF
+  // (POST /creative/render/static, local Pillow render, publish BLOCKED) and then previews exactly that stored asset,
+  // so it no longer depends on whatever the shared sandbox store happens to hold.
+  test.setTimeout(90_000);
+  const external = await loopbackOnly(page);
   await page.goto("/media");
   await expect(page.getByTestId("media-library-state")).toBeVisible({ timeout: 15_000 });
-  const toggle = page.getByTestId("media-asset-toggle");
-  test.skip((await toggle.count()) === 0, "no stored creative asset for the selected brand");
-  await toggle.first().click();
-  await page.getByTestId("asset-preview-load").click();
-  const p = page.getByTestId("asset-preview");
+  await expect(page.getByTestId("media-render")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("render-action").selectOption("static");
+  await page.getByTestId("render-headline").fill(`Preview fixture ${Date.now()} (synthetic)`);
+  const submit = page.getByTestId("render-submit");
+  if (await submit.isDisabled()) test.skip(true, `rendering unavailable: ${await page.getByTestId("render-disabled-reason").textContent()}`);
+  await submit.click();
+  const r = page.getByTestId("render-result");
+  await expect(r).toBeVisible({ timeout: 60_000 });
+  expect(await r.getAttribute("data-status")).toMatch(/^RENDERED/);
+  const sha = await r.getByTestId("render-asset").first().getAttribute("data-sha");
+  expect(sha).toMatch(/^[0-9a-f]{64}$/);
+  const row = page.locator(`[data-testid=media-asset][data-sha="${sha}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.getByTestId("media-asset-toggle").click();
+  await row.getByTestId("asset-preview-load").click();
+  const p = row.getByTestId("asset-preview");
   await expect(p).not.toHaveAttribute("data-state", "NOT_CHECKED", { timeout: 15_000 });
-  const state = await p.getAttribute("data-state");
-  expect(["AVAILABLE", "UNAVAILABLE", "STORE_NOT_CONFIGURED"]).toContain(state);
-  if (state === "AVAILABLE") {
-    await expect(p.getByTestId("asset-download")).toBeVisible();
-    const kind = await p.getAttribute("data-kind");
-    if (kind === "image") await expect(p.getByTestId("asset-preview-image")).toBeVisible();
-    else if (kind === "video") await expect(p.getByTestId("asset-preview-video")).toBeVisible();
-    else await expect(p.getByTestId("asset-preview-none")).toBeVisible();
-  } else {
-    await expect(p.locator("img, video")).toHaveCount(0);
-  }
+  // the fixture is a stored PNG/JPEG whose served type equals the recorded MIME: it must preview as an image
+  await expect(p).toHaveAttribute("data-state", "AVAILABLE");
+  await expect(p).toHaveAttribute("data-kind", "image");
+  await expect(p.getByTestId("asset-preview-image")).toBeVisible();
+  await expect(p.getByTestId("asset-download")).toBeVisible();
+  await expect(p.locator("video")).toHaveCount(0);
+  expect(external).toEqual([]);
 });
 
 test("media: a static creative renders locally, previews and downloads, and stays publish BLOCKED (not provider-generated)", async ({ page }) => {
