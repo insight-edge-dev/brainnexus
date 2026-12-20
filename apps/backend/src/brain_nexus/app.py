@@ -150,6 +150,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
     app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
     app.include_router(build_staging_eval_router(sandbox))  # Batch 7 lane A: /sandbox/v1/staging-eval
+    # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
+    from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
+    app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
 
     @app.get("/healthz")
     def healthz() -> dict:
