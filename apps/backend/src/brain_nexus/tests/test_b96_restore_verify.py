@@ -17,7 +17,6 @@ from brain_nexus.config.settings import TEST_DB_NAME
 from brain_nexus.core import audit
 
 BACKEND = Path(__file__).resolve().parents[3]
-KEY, KEY_ID = bytes.fromhex("11" * 32), "b96-test-key"
 
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI required for the restore drill")
 
@@ -36,7 +35,7 @@ def _harness_container(settings) -> str:
     return out[0]
 
 
-def _status(admin_engine, rv) -> dict:
+def _status(admin_engine, rv, keys: dict | None = None) -> dict:
     with admin_engine.connect() as c:
         tables = {r[0]: {"rows": r[1], "digest": r[2]} for r in c.execute(text(rv.DIGEST_SQL)).all()}
         revision = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
@@ -47,11 +46,13 @@ def _status(admin_engine, rv) -> dict:
     for r in rows:
         chains.setdefault(r["tenant_id"], []).append(r)
     return {"revision": revision, "tables": tables,
-            "audit_chains": {t: {"rows": len(rs), "head": rs[-1]["record_hash"]} for t, rs in chains.items()}}
+            "audit_chains": {t: {"rows": len(rs), "head": rs[-1]["record_hash"],
+                                 "valid": audit.verify_chain_keys(rs, keys or {})[0]} for t, rs in chains.items()}}
 
 
 @pytest.fixture
 def dump_dir(admin_engine, settings, tmp_path):
+    key, key_id = settings.audit_hmac_key, settings.audit_key_id  # the suite's ephemeral key (conftest)
     tenant = f"tenant-b96-{uuid.uuid4().hex[:8]}"
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO tenants VALUES (:t, 'B96 restore drill')"), {"t": tenant})
@@ -60,7 +61,7 @@ def dump_dir(admin_engine, settings, tmp_path):
                                        event_type="b96.restore_drill",
                                        task_id=f"b96-{i}", correlation_id=str(uuid.uuid4()),
                                        idempotency_key=f"b96-{tenant}-{i}", payload_ref="b96:drill")
-            audit.append(c, KEY, KEY_ID, env, {"i": i})
+            audit.append(c, key, key_id, env, {"i": i})
     name = _harness_container(settings)
     d = tmp_path / "backup"
     d.mkdir()
@@ -73,17 +74,27 @@ def dump_dir(admin_engine, settings, tmp_path):
     return d, tenant
 
 
-def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, dump_dir, tmp_path, monkeypatch, capsys):
+def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, settings, dump_dir, tmp_path, monkeypatch,
+                                                            capsys):
     d, tenant = dump_dir
     rv = _load()
+    keys = {settings.audit_key_id: settings.audit_hmac_key}
+    status = _status(admin_engine, rv, keys)
     expect = tmp_path / "status.json"
-    expect.write_text(json.dumps(_status(admin_engine, rv), default=str), encoding="utf-8")
-    monkeypatch.setenv("BN_PROTO_AUDIT_HMAC_KEY", KEY.hex())
-    monkeypatch.setenv("BN_PROTO_AUDIT_KEY_ID", KEY_ID)
+    expect.write_text(json.dumps(status, default=str), encoding="utf-8")
+    monkeypatch.setenv("BN_PROTO_AUDIT_HMAC_KEY", settings.audit_hmac_key.hex())
+    monkeypatch.setenv("BN_PROTO_AUDIT_KEY_ID", settings.audit_key_id)
     rc = rv.main(["--backup", str(d), "--expect-status", str(expect), "--json"])
     report = json.loads(capsys.readouterr().out)
-    assert rc == 0, report["problems"]
-    assert report["verified"] and report["tables_without_force_rls"] == []
+    # Other tests in the same session may leave chains signed by their own throwaway keys (or deliberately
+    # tampered): the restored copy must judge every chain exactly as the source does, and nothing else may differ.
+    src_invalid = {t for t, ch in status["audit_chains"].items() if not ch["valid"]}
+    assert {t: c["valid"] for t, c in report["audit_chains"].items()} == \
+        {t: c["valid"] for t, c in status["audit_chains"].items()}
+    assert all(any(p.startswith(f"audit chain {t}:") for t in src_invalid) for p in report["problems"]), \
+        report["problems"]
+    assert rc == (2 if src_invalid else 0) and report["tables_without_force_rls"] == []
+    assert report["audit_chains"][tenant]["valid"] and report["audit_chains"][tenant]["mode"] == "hmac"
     assert report["audit_chains"][tenant] == {**report["audit_chains"][tenant], "rows": 3, "valid": True,
                                               "mode": "hmac"}
     assert report["tables"]["tenants"]["rows"] >= 3
@@ -92,7 +103,7 @@ def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, dump_d
                                                      capture_output=True, text=True).stdout
 
 
-def test_restore_drill_detects_divergence_and_wrong_key(admin_engine, dump_dir, tmp_path, monkeypatch, capsys):
+def test_restore_drill_detects_divergence_and_wrong_key(admin_engine, settings, dump_dir, tmp_path, monkeypatch, capsys):
     d, tenant = dump_dir
     rv = _load()
     status = _status(admin_engine, rv)
@@ -100,7 +111,7 @@ def test_restore_drill_detects_divergence_and_wrong_key(admin_engine, dump_dir, 
     expect = tmp_path / "status.json"
     expect.write_text(json.dumps(status, default=str), encoding="utf-8")
     monkeypatch.setenv("BN_PROTO_AUDIT_HMAC_KEY", "22" * 32)
-    monkeypatch.setenv("BN_PROTO_AUDIT_KEY_ID", KEY_ID)
+    monkeypatch.setenv("BN_PROTO_AUDIT_KEY_ID", settings.audit_key_id)
     rc = rv.main(["--backup", str(d), "--expect-status", str(expect), "--json"])
     report = json.loads(capsys.readouterr().out)
     assert rc == 2 and not report["verified"]
