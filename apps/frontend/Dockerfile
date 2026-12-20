@@ -3,8 +3,9 @@
 #   docker build -f apps/frontend/Dockerfile -t brain-nexus-frontend:<git-sha> .
 # Secrets: none at build time. The backend token (BN_SANDBOX_API_TOKEN) and base URL are read server-side by the
 # BFF route at runtime; no NEXT_PUBLIC_* variable may ever hold a secret (they are inlined into the bundle).
-# Release builds pass a digest-pinned base image (T01 image lock): --build-arg NODE_IMAGE=node:24-bookworm-slim@sha256:<digest>
-ARG NODE_IMAGE=node:24-bookworm-slim
+# Base image pinned by registry (multi-arch index) digest, resolved 2026-12-20 from the local pull (B9-6); refresh
+# deliberately and rescan (docs/operations/SECURITY_VERIFICATION.md). T01 image lock stays REVIEW_PENDING.
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app

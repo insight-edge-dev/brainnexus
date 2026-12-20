@@ -35,7 +35,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # Monorepo layout: apps/backend/src/brain_nexus/config/environment.py -> repo root is parents[5].
-REPO_ROOT = Path(__file__).resolve().parents[5]
+# Container image layout (apps/backend/Dockerfile): /app/src/brain_nexus/config/environment.py has no apps/ level;
+# the backend root /app is the root there (it holds infra/watchdog). B9-6: parents[5] raised IndexError in the image.
+_HERE = Path(__file__).resolve()
+REPO_ROOT = _HERE.parents[5] if _HERE.parents[4].name == "apps" else _HERE.parents[3]
 
 DEVELOPMENT, STAGING, PRODUCTION, TEST = "development", "staging", "production", "test"
 ENVIRONMENTS = (DEVELOPMENT, STAGING, PRODUCTION, TEST)

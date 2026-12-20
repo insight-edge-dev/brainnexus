@@ -45,8 +45,14 @@ services:
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
     restart: "no"
     profiles: [migrate]
-    command: ["python", "scripts/deploy_db.py", "migrate"]
-    environment: *backend-env
+    # Backup-before-migrate is enforced by deploy_db.py: the verified pre-migration dump directory (SHA256SUMS +
+    # one pg_dump -Fc, recent) is mounted read-only; without it `migrate` refuses (BACKUP_REQUIRED).
+    command: ["python", "scripts/deploy_db.py", "migrate", "--backup-dir", "/var/lib/brainnexus/premigrate-backup"]
+    environment:
+      <<: *backend-env
+      BN_MIGRATION_LOCK_TIMEOUT: ${BN_MIGRATION_LOCK_TIMEOUT:-5s}
+    volumes:
+      - ${BN_PREMIGRATE_BACKUP_DIR:?path to the verified pre-migration backup directory}:/var/lib/brainnexus/premigrate-backup:ro
     env_file:
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
       - ${BN_MIGRATION_SECRETS_FILE:?path to the migration-only admin credentials (outside the repo)}

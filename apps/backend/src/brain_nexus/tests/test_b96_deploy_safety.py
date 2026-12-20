@@ -1,0 +1,157 @@
+"""B9-6 (DB-free): backup verification, forward-only/lock-timeout guards, restore-drill helpers, supply-chain pins,
+deploy template, and the container-layout import defect (REPO_ROOT IndexError in the image)."""
+
+import hashlib
+import importlib.util
+import os
+import re
+import runpy
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+
+from brain_nexus.core import audit
+from brain_nexus.infra import deploy_safety as ds
+
+BACKEND = Path(__file__).resolve().parents[3]
+REPO = BACKEND.parents[1]
+
+
+def _load(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, BACKEND / "scripts" / rel)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _backup(tmp_path: Path, body: bytes = b"PGDMP\x01\x0e fake archive", extra: dict | None = None) -> Path:
+    d = tmp_path / "20261220T000000Z"
+    d.mkdir()
+    (d / "bn.dump").write_bytes(body)
+    for k, v in (extra or {}).items():
+        (d / k).write_bytes(v)
+    lines = [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  ./{f.name}" for f in sorted(d.iterdir())]
+    (d / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return d
+
+
+def test_verified_backup_accepted_and_reports_checksum(tmp_path):
+    d = _backup(tmp_path, extra={"sandbox_state.json": b"{}"})
+    b = ds.verify_backup_dir(d, max_age_minutes=180)
+    assert b.dump.name == "bn.dump" and b.files == 2
+    assert b.dump_sha256 == hashlib.sha256((d / "bn.dump").read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("mutate, code", [
+    (lambda d: (d / "SHA256SUMS").unlink(), "BACKUP_MISSING"),
+    (lambda d: (d / "bn.dump").write_bytes(b"PGDMP tampered"), "BACKUP_CHECKSUM_MISMATCH"),
+    (lambda d: (d / "bn.dump").unlink(), "BACKUP_FILE_MISSING"),
+    (lambda d: (d / "SHA256SUMS").write_text("garbage\n", encoding="utf-8"), "BACKUP_CHECKSUM_FORMAT"),
+    (lambda d: (d / "SHA256SUMS").write_text("", encoding="utf-8"), "BACKUP_CHECKSUM_FORMAT"),
+    (lambda d: (d / "SHA256SUMS").write_text("0" * 64 + "  ../etc/passwd\n", encoding="utf-8"),
+     "BACKUP_CHECKSUM_FORMAT"),
+])
+def test_backup_refusals(tmp_path, mutate, code):
+    d = _backup(tmp_path)
+    mutate(d)
+    with pytest.raises(ds.BackupRefused, match=code):
+        ds.verify_backup_dir(d)
+
+
+def test_backup_must_be_custom_format_and_recent(tmp_path):
+    with pytest.raises(ds.BackupRefused, match="BACKUP_NOT_CUSTOM_FORMAT"):
+        ds.verify_backup_dir(_backup(tmp_path, body=b"-- plain SQL dump"))
+    d = tmp_path / "x"
+    d.mkdir()
+    good = _backup(d)
+    old = time.time() - 5 * 3600
+    os.utime(good / "bn.dump", (old, old))
+    with pytest.raises(ds.BackupRefused, match="BACKUP_STALE"):
+        ds.verify_backup_dir(good, max_age_minutes=180)
+    assert ds.verify_backup_dir(good).age_minutes >= 299  # restore drills accept old backups
+
+
+def test_linkage_only_verification_detects_gaps_and_edits():
+    key = b"k" * 32
+    rows, prev = [], audit.GENESIS
+    for i in range(1, 4):
+        ev = {"envelope": {"event_type": "x"}, "detail": {"i": i}}
+        h = audit.record_hash(key, tenant_id="t", chain_index=i, prev_hash=prev, event=ev, key_id="k1")
+        rows.append({"tenant_id": "t", "chain_index": i, "event": ev, "prev_hash": prev, "record_hash": h,
+                     "key_id": "k1"})
+        prev = h
+    ok, reason = ds.verify_linkage(rows)
+    assert ok and "HMAC not checked" in reason
+    assert audit.verify_chain_keys(rows, {"k1": key}) == (True, "ok")
+    assert ds.verify_linkage([rows[0], rows[2]]) == (False, "gap at 2")
+    tampered = [dict(r) for r in rows]
+    tampered[1]["record_hash"] = "f" * 64
+    assert ds.verify_linkage(tampered) == (False, "prev_hash mismatch at 3")
+
+
+def test_forward_only_and_lock_timeout():
+    ds.forward_only(None, "0018", {"0001", "0018"})
+    ds.forward_only("0001", "0018", {"0001", "0018"})
+    with pytest.raises(RuntimeError, match="MIGRATION_NOT_FORWARD"):
+        ds.forward_only("0019_future", "0018", {"0001", "0018"})
+    assert ds.lock_timeout(None, deployed=True) == "5s"
+    assert ds.lock_timeout(None, deployed=False) is None
+    assert ds.lock_timeout("750ms", deployed=False) == "750ms"
+    for bad in ("5", "0s", "5s; DROP TABLE x", "1 hour"):
+        with pytest.raises(RuntimeError):
+            ds.lock_timeout(bad, deployed=True)
+
+
+def test_restore_verify_helpers_and_digest_sql_matches_sandbox_status():
+    rv = _load("bn_restore_verify_b96", "restore_verify.py")
+    sandbox_src = (BACKEND / "scripts" / "sandbox_db.py").read_text(encoding="utf-8")
+    assert f'DIGEST_SQL = """{rv.DIGEST_SQL}"""' in sandbox_src
+    schema = ('ALTER TABLE public.tasks OWNER TO bn_proto_owner;\nGRANT SELECT,INSERT ON TABLE public.tasks TO '
+              'bn_proto_app;\nCREATE POLICY p ON public.auth_sessions FOR SELECT TO bn_proto_owner USING (true);\n'
+              'REVOKE ALL ON SCHEMA public FROM PUBLIC;\nGRANT USAGE ON SCHEMA public TO "bn_x";')
+    assert rv.referenced_roles(schema) == ["bn_proto_app", "bn_proto_owner", "bn_x"]
+    rep = {"revision": "0018", "tables": {"a": {"rows": 1, "digest": "d"}},
+           "audit_chains": {"t": {"rows": 2, "head": "h"}}}
+    assert rv.compare(rep, rep) == []
+    diffs = rv.compare(rep, {"revision": "0017", "tables": {"a": {"rows": 2, "digest": "e"}},
+                             "audit_chains": {"t": {"rows": 2, "head": "other"}}})
+    assert len(diffs) == 3
+
+
+def test_repo_root_resolves_in_monorepo_and_container_layouts(tmp_path):
+    src = BACKEND / "src" / "brain_nexus" / "config" / "environment.py"
+    assert runpy.run_path(str(src))["REPO_ROOT"] == REPO
+    image = tmp_path / "app" / "src" / "brain_nexus" / "config"  # apps/backend/Dockerfile layout: /app/src/...
+    image.mkdir(parents=True)
+    shutil.copy(src, image / "environment.py")
+    assert runpy.run_path(str(image / "environment.py"))["REPO_ROOT"] == tmp_path / "app"
+
+
+def test_ci_actions_and_base_images_are_pinned_by_digest():
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    uses = re.findall(r"uses:\s*(\S+)", ci)
+    assert uses and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses), uses
+    for img in re.findall(r"image:\s*(\S+)", ci) + re.findall(r"(temporalio/\S+)", ci):
+        assert "@sha256:" in img, img
+    for df, args in (("apps/backend/Dockerfile", ("PYTHON_IMAGE", "UV_IMAGE")), ("apps/frontend/Dockerfile",
+                                                                                ("NODE_IMAGE",))):
+        text = (REPO / df).read_text(encoding="utf-8")
+        for a in args:
+            assert re.search(rf"^ARG {a}=\S+@sha256:[0-9a-f]{{64}}$", text, re.M), (df, a)
+        assert re.search(r"^USER (?!root)", text, re.M) and "HEALTHCHECK" in text, df
+
+
+def test_deploy_migrate_job_requires_backup_and_lock_timeout():
+    doc = yaml.safe_load((REPO / "infra" / "deploy" / "compose.yml").read_text(encoding="utf-8"))
+    mig = doc["services"]["migrate"]
+    assert mig["command"][-2:] == ["--backup-dir", "/var/lib/brainnexus/premigrate-backup"]
+    assert any(v.endswith(":/var/lib/brainnexus/premigrate-backup:ro") for v in mig["volumes"])
+    env = mig["environment"]
+    assert env["BN_PROVIDER_REAL_ENABLED"] == "0" and "BN_PG_HOST" in env and "BN_MIGRATION_LOCK_TIMEOUT" in env
+    deploy_db = (BACKEND / "scripts" / "deploy_db.py").read_text(encoding="utf-8")
+    assert "BACKUP_REQUIRED" in deploy_db and "verify_backup_dir" in deploy_db and "forward_only" in deploy_db
+    env_py = (BACKEND / "migrations" / "env.py").read_text(encoding="utf-8")
+    assert "SET lock_timeout" in env_py
