@@ -328,7 +328,8 @@ def test_w09_w08_inspection_wired_keeps_decision_and_adds_report():
 def test_w06_factcheck_wired_blocks_and_records_report():
     impl = REG.implementation("A16", "C038", "W06")
     assert impl.handler.__name__ == "content_factual_qa_with_claims_pipeline"
-    assert REG.implementation("A16", "C038", "W11").handler.__name__ == "content_factual_qa"  # W11 unchanged
+    # Batch 9 lane 2 (intended): W11 is wired too (test_b9b_claims::test_w11_factcheck_wired_blocks_and_records_report)
+    assert REG.implementation("A16", "C038", "W11").handler.__name__ == "content_factual_qa_with_claims_pipeline"
     text = "Earn assured returns with zero risk using our secret strategy.\nLeverage increases both gains and losses."
     inp = impl.input_model.model_validate(dict(
         payload=text, payload_sha256=hashlib.sha256(text.encode()).hexdigest(),
@@ -345,7 +346,7 @@ def test_w06_factcheck_wired_blocks_and_records_report():
 def test_no_new_executable_pair_and_wired_steps_registered():
     from brain_nexus.agents.central_brain.skills import IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY
     pairs = {(i.role_id, i.capability_id) for i in IMPLEMENTATIONS}
-    assert pairs == set(SANDBOX_EXECUTION_POLICY) and len(SANDBOX_EXECUTION_POLICY) == 135  # 124 after Batch 7 + 11 lane E variants; lane B adds none
+    assert pairs == set(SANDBOX_EXECUTION_POLICY) and len(SANDBOX_EXECUTION_POLICY) == 137  # 124 after Batch 7 + 11 lane E variants; lane B adds none; B9 lane 2 adds C019 + C101
     for wf, role, cap in WIRED_STEPS:
         impl = REG.implementation(role, cap, wf)
         assert impl is not None and impl.version.endswith("+b8b") and impl.uses_provider is False
@@ -364,6 +365,7 @@ def test_model_assist_switch_is_off_by_default_and_only_reserves_when_on(monkeyp
     on = {(i.role_id, i.capability_id, tuple(sorted(i.workflows))): i.uses_provider
           for i in wire_claims_pipeline(base, model_assist=True)}
     assert off[("A43", "C034", ("W12",))] is False and on[("A43", "C034", ("W12",))] is True
-    assert on[("A16", "C038", ("W06",))] is True and on[("A16", "C038", ("W11",))] is False  # W11 untouched
+    assert on[("A16", "C038", ("W06",))] is True and on[("A16", "C038", ("W11",))] is True  # W11 wired (B9 lane 2)
+    assert off[("A16", "C038", ("W11",))] is False
     monkeypatch.setenv("BN_CLAIMS_MODEL_ASSIST", "1")
     assert model_assist_enabled() is True

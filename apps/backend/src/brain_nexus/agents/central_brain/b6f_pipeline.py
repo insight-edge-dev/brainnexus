@@ -448,3 +448,97 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: 
         out["native"] = _val(ctx, "native_analytics", None) or _b8e_native(None, None, None,  # type: ignore[arg-type]
                                                                            _B8E_NATIVE[step.capability_id])
     return out
+
+
+# Batch 9 lane 2: W15 format ``whatsapp_invite`` (A33 C101, skills_b9b_journey). Deterministic facts resolved here in
+# the requester's tenant/brand scope, never from the request: post approvals (``approvals``: GO, named human approver
+# who is not the requester, PRIVATE_ACTUAL, non-synthetic, unexpired, exact post hash), ACTIVE destination entries for
+# the invite urls and ACTIVE link-rule entries for the origin platforms. Any failure or missing scope -> nothing
+# verified (the invite holds). Other runs: unchanged.
+_b9b_context_before = b6f_context
+_b9b_step_inputs_before = step_inputs
+
+
+def _b9b_approval(conn: Any, approval_id: str, post_sha: str, requester: str, tenant: str, brand: str
+                  ) -> dict[str, Any]:
+    from sqlalchemy import text as _text
+
+    from brain_nexus.core.separation import is_self_decision
+
+    a = conn.execute(_text(
+        "SELECT asset_sha256, author_id, approver_id, approver_role, approver_human, decision, source, synthetic,"
+        " COALESCE(expires_at > now(), false) AS live FROM approvals WHERE approval_id = CAST(:a AS uuid)"
+        " AND tenant_id = :t AND brand_id = :b"), {"a": approval_id, "t": tenant, "b": brand}).mappings().first()
+    if a is None:
+        return {"verified": False, "reason": "APPROVAL_NOT_FOUND in this tenant/brand scope"}
+    if a["synthetic"] or a["source"] != "PRIVATE_ACTUAL":
+        return {"verified": False, "reason": "SYNTHETIC_APPROVAL"}
+    if not a["approver_human"] or not a["approver_id"]:
+        return {"verified": False, "reason": "APPROVER_NOT_NAMED_HUMAN"}
+    if any(is_self_decision(x, a["approver_id"]) for x in (a["author_id"], requester)):
+        return {"verified": False, "reason": "SELF_APPROVAL"}
+    if a["decision"] != "GO":
+        return {"verified": False, "reason": "APPROVAL_NOT_GO"}
+    if a["asset_sha256"] != post_sha:
+        return {"verified": False, "reason": "POST_HASH_MISMATCH"}
+    if not a["live"]:
+        return {"verified": False, "reason": "APPROVAL_EXPIRED"}
+    return {"verified": True, "reason": "GO by a named human for the exact post hash"}
+
+
+def b9b_invite_facts(brain: CentralBrain, p: Any, req: ObjectiveRequest, invites: list[dict[str, Any]]
+                     ) -> dict[str, Any]:
+    empty: dict[str, Any] = {"registry_available": False, "post_approvals": {}, "active_destinations": {},
+                             "link_rules": {}}
+    tenant, brand = _scope_ids(brain, p, req)
+    requester = str(getattr(p, "actor_id", "") or "")
+    if not tenant or not brand or not invites:
+        return empty
+    from brain_nexus.publishing.registries.store import RegistryStore
+
+    approvals: dict[str, Any] = {}
+    try:
+        with brain.db.scoped(tenant, brand) as conn:
+            for i in invites:
+                approvals[i["post_approval_id"]] = _b9b_approval(conn, i["post_approval_id"], i["post_sha256"],
+                                                                 requester, tenant, brand)
+    except Exception:  # noqa: BLE001  fail closed: nothing verified
+        approvals = {i["post_approval_id"]: {"verified": False, "reason": "approval lookup failed"} for i in invites}
+    try:
+        st = RegistryStore(brain.db)
+        dest = st.resolve(tenant, brand, "destination", sorted({i["destination_url"] for i in invites}))
+        plats = sorted({i["origin_platform"].strip().lower() for i in invites})
+        link = st.resolve(tenant, brand, "link_rule", plats)
+    except Exception:  # noqa: BLE001
+        return {**empty, "post_approvals": approvals}
+    return {"registry_available": True, "post_approvals": approvals,
+            "active_destinations": {u: e["entry_id"] for u, e in dest.items()},
+            "link_rules": {k: {"entry_id": e["entry_id"], "links_allowed": bool(e["value"]["links_allowed"])}
+                           for k, e in link.items()}}
+
+
+def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:  # noqa: F811
+    items = _b9b_context_before(brain, p, req)
+    b = req.b6f
+    if b is None or b.w15 is None or getattr(b.w15, "variant", None) != "whatsapp_invite":
+        return items
+    invites = [i.model_dump(mode="json") for i in b.w15.invites]
+    return items + (_item("invite_facts", b9b_invite_facts(brain, p, req, invites),
+                          "approvals + registries: verified GO / ACTIVE entries only (requester scope)"),)
+
+
+def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+                prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _b9b_step_inputs_before(plan, step, ctx, prior, execution_id)
+    if (plan.workflow_id, step.workflow_step_index, step.capability_id) != ("W15", 1, "C101"):
+        return out
+    d = (_val(ctx, "b6f_request", {}) or {}).get("w15") or {}
+    f = _val(ctx, "invite_facts", None) or {"registry_available": False, "post_approvals": {},
+                                             "active_destinations": {}, "link_rules": {}}
+    return {**out, "invites": d.get("invites", []), **f}
+
+
+# Pre-existing defect on base 4c9027e: DECISIONS.md gained ADR-0041..0044 (PROPOSED) but the pinned id list did not,
+# so W34 would report them as orphans (test_b7e_w25::test_pinned_task_and_adr_ids_match_the_sources failed on base).
+ADR_IDS = tuple(f"ADR-{i:04d}" for i in range(1, 45))
+# end Batch 9 lane 2

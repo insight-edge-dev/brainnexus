@@ -39,8 +39,11 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # Routing, dispositions and every other field are unchanged. Before: False b118477d..., True 44a3668f....
 # Batch 8 lane E: only the W06 step 9 rejection text of A38 C103 changed ("has no sandbox implementation" ->
 # "implementation is declared for ['W15'] only, not W06"); every selected pair is unchanged (asserted below).
-WHATSAPP_PLAN_DIGEST = {False: "9ac5a3149a228ecffaed7fe24eb413f5604e8512e1c37686536c3c0ddfb0ba86",
-                        True: "91f66efd6994896b82b478907fd1c00418374e5b69dfa17fe2c182bd5fbffd54"}
+# Batch 9 lane 2: only the W06 step 4 rejection text of A16 C019 changed ("'Source claim ledger' has no sandbox
+# implementation" -> "implementation is declared for ['W11'] only, not W06"), verified by a field diff of both plans
+# (regulated False/True); every selected pair is unchanged. Before: False 9ac5a314..., True 91f66efd....
+WHATSAPP_PLAN_DIGEST = {False: "daa14fcd6693acf42b6934bc369abd7088371af78b80202ba944355dd8530810",
+                        True: "1c33f08b1fb1163b8541f0c4a163cf987912bcb69d291687407c76e8f2d7f628"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

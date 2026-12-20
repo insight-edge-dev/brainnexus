@@ -552,3 +552,14 @@ from brain_nexus.agents.central_brain.skills_b8e_seo import B8E_SEO_IMPLEMENTATI
 IMPLEMENTATIONS = IMPLEMENTATIONS + B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B8E_SEO_IMPLEMENTATIONS + B8E_JOURNEY_IMPLEMENTATIONS)
+
+# Batch 9 lane 2: new pairs A16 C019 (W11 step 3 format ``claim_ledger``, skills_b9b_claims) and A33 C101 (W15 step 1
+# format ``whatsapp_invite``, skills_b9b_journey; prepare-only, fail-closed). The W10 A43 C034 and W11 A16 C038 claims
+# wiring lives in claims_b8b_wiring (same pairs).
+from brain_nexus.agents.central_brain.skills_b9b_claims import B9B_CLAIMS_IMPLEMENTATIONS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_b9b_journey import B9B_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B9B_CLAIMS_IMPLEMENTATIONS + B9B_JOURNEY_IMPLEMENTATIONS)
+# end Batch 9 lane 2

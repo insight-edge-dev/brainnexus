@@ -40,6 +40,7 @@ from brain_nexus.agents.central_brain.compliance import (
     claim_ledger,
     content_policy,
 )
+from brain_nexus.agents.central_brain.claims_b8b_semantic import combine, semantic_match
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskResult, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.claims_tasks import (
     CLAIM_MAPPING,
@@ -114,6 +115,7 @@ class PipelineInput(SkillModel):
     prior_content: Annotated[tuple[PriorContent, ...], Field(max_length=20)] = ()
     financial: bool = True
     base_findings: tuple[dict[str, Any], ...] = ()  # the step's deterministic findings (for revision issues)
+    semantic: bool = True  # Batch 9 lane 2: deterministic semantic matching (claims_b8b_semantic); False = lexical only
 
 
 # ---- report (the UI contract) ---------------------------------------------------------------------------------
@@ -123,6 +125,9 @@ class SourceLink(SkillModel):
     match_score: float
     numbers_match: bool
     relation: Literal["matches", "weak", "contradicts", "missing"]
+    # Batch 9 lane 2: which deterministic rule decided the relation (claims_b8b_semantic.combine) + semantic overlap
+    method: Literal["lexical", "semantic", "lexical+semantic", "semantic_refusal", "none"] = "lexical"
+    semantic_score: float | None = None
 
 
 class ModelRelation(SkillModel):
@@ -338,9 +343,12 @@ def _proposal_problem(text: str, approved_numbers: set[str]) -> str | None:
 
 
 # ---- pipeline ---------------------------------------------------------------------------------------------------
-def run_claims_pipeline(rt: Any, inp: PipelineInput | dict, *, role_id: str, capability_id: str
-                        ) -> ClaimsPipelineReport:
+def run_claims_pipeline(rt: Any, inp: PipelineInput | dict, *, role_id: str, capability_id: str,
+                        embed: Any = None) -> ClaimsPipelineReport:
+    """``embed``: optional ``claims_b8b_semantic.EmbeddingSimilarity``; used only for a VERIFIED non-synthetic space,
+    and only to confirm a semantic match (Batch 9 lane 2)."""
     i = inp if isinstance(inp, PipelineInput) else PipelineInput.model_validate(inp)
+    i_embed = embed
     text = i.text.replace("*", "").replace("_", "")
     findings: list[PipelineFinding] = []
 
@@ -417,13 +425,23 @@ def run_claims_pipeline(rt: Any, inp: PipelineInput | dict, *, role_id: str, cap
         for x in cand:
             e, usage, _ = usable[x]
             score, nums_ok = match(s, e.text)
-            con = usage == "claim_support" and contradicts(s, e.text)
+            sem = semantic_match(s, e.text, i_embed) if i.semantic else None  # Batch 9 lane 2
+            if sem is None:
+                con = usage == "claim_support" and contradicts(s, e.text)
+                rel, method = ("contradicts" if con else ("matches" if score >= MATCH_MIN and nums_ok else "weak"),
+                               "lexical")
+            else:
+                rel, method = combine(score >= MATCH_MIN and nums_ok, contradicts(s, e.text), sem)
+                if rel == "contradicts" and usage != "claim_support":
+                    rel, method = "weak", "none"  # only approved evidence can contradict (as before)
+                con = rel == "contradicts"
             if con:
                 contra.append(x)
-            rel = "contradicts" if con else ("matches" if score >= MATCH_MIN and nums_ok else "weak")
             if rel != "weak" or x in declared:
                 links.append(SourceLink(evidence_id=x, usage=usage, match_score=score,  # type: ignore[arg-type]
-                                        numbers_match=nums_ok, relation=rel))  # type: ignore[arg-type]
+                                        numbers_match=nums_ok, relation=rel,  # type: ignore[arg-type]
+                                        method=method if rel != "weak" or method == "semantic_refusal" else "none",  # type: ignore[arg-type]
+                                        semantic_score=None if sem is None else sem.score))
         reasons: list[str] = []
         pk = prohibited_kind(s, i.financial)
         if c.get("status") == "PROHIBITED" or pk:
