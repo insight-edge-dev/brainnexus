@@ -99,6 +99,51 @@
         "title": "AckStatus",
         "type": "string"
       },
+      "ActivationPhaseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "experimental": {
+            "default": false,
+            "title": "Experimental",
+            "type": "boolean"
+          },
+          "feature": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Feature",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "phase": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ],
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "phase"
+        ],
+        "title": "ActivationPhaseIn",
+        "type": "object"
+      },
       "AgentFactoryCreate": {
         "additionalProperties": false,
         "description": "Run W22 for one target role of the brand: a proposal pending a human; nothing becomes executable.",
@@ -2189,6 +2234,130 @@
         "title": "ArticleSentenceOut",
         "type": "object"
       },
+      "AssetListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoredAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "synthetic"
+        ],
+        "title": "AssetListResponse",
+        "type": "object"
+      },
+      "AssetSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "alt_text": {
+            "title": "Alt Text",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "color_space": {
+            "title": "Color Space",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "rendered": {
+            "const": false,
+            "default": false,
+            "title": "Rendered",
+            "type": "boolean"
+          },
+          "rights": {
+            "additionalProperties": true,
+            "title": "Rights",
+            "type": "object"
+          },
+          "slide_no": {
+            "title": "Slide No",
+            "type": "integer"
+          },
+          "spec_sha256": {
+            "title": "Spec Sha256",
+            "type": "string"
+          },
+          "status": {
+            "const": "SPEC_ONLY_NOT_RENDERED",
+            "default": "SPEC_ONLY_NOT_RENDERED",
+            "title": "Status",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "slide_no",
+          "file_name",
+          "mime",
+          "width",
+          "height",
+          "color_space",
+          "max_bytes",
+          "alt_text",
+          "spec_sha256",
+          "rights"
+        ],
+        "title": "AssetSpec",
+        "type": "object"
+      },
+      "AssetValidateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ValidationReport"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_sha256",
+          "report",
+          "synthetic"
+        ],
+        "title": "AssetValidateResponse",
+        "type": "object"
+      },
       "AuditItem": {
         "additionalProperties": false,
         "properties": {
@@ -2586,6 +2755,35 @@
           "status"
         ],
         "title": "B6FStepSummary",
+        "type": "object"
+      },
+      "Box": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "Box",
         "type": "object"
       },
       "BrainAgentItem": {
@@ -4094,6 +4292,136 @@
         "title": "CallbackRequest",
         "type": "object"
       },
+      "CanaryPlanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_ref": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Asset Ref",
+            "type": "string"
+          },
+          "exit_criteria": {
+            "default": [],
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Exit Criteria",
+            "type": "array"
+          },
+          "platform": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Platform",
+            "type": "string"
+          },
+          "rollback_ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Ref"
+          },
+          "route_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Route Id",
+            "type": "string"
+          },
+          "targets": {
+            "default": 1,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Targets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route_id",
+          "platform",
+          "asset_ref"
+        ],
+        "title": "CanaryPlanIn",
+        "type": "object"
+      },
+      "CapabilityRun": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tools_used": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools Used",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "capability_id",
+          "workflow_id",
+          "status",
+          "warnings",
+          "tools_used",
+          "output"
+        ],
+        "title": "CapabilityRun",
+        "type": "object"
+      },
       "CapacityLimitsCreate": {
         "additionalProperties": false,
         "description": "The approved sandbox envelope of the target role's worker pool (never raised by a run).",
@@ -4175,6 +4503,54 @@
           "memory_per_worker_pct"
         ],
         "title": "CapacityLimitsCreate",
+        "type": "object"
+      },
+      "CaptionOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Audio",
+            "type": "object"
+          },
+          "captions_sha256": {
+            "title": "Captions Sha256",
+            "type": "string"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/Cue-Input"
+            },
+            "title": "Cues",
+            "type": "array"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "srt": {
+            "title": "Srt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "cues",
+          "srt",
+          "audio",
+          "checks",
+          "captions_sha256"
+        ],
+        "title": "CaptionOutput",
         "type": "object"
       },
       "CertificationRunCreate": {
@@ -5847,6 +6223,46 @@
         "title": "CompositionBody",
         "type": "object"
       },
+      "CompositionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "pacing": {
+            "additionalProperties": true,
+            "title": "Pacing",
+            "type": "object"
+          },
+          "preview_svg": {
+            "title": "Preview Svg",
+            "type": "string"
+          },
+          "rendered": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Rendered",
+            "type": "object"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifest",
+          "pacing",
+          "preview_svg",
+          "rendered",
+          "synthetic"
+        ],
+        "title": "CompositionResponse",
+        "type": "object"
+      },
       "ConnectorCredentialOut": {
         "additionalProperties": false,
         "properties": {
@@ -6974,6 +7390,147 @@
           }
         },
         "title": "ContinuityCheckCreate",
+        "type": "object"
+      },
+      "CoverOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "cover_sha256": {
+            "title": "Cover Sha256",
+            "type": "string"
+          },
+          "image_spec": {
+            "additionalProperties": true,
+            "title": "Image Spec",
+            "type": "object"
+          },
+          "selected_variant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Variant Id"
+          },
+          "selection_reason": {
+            "title": "Selection Reason",
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/CoverVariant"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "variants",
+          "selected_variant_id",
+          "selection_reason",
+          "image_spec",
+          "checks",
+          "cover_sha256"
+        ],
+        "title": "CoverOutput",
+        "type": "object"
+      },
+      "CoverVariant": {
+        "additionalProperties": false,
+        "properties": {
+          "clipped": {
+            "title": "Clipped",
+            "type": "boolean"
+          },
+          "controlled_factor": {
+            "title": "Controlled Factor",
+            "type": "string"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "headline_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headline Lines",
+            "type": "array"
+          },
+          "misleading_signals": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Misleading Signals",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "variant_id": {
+            "title": "Variant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "headline",
+          "headline_lines",
+          "controlled_factor",
+          "clipped",
+          "misleading_signals",
+          "score",
+          "eligible"
+        ],
+        "title": "CoverVariant",
+        "type": "object"
+      },
+      "CreativeProfilesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_count": {
+            "title": "Approved Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedYouTubeCreativeProfile"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "status": {
+            "const": "PROPOSED",
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "approved_count",
+          "status",
+          "synthetic"
+        ],
+        "title": "CreativeProfilesResponse",
         "type": "object"
       },
       "CredentialEventCreate": {
@@ -8652,6 +9209,119 @@
         "title": "CtaSpec",
         "type": "object"
       },
+      "Cue-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "chars_per_second": {
+            "title": "Chars Per Second",
+            "type": "number"
+          },
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "start_s",
+          "end_s",
+          "lines",
+          "chars_per_second"
+        ],
+        "title": "Cue",
+        "type": "object"
+      },
+      "Cue-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "end_ms": {
+            "minimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "index": {
+            "minimum": 1.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "start_ms": {
+            "minimum": 0.0,
+            "title": "Start Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "start_ms",
+          "end_ms",
+          "lines"
+        ],
+        "title": "Cue",
+        "type": "object"
+      },
+      "DataUseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Ref"
+          },
+          "kind": {
+            "enum": [
+              "prompt_context",
+              "analytics_aggregate",
+              "client_data_to_provider",
+              "cross_brand_memory"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "use_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Use Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_id",
+          "kind"
+        ],
+        "title": "DataUseIn",
+        "type": "object"
+      },
       "DeletionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -8683,6 +9353,763 @@
           "record_id"
         ],
         "title": "DeletionRequest",
+        "type": "object"
+      },
+      "DesignOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/AssetSpec"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "design_sha256": {
+            "title": "Design Sha256",
+            "type": "string"
+          },
+          "image_prompts": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePrompt"
+            },
+            "title": "Image Prompts",
+            "type": "array"
+          },
+          "layouts": {
+            "items": {
+              "$ref": "#/components/schemas/SlideLayout"
+            },
+            "title": "Layouts",
+            "type": "array"
+          },
+          "note": {
+            "default": "layout and asset specifications only: no image was rendered, generated or exported",
+            "title": "Note",
+            "type": "string"
+          },
+          "rendered": {
+            "const": false,
+            "default": false,
+            "title": "Rendered",
+            "type": "boolean"
+          },
+          "selected_version_id": {
+            "title": "Selected Version Id",
+            "type": "string"
+          },
+          "selection_reason": {
+            "title": "Selection Reason",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DesignVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions",
+          "selected_version_id",
+          "selection_reason",
+          "layouts",
+          "image_prompts",
+          "assets",
+          "checks",
+          "design_sha256"
+        ],
+        "title": "DesignOutput",
+        "type": "object"
+      },
+      "DesignVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "string"
+          },
+          "colors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Colors",
+            "type": "object"
+          },
+          "contrast_ok": {
+            "title": "Contrast Ok",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "min_contrast": {
+            "title": "Min Contrast",
+            "type": "number"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "label",
+          "background",
+          "colors",
+          "min_contrast",
+          "contrast_ok"
+        ],
+        "title": "DesignVersion",
+        "type": "object"
+      },
+      "DrillIn": {
+        "additionalProperties": false,
+        "properties": {
+          "drill_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Drill Id",
+            "type": "string"
+          },
+          "environment": {
+            "enum": [
+              "sandbox",
+              "test_account",
+              "staging",
+              "production"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "evidence_kind": {
+            "enum": [
+              "ci_log",
+              "manual",
+              "synthetic"
+            ],
+            "title": "Evidence Kind",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fault_restart",
+              "duplicate_publish",
+              "rate_limit",
+              "backup_restore",
+              "alert",
+              "rollback"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "real_side_effect": {
+            "default": false,
+            "title": "Real Side Effect",
+            "type": "boolean"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "result": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_RUN"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drill_id",
+          "kind",
+          "result",
+          "environment",
+          "evidence_kind"
+        ],
+        "title": "DrillIn",
+        "type": "object"
+      },
+      "EvalAggregate": {
+        "additionalProperties": false,
+        "properties": {
+          "checks_passed": {
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "checks_total": {
+            "title": "Checks Total",
+            "type": "integer"
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "cost_status": {
+            "enum": [
+              "NONE",
+              "KNOWN",
+              "ESTIMATED",
+              "UNKNOWN"
+            ],
+            "title": "Cost Status",
+            "type": "string"
+          },
+          "failure_classes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Failure Classes",
+            "type": "object"
+          },
+          "fallbacks": {
+            "title": "Fallbacks",
+            "type": "integer"
+          },
+          "guard_findings": {
+            "title": "Guard Findings",
+            "type": "integer"
+          },
+          "input_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Units"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "latency_ms_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms Max"
+          },
+          "latency_ms_p50": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms P50"
+          },
+          "model_output_valid": {
+            "title": "Model Output Valid",
+            "type": "integer"
+          },
+          "not_run": {
+            "title": "Not Run",
+            "type": "integer"
+          },
+          "output_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Units"
+          },
+          "real_provider_calls": {
+            "title": "Real Provider Calls",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "schema_valid_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Valid Rate"
+          }
+        },
+        "required": [
+          "items",
+          "model_output_valid",
+          "fallbacks",
+          "not_run",
+          "schema_valid_rate",
+          "checks_passed",
+          "checks_total",
+          "guard_findings",
+          "requests",
+          "latency_ms_p50",
+          "latency_ms_max",
+          "input_units",
+          "output_units",
+          "cost_microcredits",
+          "cost_status",
+          "failure_classes",
+          "real_provider_calls"
+        ],
+        "title": "EvalAggregate",
+        "type": "object"
+      },
+      "EvalItemReport": {
+        "additionalProperties": false,
+        "description": "One evaluated task (one logical model task; up to 1 + repair_budget provider requests).",
+        "properties": {
+          "charge_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charge Status"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/QualityCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "complexity": {
+            "title": "Complexity",
+            "type": "string"
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "cost_status": {
+            "enum": [
+              "NONE",
+              "KNOWN",
+              "ESTIMATED",
+              "UNKNOWN"
+            ],
+            "title": "Cost Status",
+            "type": "string"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Kind"
+          },
+          "failure_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Class"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "fallback_used": {
+            "title": "Fallback Used",
+            "type": "boolean"
+          },
+          "gateway_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gateway Reasons",
+            "type": "array"
+          },
+          "guard_findings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Guard Findings",
+            "type": "array"
+          },
+          "input_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Units"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "MODEL_OUTPUT_VALID",
+              "FALLBACK",
+              "NOT_RUN"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "output_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Units"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "schema_valid": {
+            "title": "Schema Valid",
+            "type": "boolean"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "task_kind": {
+            "title": "Task Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_kind",
+          "purpose",
+          "operation",
+          "complexity",
+          "provider_id",
+          "model_id",
+          "outcome",
+          "schema_valid",
+          "checks",
+          "guard_findings",
+          "fallback_used",
+          "fallback_reason",
+          "failure_class",
+          "error_kind",
+          "charge_status",
+          "gateway_reasons",
+          "requests",
+          "latency_ms",
+          "input_units",
+          "output_units",
+          "cost_microcredits",
+          "cost_status",
+          "synthetic"
+        ],
+        "title": "EvalItemReport",
+        "type": "object"
+      },
+      "EvalReport": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregate": {
+            "$ref": "#/components/schemas/EvalAggregate"
+          },
+          "attribution": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Attribution",
+            "type": "object"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence_eligible": {
+            "title": "Evidence Eligible",
+            "type": "boolean"
+          },
+          "gate_refusals": {
+            "items": {
+              "$ref": "#/components/schemas/GateItem"
+            },
+            "title": "Gate Refusals",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalItemReport"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "brain_tasks",
+              "smoke"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Microcredits"
+          },
+          "mode": {
+            "enum": [
+              "mock",
+              "real"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "COMPLETED",
+              "REFUSED",
+              "HALTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "kind",
+          "mode",
+          "status",
+          "tenant_id",
+          "brand_id",
+          "requested_by",
+          "run_id",
+          "created_at",
+          "max_microcredits",
+          "gate_refusals",
+          "items",
+          "aggregate",
+          "attribution",
+          "synthetic",
+          "evidence_eligible"
+        ],
+        "title": "EvalReport",
+        "type": "object"
+      },
+      "EvalReportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "cost_status": {
+            "title": "Cost Status",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model_output_valid": {
+            "title": "Model Output Valid",
+            "type": "integer"
+          },
+          "real_provider_calls": {
+            "title": "Real Provider Calls",
+            "type": "integer"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "report_id",
+          "kind",
+          "mode",
+          "status",
+          "created_at",
+          "requested_by",
+          "items",
+          "model_output_valid",
+          "real_provider_calls",
+          "cost_microcredits",
+          "cost_status",
+          "synthetic"
+        ],
+        "title": "EvalReportSummary",
         "type": "object"
       },
       "EventStatus": {
@@ -9252,6 +10679,44 @@
         "title": "GateChecklistIn",
         "type": "object"
       },
+      "GateItem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "GateItem",
+        "type": "object"
+      },
+      "GateItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "GateItemOut",
+        "type": "object"
+      },
       "GscRow": {
         "additionalProperties": false,
         "properties": {
@@ -9767,6 +11232,68 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "ImagePrompt": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "null"
+          },
+          "aspect": {
+            "title": "Aspect",
+            "type": "string"
+          },
+          "box": {
+            "$ref": "#/components/schemas/Box"
+          },
+          "executed": {
+            "const": false,
+            "default": false,
+            "title": "Executed",
+            "type": "boolean"
+          },
+          "negative_prompt": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Negative Prompt",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "prompt_id": {
+            "title": "Prompt Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "no image-generation adapter is authorized in the sandbox (paid usage OFF, spend cap 0)",
+            "title": "Reason",
+            "type": "string"
+          },
+          "slide_no": {
+            "title": "Slide No",
+            "type": "integer"
+          },
+          "status": {
+            "const": "PREPARED_NOT_EXECUTED",
+            "default": "PREPARED_NOT_EXECUTED",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt_id",
+          "slide_no",
+          "prompt",
+          "negative_prompt",
+          "aspect",
+          "box"
+        ],
+        "title": "ImagePrompt",
+        "type": "object"
+      },
       "ImageTask": {
         "additionalProperties": false,
         "properties": {
@@ -10261,6 +11788,313 @@
         "title": "Lane",
         "type": "object"
       },
+      "LaunchMetricIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fallback": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "metric_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3,6}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "shown_as_verified": {
+            "default": false,
+            "title": "Shown As Verified",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "native",
+              "first_party",
+              "estimated",
+              "manual",
+              "synthetic",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric_id",
+          "source"
+        ],
+        "title": "LaunchMetricIn",
+        "type": "object"
+      },
+      "LaunchReadinessRunCreate": {
+        "additionalProperties": false,
+        "description": "W25 run body (Batch 7 lane E): launch lanes, recorded test/drill/metric/rights evidence, activation phases and\na canary plan. Preparation only: steps 6/7 never record a GO or enable a canary (T47/T50/T51 PENDING).",
+        "properties": {
+          "activation_phases": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ActivationPhaseIn"
+            },
+            "maxItems": 50,
+            "title": "Activation Phases",
+            "type": "array"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "canary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CanaryPlanIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data_uses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DataUseIn"
+            },
+            "maxItems": 50,
+            "title": "Data Uses",
+            "type": "array"
+          },
+          "drills": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DrillIn"
+            },
+            "maxItems": 50,
+            "title": "Drills",
+            "type": "array"
+          },
+          "launch_lanes": {
+            "items": {
+              "pattern": "^W\\d{2}$",
+              "type": "string"
+            },
+            "maxItems": 34,
+            "minItems": 1,
+            "title": "Launch Lanes",
+            "type": "array"
+          },
+          "metrics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LaunchMetricIn"
+            },
+            "maxItems": 100,
+            "title": "Metrics",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "requested_platforms": {
+            "default": [],
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Requested Platforms",
+            "type": "array"
+          },
+          "rights": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RightsClaimIn"
+            },
+            "maxItems": 100,
+            "title": "Rights",
+            "type": "array"
+          },
+          "rollback_ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Ref"
+          },
+          "security_tests": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SecurityTestIn"
+            },
+            "maxItems": 100,
+            "title": "Security Tests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "launch_lanes"
+        ],
+        "title": "LaunchReadinessRunCreate",
+        "type": "object"
+      },
+      "LayoutElement": {
+        "additionalProperties": false,
+        "properties": {
+          "box": {
+            "$ref": "#/components/schemas/Box"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "element_id": {
+            "title": "Element Id",
+            "type": "string"
+          },
+          "est_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Lines"
+          },
+          "font_px": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Px"
+          },
+          "max_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Lines"
+          },
+          "role": {
+            "enum": [
+              "headline",
+              "body",
+              "footer",
+              "index",
+              "illustration",
+              "background_shape"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "semibold",
+                  "bold"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "element_id",
+          "role",
+          "box"
+        ],
+        "title": "LayoutElement",
+        "type": "object"
+      },
       "LifecycleCheckCreate": {
         "additionalProperties": false,
         "description": "W28: digital assets, recorded TLS/DNS/HTTP observations (never probed), credential references (vault/env names\nonly) and capacity metrics (manual or synthetic).",
@@ -10474,6 +12308,11 @@
           "revoked": {
             "title": "Revoked",
             "type": "boolean"
+          },
+          "revoked_sessions": {
+            "default": 0,
+            "title": "Revoked Sessions",
+            "type": "integer"
           }
         },
         "required": [
@@ -10897,6 +12736,199 @@
           "observed_at"
         ],
         "title": "ManualObservationCreate",
+        "type": "object"
+      },
+      "MediaInfo": {
+        "additionalProperties": false,
+        "description": "What was really read from the file. ``None`` means \"not present / not readable\", never zero.",
+        "properties": {
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect"
+          },
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "audio_stats": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Stats"
+          },
+          "bits_per_sample": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bits Per Sample"
+          },
+          "byte_size": {
+            "minimum": 0.0,
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "format": {
+            "enum": [
+              "png",
+              "jpeg",
+              "gif",
+              "svg",
+              "wav",
+              "mp4",
+              "unknown"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "inspected_by": {
+            "const": "stdlib-header-parser.v1",
+            "default": "stdlib-header-parser.v1",
+            "title": "Inspected By",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "audio",
+              "video",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "sample_rate_hz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate Hz"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "tracks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrackInfo"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "format",
+          "mime_type",
+          "kind",
+          "byte_size",
+          "sha256"
+        ],
+        "title": "MediaInfo",
         "type": "object"
       },
       "MediaMetadata": {
@@ -13513,6 +15545,54 @@
         "title": "PolicyVersionOut",
         "type": "object"
       },
+      "PreparedRequestView": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "max_output_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Units"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "untrusted_input": {
+            "const": true,
+            "title": "Untrusted Input",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operation",
+          "provider_id",
+          "idempotency_key",
+          "options",
+          "max_output_units",
+          "untrusted_input"
+        ],
+        "title": "PreparedRequestView",
+        "type": "object"
+      },
       "PromptChangeCreate": {
         "additionalProperties": false,
         "description": "One section edit. Protected sections (identity, authority, scope, tool_allowlist, policy) are accepted\nonly so a weakening edit is refused with a recorded reason; the only allowed protected edits narrow.",
@@ -14423,6 +16503,304 @@
         "title": "PromptVersionOut",
         "type": "object"
       },
+      "ProposedYouTubeCreativeProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_by": {
+            "title": "Approved By",
+            "type": "null"
+          },
+          "aspect": {
+            "title": "Aspect",
+            "type": "string"
+          },
+          "audio_codec": {
+            "title": "Audio Codec",
+            "type": "string"
+          },
+          "caption_rules": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Caption Rules",
+            "type": "object"
+          },
+          "chapter_rules": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Rules"
+          },
+          "container": {
+            "title": "Container",
+            "type": "string"
+          },
+          "derived_from": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Derived From",
+            "type": "array"
+          },
+          "format": {
+            "enum": [
+              "short_video",
+              "long_video"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "integer"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "max_duration_s": {
+            "title": "Max Duration S",
+            "type": "integer"
+          },
+          "media_package_spec_id": {
+            "title": "Media Package Spec Id",
+            "type": "string"
+          },
+          "min_duration_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Duration S"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "pending_owner_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Owner Fields",
+            "type": "array"
+          },
+          "platform": {
+            "const": "youtube",
+            "title": "Platform",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "safe_zone": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Safe Zone",
+            "type": "object"
+          },
+          "status": {
+            "const": "PROPOSED",
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "thumbnail": {
+            "additionalProperties": true,
+            "title": "Thumbnail",
+            "type": "object"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "video_codec": {
+            "title": "Video Codec",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile_id",
+          "platform",
+          "format",
+          "version",
+          "status",
+          "synthetic",
+          "width",
+          "height",
+          "aspect",
+          "fps",
+          "container",
+          "video_codec",
+          "audio_codec",
+          "min_duration_s",
+          "max_duration_s",
+          "safe_zone",
+          "caption_rules",
+          "thumbnail",
+          "chapter_rules",
+          "media_package_spec_id",
+          "pending_owner_fields",
+          "derived_from",
+          "note"
+        ],
+        "title": "ProposedYouTubeCreativeProfile",
+        "type": "object"
+      },
+      "Provenance-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "derived_from": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Derived From",
+            "type": "array"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "license_evidence_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Evidence Ref"
+          },
+          "license_status": {
+            "default": "UNKNOWN",
+            "enum": [
+              "CLEARED",
+              "PENDING",
+              "UNKNOWN",
+              "EXPIRED",
+              "RESTRICTED",
+              "SYNTHETIC"
+            ],
+            "title": "License Status",
+            "type": "string"
+          },
+          "licensor": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licensor"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded By"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "source": {
+            "enum": [
+              "manual_upload",
+              "provider_generated",
+              "sandbox_rendered",
+              "brand_template",
+              "third_party",
+              "synthetic"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic": {
+            "default": false,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "territories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Territories",
+            "type": "array"
+          },
+          "uses": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "Provenance",
+        "type": "object"
+      },
       "ProviderHealthItem": {
         "additionalProperties": false,
         "properties": {
@@ -14568,6 +16946,201 @@
           "export_allowed"
         ],
         "title": "ProviderRight",
+        "type": "object"
+      },
+      "PurposeCandidateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "deprecated": {
+            "title": "Deprecated",
+            "type": "boolean"
+          },
+          "docs_read_usd_per_1m": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs Read Usd Per 1M"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
+          },
+          "shutdown_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shutdown Date"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "status",
+          "source_url",
+          "read_at",
+          "notes",
+          "deprecated",
+          "shutdown_date",
+          "replacement",
+          "docs_read_usd_per_1m"
+        ],
+        "title": "PurposeCandidateOut",
+        "type": "object"
+      },
+      "PurposeRouteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PurposeCandidateOut"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "complexity": {
+            "title": "Complexity",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OWNER_VERIFIED",
+              "PENDING_OWNER",
+              "NOT_CONFIGURED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "purpose",
+          "operation",
+          "complexity",
+          "status",
+          "model_id",
+          "verified_at",
+          "candidates",
+          "warnings"
+        ],
+        "title": "PurposeRouteOut",
+        "type": "object"
+      },
+      "QualityCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "passed"
+        ],
+        "title": "QualityCheck",
         "type": "object"
       },
       "QueryRow": {
@@ -15405,6 +17978,885 @@
         "title": "ReferenceCandidate",
         "type": "object"
       },
+      "RegistryEntryCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "RECORD",
+            "enum": [
+              "RECORD",
+              "REVOKE"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subject_key": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Subject Key",
+            "type": "string"
+          },
+          "value": {
+            "additionalProperties": true,
+            "maxProperties": 5,
+            "title": "Value",
+            "type": "object"
+          }
+        },
+        "required": [
+          "subject_key"
+        ],
+        "title": "RegistryEntryCreate",
+        "type": "object"
+      },
+      "RegistryEntryList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryEntryView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RegistryEntryList",
+        "type": "object"
+      },
+      "RegistryEntryView": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "RECORD",
+              "REVOKE"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "author_role": {
+            "title": "Author Role",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "entry_sha256": {
+            "title": "Entry Sha256",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "published": {
+            "const": false,
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
+          "registry": {
+            "enum": [
+              "consent",
+              "destination",
+              "link_rule"
+            ],
+            "title": "Registry",
+            "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegistryReviewView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PENDING_REVIEW",
+              "REJECTED",
+              "REVOCATION",
+              "SUPERSEDED",
+              "SYNTHETIC_NOT_COUNTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_key": {
+            "title": "Subject Key",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "value": {
+            "additionalProperties": true,
+            "title": "Value",
+            "type": "object"
+          }
+        },
+        "required": [
+          "entry_id",
+          "registry",
+          "subject_key",
+          "action",
+          "value",
+          "author_id",
+          "author_role",
+          "synthetic",
+          "entry_sha256",
+          "created_at",
+          "status"
+        ],
+        "title": "RegistryEntryView",
+        "type": "object"
+      },
+      "RegistryReviewCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "RegistryReviewCreate",
+        "type": "object"
+      },
+      "RegistryReviewView": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "reviewer_id": {
+            "title": "Reviewer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reviewer_id",
+          "reviewed_at"
+        ],
+        "title": "RegistryReviewView",
+        "type": "object"
+      },
+      "RenderBundle": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "assets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RenderedAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "capability_runs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CapabilityRun"
+            },
+            "title": "Capability Runs",
+            "type": "array"
+          },
+          "checks": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Checks",
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "static_creative",
+              "w10_design",
+              "thumbnail",
+              "short_video",
+              "long_video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_status": {
+            "default": "NONE",
+            "enum": [
+              "PROPOSED",
+              "SANDBOX_CONFIG",
+              "NONE"
+            ],
+            "title": "Profile Status",
+            "type": "string"
+          },
+          "provider_tasks": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Provider Tasks",
+            "type": "array"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "RENDERED",
+              "RENDERED_WITH_ISSUES",
+              "RENDERER_UNAVAILABLE",
+              "FAILED",
+              "INPUT_INVALID"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "kind",
+          "workflow_id",
+          "status",
+          "reason"
+        ],
+        "title": "RenderBundle",
+        "type": "object"
+      },
+      "RenderStaticBody": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Body",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "footer": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Footer",
+            "type": "string"
+          },
+          "headline": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Headline",
+            "type": "string"
+          },
+          "image_format": {
+            "default": "png",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "title": "Image Format",
+            "type": "string"
+          },
+          "profile_key": {
+            "default": "whatsapp:static_post",
+            "enum": [
+              "whatsapp:static_post",
+              "whatsapp:carousel",
+              "youtube:static_post",
+              "youtube:carousel"
+            ],
+            "title": "Profile Key",
+            "type": "string"
+          },
+          "workflow_id": {
+            "default": "W10",
+            "enum": [
+              "W10",
+              "W12"
+            ],
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "headline"
+        ],
+        "title": "RenderStaticBody",
+        "type": "object"
+      },
+      "RenderThumbnailBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoverOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "image_format": {
+            "default": "jpeg",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "title": "Image Format",
+            "type": "string"
+          },
+          "variant": {
+            "enum": [
+              "16:9",
+              "9:16"
+            ],
+            "title": "Variant",
+            "type": "string"
+          },
+          "workflow_id": {
+            "default": "W09",
+            "enum": [
+              "W08",
+              "W09",
+              "W10"
+            ],
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant"
+        ],
+        "title": "RenderThumbnailBody",
+        "type": "object"
+      },
+      "RenderVideoBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "burn_in": {
+            "default": true,
+            "title": "Burn In",
+            "type": "boolean"
+          },
+          "captions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptionOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "enum": [
+              "short_video",
+              "long_video"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 1920.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "max_duration_ms": {
+            "anyOf": [
+              {
+                "maximum": 600000.0,
+                "minimum": 1000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration Ms"
+          },
+          "storyboard": {
+            "$ref": "#/components/schemas/StoryboardOutput"
+          },
+          "translations": {
+            "items": {
+              "$ref": "#/components/schemas/Translation"
+            },
+            "maxItems": 10,
+            "title": "Translations",
+            "type": "array"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 1920.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "format",
+          "storyboard"
+        ],
+        "title": "RenderVideoBody",
+        "type": "object"
+      },
+      "RenderW10Body": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "design": {
+            "$ref": "#/components/schemas/DesignOutput"
+          },
+          "profile_key": {
+            "default": "whatsapp:static_post",
+            "enum": [
+              "whatsapp:static_post",
+              "whatsapp:carousel",
+              "youtube:static_post",
+              "youtube:carousel"
+            ],
+            "title": "Profile Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "design"
+        ],
+        "title": "RenderW10Body",
+        "type": "object"
+      },
+      "RenderedAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "download_path": {
+            "title": "Download Path",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "pix_fmt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Fmt"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          },
+          "publish_status": {
+            "const": "BLOCKED",
+            "title": "Publish Status",
+            "type": "string"
+          },
+          "rights": {
+            "additionalProperties": true,
+            "title": "Rights",
+            "type": "object"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "role",
+          "asset_sha256",
+          "mime_type",
+          "byte_size",
+          "label",
+          "synthetic",
+          "provenance",
+          "rights",
+          "publish_status",
+          "download_path"
+        ],
+        "title": "RenderedAsset",
+        "type": "object"
+      },
+      "RendererStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ffmpeg_available": {
+            "title": "Ffmpeg Available",
+            "type": "boolean"
+          },
+          "ffmpeg_license": {
+            "title": "Ffmpeg License",
+            "type": "string"
+          },
+          "font_license": {
+            "title": "Font License",
+            "type": "string"
+          },
+          "image_renderer": {
+            "const": "pillow",
+            "title": "Image Renderer",
+            "type": "string"
+          },
+          "layout_brand_approved": {
+            "const": false,
+            "title": "Layout Brand Approved",
+            "type": "boolean"
+          },
+          "layout_id": {
+            "title": "Layout Id",
+            "type": "string"
+          },
+          "real_generation": {
+            "const": "DISABLED_REAL_MOCK_ONLY",
+            "title": "Real Generation",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "video_renderer": {
+            "enum": [
+              "ffmpeg",
+              "RENDERER_UNAVAILABLE"
+            ],
+            "title": "Video Renderer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ffmpeg_available",
+          "image_renderer",
+          "video_renderer",
+          "ffmpeg_license",
+          "font_license",
+          "layout_id",
+          "layout_brand_approved",
+          "real_generation",
+          "synthetic"
+        ],
+        "title": "RendererStatusResponse",
+        "type": "object"
+      },
       "RequestedAction": {
         "additionalProperties": false,
         "properties": {
@@ -16077,6 +19529,112 @@
         "title": "RightsBody",
         "type": "object"
       },
+      "RightsCheckResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "all_publishable": {
+            "title": "All Publishable",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RightsDecision"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "all_publishable",
+          "synthetic"
+        ],
+        "title": "RightsCheckResponse",
+        "type": "object"
+      },
+      "RightsClaimIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "right_kind": {
+            "enum": [
+              "content",
+              "music",
+              "image",
+              "footage",
+              "trademark",
+              "data"
+            ],
+            "title": "Right Kind",
+            "type": "string"
+          },
+          "rights_ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Ref"
+          }
+        },
+        "required": [
+          "asset_id",
+          "right_kind"
+        ],
+        "title": "RightsClaimIn",
+        "type": "object"
+      },
+      "RightsDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "publishable": {
+            "title": "Publishable",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "CLEARED",
+              "BLOCKED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_sha256",
+          "publishable",
+          "status",
+          "reasons"
+        ],
+        "title": "RightsDecision",
+        "type": "object"
+      },
       "RightsItem": {
         "additionalProperties": false,
         "properties": {
@@ -16679,6 +20237,66 @@
         "title": "SecurityOperationOut",
         "type": "object"
       },
+      "SecurityTestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "enum": [
+              "access",
+              "tenant_isolation",
+              "credentials",
+              "data_use"
+            ],
+            "title": "Area",
+            "type": "string"
+          },
+          "evidence_kind": {
+            "enum": [
+              "ci_log",
+              "manual",
+              "synthetic"
+            ],
+            "title": "Evidence Kind",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "result": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_RUN"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "test_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Test Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id",
+          "area",
+          "result",
+          "evidence_kind"
+        ],
+        "title": "SecurityTestIn",
+        "type": "object"
+      },
       "SeoDiagnosticsRunCreate": {
         "additionalProperties": false,
         "description": "W13 run body: caller data only (owned-site audit exports, Search Console exports, manual or synthetic).",
@@ -16818,6 +20436,62 @@
         "title": "ServerRequest",
         "type": "object"
       },
+      "SessionMembership": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "brand_id",
+          "property_id",
+          "roles",
+          "kind",
+          "current"
+        ],
+        "title": "SessionMembership",
+        "type": "object"
+      },
       "SessionScope": {
         "additionalProperties": false,
         "properties": {
@@ -16856,6 +20530,32 @@
         "title": "SessionScope",
         "type": "object"
       },
+      "SessionUser": {
+        "additionalProperties": false,
+        "properties": {
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "issuer"
+        ],
+        "title": "SessionUser",
+        "type": "object"
+      },
       "SessionView": {
         "additionalProperties": false,
         "properties": {
@@ -16863,9 +20563,27 @@
             "title": "Absolute Expires In S",
             "type": "integer"
           },
+          "acr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acr"
+          },
           "actor_id": {
             "title": "Actor Id",
             "type": "string"
+          },
+          "amr": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Amr",
+            "type": "array"
           },
           "audience": {
             "title": "Audience",
@@ -16883,6 +20601,25 @@
             "title": "Idle Expires In S",
             "type": "integer"
           },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMembership"
+            },
+            "title": "Memberships",
+            "type": "array"
+          },
+          "mfa": {
+            "default": false,
+            "title": "Mfa",
+            "type": "boolean"
+          },
+          "mfa_required_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mfa Required Roles",
+            "type": "array"
+          },
           "roles": {
             "items": {
               "type": "string"
@@ -16896,6 +20633,16 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16910,6 +20657,191 @@
           "absolute_expires_in_s"
         ],
         "title": "SessionView",
+        "type": "object"
+      },
+      "Shot": {
+        "additionalProperties": false,
+        "properties": {
+          "beat_id": {
+            "title": "Beat Id",
+            "type": "string"
+          },
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "layout": {
+            "enum": [
+              "title_card",
+              "text_card",
+              "end_card",
+              "disclosure_card"
+            ],
+            "title": "Layout",
+            "type": "string"
+          },
+          "on_screen_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "On Screen Lines",
+            "type": "array"
+          },
+          "safe_zone_ok": {
+            "title": "Safe Zone Ok",
+            "type": "boolean"
+          },
+          "shot_id": {
+            "title": "Shot Id",
+            "type": "string"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          },
+          "text_box_px": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Text Box Px",
+            "type": "object"
+          },
+          "visual": {
+            "title": "Visual",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shot_id",
+          "beat_id",
+          "start_s",
+          "end_s",
+          "layout",
+          "on_screen_lines",
+          "text_box_px",
+          "visual",
+          "safe_zone_ok"
+        ],
+        "title": "Shot",
+        "type": "object"
+      },
+      "SlideLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "string"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutElement"
+            },
+            "title": "Elements",
+            "type": "array"
+          },
+          "layout_sha256": {
+            "title": "Layout Sha256",
+            "type": "string"
+          },
+          "slide_no": {
+            "title": "Slide No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slide_no",
+          "background",
+          "elements",
+          "layout_sha256"
+        ],
+        "title": "SlideLayout",
+        "type": "object"
+      },
+      "SmokePlanRequestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "complexity": {
+            "title": "Complexity",
+            "type": "string"
+          },
+          "indicative": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Indicative",
+            "type": "object"
+          },
+          "max_output_units": {
+            "title": "Max Output Units",
+            "type": "integer"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
+          "worst_case_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Case Microcredits"
+          }
+        },
+        "required": [
+          "operation",
+          "complexity",
+          "max_output_units",
+          "model_id",
+          "rate_source",
+          "worst_case_microcredits",
+          "refused",
+          "indicative"
+        ],
+        "title": "SmokePlanRequestOut",
         "type": "object"
       },
       "SpendProviderItem": {
@@ -17074,6 +21006,550 @@
         "title": "Stage",
         "type": "object"
       },
+      "StagingAuthorizationCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_models": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Allowed Models",
+            "type": "array"
+          },
+          "evidence_ref": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "provider_id": {
+            "const": "openai",
+            "default": "openai",
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed_models",
+          "expires_at",
+          "evidence_ref"
+        ],
+        "title": "StagingAuthorizationCreate",
+        "type": "object"
+      },
+      "StagingControlCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StagingControlCreate",
+        "type": "object"
+      },
+      "StagingControlResult": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "AUTHORIZE",
+              "REVOKE",
+              "SHUTDOWN",
+              "RESUME",
+              "CORRECTION"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "synthetic": {
+            "default": false,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "seq",
+          "tenant_id",
+          "actor_id",
+          "recorded_at"
+        ],
+        "title": "StagingControlResult",
+        "type": "object"
+      },
+      "StagingCorrectionCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "corrects_seq": {
+            "minimum": 1.0,
+            "title": "Corrects Seq",
+            "type": "integer"
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "evidence_ref": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "input_units": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Units"
+          },
+          "output_units": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Units"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corrects_seq",
+          "cost_microcredits",
+          "reason",
+          "evidence_ref"
+        ],
+        "title": "StagingCorrectionCreate",
+        "type": "object"
+      },
+      "StagingEvalReadiness": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_cap_microcredits": {
+            "title": "Approved Cap Microcredits",
+            "type": "integer"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/GateItemOut"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "proposed_initial_cap_usd": {
+            "title": "Proposed Initial Cap Usd",
+            "type": "string"
+          },
+          "purposes": {
+            "items": {
+              "$ref": "#/components/schemas/PurposeRouteOut"
+            },
+            "title": "Purposes",
+            "type": "array"
+          },
+          "ready_for_real_run": {
+            "title": "Ready For Real Run",
+            "type": "boolean"
+          },
+          "real_calls_total": {
+            "title": "Real Calls Total",
+            "type": "integer"
+          },
+          "real_execution": {
+            "enum": [
+              "DISABLED",
+              "ENABLED"
+            ],
+            "title": "Real Execution",
+            "type": "string"
+          },
+          "sdk": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sdk",
+            "type": "object"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRouteOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "real_execution",
+          "ready_for_real_run",
+          "missing",
+          "purposes",
+          "tasks",
+          "warnings",
+          "approved_cap_microcredits",
+          "proposed_initial_cap_usd",
+          "real_calls_total",
+          "sdk",
+          "checked_at"
+        ],
+        "title": "StagingEvalReadiness",
+        "type": "object"
+      },
+      "StagingEvalReportList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalReportSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "StagingEvalReportList",
+        "type": "object"
+      },
+      "StagingEvalRunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "max_microcredits": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Microcredits"
+          },
+          "mode": {
+            "default": "mock",
+            "enum": [
+              "mock",
+              "real"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "task_kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z_]{1,40}$",
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Kinds"
+          }
+        },
+        "title": "StagingEvalRunCreate",
+        "type": "object"
+      },
+      "StagingRevokeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "const": "openai",
+            "default": "openai",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StagingRevokeCreate",
+        "type": "object"
+      },
+      "StagingSmokePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_cap_microcredits": {
+            "title": "Approved Cap Microcredits",
+            "type": "integer"
+          },
+          "indicative_note": {
+            "title": "Indicative Note",
+            "type": "string"
+          },
+          "indicative_status": {
+            "const": "DOCS_READ_UNVERIFIED",
+            "title": "Indicative Status",
+            "type": "string"
+          },
+          "indicative_upper_bound_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indicative Upper Bound Usd"
+          },
+          "kind": {
+            "const": "smoke_plan",
+            "title": "Kind",
+            "type": "string"
+          },
+          "local_checks_pass": {
+            "title": "Local Checks Pass",
+            "type": "boolean"
+          },
+          "network_calls": {
+            "const": 0,
+            "title": "Network Calls",
+            "type": "integer"
+          },
+          "proposed_initial_cap_usd": {
+            "title": "Proposed Initial Cap Usd",
+            "type": "string"
+          },
+          "refusals": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "array"
+          },
+          "request_count": {
+            "title": "Request Count",
+            "type": "integer"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/SmokePlanRequestOut"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "worst_case_status": {
+            "enum": [
+              "KNOWN",
+              "UNKNOWN"
+            ],
+            "title": "Worst Case Status",
+            "type": "string"
+          },
+          "worst_case_total_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Case Total Microcredits"
+          }
+        },
+        "required": [
+          "kind",
+          "run_id",
+          "requests",
+          "request_count",
+          "worst_case_total_microcredits",
+          "worst_case_status",
+          "indicative_upper_bound_usd",
+          "indicative_status",
+          "indicative_note",
+          "proposed_initial_cap_usd",
+          "approved_cap_microcredits",
+          "refusals",
+          "local_checks_pass",
+          "network_calls"
+        ],
+        "title": "StagingSmokePlan",
+        "type": "object"
+      },
+      "StagingUsageSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_scope": {
+            "const": "NON_BILLABLE",
+            "title": "Billing Scope",
+            "type": "string"
+          },
+          "commercial_billing": {
+            "const": "OFF",
+            "title": "Commercial Billing",
+            "type": "string"
+          },
+          "corrected_requests": {
+            "title": "Corrected Requests",
+            "type": "integer"
+          },
+          "input_units": {
+            "title": "Input Units",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "output_units": {
+            "title": "Output Units",
+            "type": "integer"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "reserved_open_microcredits": {
+            "title": "Reserved Open Microcredits",
+            "type": "integer"
+          },
+          "settled_cost_microcredits": {
+            "title": "Settled Cost Microcredits",
+            "type": "integer"
+          },
+          "uncertain_request_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uncertain Request Keys",
+            "type": "array"
+          },
+          "variance_microcredits": {
+            "title": "Variance Microcredits",
+            "type": "integer"
+          },
+          "window_end": {
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "billing_scope",
+          "commercial_billing",
+          "requests",
+          "records",
+          "settled_cost_microcredits",
+          "reserved_open_microcredits",
+          "input_units",
+          "output_units",
+          "variance_microcredits",
+          "uncertain_request_keys",
+          "corrected_requests",
+          "items",
+          "window_start",
+          "window_end"
+        ],
+        "title": "StagingUsageSummary",
+        "type": "object"
+      },
       "StepItem": {
         "additionalProperties": false,
         "properties": {
@@ -17135,6 +21611,54 @@
         "title": "StepItem",
         "type": "object"
       },
+      "StoredAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "byte_size": {
+            "minimum": 0.0,
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "duplicate": {
+            "default": false,
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "info": {
+            "$ref": "#/components/schemas/MediaInfo"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance-Output"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "tenant_id",
+          "brand_id",
+          "byte_size",
+          "info",
+          "provenance"
+        ],
+        "title": "StoredAsset",
+        "type": "object"
+      },
       "Storyboard": {
         "additionalProperties": false,
         "properties": {
@@ -17191,6 +21715,78 @@
           "scenes"
         ],
         "title": "Storyboard",
+        "type": "object"
+      },
+      "StoryboardOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "destination_profile": {
+            "title": "Destination Profile",
+            "type": "string"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "frame": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Frame",
+            "type": "object"
+          },
+          "safe_area_px": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Safe Area Px",
+            "type": "object"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/Shot"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "storyboard_sha256": {
+            "title": "Storyboard Sha256",
+            "type": "string"
+          },
+          "style_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Style Notes",
+            "type": "array"
+          },
+          "third_party_media": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Third Party Media",
+            "type": "array"
+          }
+        },
+        "required": [
+          "destination_profile",
+          "frame",
+          "safe_area_px",
+          "shots",
+          "duration_s",
+          "style_notes",
+          "third_party_media",
+          "checks",
+          "storyboard_sha256"
+        ],
+        "title": "StoryboardOutput",
         "type": "object"
       },
       "Subscription": {
@@ -17380,6 +21976,39 @@
         "title": "SubtitleCheckBody",
         "type": "object"
       },
+      "SubtitleCheckResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cues": {
+            "title": "Cues",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cues",
+          "errors",
+          "valid",
+          "synthetic"
+        ],
+        "title": "SubtitleCheckResponse",
+        "type": "object"
+      },
       "SubtitlesBody": {
         "additionalProperties": false,
         "properties": {
@@ -17432,6 +22061,59 @@
           "segments"
         ],
         "title": "SubtitlesBody",
+        "type": "object"
+      },
+      "SubtitlesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/Cue-Output"
+            },
+            "title": "Cues",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "machine_translated": {
+            "const": false,
+            "title": "Machine Translated",
+            "type": "boolean"
+          },
+          "speech_recognized": {
+            "const": false,
+            "title": "Speech Recognized",
+            "type": "boolean"
+          },
+          "srt": {
+            "title": "Srt",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "vtt": {
+            "title": "Vtt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cues",
+          "srt",
+          "vtt",
+          "errors",
+          "speech_recognized",
+          "machine_translated",
+          "synthetic"
+        ],
+        "title": "SubtitlesResponse",
         "type": "object"
       },
       "TagRequest": {
@@ -17513,6 +22195,132 @@
           "kind"
         ],
         "title": "TaskBody",
+        "type": "object"
+      },
+      "TaskPrepareResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparedRequestView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sent": {
+            "const": false,
+            "title": "Sent",
+            "type": "boolean"
+          },
+          "spec_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Sha256"
+          },
+          "status": {
+            "enum": [
+              "PREPARED",
+              "HELD"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reason",
+          "spec_sha256",
+          "generation",
+          "sent",
+          "request",
+          "synthetic"
+        ],
+        "title": "TaskPrepareResponse",
+        "type": "object"
+      },
+      "TaskRouteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "complexity": {
+            "title": "Complexity",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_ready": {
+            "title": "Model Ready",
+            "type": "boolean"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
+          "task_kind": {
+            "title": "Task Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_kind",
+          "purpose",
+          "operation",
+          "complexity",
+          "model_id",
+          "refused",
+          "model_ready"
+        ],
+        "title": "TaskRouteOut",
         "type": "object"
       },
       "TenancyRunCreate": {
@@ -18463,6 +23271,69 @@
         "title": "ThinkTankVoteOut",
         "type": "object"
       },
+      "TrackInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "codec_fourcc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec Fourcc"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "kind": {
+            "enum": [
+              "video",
+              "audio",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "TrackInfo",
+        "type": "object"
+      },
       "TransformBody": {
         "additionalProperties": false,
         "properties": {
@@ -18500,6 +23371,132 @@
           "format"
         ],
         "title": "TransformBody",
+        "type": "object"
+      },
+      "TransformResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profile_status": {
+            "const": "PROPOSED",
+            "title": "Profile Status",
+            "type": "string"
+          },
+          "storyboard": {
+            "$ref": "#/components/schemas/Storyboard"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "storyboard",
+          "notes",
+          "profile_id",
+          "profile_status",
+          "synthetic"
+        ],
+        "title": "TransformResponse",
+        "type": "object"
+      },
+      "Translation": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "locale": {
+            "pattern": "^[a-z]{2}(-[A-Z]{2})?$",
+            "title": "Locale",
+            "type": "string"
+          },
+          "method": {
+            "const": "human",
+            "title": "Method",
+            "type": "string"
+          },
+          "translator": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Translator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale",
+          "lines",
+          "translator",
+          "method"
+        ],
+        "title": "Translation",
+        "type": "object"
+      },
+      "UploadedAssetResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "byte_size": {
+            "minimum": 0.0,
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "duplicate": {
+            "default": false,
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "info": {
+            "$ref": "#/components/schemas/MediaInfo"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance-Output"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/RightsDecision"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "tenant_id",
+          "brand_id",
+          "byte_size",
+          "info",
+          "provenance",
+          "rights"
+        ],
+        "title": "UploadedAssetResponse",
         "type": "object"
       },
       "UsageAllocationWeight": {
@@ -20078,6 +25075,65 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "ValidationReport": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "checked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checked",
+            "type": "array"
+          },
+          "rules_id": {
+            "title": "Rules Id",
+            "type": "string"
+          },
+          "rules_status": {
+            "title": "Rules Status",
+            "type": "string"
+          },
+          "unverifiable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unverifiable",
+            "type": "array"
+          },
+          "verdict": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "UNVERIFIABLE"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules_id",
+          "rules_status",
+          "verdict",
+          "violations",
+          "unverifiable",
+          "checked"
+        ],
+        "title": "ValidationReport",
+        "type": "object"
+      },
       "VoiceTask": {
         "additionalProperties": false,
         "properties": {
@@ -20912,6 +25968,16 @@
         "operationId": "logout_auth_v1_logout_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "everywhere",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Everywhere",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "cookie",
             "name": "__Host-bn_session",
             "required": false,
@@ -20997,6 +26063,53 @@
           }
         },
         "summary": "Session"
+      }
+    },
+    "/auth/v1/session/rotate": {
+      "post": {
+        "description": "Batch 7 lane B: new opaque token for the same session (same deadline); the old cookie stops working.",
+        "operationId": "rotate_auth_v1_session_rotate_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "__Host-bn_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Bn Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate"
       }
     },
     "/auth/v1/status": {
@@ -24102,9 +29215,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Assets Sandbox V1 Creative Assets Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssetListResponse"
                 }
               }
             },
@@ -24174,9 +29285,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Sandbox V1 Creative Assets Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UploadedAssetResponse"
                 }
               }
             },
@@ -24247,9 +29356,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Asset Sandbox V1 Creative Assets  Sha  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StoredAsset"
                 }
               }
             },
@@ -24267,6 +29374,80 @@
           }
         },
         "summary": "Asset"
+      }
+    },
+    "/sandbox/v1/creative/assets/{sha}/download": {
+      "get": {
+        "operationId": "download_sandbox_v1_creative_assets__sha__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-subrip": {},
+              "audio/wav": {},
+              "image/gif": {},
+              "image/jpeg": {},
+              "image/png": {},
+              "image/svg+xml": {},
+              "text/vtt": {},
+              "video/mp4": {}
+            },
+            "description": "the stored bytes; X-Content-SHA256 carries the verified content hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download"
       }
     },
     "/sandbox/v1/creative/assets/{sha}/validate": {
@@ -24347,9 +29528,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Validate Asset Sandbox V1 Creative Assets  Sha  Validate Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssetValidateResponse"
                 }
               }
             },
@@ -24405,9 +29584,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Composition Sandbox V1 Creative Composition Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CompositionResponse"
                 }
               }
             },
@@ -24453,9 +29630,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Profiles Sandbox V1 Creative Profiles Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CreativeProfilesResponse"
                 }
               }
             },
@@ -24473,6 +29648,276 @@
           }
         },
         "summary": "Profiles"
+      }
+    },
+    "/sandbox/v1/creative/render/static": {
+      "post": {
+        "operationId": "render_static_sandbox_v1_creative_render_static_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderStaticBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Static"
+      }
+    },
+    "/sandbox/v1/creative/render/thumbnail": {
+      "post": {
+        "operationId": "render_thumb_sandbox_v1_creative_render_thumbnail_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderThumbnailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Thumb"
+      }
+    },
+    "/sandbox/v1/creative/render/video": {
+      "post": {
+        "operationId": "render_video_sandbox_v1_creative_render_video_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderVideoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Video"
+      }
+    },
+    "/sandbox/v1/creative/render/w10": {
+      "post": {
+        "operationId": "render_w10_sandbox_v1_creative_render_w10_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderW10Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render W10"
+      }
+    },
+    "/sandbox/v1/creative/renderer": {
+      "get": {
+        "operationId": "renderer_sandbox_v1_creative_renderer_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RendererStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renderer"
       }
     },
     "/sandbox/v1/creative/rights/check": {
@@ -24511,9 +29956,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rights Sandbox V1 Creative Rights Check Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RightsCheckResponse"
                 }
               }
             },
@@ -24569,9 +30012,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Make Subtitles Sandbox V1 Creative Subtitles Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SubtitlesResponse"
                 }
               }
             },
@@ -24627,9 +30068,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Check Subtitles Sandbox V1 Creative Subtitles Validate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SubtitleCheckResponse"
                 }
               }
             },
@@ -24685,9 +30124,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Prepare Sandbox V1 Creative Tasks Prepare Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/TaskPrepareResponse"
                 }
               }
             },
@@ -24743,9 +30180,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Transform Sandbox V1 Creative Transform Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/TransformResponse"
                 }
               }
             },
@@ -25616,6 +31051,132 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/JourneyRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/B6FRunResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/launch-readiness/runs": {
+      "get": {
+        "operationId": "runs_sandbox_v1_launch_readiness_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/B6FRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_launch_readiness_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchReadinessRunCreate"
               }
             }
           },
@@ -27674,6 +33235,255 @@
         "summary": "Resume"
       }
     },
+    "/sandbox/v1/registries/{registry}/entries": {
+      "get": {
+        "operationId": "entries_sandbox_v1_registries__registry__entries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registry",
+            "required": true,
+            "schema": {
+              "enum": [
+                "consent",
+                "destination",
+                "link_rule"
+              ],
+              "title": "Registry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryEntryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Entries"
+      },
+      "post": {
+        "operationId": "create_sandbox_v1_registries__registry__entries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registry",
+            "required": true,
+            "schema": {
+              "enum": [
+                "consent",
+                "destination",
+                "link_rule"
+              ],
+              "title": "Registry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryEntryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryEntryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/sandbox/v1/registries/{registry}/entries/{entry_id}/review": {
+      "post": {
+        "operationId": "review_sandbox_v1_registries__registry__entries__entry_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registry",
+            "required": true,
+            "schema": {
+              "enum": [
+                "consent",
+                "destination",
+                "link_rule"
+              ],
+              "title": "Registry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryReviewCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryEntryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review"
+      }
+    },
     "/sandbox/v1/research/backfills": {
       "post": {
         "operationId": "backfills_sandbox_v1_research_backfills_post",
@@ -28326,6 +34136,599 @@
           }
         },
         "summary": "Spend"
+      }
+    },
+    "/sandbox/v1/staging-eval/authorizations": {
+      "post": {
+        "operationId": "authorize_sandbox_v1_staging_eval_authorizations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingAuthorizationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingControlResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Authorize"
+      }
+    },
+    "/sandbox/v1/staging-eval/authorizations/revoke": {
+      "post": {
+        "operationId": "revoke_sandbox_v1_staging_eval_authorizations_revoke_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingRevokeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingControlResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke"
+      }
+    },
+    "/sandbox/v1/staging-eval/corrections": {
+      "post": {
+        "operationId": "corrections_sandbox_v1_staging_eval_corrections_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingCorrectionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingControlResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Corrections"
+      }
+    },
+    "/sandbox/v1/staging-eval/evaluations": {
+      "get": {
+        "operationId": "list_reports_sandbox_v1_staging_eval_evaluations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingEvalReportList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reports"
+      },
+      "post": {
+        "operationId": "run_sandbox_v1_staging_eval_evaluations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingEvalRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run"
+      }
+    },
+    "/sandbox/v1/staging-eval/evaluations/{report_id}": {
+      "get": {
+        "operationId": "get_report_sandbox_v1_staging_eval_evaluations__report_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Report"
+      }
+    },
+    "/sandbox/v1/staging-eval/readiness": {
+      "get": {
+        "operationId": "readiness_sandbox_v1_staging_eval_readiness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingEvalReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/staging-eval/resume": {
+      "post": {
+        "operationId": "resume_sandbox_v1_staging_eval_resume_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingControlCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingControlResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume"
+      }
+    },
+    "/sandbox/v1/staging-eval/shutdown": {
+      "post": {
+        "operationId": "shutdown_sandbox_v1_staging_eval_shutdown_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingControlCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingControlResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shutdown"
+      }
+    },
+    "/sandbox/v1/staging-eval/smoke-plan": {
+      "get": {
+        "operationId": "smoke_plan_sandbox_v1_staging_eval_smoke_plan_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingSmokePlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Smoke Plan"
+      }
+    },
+    "/sandbox/v1/staging-eval/usage": {
+      "get": {
+        "operationId": "usage_sandbox_v1_staging_eval_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingUsageSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage"
       }
     },
     "/sandbox/v1/subscriptions/runs": {
