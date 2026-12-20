@@ -118,3 +118,78 @@ def supporting_runs(registry: CentralRegistry, workflow_id: str, step_index: int
 
 
 __all__ = ["run_supporting", "supporting_runs", "w21_review_inputs"]
+
+
+# Final mission fm-1-capabilities: supporting runs for the A07/A30/A31 proposals (config/routing_proposals.py). Inputs
+# come only from the run's context (approved memory, channel scope) and the owner step's output, read as data; a
+# held, failed or denied owner step is not supported. The W21 behaviour above is unchanged.
+_FM1_SUPPORTED_STATUSES = frozenset({"COMPLETED", "NEEDS_REVIEW"})
+_supporting_runs_before_fm1 = supporting_runs
+
+
+def _fm1_titles(ctx: ExecutionContext, key: str) -> tuple[str, ...]:
+    it = ctx.get(key)
+    vals = it.value if it is not None and it.status.value == "AVAILABLE" and isinstance(it.value, list) else []
+    return tuple(str(v.get("title")) for v in vals if isinstance(v, dict) and v.get("title"))
+
+
+def _fm1_platforms(ctx: ExecutionContext) -> set[str]:
+    v = _ctx_value(ctx, "channel") or {}
+    chans = v.get("channels") if isinstance(v, dict) and "channels" in v else [v] if isinstance(v, dict) else []
+    return {str(c.get("platform")) for c in chans if isinstance(c, dict) and c.get("platform")}
+
+
+def fm1_inputs(proposal_id: str, role_id: str, capability_id: str, workflow_id: str, ctx: ExecutionContext,
+               output: dict[str, Any]) -> dict[str, Any] | None:
+    """The supporting input for one placement, or None when the placement does not apply to this run."""
+    from datetime import UTC, datetime
+
+    objective = _ctx_value(ctx, "objective") or {}
+    topic = str(objective.get("topic") or objective.get("text") or "").strip()
+    history = _fm1_titles(ctx, "content_history")
+    if capability_id == "C010":
+        topics = [str(o.get("topic")) for o in output.get("opportunities", []) if isinstance(o, dict)
+                  and o.get("topic")] + ([topic] if topic else [])
+        if not topics:
+            return None
+        mr = ctx.get("market_research")
+        refs = mr.value if mr is not None and mr.status.value == "AVAILABLE" else None
+        inv = ctx.get("content_history")
+        return {"workflow_id": workflow_id, "as_of": datetime.now(UTC).date().isoformat(), "topics": topics[:40],
+                "references": refs, "owned_inventory": list(history) if inv is not None else None}
+    plats = _fm1_platforms(ctx)
+    if capability_id == "C055":
+        if "youtube" not in plats or not topic:
+            return None
+        return {"workflow_id": workflow_id, "platform": "youtube", "topic": topic[:300],
+                "candidate_phrases": list(_fm1_titles(ctx, "topic_knowledge"))[:20]}
+    platform = "youtube" if capability_id == "C061" else "whatsapp"
+    if platform not in plats:
+        return None
+    g = ctx.get("brand_guidelines")
+    guidelines = ([str(x.get("content", "")) for x in g.value if isinstance(x, dict)]
+                  if g is not None and g.status.value == "AVAILABLE" and isinstance(g.value, list) else None)
+    copy = [str(output.get(k)) for k in ("title", "body", "cta") if isinstance(output.get(k), str)]
+    return {"workflow_id": workflow_id, "platform": platform, "brand_guidelines": guidelines,
+            "approved_cadence": None, "content_titles": list(history), "candidate_copy": copy}
+
+
+def supporting_runs(registry: CentralRegistry, workflow_id: str, step_index: int, ctx: ExecutionContext,  # noqa: F811
+                    step_status: str, output: dict[str, Any],
+                    env: dict[str, str] | None = None) -> list[tuple[RoutingProposal, dict[str, Any]]]:
+    out = _supporting_runs_before_fm1(registry, workflow_id, step_index, ctx, step_status, output, env)
+    if step_status not in _FM1_SUPPORTED_STATUSES:
+        return out
+    for p in proposals_after(workflow_id, step_index, env):
+        if not p.proposal_id.startswith(("RP-W05-COMPETITOR", "RP-W02-COMPETITOR", "RP-W14-TITLE",
+                                         "RP-W12-CHANNEL", "RP-W15-CHANNEL")):
+            continue
+        for r, c in p.supporting:
+            inputs = fm1_inputs(p.proposal_id, r, c, workflow_id, ctx, output if isinstance(output, dict) else {})
+            if inputs is not None:
+                out.append((p, run_supporting(registry, r, c, workflow_id, inputs)))
+    return out
+
+
+__all__ = ["fm1_inputs", "run_supporting", "supporting_runs", "w21_review_inputs"]
+# end Final mission fm-1-capabilities

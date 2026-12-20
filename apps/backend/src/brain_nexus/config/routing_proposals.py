@@ -106,3 +106,42 @@ def enabled_proposals(env: dict[str, str] | None = None) -> frozenset[str]:  # n
     if raw is None:
         return SANDBOX_DEFAULT_ON if profile in SANDBOX_PROFILES else frozenset()
     return frozenset(x.strip() for x in raw.split(",") if x.strip() in PROPOSALS)
+
+# Final mission fm-1-capabilities: supporting-role placements for A07, A30 and A31 (agents[].supportingWorkflows;
+# roleMappings). Same mechanism and rules as RP-W21-DOMAIN-PROMPT-REVIEW: PROPOSED, advisory (a ``routing`` event next
+# to the owner step; never a plan, output, approval or status change), opt-in through BN_ROUTING_PROPOSALS (not in
+# SANDBOX_DEFAULT_ON), ignored in staging/production. Handlers: agents/central_brain/skills_fm1_supporting.py.
+_FM1_SRC = "TEAM_REQUIREMENTS_TREE_RC3.json"
+for _p in (
+    RoutingProposal(
+        proposal_id="RP-W05-COMPETITOR-REFERENCES", workflow_id="W05", after_step=1, supporting=(("A07", "C010"),),
+        selection="after the W05 step-1 scored opportunities: A07 C010 maps the opportunities' topics against a "
+                  "permitted reference sample (none authorized: UNAVAILABLE + W04 manual-observation request)",
+        rc4_sources=(f"{_FM1_SRC} agents[A07].supportingWorkflows (W02, W05)", f"{_FM1_SRC} roleMappings (A07,C010,W05)",
+                     f"{_FM1_SRC} capabilities[C010]", f"{_FM1_SRC} workflows[W05].steps[0] 'Scored opportunity' (A10)")),
+    RoutingProposal(
+        proposal_id="RP-W02-COMPETITOR-REFERENCES", workflow_id="W02", after_step=6, supporting=(("A07", "C010"),),
+        selection="after the W02 step-6 research brief: A07 C010 on the run's topic (same rules as W05)",
+        rc4_sources=(f"{_FM1_SRC} agents[A07].supportingWorkflows (W02, W05)", f"{_FM1_SRC} roleMappings (A07,C010,W02)",
+                     f"{_FM1_SRC} workflows[W02].steps[5] 'Demand baseline and research brief' (A05)")),
+    RoutingProposal(
+        proposal_id="RP-W14-TITLE-PACKAGING", workflow_id="W14", after_step=1, supporting=(("A30", "C055"),),
+        selection="after the W14 step-1 validated calendar on a YouTube channel only: A30 C055 title proposals",
+        rc4_sources=(f"{_FM1_SRC} agents[A30].supportingWorkflows (W14, W18)", f"{_FM1_SRC} roleMappings (A30,C055,W14)",
+                     f"{_FM1_SRC} capabilities[C055] (YouTube)", f"{_FM1_SRC} workflows[W14].steps[0] (A27)")),
+    RoutingProposal(
+        proposal_id="RP-W12-CHANNEL-PROMISE", workflow_id="W12", after_step=2, supporting=(("A31", "C095"),),
+        selection="after the W12 step-2 native copy (WhatsApp): A31 C095 channel identity and utility promise",
+        rc4_sources=(f"{_FM1_SRC} agents[A31].supportingWorkflows (W12, W15)", f"{_FM1_SRC} roleMappings (A31,C095,W12)",
+                     f"{_FM1_SRC} capabilities[C095] (WhatsApp Channels)", f"{_FM1_SRC} workflows[W12].steps[1] (A15)")),
+    RoutingProposal(
+        proposal_id="RP-W15-CHANNEL-PROFILE", workflow_id="W15", after_step=1, supporting=(("A31", "C061"),
+                                                                                          ("A31", "C095")),
+        selection="after the W15 step-1 journey map: A31 C061 for a YouTube channel in scope, A31 C095 for a "
+                  "WhatsApp channel in scope",
+        rc4_sources=(f"{_FM1_SRC} agents[A31].supportingWorkflows (W12, W15)",
+                     f"{_FM1_SRC} roleMappings (A31,C061,W15) (A31,C095,W15)", f"{_FM1_SRC} capabilities[C061|C095]",
+                     f"{_FM1_SRC} workflows[W15].steps[0] 'Journey map' (A33)")),
+):
+    PROPOSALS[_p.proposal_id] = _p
+# end Final mission fm-1-capabilities

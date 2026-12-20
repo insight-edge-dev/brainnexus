@@ -39,7 +39,7 @@ def test_snapshot_counts_match_spec(reg):
 
 def test_status_ladder_distinguishes_defined_registered_executable(reg):
     c = reg.counts()
-    assert c["implemented"] == c["tested"] == c["executable"] == 61  # roles with >= 1 executable capability (B6 F: +4)
+    assert c["implemented"] == c["tested"] == c["executable"] == 64  # roles with >= 1 executable capability (B6 F: +4; fm-1: +A07 A30 A31)
     # Batch 7 lane D: +6 roles (A49 A56 A57 A58 A59 A60: W21 supporting reviews, PROPOSED routing default OFF)
     # W12 4, W09 7, W05 5, W14 3, W10 4 new (C023 C026 C024 C033) + W10 variants of C036/C034 (same pairs),
     # W26 4 new (C046 O41 O46 C035) + W26 variants of C034/C040 (same pairs),
@@ -82,7 +82,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # A35 C060, A38 C062 C103); no new role (all six roles were already executable)
     # Batch 9 lane 2: 2 new format variants (A16 C019 at W11 step 3 ``claim_ledger``; A33 C101 at W15 step 1
     # ``whatsapp_invite``); no new role (A16 and A33 were already executable)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 137  # 124 + 11 (B8 E) + 2 (B9 lane 2)
+    # Final mission fm-1: 4 supporting pairs (A07 C010, A30 C055, A31 C061 C095) via PROPOSED opt-in routing proposals
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 141  # 124 + 11 (B8 E) + 2 (B9 lane 2) + 4 (fm-1)
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -100,8 +101,9 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
         "A36", "A39", "A35",  # W29 cost DNA (A36); W17 attribution (A36) and W18 experiment plan/variants (A39/A35)
         "A05", "A06", "A08", "A11",  # Batch 4 lane E: W02 historical backfill (A05), W03 live signals (A06/A08/A11)
         "A23", "A26", "A33", "A34",  # Batch 6 lane F: W13 search intelligence / organic authority, W15 journey / intent
-        "A49", "A56", "A57", "A58", "A59", "A60"}  # Batch 7 lane D: W21 supporting prompt reviews (proposal, default OFF)
-    assert reg.agent_status("A07") is AgentStatus.REGISTERED  # defined in the spec, not implemented here
+        "A49", "A56", "A57", "A58", "A59", "A60",  # Batch 7 lane D: W21 supporting prompt reviews (proposal, default OFF)
+        "A07", "A30", "A31"}  # Final mission fm-1: supporting annexes (PROPOSED routing proposals, opt-in)
+    assert reg.agent_status("A32") is AgentStatus.REGISTERED  # defined in the spec, not implemented (W12 step 6 not reachable)
     assert reg.view("A15").spec_execution_status == "registered design; disabled until tested"
 
 
