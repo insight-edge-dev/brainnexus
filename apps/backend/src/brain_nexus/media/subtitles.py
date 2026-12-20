@@ -1,0 +1,151 @@
+"""Subtitles: cue timing from a script, SRT/WebVTT rendering, parsing and validation (Batch 6 lane D).
+
+Deterministic, stdlib only. Timing comes from caller-supplied segment timings or, when absent, from a fixed
+narration pace (``WORDS_PER_SECOND``, the existing W09 sandbox assumption). Readability limits are the existing
+``skills_video.CAPTION_RULES`` (sandbox configuration). No speech recognition, no machine translation.
+"""
+
+from __future__ import annotations
+
+import re
+import textwrap
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, WORDS_PER_SECOND
+
+
+class ScriptSegment(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(min_length=1, max_length=2000)
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
+
+
+class Cue(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    index: int = Field(ge=1)
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    lines: tuple[str, ...] = Field(min_length=1)
+
+
+def _split_lines(text: str, width: int) -> list[str]:
+    return textwrap.wrap(" ".join(text.split()), width=width, break_long_words=True) or [text.strip()]
+
+
+def cues_from_script(segments: list[ScriptSegment], *, offset_ms: int = 0) -> list[Cue]:
+    """One or more cues per segment; a segment longer than ``max_lines`` lines is split proportionally in time."""
+    width, max_lines = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["max_lines"])
+    cues: list[Cue] = []
+    t = offset_ms
+    for seg in segments:
+        words = len(seg.text.split())
+        start = seg.start_ms if seg.start_ms is not None else t
+        end = seg.end_ms if seg.end_ms is not None else start + max(int(CAPTION_RULES["min_cue_s"] * 1000),
+                                                                    round(words / WORDS_PER_SECOND * 1000))
+        lines = _split_lines(seg.text, width)
+        chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
+        total = sum(len(" ".join(c)) for c in chunks) or 1
+        cs = start
+        for k, chunk in enumerate(chunks):
+            ce = end if k == len(chunks) - 1 else cs + round((end - start) * len(" ".join(chunk)) / total)
+            cues.append(Cue(index=len(cues) + 1, start_ms=cs, end_ms=max(ce, cs), lines=tuple(chunk)))
+            cs = ce
+        t = end
+    return cues
+
+
+def _ts(ms: int, sep: str) -> str:
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms_ = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms_:03d}"
+
+
+def render_srt(cues: list[Cue]) -> str:
+    return "".join(f"{c.index}\n{_ts(c.start_ms, ',')} --> {_ts(c.end_ms, ',')}\n" + "\n".join(c.lines) + "\n\n"
+                   for c in cues)
+
+
+def render_vtt(cues: list[Cue], *, language: str | None = None) -> str:
+    head = "WEBVTT" + (f"\nLanguage: {language}" if language else "") + "\n\n"
+    return head + "".join(f"{c.index}\n{_ts(c.start_ms, '.')} --> {_ts(c.end_ms, '.')}\n" + "\n".join(c.lines)
+                          + "\n\n" for c in cues)
+
+
+_TIME = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$")
+
+
+def _parse_ts(s: str) -> int | None:
+    m = _TIME.match(s.strip())
+    if not m:
+        return None
+    h, mi, se, ms = (int(x) for x in m.groups())
+    return ((h * 60 + mi) * 60 + se) * 1000 + ms
+
+
+def parse_subtitles(text: str, fmt: Literal["srt", "vtt"]) -> tuple[list[Cue], list[str]]:
+    errs: list[str] = []
+    body = text.replace("\r\n", "\n").strip("\ufeff")
+    if fmt == "vtt":
+        if not body.startswith("WEBVTT"):
+            return [], ["vtt: missing WEBVTT header"]
+        body = body.split("\n\n", 1)[1] if "\n\n" in body else ""
+    cues: list[Cue] = []
+    for n, block in enumerate(b for b in body.split("\n\n") if b.strip()):
+        rows = block.strip("\n").split("\n")
+        if "-->" not in rows[0]:
+            rows = rows[1:]
+        if not rows or "-->" not in rows[0]:
+            errs.append(f"block {n + 1}: no timing line")
+            continue
+        a, _, b = rows[0].partition("-->")
+        start, end = _parse_ts(a), _parse_ts(b.split()[0] if b.split() else "")
+        if start is None or end is None:
+            errs.append(f"block {n + 1}: bad timestamp")
+            continue
+        lines = tuple(r for r in rows[1:] if r.strip())
+        if not lines:
+            errs.append(f"block {n + 1}: empty cue")
+            continue
+        cues.append(Cue(index=len(cues) + 1, start_ms=start, end_ms=end, lines=lines))
+    return cues, errs
+
+
+def validate_cues(cues: list[Cue], *, media_duration_ms: int | None = None) -> list[str]:
+    """Ordering, overlap, minimum duration, line length/count and reading speed (CAPTION_RULES)."""
+    errs: list[str] = []
+    width, max_lines = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["max_lines"])
+    min_ms, cps = int(CAPTION_RULES["min_cue_s"] * 1000), float(CAPTION_RULES["max_chars_per_second"])
+    if not cues:
+        return ["no cues"]
+    prev_end = -1
+    for c in cues:
+        tag = f"cue {c.index}"
+        if c.end_ms <= c.start_ms:
+            errs.append(f"{tag}: end not after start")
+            continue
+        if c.start_ms < prev_end:
+            errs.append(f"{tag}: overlaps the previous cue")
+        if c.end_ms - c.start_ms < min_ms:
+            errs.append(f"{tag}: shorter than {min_ms}ms")
+        if len(c.lines) > max_lines:
+            errs.append(f"{tag}: {len(c.lines)} lines > {max_lines}")
+        for ln in c.lines:
+            if len(ln) > width:
+                errs.append(f"{tag}: line longer than {width} chars")
+        chars = sum(len(x) for x in c.lines)
+        if chars / ((c.end_ms - c.start_ms) / 1000) > cps:
+            errs.append(f"{tag}: reading speed above {cps} chars/s")
+        if media_duration_ms is not None and c.end_ms > media_duration_ms:
+            errs.append(f"{tag}: ends after the media ({media_duration_ms}ms)")
+        prev_end = c.end_ms
+    return errs
+
+
+__all__ = ["Cue", "ScriptSegment", "cues_from_script", "parse_subtitles", "render_srt", "render_vtt",
+           "validate_cues"]

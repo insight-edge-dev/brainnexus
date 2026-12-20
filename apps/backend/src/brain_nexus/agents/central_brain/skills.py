@@ -468,3 +468,10 @@ __all__ = ["IMPLEMENTATIONS", "SANDBOX_EXECUTION_POLICY", "HandlerResult", "spli
 from brain_nexus.agents.central_brain.w06_youtube import w06_youtube_variants  # noqa: E402
 
 IMPLEMENTATIONS = IMPLEMENTATIONS + w06_youtube_variants(VIDEO_IMPLEMENTATIONS + LONGFORM_IMPLEMENTATIONS)
+# Batch 6 lane D: creative and multimedia capabilities (skills_media_b6): A19 C028, A20 C025, A21 C029 / C032,
+# A22 C063 (W08/W09[/W10]) and A43 C030 (W10/W26). Existing step routes are kept by the lane D pins in planner.py.
+from brain_nexus.agents.central_brain.skills_media_b6 import MEDIA_B6_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + MEDIA_B6_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in MEDIA_B6_IMPLEMENTATIONS)

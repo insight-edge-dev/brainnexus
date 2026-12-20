@@ -704,3 +704,14 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
     if plan.plan_sha256 is not None and plan.plan_sha256 != plan_digest(plan):
         errors.append("plan digest mismatch (tampered or stale plan)")
     return ValidationResult(valid=not errors, errors=tuple(errors))
+
+
+# Batch 6 lane D: the media capabilities (A19 C028, A20 C025, A21 C029/C032, A22 C063, A43 C030) are mapped to
+# steps that already have a routed capability. Without a pin the route would change (a lower capability id or an
+# exact platform match would win), so the current step outputs are pinned explicitly; the new capabilities run from
+# the media API. setdefault: an existing pin is never overridden.
+for _k, _c in {("W08", 3): "C052", ("W08", 4): "C031", ("W08", 5): "C056", ("W08", 7): "C039",
+               ("W09", 3): "C051", ("W09", 4): "C031", ("W09", 5): "C056", ("W09", 7): "C039",
+               ("W10", 3): "C024", ("W10", 4): "C033", ("W10", 6): "C034", ("W12", 4): "C034",
+               ("W26", 2): "C034"}.items():
+    STEP_CAPABILITY.setdefault(_k, _c)
