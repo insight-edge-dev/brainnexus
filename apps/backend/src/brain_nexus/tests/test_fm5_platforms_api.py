@@ -366,3 +366,13 @@ def test_new_tables_have_forced_rls_and_append_only_grants(admin_engine, client,
     for t in ("platform_config_events", "platform_receipts", "platform_imports"):
         assert {p for n, p in grants if n == t} == {"SELECT", "INSERT"}
     assert not any(p in ("DELETE", "TRUNCATE") for _, p in grants)
+
+
+def test_manual_admin_capacity_limits_whatsapp_work_orders(client):
+    ch = f"{B}-whatsapp-2"
+    assert _cfg(client, ch, _wa_cfg(manual_daily_capacity=1)).status_code == 200
+    assert _wo(client, channel=ch).status_code == 201
+    r = _wo(client, channel=ch)
+    assert r.status_code == 429 and r.json()["error_code"] == "MANUAL_CAPACITY_EXCEEDED"
+    assert _cfg(client, ch, _wa_cfg(version=1, manual_daily_capacity=None)).status_code == 200
+    assert _wo(client, channel=ch).status_code == 201  # no owner capacity set -> not limited here

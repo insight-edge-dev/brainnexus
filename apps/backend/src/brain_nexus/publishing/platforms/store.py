@@ -372,6 +372,16 @@ class PlatformStore:
             with self.db.scoped(p.scope.tenant_id, brand) as conn:
                 if self._killed(conn, p.scope.tenant_id, platform):
                     raise PlatformError(423, "KILL_SWITCH", "a kill switch stops this platform/tenant")
+                cap = conn.execute(text("SELECT manual_daily_capacity, timezone FROM platform_channel_configs"
+                                        " WHERE brand_id=:b AND channel_id=:c"), {"b": brand, "c": channel_id}).first()
+                if cap is not None and cap[0] is not None:  # manual admin capacity (owner-set), channel-local day
+                    used = conn.execute(text(
+                        "SELECT count(*) FROM platform_work_orders WHERE brand_id=:b AND channel_id=:c"
+                        " AND state <> 'CANCELLED' AND (created_at AT TIME ZONE :tz)::date = (now() AT TIME ZONE"
+                        " :tz)::date"), {"b": brand, "c": channel_id, "tz": cap[1]}).scalar_one()
+                    if used >= cap[0]:
+                        raise PlatformError(429, "MANUAL_CAPACITY_EXCEEDED",
+                                            f"manual admin capacity of {cap[0]} work orders/day reached on this channel")
                 iid = None
                 if intent_id is not None:
                     try:

@@ -44,13 +44,13 @@ class _M(BaseModel):
 
 
 # ---- views ----------------------------------------------------------------------------------------------------
-class SourceView(_M):
+class PlatformSourceView(_M):
     url: str
     accessed: str
     note: str
 
 
-class ConnectorView(_M):
+class PlatformConnectorView(_M):
     platform: str
     label: str
     state: Literal["ENABLED_PLANNING", "DISABLED_BY_SCOPE", "EXCLUDED", "PENDING_SCOPE"]
@@ -62,15 +62,15 @@ class ConnectorView(_M):
     feedback_source: Literal["DISABLED", "NONE"]
     live_enabled: Literal[False]
     reason: str
-    sources: list[SourceView]
+    sources: list[PlatformSourceView]
 
 
-class ConnectorList(_M):
-    items: list[ConnectorView]
+class PlatformConnectorList(_M):
+    items: list[PlatformConnectorView]
     live_publishing_enabled: Literal[False] = False
 
 
-class LimitView(_M):
+class PlatformLimitView(_M):
     platform: str
     field: str
     value: int | None
@@ -81,11 +81,11 @@ class LimitView(_M):
     note: str
 
 
-class LimitList(_M):
-    items: list[LimitView]
+class PlatformLimitList(_M):
+    items: list[PlatformLimitView]
 
 
-class IssueView(_M):
+class PlatformIssueView(_M):
     code: str
     field: str
     severity: Literal["error", "warning"]
@@ -93,18 +93,18 @@ class IssueView(_M):
     source_url: str | None = None
 
 
-class FormatResultView(_M):
+class PlatformFormatResultView(_M):
     platform: str
     verdict: Literal["VALID", "VALID_WITH_PENDING_LIMITS", "INVALID"]
-    issues: list[IssueView]
+    issues: list[PlatformIssueView]
 
 
-class CredentialRefView(_M):
+class PlatformCredentialRefView(_M):
     kind: str
     ref: str
 
 
-class ChannelConfigView(_M):
+class PlatformChannelConfigView(_M):
     channel_id: str
     platform: Literal["whatsapp", "youtube"]
     label: str
@@ -112,7 +112,7 @@ class ChannelConfigView(_M):
     property_id: str | None
     display_name: str
     timezone: str
-    credential_refs: list[CredentialRefView]
+    credential_refs: list[PlatformCredentialRefView]
     oauth_scopes: list[str]
     oauth_redirect_uri: str | None
     publishing_method: Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED"]
@@ -124,23 +124,23 @@ class ChannelConfigView(_M):
     synthetic: bool
 
 
-class ChannelConfigList(_M):
-    items: list[ChannelConfigView]
+class PlatformChannelConfigList(_M):
+    items: list[PlatformChannelConfigView]
 
 
-class ChannelConfigUpdate(_M):
+class PlatformChannelConfigUpdate(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     expected_version: int = Field(ge=0)
     display_name: str = Field(min_length=1, max_length=120)
     timezone: str = Field(min_length=1, max_length=64)
     property_id: str | None = Field(default=None, min_length=1, max_length=120)
-    credential_refs: list[CredentialRefView] = Field(default_factory=list, max_length=6)
+    credential_refs: list[PlatformCredentialRefView] = Field(default_factory=list, max_length=6)
     oauth_scopes: list[str] = Field(default_factory=list, max_length=8)
     oauth_redirect_uri: str | None = Field(default=None, max_length=300)
     manual_daily_capacity: int | None = Field(default=None, ge=1, le=200)
 
 
-class ConfigEventView(_M):
+class PlatformConfigEventView(_M):
     channel_id: str
     version: int
     actor_id: str
@@ -148,15 +148,15 @@ class ConfigEventView(_M):
     created_at: str
 
 
-class ConfigEventList(_M):
-    items: list[ConfigEventView]
+class PlatformConfigEventList(_M):
+    items: list[PlatformConfigEventView]
 
 
-class OAuthStartBody(_M):
+class PlatformOAuthStartBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
 
 
-class OAuthStartView(_M):
+class PlatformOAuthStartView(_M):
     state_id: str
     channel_id: str
     state: str
@@ -172,104 +172,104 @@ class OAuthStartView(_M):
     token_stored: Literal[False]
 
 
-class OAuthCallbackBody(_M):
+class PlatformOAuthCallbackBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     state: str = Field(min_length=16, max_length=200)
     code: str | None = Field(default=None, min_length=1, max_length=2000)
     error: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-class OAuthStatusView(_M):
+class PlatformOAuthStatusView(_M):
     connected: Literal[False]
     token_stored: Literal[False]
     exchange_enabled: Literal[False]
     last_attempt_outcome: str | None
 
 
-class CredentialStatusView(_M):
+class PlatformCredentialStatusView(_M):
     kind: str
     ref: str
     status: Literal["NOT_CONFIGURED", "UNRESOLVED", "RESOLVABLE"]
 
 
-class StateCount(_M):
+class PlatformStateCount(_M):
     state: str
     count: int
 
 
-class BlockerView(_M):
+class PlatformBlockerView(_M):
     code: str
     dependency: str
 
 
-class ChannelHealthView(_M):
+class PlatformChannelHealthView(_M):
     channel_id: str
     platform: Literal["whatsapp", "youtube"]
     label: str
     configured: bool
     adapter: Literal["DISABLED"]
     publishing_method: Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED"]
-    credentials: list[CredentialStatusView]
-    oauth: OAuthStatusView | None
+    credentials: list[PlatformCredentialStatusView]
+    oauth: PlatformOAuthStatusView | None
     kill_switch_engaged: bool
-    work_orders: list[StateCount]
+    work_orders: list[PlatformStateCount]
     analytics_source: Literal["DISABLED"]
     feedback_source: Literal["DISABLED"]
     live_enabled: Literal[False]
     readiness: Literal["PREPARATION_READY", "NOT_CONFIGURED"]
-    blockers: list[BlockerView]
+    blockers: list[PlatformBlockerView]
 
 
-class ChannelHealthList(_M):
-    items: list[ChannelHealthView]
+class PlatformChannelHealthList(_M):
+    items: list[PlatformChannelHealthView]
 
 
-class PlatformReadinessView(_M):
+class PlatformReadinessItem(_M):
     platform: str
     state: str
     planning_channel_count: int
     configured_count: int
     live_enabled: Literal[False]
     publish_path: str
-    blockers: list[BlockerView]
+    blockers: list[PlatformBlockerView]
 
 
-class ReadinessView(_M):
+class PlatformReadinessView(_M):
     brand_id: str
-    items: list[PlatformReadinessView]
+    items: list[PlatformReadinessItem]
     live_publishing_enabled: Literal[False] = False
     production: Literal["HOLD"] = "HOLD"
 
 
-class ValidateBody(_M):
+class PlatformValidateBody(_M):
     content: dict[str, Any] = Field(max_length=20)
 
 
-class QuotaOp(_M):
+class PlatformQuotaOp(_M):
     method: str = Field(min_length=1, max_length=40)
     at: datetime
 
 
-class QuotaBody(_M):
-    operations: list[QuotaOp] = Field(min_length=1, max_length=1000)
+class PlatformQuotaBody(_M):
+    operations: list[PlatformQuotaOp] = Field(min_length=1, max_length=1000)
 
 
-class QuotaDay(_M):
+class PlatformQuotaDay(_M):
     day: str
     units: int
     uploads: int
     fits: bool
 
 
-class QuotaView(_M):
+class PlatformQuotaView(_M):
     ok: bool
     code: str
-    days: list[QuotaDay]
+    days: list[PlatformQuotaDay]
     quota_source: Literal["DOCUMENTED_DEFAULT"]
     source_url: str
 
 
-class WorkOrderCreate(_M):
+class PlatformWorkOrderCreate(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     channel_id: str = Field(min_length=1, max_length=120)
     asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -277,7 +277,7 @@ class WorkOrderCreate(_M):
     content: dict[str, Any] = Field(max_length=20)
 
 
-class ReceiptView(_M):
+class PlatformReceiptView(_M):
     receipt_id: str
     kind: Literal["PUBLISHED", "FAILED"]
     placement_url: str | None
@@ -292,13 +292,13 @@ class ReceiptView(_M):
     created_at: str
 
 
-class RetryDecisionView(_M):
+class PlatformRetryDecisionView(_M):
     action: Literal["RETRY", "RECONCILE", "STOP"]
     delay_seconds: float | None
     reason: str
 
 
-class WorkOrderView(_M):
+class PlatformWorkOrderView(_M):
     work_order_id: str
     channel_id: str
     platform: Literal["whatsapp", "youtube"]
@@ -319,16 +319,16 @@ class WorkOrderView(_M):
     synthetic: bool
     created_at: str
     updated_at: str
-    receipts: list[ReceiptView]
-    retry_decision: RetryDecisionView | None = None
+    receipts: list[PlatformReceiptView]
+    retry_decision: PlatformRetryDecisionView | None = None
     published: Literal[False] = False
 
 
-class WorkOrderList(_M):
-    items: list[WorkOrderView]
+class PlatformWorkOrderList(_M):
+    items: list[PlatformWorkOrderView]
 
 
-class ReceiptCreate(_M):
+class PlatformReceiptCreate(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     kind: Literal["PUBLISHED", "FAILED"]
     placement_url: str | None = Field(default=None, max_length=300)
@@ -341,18 +341,18 @@ class ReceiptCreate(_M):
     synthetic: bool
 
 
-class RequeueBody(_M):
+class PlatformRequeueBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     reconciled_not_published: bool = False
     reason: str = Field(min_length=3, max_length=1000)
 
 
-class CancelBody(_M):
+class PlatformCancelBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     reason: str = Field(min_length=3, max_length=1000)
 
 
-class ImportCreate(_M):
+class PlatformImportCreate(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     channel_id: str = Field(min_length=1, max_length=120)
     kind: Literal["analytics", "feedback"]
@@ -362,7 +362,7 @@ class ImportCreate(_M):
     synthetic: bool
 
 
-class ImportView(_M):
+class PlatformImportView(_M):
     import_id: str
     channel_id: str
     platform: Literal["whatsapp", "youtube"]
@@ -378,11 +378,11 @@ class ImportView(_M):
     created_at: str
 
 
-class ImportList(_M):
-    items: list[ImportView]
+class PlatformImportList(_M):
+    items: list[PlatformImportView]
 
 
-class MetricView(_M):
+class PlatformMetricView(_M):
     metric: str
     value: float | None
     segment: str | None
@@ -390,26 +390,26 @@ class MetricView(_M):
     synthetic: bool
 
 
-class NativeAnalyticsView(_M):
+class PlatformNativeAnalyticsView(_M):
     platform: Literal["whatsapp", "youtube"]
     coverage: Literal["NONE", "SYNTHETIC", "AUTHORIZED"]
     reason: str
-    metrics: list[MetricView]
+    metrics: list[PlatformMetricView]
     synthetic: bool
 
 
-class FeedbackItemView(_M):
+class PlatformFeedbackItemView(_M):
     kind: Literal["question", "feedback", "poll_response", "community_note"]
     text: str
     count: int
     synthetic: bool
 
 
-class NativeFeedbackView(_M):
+class PlatformNativeFeedbackView(_M):
     platform: Literal["whatsapp", "youtube"]
     coverage: Literal["NONE", "SYNTHETIC", "AUTHORIZED"]
     reason: str
-    items: list[FeedbackItemView]
+    items: list[PlatformFeedbackItemView]
     synthetic: bool
 
 
@@ -445,24 +445,24 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         call(require_enabled, platform)
 
     # ---- catalog ----------------------------------------------------------------------------------------------
-    @r.get("/connectors", response_model=ConnectorList)
+    @r.get("/connectors", response_model=PlatformConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         return {"items": [d.model_dump() for d in DESCRIPTORS.values()], "live_publishing_enabled": False}
 
-    @r.get("/format-limits", response_model=LimitList)
+    @r.get("/format-limits", response_model=PlatformLimitList)
     def format_limits(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         return {"items": [x.model_dump() for x in formats.LIMITS]}
 
-    @r.post("/validate/{platform}", response_model=FormatResultView)
-    def validate(platform: str, body: ValidateBody, authorization: str | None = Header(default=None)):
+    @r.post("/validate/{platform}", response_model=PlatformFormatResultView)
+    def validate(platform: str, body: PlatformValidateBody, authorization: str | None = Header(default=None)):
         svc.principal(authorization)
         enabled(platform)
         return call(store.validate_content, platform, body.content).model_dump()
 
-    @r.post("/quota-check", response_model=QuotaView)
-    def quota_check(body: QuotaBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    @r.post("/quota-check", response_model=PlatformQuotaView)
+    def quota_check(body: PlatformQuotaBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         res = youtube_quota_check([(o.method, o.at) for o in body.operations])
         if res["code"] == "UNKNOWN_METHOD":
@@ -470,14 +470,14 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         return res | {"source_url": QUOTA_URL}
 
     # ---- channels -----------------------------------------------------------------------------------------
-    @r.get("/channels", response_model=ChannelConfigList)
+    @r.get("/channels", response_model=PlatformChannelConfigList)
     def channels(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         return {"items": [_cfg_view(c) for c in store.configs(p.scope.tenant_id, b)]}
 
-    @r.put("/channels/{channel_id}/config", response_model=ChannelConfigView)
-    def set_config(channel_id: str, body: ChannelConfigUpdate, authorization: str | None = Header(default=None)):
+    @r.put("/channels/{channel_id}/config", response_model=PlatformChannelConfigView)
+    def set_config(channel_id: str, body: PlatformChannelConfigUpdate, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         b = brand_of(p, body.brand_id)
         refs = {}
@@ -488,31 +488,31 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         data = body.model_dump() | {"credential_refs": refs}
         return _cfg_view(call(store.set_config, p, b, channel_id, data))
 
-    @r.get("/channels/{channel_id}/config-events", response_model=ConfigEventList)
+    @r.get("/channels/{channel_id}/config-events", response_model=PlatformConfigEventList)
     def config_events(channel_id: str, brand_id: str | None = None,
                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         return {"items": call(store.config_events, p.scope.tenant_id, b, channel_id)}
 
-    @r.post("/channels/{channel_id}/oauth/start", status_code=201, response_model=OAuthStartView)
-    def oauth_start(channel_id: str, body: OAuthStartBody, authorization: str | None = Header(default=None)):
+    @r.post("/channels/{channel_id}/oauth/start", status_code=201, response_model=PlatformOAuthStartView)
+    def oauth_start(channel_id: str, body: PlatformOAuthStartBody, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.oauth_start, p, brand_of(p, body.brand_id), channel_id)
 
-    @r.post("/channels/{channel_id}/oauth/callback", response_model=OAuthStatusView)
-    def oauth_callback(channel_id: str, body: OAuthCallbackBody, authorization: str | None = Header(default=None)):
+    @r.post("/channels/{channel_id}/oauth/callback", response_model=PlatformOAuthStatusView)
+    def oauth_callback(channel_id: str, body: PlatformOAuthCallbackBody, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.oauth_callback, p, brand_of(p, body.brand_id), channel_id, state=body.state,
                     code=body.code, error=body.error)
 
     # ---- health / readiness ------------------------------------------------------------------------------
-    @r.get("/health", response_model=ChannelHealthList)
+    @r.get("/health", response_model=PlatformChannelHealthList)
     def health(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return {"items": store.health(p.scope.tenant_id, brand_of(p, brand_id))}
 
-    @r.get("/readiness", response_model=ReadinessView)
+    @r.get("/readiness", response_model=PlatformReadinessView)
     def readiness(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
@@ -540,8 +540,8 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         return {"brand_id": b, "items": items, "live_publishing_enabled": False, "production": "HOLD"}
 
     # ---- work orders ------------------------------------------------------------------------------------
-    @r.post("/work-orders", status_code=201, response_model=WorkOrderView)
-    def create_work_order(body: WorkOrderCreate, request: Request, authorization: str | None = Header(default=None)):
+    @r.post("/work-orders", status_code=201, response_model=PlatformWorkOrderView)
+    def create_work_order(body: PlatformWorkOrderCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         key = (request.headers.get("Idempotency-Key") or "").strip()
         if not 8 <= len(key) <= 200:
@@ -550,9 +550,9 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         created, view = call(store.create_work_order, p, b, idempotency_key=key, channel_id=body.channel_id,
                              asset_sha256=body.asset_sha256, content=body.content, intent_id=body.intent_id)
         return JSONResponse(status_code=201 if created else 200,
-                            content=WorkOrderView.model_validate(view).model_dump(mode="json"))
+                            content=PlatformWorkOrderView.model_validate(view).model_dump(mode="json"))
 
-    @r.get("/work-orders", response_model=WorkOrderList)
+    @r.get("/work-orders", response_model=PlatformWorkOrderList)
     def work_orders(brand_id: str | None = None, channel_id: str | None = None, limit: int = 100,
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -561,42 +561,42 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
             call(store.channel, b, channel_id)
         return {"items": store.work_orders(p.scope.tenant_id, b, channel_id, limit)}
 
-    @r.get("/work-orders/{work_order_id}", response_model=WorkOrderView)
+    @r.get("/work-orders/{work_order_id}", response_model=PlatformWorkOrderView)
     def work_order(work_order_id: str, brand_id: str | None = None,
                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return call(store.work_order, p.scope.tenant_id, brand_of(p, brand_id), work_order_id)
 
-    @r.post("/work-orders/{work_order_id}/dispatch", response_model=WorkOrderView)
-    def dispatch(work_order_id: str, body: CancelBody, authorization: str | None = Header(default=None)):
+    @r.post("/work-orders/{work_order_id}/dispatch", response_model=PlatformWorkOrderView)
+    def dispatch(work_order_id: str, body: PlatformCancelBody, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.dispatch, p, brand_of(p, body.brand_id), work_order_id)
 
-    @r.post("/work-orders/{work_order_id}/receipts", status_code=201, response_model=WorkOrderView)
-    def receipt(work_order_id: str, body: ReceiptCreate, authorization: str | None = Header(default=None)):
+    @r.post("/work-orders/{work_order_id}/receipts", status_code=201, response_model=PlatformWorkOrderView)
+    def receipt(work_order_id: str, body: PlatformReceiptCreate, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.record_receipt, p, brand_of(p, body.brand_id), work_order_id, body.model_dump())
 
-    @r.post("/work-orders/{work_order_id}/requeue", response_model=WorkOrderView)
-    def requeue(work_order_id: str, body: RequeueBody, authorization: str | None = Header(default=None)):
+    @r.post("/work-orders/{work_order_id}/requeue", response_model=PlatformWorkOrderView)
+    def requeue(work_order_id: str, body: PlatformRequeueBody, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.requeue, p, brand_of(p, body.brand_id), work_order_id,
                     reconciled_not_published=body.reconciled_not_published, reason=body.reason)
 
-    @r.post("/work-orders/{work_order_id}/cancel", response_model=WorkOrderView)
-    def cancel(work_order_id: str, body: CancelBody, authorization: str | None = Header(default=None)):
+    @r.post("/work-orders/{work_order_id}/cancel", response_model=PlatformWorkOrderView)
+    def cancel(work_order_id: str, body: PlatformCancelBody, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(store.cancel, p, brand_of(p, body.brand_id), work_order_id, body.reason)
 
     # ---- imports / native views -------------------------------------------------------------------------
-    @r.post("/imports", status_code=201, response_model=ImportView)
-    def create_import(body: ImportCreate, authorization: str | None = Header(default=None)):
+    @r.post("/imports", status_code=201, response_model=PlatformImportView)
+    def create_import(body: PlatformImportCreate, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         created, view = call(store.record_import, p, brand_of(p, body.brand_id), body.model_dump())
         return JSONResponse(status_code=201 if created else 200,
-                            content=ImportView.model_validate(view).model_dump(mode="json"))
+                            content=PlatformImportView.model_validate(view).model_dump(mode="json"))
 
-    @r.get("/imports", response_model=ImportList)
+    @r.get("/imports", response_model=PlatformImportList)
     def imports(brand_id: str | None = None, channel_id: str | None = None,
                 kind: Literal["analytics", "feedback"] | None = None, limit: int = 100,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -606,7 +606,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
             call(store.channel, b, channel_id)
         return {"items": store.imports(p.scope.tenant_id, b, channel_id=channel_id, kind=kind, limit=limit)}
 
-    @r.get("/native/{platform}/analytics", response_model=NativeAnalyticsView)
+    @r.get("/native/{platform}/analytics", response_model=PlatformNativeAnalyticsView)
     def native_analytics(platform: str, brand_id: str | None = None,
                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -615,7 +615,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
                                                                         platform)  # type: ignore[arg-type]
         return s.model_dump(exclude={"tenant_id", "brand_id"})
 
-    @r.get("/native/{platform}/feedback", response_model=NativeFeedbackView)
+    @r.get("/native/{platform}/feedback", response_model=PlatformNativeFeedbackView)
     def native_feedback(platform: str, brand_id: str | None = None,
                         authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
