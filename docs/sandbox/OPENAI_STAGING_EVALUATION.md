@@ -160,9 +160,10 @@ exists but is not used; the error classes; `_idempotency_header = None` (no prov
 6. Data-retention terms for `store=false` requests on the account.
 7. Rate limits (RPM/TPM) of the project tier.
 
-Commented, UNVERIFIED economical suggestions are in `apps/backend/config/providers.example.json`
-(`_unverified_suggestions`, never read by code): `gpt-5.4-nano` (simple) / `gpt-5.4-mini` (standard) /
-`text-embedding-3-small` — chosen only because they appear as literals in the installed SDK; **no price is given**.
+Batch 7 lane A replaced the former `_unverified_suggestions` block: `apps/backend/config/providers.example.json`
+now has `purpose_routes` (ten purposes) whose `candidates[]` were AI-read from the official OpenAI docs on 2026-12-20
+(status `DOCS_READ_UNVERIFIED`, with source URLs and informational docs-read prices). Code never routes to a
+candidate and never prices with it; see `docs/sandbox/B7_A_openai_execution.md`.
 
 ### Exact ordered checklist before the FIRST real OpenAI call
 
@@ -176,11 +177,13 @@ Every step is a human action. No agent performs any of them.
 3. Owner records the registry decision `{"openai": "APPROVED"}` in the git-ignored `.local/provider_gateway.json`.
 4. Owner puts the API key in the root `.env` with an editor (`OPENAI_API_KEY=`; never echoed), sets a
    project budget limit in the OpenAI console at or below the cap, and keeps `BN_PROVIDER_REAL_ENABLED=0`.
-5. Run `provider_smoke.py --dry-run`. It must print `ready_for_live: true` and a worst-case total.
+5. Run `provider_smoke.py --dry-run` (or `staging_eval.py smoke-plan`). It must print `ready_for_live: true`
+   (`local_checks_pass: true`) and a worst-case total. `GET /sandbox/v1/staging-eval/readiness` lists everything
+   still missing, including the DB-held gates.
 6. The named human authorizer (proposed role `account_owner`, owner decision pending) writes the authorization
-   record with `staging_usage.authorize(...)`: provider `openai`, the routed model ids, an expiry, and a non-secret
-   evidence reference such as the signed decision document. No endpoint or CLI exists for this yet: today it is
-   a direct Python call against the staging DB. An authenticated operator endpoint is a follow-up.
+   record: `POST /sandbox/v1/staging-eval/authorizations` (Batch 7; Idempotency-Key; body `allowed_models`,
+   `expires_at` within 7 days by default (`BN_STAGING_EVAL_MAX_AUTH_DAYS`), `evidence_ref`, e.g. the signed decision
+   document). The endpoint wraps `staging_usage.authorize(...)` and keeps its role rule (named human authorizer).
 7. An independent human `billing_approver` writes the APPROVED `spend_limits` row: `source=PRIVATE_ACTUAL`,
    `synthetic=false`, unexpired, `purpose=staging_evaluation`, all three staged limits, and `approved_by` different
    from both the requester and the authorizer. This is the only step that makes the cap greater than 0.
@@ -191,6 +194,17 @@ Every step is a human action. No agent performs any of them.
 11. Run `provider_smoke.py --live --confirm-spend --max-microcredits N --tenant <t> --actor <operator>`, with
     N ≥ the worst case and N ≤ the approved cap. The gateway re-checks every gate, makes at most two requests, and
     stops at the first failure.
-12. Afterwards: set `BN_PROVIDER_REAL_ENABLED=0` and revoke the authorization (`staging_usage.revoke`).
+12. Afterwards: set `BN_PROVIDER_REAL_ENABLED=0` and revoke the authorization
+    (`POST /sandbox/v1/staging-eval/authorizations/revoke`). Emergency stop at any time:
+    `POST /sandbox/v1/staging-eval/shutdown` (any tenant principal).
     Reconcile every UNCERTAIN request with evidence (`gateway.reconcile`, `billing_approver`), and compare the
     staging ledger with the provider usage page. Any difference becomes a CORRECTION row with evidence. Rotate the key.
+
+## Batch 7 lane A update (2026-12-20): Central Brain evaluation path
+
+Status unchanged: **prepared, not run, not approved, not evidence.** Approved cap 0; every real evaluation is refused.
+After the two-request smoke (step 11), the next evaluation is the Central Brain tasks:
+`POST /sandbox/v1/staging-eval/evaluations {"mode": "real", "max_microcredits": N}` by the named operator, which
+re-checks every gate, routes each task by its purpose (`OWNER_VERIFIED` purpose routes only), stops at the first
+failure or uncertain charge, and persists a report (schema validity, checks, latency, tokens, cost, failure class).
+Details: `docs/sandbox/B7_A_openai_execution.md`.

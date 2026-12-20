@@ -1162,3 +1162,69 @@ class BudgetedHandle:
         if out.error is not None:
             raise out.error
         raise ProviderError(ErrorKind.INVALID_REQUEST, f"{out.reason}: no replayable response")
+
+
+# =====================================================================================================================
+# Batch 7 lane A: execute-only handle for a staging-evaluation run (each request takes its OWN reservation)
+# =====================================================================================================================
+def estimate_request(gateway: ProviderGateway, request: ProviderRequest) -> int | None:
+    """The gateway's own estimate for ``request`` (routing + rate + ``estimate_cost``); ``None`` = UNKNOWN.
+
+    Read-only: no DB, no reservation, no adapter. A route refusal is UNKNOWN (the gateway refuses it anyway)."""
+    req = request
+    if gateway.route_resolver is not None and req.model_id is None:
+        try:
+            req = gateway.route_resolver(req)
+        except ProviderError:
+            return None
+    spec = gateway.registry.get(req.provider_id)
+    if spec is not None and spec.kind == "mock" and req.model_id is None:
+        req = req.model_copy(update={"model_id": mock_model_for(req.operation)})
+    rate = gateway.rates.get((req.provider_id, req.model_id or ""))
+    if not gp.rate_admissible(rate, real=not (spec is not None and spec.kind == "mock")):
+        return None
+    est = gp.estimate_cost(req, rate)
+    return None if est is None else max(1, est)
+
+
+@dataclass
+class RunExecuteHandle:
+    """``execute(request)`` for typed model tasks where every request goes through ``ProviderGateway.execute`` with
+    its own reservation: the full ADR-0017 order, the staging-evaluation gates (shutdown, named-human authorization,
+    independent billing approval, allow-lists), staged per-request/per-run/daily limits keyed by ``run_id``, settle
+    with provider-reported usage, UNCERTAIN -> reconciliation. Used for the real staging-evaluation path, where the
+    legacy step reservation (``reserve``) does not apply.
+
+    Additional fail-closed client-side ceiling: ``max_microcredits`` for the whole run (the gateway's estimate of the
+    next request must fit what is left). After any refusal, failure or uncertain charge the handle halts: no further
+    request is sent in this run (an uncertain charge is reconciled, never retried)."""
+
+    gateway: ProviderGateway
+    principal: Principal
+    scope: Scope
+    run_id: str
+    max_microcredits: int | None = None
+    spent_microcredits: int = 0
+    halted: str | None = None
+    outcomes: list[GatewayOutcome] = field(default_factory=list)
+
+    def execute(self, request: ProviderRequest, *, cancel: CancelToken | None = None) -> ProviderResponse:
+        if self.halted is not None:
+            raise ProviderError(ErrorKind.CANCELLED, f"RUN_HALTED: {self.halted}")
+        if request.run_id != self.run_id:
+            request = request.model_copy(update={"run_id": self.run_id})
+        if self.max_microcredits is not None:
+            est = estimate_request(self.gateway, request)
+            if est is None or self.spent_microcredits + est > self.max_microcredits:
+                self.halted = "RUN_CEILING"
+                raise ProviderError(ErrorKind.BUDGET_EXCEEDED,
+                                    "RUN_CEILING: the estimate is unknown or exceeds what is left of the run ceiling")
+        out = self.gateway.execute(self.principal, self.scope, request, cancel=cancel)
+        self.outcomes.append(out)
+        if out.decision is Decision.ALLOW and out.response is not None:
+            self.spent_microcredits += int(out.response.usage.cost_microcredits or 0)
+            return out.response
+        self.halted = out.reason
+        if out.error is not None:
+            raise out.error
+        raise ProviderError(ErrorKind.INVALID_REQUEST, f"{out.reason}: no replayable response")
