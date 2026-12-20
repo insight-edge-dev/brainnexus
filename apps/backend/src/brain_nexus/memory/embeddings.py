@@ -55,8 +55,9 @@ def chunk(text: str, max_chars: int = MAX_CHUNK_CHARS, overlap: int = CHUNK_OVER
     clean = unicodedata.normalize("NFKC", text).strip()
     if not clean:
         return []
-    pieces: list[str] = []
-    for para in re.split(r"\n\s*\n", clean):
+    out: list[str] = []
+    for para in re.split(r"\n\s*\n", clean):  # chunks never span a paragraph boundary
+        pieces: list[str] = []
         for sent in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", para).strip()):
             if not sent:
                 continue
@@ -64,16 +65,15 @@ def chunk(text: str, max_chars: int = MAX_CHUNK_CHARS, overlap: int = CHUNK_OVER
                 pieces.append(sent[:max_chars])
                 sent = sent[max_chars - overlap:]
             pieces.append(sent)
-    out: list[str] = []
-    cur = ""
-    for s in pieces:
-        if cur and len(cur) + 1 + len(s) > max_chars:
+        cur = ""
+        for s in pieces:
+            if cur and len(cur) + 1 + len(s) > max_chars:
+                out.append(cur)
+                cur = s
+            else:
+                cur = f"{cur} {s}".strip()
+        if cur:
             out.append(cur)
-            cur = s
-        else:
-            cur = f"{cur} {s}".strip()
-    if cur:
-        out.append(cur)
     return out
 
 
