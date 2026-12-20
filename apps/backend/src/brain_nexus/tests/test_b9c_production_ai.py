@@ -140,7 +140,12 @@ def test_deterministic_mode_never_reserves(key):
            "claim_extraction": {"text": "Leverage of 10x turns a 5% move into 50%."},
            "compliance": {"text": "Guaranteed profits! Join now.", "financial": True},
            "creative_direction": {"brief": "calm explainer", "medium": "video", "knowledge": KN},
-           "evaluation": {"candidate": "A stop-loss limits a loss.", "knowledge": KN}}[key]
+           "evaluation": {"candidate": "A stop-loss limits a loss.", "knowledge": KN},
+           # final mission fm-3-brain: advisory tasks of stages 1, 5 and 19
+           "research": {"question": "risk basics", "knowledge": KN},
+           "agent_delegation": {"goal": "educate beginners", "workflow_id": "W06", "knowledge": KN},
+           "optimization": {"objective": "improve reach",
+                            "metrics": [{"item_id": "obs1", "name": "views", "value": 1.0, "period": "w50"}]}}[key]
     out, prov = ai.run(key, inp)
     assert gw.reserved == 0 and prov["kind"] == "deterministic" and prov["synthetic"] is True and out
     if key == "claim_extraction":

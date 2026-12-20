@@ -56,4 +56,6 @@ def plan_evidence(execution: dict[str, Any]) -> dict[str, Any]:
                            "verified_financial_knowledge": i.get("verified_financial_knowledge")}
                           for i in res.get("items", [])],
                 "cited_memory_ids": res.get("cited_memory_ids", []), "quality": res.get("quality"),
-                "draft_memory_state": res.get("draft_memory_state")}}
+                "draft_memory_state": res.get("draft_memory_state"),
+                # Final mission fm-3-brain: duplicate detection (exact hash / near cosine) of objective and draft.
+                "prior_content_duplicates": res.get("prior_content_duplicates") or {}}}

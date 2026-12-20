@@ -205,7 +205,10 @@ REVISION_PROPOSALS = BrainTaskSpec(
     tests=(f"{TEST_MODULE}::test_revision_proposals_are_never_applied_and_policy_checked",))
 
 B8B_TASKS: dict[str, BrainTaskSpec] = {s.task_kind: s for s in (CLAIM_MAPPING, REVISION_PROPOSALS)}
+# Final mission fm-3-brain: routing purposes (``model_routing.PURPOSES``) of the claims tasks.
+CLAIMS_TASK_PURPOSE: dict[str, str] = {"brain_claim_mapping": "financial_claim_extraction",
+                                       "brain_revision_proposals": "compliance_assistance"}
 
-__all__ = ["B8B_TASKS", "B8B_TEMPLATES", "CLAIM_MAPPING", "ClaimMappingIn", "ClaimMappingOut", "ClaimRelation",
+__all__ = ["B8B_TASKS", "B8B_TEMPLATES", "CLAIMS_TASK_PURPOSE", "CLAIM_MAPPING", "ClaimMappingIn", "ClaimMappingOut", "ClaimRelation",
            "MapClaim", "MapEvidence", "REVISION_PROPOSALS", "RevisionIn", "RevisionIssue", "RevisionOut",
            "RevisionProposal"]
