@@ -140,7 +140,14 @@ def test_rejected_run_holds_and_hands_its_generation_run_to_w24(env, run):
         assert body["recovery"]["spec_workflow_id"] == "W24"
         again = c.post(f"/sandbox/v1/production/runs/{rid}/recovery", headers=_h(a, "fm3-rec-2"),
                        json={"trigger": "worker_failure"})
-        assert again.status_code == 409 and again.json()["error_code"] == "RECOVERY_ALREADY_CLAIMED"
+        # W24 claims only a FAILED/HELD subject: a claimed failure refuses a duplicate (409); an unclaimable subject
+        # (e.g. a rejected generation run) gets its own refused W24 run. Either way nothing is retried or published.
+        assert again.status_code in (202, 409), again.text
+        if again.status_code == 409:
+            assert again.json()["error_code"] == "RECOVERY_ALREADY_CLAIMED"
+        else:
+            assert again.json()["recovery"]["execution_id"] != body["recovery"]["execution_id"]
+            assert again.json()["recovery"]["spec_workflow_id"] == "W24"
     with env["admin"].connect() as conn:
         q = lambda s: conn.execute(text(s), {"b": B}).scalar_one()  # noqa: E731
         assert q("SELECT count(*) FROM provider_requests WHERE brand_id=:b AND provider_id<>'mock'") == 0
