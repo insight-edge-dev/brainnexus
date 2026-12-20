@@ -153,3 +153,13 @@ def test_media_voiceover_routes_to_the_realtime_model(resolver):
                                  brand_id="b", correlation_id="c", provider_id="openai",
                                  approved_voices=frozenset({"marin"}))
     assert resolver(prepared.request).model_id == "gpt-realtime-2.1-mini"
+
+
+def test_ai_operator_is_never_recorded_as_human():
+    spec = importlib.util.spec_from_file_location("fm2_smoke", BACKEND / "scripts" / "provider_smoke.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.operator_is_human("op-jane", {}) is True
+    assert mod.operator_is_human("ai-operator", {}) is False
+    assert mod.operator_is_human("AI-Operator", {}) is False
+    assert mod.operator_is_human("op-jane", {"CLAUDECODE": "1"}) is False

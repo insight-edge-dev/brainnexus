@@ -355,6 +355,19 @@ def save_smoke_report(args: Any, run_id: str, results: list[dict[str, Any]], rea
         emit({"event": "report-failed", "error": type(e).__name__})
 
 
+# Final mission fm-2-ai: the smoke operator may be an AI session only under an explicit operator identity
+# (e.g. ``ai-operator``) that the owner bound into the billing approval and the GO; it is then audited as NOT human.
+AI_OPERATOR_PREFIX = "ai-"
+_AI_SESSION_MARKERS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_AGENT_SDK", "CODEX_SANDBOX",
+                       "CODEX_SANDBOX_NETWORK_DISABLED", "CURSOR_AGENT", "AIDER_MODEL", "GITHUB_ACTIONS", "CI")
+
+
+def operator_is_human(actor: str, environ: Any) -> bool:
+    if actor.strip().casefold().startswith(AI_OPERATOR_PREFIX):
+        return False
+    return not any(environ.get(m) for m in _AI_SESSION_MARKERS)
+
+
 def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbox DB; never run in tests
     from brain_nexus.config.settings import load_settings
     from brain_nexus.connectors.provider_gateway import ProviderGateway
@@ -364,7 +377,9 @@ def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbo
 
     settings = load_settings()
     scope = Scope(tenant_id=tenant, brand_id=None, property_id=None)
-    principal = Principal(actor_id=actor, roles=frozenset({"operator"}), scope=scope, human=True)
+    # Final mission fm-2-ai: an AI operator (actor id "ai-..." or an AI/CI session) is never recorded as a human
+    principal = Principal(actor_id=actor, roles=frozenset({"operator"}), scope=scope,
+                          human=operator_is_human(actor, os.environ))
     gw = ProviderGateway(Database(settings.app_dsn()), settings)
     # Registry decision overrides, timeouts and retry policy come only from the git-ignored local settings file
     # (.local/provider_gateway.json). Without it the decision stays CORE_AFTER_APPROVAL and the gateway refuses.

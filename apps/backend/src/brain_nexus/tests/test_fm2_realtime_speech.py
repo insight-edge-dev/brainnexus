@@ -463,3 +463,47 @@ def test_image_ceiling_admits_exactly_one_image():
 
     assert mr.image_ceiling_problem(img(1), ceil, rates) is None
     assert mr.image_ceiling_problem(img(2), ceil, rates) == "IMAGE_COUNT_INVALID"
+
+
+# ---- HTTP path: 429 billing codes and 503 Retry-After (real SDK on an httpx2 MockTransport) ---------------------
+def _http_adapter(monkeypatch, status, body, headers=None):
+    import httpx2
+
+    monkeypatch.setenv(KEY_ENV, FAKE_KEY)
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx2.Response(status, headers=headers or {}, json=body)
+
+    def factory(**kwargs):
+        return openai.OpenAI(**kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+    cfg = oa.OpenAIAdapterConfig(enabled=True, api_key_ref=SecretRef(env_var=KEY_ENV),
+                                 base_url="https://api.example.invalid/v1")
+    return oa.OpenAIAdapter(cfg, client_factory=factory), sent
+
+
+@pytest.mark.parametrize("code", ["credit_balance_exhausted", "project_spend_limit_exceeded",
+                                  "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded",
+                                  "organization_usage_limit_exceeded"])
+def test_429_billing_codes_are_quota_exhausted_never_retried(monkeypatch, code):
+    a, sent = _http_adapter(monkeypatch, 429, {"error": {"message": "m", "type": "insufficient_quota", "code": code}})
+    with pytest.raises(ProviderError) as e:
+        run(a, _text_req("hi").model_copy(update={"brand_id": "b"}))
+    assert e.value.kind is ErrorKind.QUOTA_EXHAUSTED and not e.value.retryable and len(sent) == 1
+
+
+def test_503_overloaded_honours_retry_after_ms(monkeypatch):
+    a, _ = _http_adapter(monkeypatch, 503, {"error": {"message": "m", "type": "server_error",
+                                                       "code": "server_is_overloaded"}},
+                         headers={"retry-after-ms": "1500"})
+    with pytest.raises(ProviderError) as e:
+        run(a, _text_req("hi"))
+    assert e.value.kind is ErrorKind.SERVER_ERROR and e.value.retry_after_s == 1.5 and e.value.retryable
+
+
+def test_backoff_uses_retry_after_capped():
+    s = gp.GatewaySettings()
+    assert gp.backoff_delay(1, s, 0.0, 1.5) == 1.5
+    assert gp.backoff_delay(1, s, 0.0, 10_000) == s.retry_after_cap_s

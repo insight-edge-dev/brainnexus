@@ -107,6 +107,11 @@ _SPEECH_MIME = {"mp3": "audio/mpeg", "opus": "audio/opus", "aac": "audio/aac", "
                 "wav": "audio/wav", "pcm": "audio/pcm"}
 _IMAGE_MIME = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 _EFFORT_BY_COMPLEXITY = {Complexity.SIMPLE: "low", Complexity.STANDARD: "medium", Complexity.COMPLEX: "high"}
+# Final mission fm-2-ai: 429 billing / spend-limit codes (guides/error-codes, AI-read 2026-12-21: "For billing-related
+# errors, inspect error.code ... The broader error.type can still be insufficient_quota"). Never retryable.
+_BILLING_429_CODES = frozenset({"insufficient_quota", "credit_balance_exhausted", "project_spend_limit_exceeded",
+                                "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded",
+                                "organization_usage_limit_exceeded"})
 # Error codes the installed SDK itself declares as policy refusals (openai/types/responses/response_error.py).
 _POLICY_CODES = frozenset({"bio_policy", "misalignment_policy_violation", "image_content_policy_violation"})
 
@@ -202,7 +207,7 @@ def classify_sdk_error(exc: BaseException) -> ProviderError:
         tag = f"http {status}" + (f" code={code}" if code else "")
         common = {"http_status": status, "provider_request_ref": ref}
         if status == 429:
-            if "insufficient_quota" in (code, etype):
+            if code in _BILLING_429_CODES or etype in _BILLING_429_CODES:
                 return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"quota exhausted ({tag})", **common)
             return ProviderError(ErrorKind.RATE_LIMITED, f"rate limited ({tag})",
                                  retry_after_s=parse_retry_after(exc.response.headers), **common)
@@ -213,7 +218,9 @@ def classify_sdk_error(exc: BaseException) -> ProviderError:
         if status >= 500:
             # 504: an upstream gateway timed out and the work may have completed -> ambiguous charge
             charge = ChargeStatus.POSSIBLE if status == 504 else ChargeStatus.NONE
-            return ProviderError(ErrorKind.SERVER_ERROR, f"provider server error ({tag})", charge=charge, **common)
+            # Final mission fm-2-ai: 503 server_is_overloaded -> honour Retry-After-Ms / Retry-After (error-codes guide)
+            return ProviderError(ErrorKind.SERVER_ERROR, f"provider server error ({tag})", charge=charge,
+                                 retry_after_s=parse_retry_after(exc.response.headers), **common)
         return ProviderError(ErrorKind.INVALID_REQUEST, f"request rejected ({tag})", **common)
     if isinstance(exc, openai.OpenAIError):
         return ProviderError(ErrorKind.RESPONSE_INVALID, f"sdk error {type(exc).__name__}", charge=ChargeStatus.UNKNOWN)
