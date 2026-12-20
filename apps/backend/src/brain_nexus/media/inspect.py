@@ -15,6 +15,8 @@ import hashlib
 import math
 import re
 import struct
+import sys
+from array import array
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -125,17 +127,35 @@ def _svg(b: bytes) -> dict[str, Any]:
     return out
 
 
+def _byte_flags(b: bytes, pred: Any) -> int:
+    """Bytes -> big int whose bytes are 1 where ``pred(byte)`` holds, else 0 (bytewise AND-able, popcount = count)."""
+    table = bytes(1 if pred(v) else 0 for v in range(256))
+    return int.from_bytes(b.translate(table), "little")
+
+
+def _quiet_count(le16: bytes) -> int:
+    """Number of little-endian int16 samples with -32 <= s <= 32, using C-level bytes/int operations only."""
+    lo, hi = le16[0::2], le16[1::2]
+    pos = _byte_flags(hi, lambda v: v == 0x00) & _byte_flags(lo, lambda v: v <= 32)
+    neg = _byte_flags(hi, lambda v: v == 0xFF) & _byte_flags(lo, lambda v: v >= 0xE0)
+    return pos.bit_count() + neg.bit_count()
+
+
 def _pcm_stats(data: bytes, bits: int, channels: int) -> dict[str, float] | None:
     if bits != 16 or not data or channels < 1:
         return None
     n = len(data) // 2
     if n == 0:
         return None
-    samples = struct.unpack(f"<{n}h", data[:n * 2])
-    peak = max(abs(s) for s in samples)
-    rms = math.sqrt(sum(s * s for s in samples) / n)
-    clipped = sum(1 for s in samples if s >= 32767 or s <= -32768) / n
-    silent = sum(1 for s in samples if abs(s) < 33) / n  # below about -60 dBFS
+    # Batch 8 lane C: C-level array operations (same values as the per-sample generator form, which took ~10 s per
+    # minute of 48 kHz stereo audio and dominated a full-length long-form render).
+    samples = array("h", data[:n * 2])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    peak = max(max(samples), -min(samples))
+    rms = math.sqrt(math.sumprod(samples, samples) / n)
+    clipped = (samples.count(32767) + samples.count(-32768)) / n
+    silent = _quiet_count(data[:n * 2]) / n  # |s| < 33: below about -60 dBFS
 
     def dbfs(v: float) -> float:
         return round(20 * math.log10(v / 32768.0), 2) if v > 0 else -120.0

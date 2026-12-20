@@ -6,8 +6,8 @@ audio, ``+faststart``. Subtitles are burned in with libass (``subtitles`` filter
 ``fontsdir`` so no host font is used) and/or returned as SRT/WebVTT sidecars. Every run happens in a caller-owned
 working directory with relative file names; nothing outside it is read or written.
 
-Determinism: encoder settings are fixed (``-threads 1``, bitexact flags, no metadata), so the same inputs give the
-same bytes with the same FFmpeg build; the test suite asserts this.
+Determinism: encoder settings are fixed (a fixed ``-threads`` count, bitexact flags, no metadata), so the same inputs
+give the same bytes with the same FFmpeg build; the test suite asserts this. Each still is decoded once (ffconcat).
 
 ``poster_frame`` (PNG) and ``low_res_preview`` (small MP4) derive previews from a rendered MP4.
 """
@@ -48,10 +48,21 @@ class VideoTimeline(BaseModel):
     crf: int = Field(default=23, ge=14, le=35)
     preset: Literal["ultrafast", "veryfast", "fast", "medium"] = "veryfast"
     audio_bitrate_k: int = Field(default=128, ge=64, le=320)
+    # Batch 8 lane C: a FIXED encoder thread count (x264 output is repeatable for a given thread count; "auto" would
+    # depend on the host CPU). 4 threads roughly halve a full-length 1080p render versus the Batch 7 single thread.
+    threads: int = Field(default=4, ge=1, le=16)
 
     @property
     def duration_ms(self) -> int:
         return sum(s.duration_ms for s in self.scenes)
+
+
+def _still_ext(data: bytes) -> str:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    raise RenderError("scene still must be PNG or JPEG")
 
 
 def _even(v: int) -> int:
@@ -62,18 +73,26 @@ def render_timeline(tl: VideoTimeline, workdir: Path, *, out_name: str = "render
     if tl.width % 2 or tl.height % 2:
         raise RenderError("yuv420p needs even frame dimensions")
     workdir.mkdir(parents=True, exist_ok=True)
-    args: list[str] = ["-y"]
+    # Batch 8 lane C: each still is decoded ONCE through the ffconcat demuxer (per-scene ``duration``) and the ``fps``
+    # filter repeats frames. The Batch 7 graph looped every still at the output rate (one PNG decode + scale + pad per
+    # output frame), which made a full-length long-form render slow enough that callers rendered a truncated sample
+    # below the PROPOSED long-form minimum (the C063 "encoding defect"). Scene boundaries are frame-snapped to 1/fps.
+    lines = ["ffconcat version 1.0"]
+    frames_total = 0
     for i, s in enumerate(tl.scenes):
-        name = f"scene_{i:03d}.img"
+        name = f"scene_{i:03d}.{_still_ext(s.image)}"
         (workdir / name).write_bytes(s.image)
-        args += ["-loop", "1", "-framerate", str(tl.fps), "-t", f"{s.duration_ms / 1000:.3f}", "-i", name]
+        n_frames = max(1, round(s.duration_ms * tl.fps / 1000))
+        frames_total += n_frames
+        lines += [f"file {name}", f"duration {n_frames / tl.fps:.6f}"]
+    lines.append(f"file scene_{len(tl.scenes) - 1:03d}.{_still_ext(tl.scenes[-1].image)}")  # ffconcat last-entry rule
+    (workdir / "scenes.ffconcat").write_text("\n".join(lines) + "\n", encoding="ascii")
     (workdir / "audio.wav").write_bytes(tl.audio_wav)
-    args += ["-i", "audio.wav"]
-    n = len(tl.scenes)
-    parts = [f"[{i}:v]scale={tl.width}:{tl.height}:force_original_aspect_ratio=decrease,"
-             f"pad={tl.width}:{tl.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={tl.fps},format=yuv420p[v{i}]"
-             for i in range(n)]
-    parts.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vc]")
+    args: list[str] = ["-y", "-f", "concat", "-safe", "1", "-i", "scenes.ffconcat", "-i", "audio.wav"]
+    n = 1
+    parts = [f"[0:v]scale={tl.width}:{tl.height}:force_original_aspect_ratio=decrease,"
+             f"pad={tl.width}:{tl.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={tl.fps},"
+             f"trim=end_frame={frames_total},setpts=PTS-STARTPTS,format=yuv420p[vc]"]
     last = "vc"
     if tl.srt and tl.burn_in:
         (workdir / "subs.srt").write_text(tl.srt, encoding="utf-8")
@@ -89,8 +108,8 @@ def render_timeline(tl: VideoTimeline, workdir: Path, *, out_name: str = "render
     dur = f"{tl.duration_ms / 1000:.3f}"
     args += ["-filter_complex", ";".join(parts), "-map", f"[{last}]", "-map", f"{n}:a",
              "-af", f"apad,atrim=0:{dur}", "-t", dur,
-             "-c:v", "libx264", "-preset", tl.preset, "-crf", str(tl.crf), "-profile:v", "high",
-             "-pix_fmt", "yuv420p", "-r", str(tl.fps), "-g", str(tl.fps * 2), "-threads", "1",
+             "-c:v", "libx264", "-preset", tl.preset, "-tune", "stillimage", "-crf", str(tl.crf), "-profile:v", "high",
+             "-pix_fmt", "yuv420p", "-r", str(tl.fps), "-g", str(tl.fps * 2), "-threads", str(tl.threads),
              "-c:a", "aac", "-b:a", f"{tl.audio_bitrate_k}k", "-ar", "48000", "-ac", "2",
              "-movflags", "+faststart", "-map_metadata", "-1", "-map_chapters", "-1",
              "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", out_name]

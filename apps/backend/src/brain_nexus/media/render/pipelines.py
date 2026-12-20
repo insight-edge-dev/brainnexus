@@ -375,7 +375,8 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                 break
             kept.append(s)
             t += _scene_ms(s)
-        shots = kept or shots[:1]
+        # Batch 8 lane C: never exceed the requested sample length (a first shot longer than it is cut to it)
+        shots = kept or [shots[0].model_copy(update={"end_s": round(shots[0].start_s + max_duration_ms / 1000, 1)})]
     runs: list[CapabilityRun] = []
     # A19 C028: pacing on the storyboard actually rendered
     tl_sb = timeline.Storyboard(storyboard_id=f"sb-{sb.storyboard_sha256[:16]}", frame=(w, h), fps=fr,
@@ -478,6 +479,11 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
     checks = {"probe": pi.model_dump(), "frame": [w, h], "fps": fr, "duration_ms": total,
               "cards_ok": all(c.ok for c in cards), "burned_in_subtitles": bool(srt) and burn_in,
               "audio_synthetic": audio_synthetic,
+              # Batch 8 lane C: a caller-requested sample (max_duration_ms) shorter than the PROPOSED minimum is
+              # named as such, so a C063 HELD on it is not mistaken for an encoder defect.
+              "storyboard_duration_ms": round(float(sb.shots[-1].end_s - sb.shots[0].start_s) * 1000),
+              "sample_truncated": len(shots) < len(sb.shots),
+              "below_profile_minimum": (prof.min_duration_s or 0) * 1000 > total,
               "profile_match": pi.width == w and pi.height == h and pi.video_codec == "h264"
               and pi.audio_codec == "aac" and pi.pix_fmt == "yuv420p"}
     issues = [r for r in runs
@@ -487,7 +493,9 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                         else "RENDERED_WITH_ISSUES",
                         reason="rendered locally (synthetic inputs; PROPOSED profile; publish BLOCKED)"
                         + ("; issues: " + ", ".join(f"{r.capability_id} {r.status}" for r in issues) if issues else "")
-                        + ("" if checks["profile_match"] else "; output does not match the requested profile"),
+                        + ("" if checks["profile_match"] else "; output does not match the requested profile")
+                        + ("; truncated sample below the PROPOSED minimum duration (render the full storyboard)"
+                           if checks["sample_truncated"] and checks["below_profile_minimum"] else ""),
                         profile_id=prof.profile_id, profile_status="PROPOSED", assets=tuple(assets),
                         capability_runs=tuple(runs), checks=checks)
 
