@@ -1,9 +1,9 @@
 /**
- * SYNTHETIC lane B intelligence task readiness sample for Offline Demo Mode (shape: contracts/pending.ts
+ * SYNTHETIC lane B intelligence task readiness sample for Offline Demo Mode (shape: generated BrainTaskReadinessList
  * BrainTaskReadinessList). Two of the backend's task kinds are shown for illustration only; the backend returns all
  * of them. live_validated is always false and no real provider call has been made. Not evidence.
  */
-import type { BrainTaskReadinessList } from "../contracts/pending";
+import type { BrainTaskReadinessList } from "../contracts/generated";
 
 const LIVE_BLOCKER =
   "live validation needs an owner-verified model route, an approved spend limit (real cap is 0) and an authorized staging run; no real provider call has been made";

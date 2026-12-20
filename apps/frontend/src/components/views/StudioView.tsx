@@ -18,6 +18,7 @@ import { formatTimeUtc, formatUtc, humanize, platformLabel, shortId } from "../.
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
+import { BrainExecutionLoader } from "./BrainExecutionDetail";
 
 /** Format options offered per planning-scope platform. The backend records the value with the request. */
 const FORMATS: Record<string, { value: string; label: string }[]> = {
@@ -140,6 +141,25 @@ function ShortPackage({ media }: { media: ShortMedia }) {
   );
 }
 
+/** Central Brain plan, step outcomes and held reasons for this request (GET /sandbox/v1/brain/executions/{id}). */
+function BrainPlanSection({ executionId }: { executionId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="stack" data-testid="studio-brain-plan">
+      <div className="row">
+        <span className="field-label grow">Central Brain plan &amp; step outcomes</span>
+        <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="studio-brain-plan-toggle">
+          {open ? "Hide plan" : "Show plan"}
+        </button>
+        <Link className="btn btn-sm" href="/runs">
+          Track in Workflow Runs
+        </Link>
+      </div>
+      {open && <BrainExecutionLoader executionId={executionId} />}
+    </div>
+  );
+}
+
 function ResultPanel({ req }: { req: ContentRequestOut }) {
   const proposal = req.optimization_proposal as { summary?: string } | null;
   const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
@@ -223,6 +243,7 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
             )}
           </div>
         </div>
+        {brain && req.brain_execution_id && <BrainPlanSection executionId={req.brain_execution_id} />}
         {media && <ShortPackage media={media} />}
         {creative && <CreativePackage media={creative} />}
         <div>

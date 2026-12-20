@@ -3,15 +3,17 @@
  * The session is an opaque HttpOnly cookie: nothing here reads, stores or sends a token. Roles in a session are
  * display only; the backend decides every authorization.
  */
-import type { AuthSessionView, AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/pending";
+import type { AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { absentReason, type Optional } from "./optional";
 import { SandboxApiError } from "./sandbox-client";
+import { readSession, type ReadSession } from "./session-reader";
 
 /** The backend reason when an identity provider is not configured (lane E core/oidc IDP_DECISION_PENDING). */
 export const IDP_PENDING_TEXT = "Sign-in unavailable: identity provider decision pending";
 
-async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fetchImpl: typeof fetch = fetch): Promise<T> {
+/** `strict: false` (session bodies only): lane B extends the session; its new fields are read tolerantly (session-reader). */
+async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fetchImpl: typeof fetch = fetch, strict = true): Promise<T> {
   let res: Response;
   try {
     res = await fetchImpl(`/api/auth/${name}`, {
@@ -37,13 +39,21 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
     const msg = typeof o.message === "string" && o.message ? o.message : `Request failed with HTTP ${res.status}`;
     throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true);
   }
-  const v = validateWire(json);
+  const v = strict ? validateWire(json) : { ok: true as const, errors: [] as string[] };
   if (!v.ok) throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
   return json as T;
 }
 
 /** Signed-in session, signed out (401), or the auth API absent from this backend build (plain 404/405). */
-export type SessionResult = { state: "SIGNED_IN"; session: AuthSessionView } | { state: "SIGNED_OUT"; reason: string } | { state: "UNAVAILABLE"; reason: string };
+export type SessionResult = { state: "SIGNED_IN"; session: ReadSession } | { state: "SIGNED_OUT"; reason: string } | { state: "UNAVAILABLE"; reason: string };
+
+function parse(json: unknown): ReadSession {
+  try {
+    return readSession(json);
+  } catch (e) {
+    throw new SandboxApiError(`Session response violates the contract: ${e instanceof Error ? e.message : "unreadable"}`, 200, "WIRE_CONTRACT", null, false);
+  }
+}
 
 export const authApi = {
   status: async (fetchImpl?: typeof fetch): Promise<Optional<AuthStatus>> => {
@@ -57,7 +67,7 @@ export const authApi = {
   },
   session: async (fetchImpl?: typeof fetch): Promise<SessionResult> => {
     try {
-      return { state: "SIGNED_IN", session: await call<AuthSessionView>("GET", "session", undefined, fetchImpl) };
+      return { state: "SIGNED_IN", session: parse(await call<unknown>("GET", "session", undefined, fetchImpl, false)) };
     } catch (e) {
       if (e instanceof SandboxApiError && e.status === 401) return { state: "SIGNED_OUT", reason: e.message };
       const r = absentReason(e, "auth session");
@@ -66,7 +76,7 @@ export const authApi = {
     }
   },
   login: (body: LoginStartRequest) => call<LoginStartResponse>("POST", "login", body),
-  callback: (body: CallbackRequest) => call<AuthSessionView>("POST", "callback", body),
+  callback: async (body: CallbackRequest) => parse(await call<unknown>("POST", "callback", body, undefined, false)),
   logout: () => call<LogoutResponse>("POST", "logout", {}),
 };
 

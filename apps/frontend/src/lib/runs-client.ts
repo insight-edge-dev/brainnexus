@@ -1,0 +1,140 @@
+/**
+ * Workflow run tracking (Batch 7 lane G) over existing, generated contracts only:
+ * - Central Brain executions: GET /sandbox/v1/brain/executions, GET /sandbox/v1/brain/executions/{execution_id}
+ * - W13/W15/W31-W34 evidence runs (Batch 6 lane F): GET|POST /sandbox/v1/<prefix>/runs (POST needs an Idempotency-Key)
+ * Every run ends pending an independent named human in Approvals, or HELD; nothing is applied or published.
+ */
+import type { B6FRunList, B6FRunResult, BrainExecutionList, BrainExecutionOut } from "../contracts/generated";
+import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
+
+export type EvidenceWorkflow = "W13" | "W15" | "W31" | "W32" | "W33" | "W34";
+
+export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[] }[] = [
+  { id: "W13", prefix: "seo-diagnostics", title: "Organic SEO diagnostics (analysis only; website scope HOLD)", required: [] },
+  { id: "W15", prefix: "journeys", title: "Audience journey & CTA (preparation only)", required: ["asset_intent", "target_platform"] },
+  { id: "W31", prefix: "subscriptions", title: "Subscription & entitlements (sandbox calculation; inputs PENDING_OWNER)", required: [] },
+  { id: "W32", prefix: "tenancy", title: "Multi-tenant self-service (isolation and privacy evidence)", required: ["niche_config"] },
+  { id: "W33", prefix: "monitoring", title: "Multiverse monitoring (cockpit, views, optimization proposals)", required: [] },
+  { id: "W34", prefix: "certification", title: "Final engineering certification (checklists; gates PENDING)", required: [] },
+];
+
+const SAFE_ID = /^[A-Za-z0-9_.-]+$/;
+
+function prefixOf(wf: EvidenceWorkflow): string {
+  const w = EVIDENCE_WORKFLOWS.find((x) => x.id === wf);
+  if (!w) throw new SandboxApiError("Unknown workflow.", 400, "VALIDATION_FAILED", null, false);
+  return w.prefix;
+}
+
+export const runsApi = {
+  brainExecutions: () => sandboxGet<BrainExecutionList>("brain/executions?limit=50"),
+  brainExecution: (id: string) => {
+    if (!SAFE_ID.test(id)) return Promise.reject(new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false));
+    return sandboxGet<BrainExecutionOut>(`brain/executions/${id}`);
+  },
+  evidenceRuns: (wf: EvidenceWorkflow, brandId: string) =>
+    sandboxGet<B6FRunList>(`${prefixOf(wf)}/runs?${new URLSearchParams({ brand_id: brandId, limit: "50" })}`),
+  startEvidenceRun: (wf: EvidenceWorkflow, body: Record<string, unknown>, idempotencyKey: string) =>
+    sandboxPost<B6FRunResult>(`${prefixOf(wf)}/runs`, body, idempotencyKey),
+};
+
+/** Parses the optional JSON input of an evidence run: an object, without brand_id/note (set by the form). */
+export function parseRunInput(wf: EvidenceWorkflow, raw: string): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
+  const required = EVIDENCE_WORKFLOWS.find((x) => x.id === wf)?.required ?? [];
+  let v: unknown = {};
+  if (raw.trim()) {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return { ok: false, errors: ["Input must be valid JSON"] };
+    }
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, errors: ["Input must be a JSON object"] };
+  const o = v as Record<string, unknown>;
+  const errors: string[] = [];
+  for (const k of ["brand_id", "note"]) if (k in o) errors.push(`Set ${k} with the form fields, not in the input`);
+  for (const k of required) if (!(k in o)) errors.push(`${wf} input needs "${k}"`);
+  if (raw.length > 50_000) errors.push("Input is too large (max 50,000 characters)");
+  return errors.length ? { ok: false, errors } : { ok: true, value: o };
+}
+
+/* ---- tolerant views of the untyped Central Brain JSON columns (plan, steps, result, failure) ---- */
+
+export interface PlanStepView {
+  step_id: string;
+  role_id: string;
+  capability_id: string | null;
+  action: string | null;
+  disposition: string | null;
+  gate: string | null;
+}
+
+export interface StepOutcomeView {
+  step_id: string;
+  status: string;
+  attempt: number | null;
+  warnings: string[];
+  failure: string | null;
+}
+
+export interface BrainPlanView {
+  workflow_id: string | null;
+  workflow_name: string | null;
+  steps: PlanStepView[];
+  approval: { level: string | null; approver_role: string | null; reasons: string[] } | null;
+}
+
+const s = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+export function readPlan(plan: Record<string, unknown> | null | undefined): BrainPlanView | null {
+  const p = rec(plan);
+  if (!p) return null;
+  const steps: PlanStepView[] = (Array.isArray(p.steps) ? p.steps : [])
+    .map(rec)
+    .filter((x): x is Record<string, unknown> => !!x && !!s(x.step_id))
+    .map((x) => ({ step_id: x.step_id as string, role_id: s(x.role_id) ?? "", capability_id: s(x.capability_id), action: s(x.action), disposition: s(x.disposition), gate: s(x.gate) }));
+  const a = rec(p.approval);
+  return {
+    workflow_id: s(p.workflow_id),
+    workflow_name: s(p.workflow_name),
+    steps,
+    approval: a ? { level: s(a.level), approver_role: s(a.approver_role), reasons: list(a.reasons) } : null,
+  };
+}
+
+function failureText(v: unknown): string | null {
+  const f = rec(v);
+  if (!f) return null;
+  const code = s(f.code) ?? s(f.failure_class);
+  const msg = s(f.message) ?? s(f.detail);
+  return [code, msg].filter(Boolean).join(": ") || "failed";
+}
+
+export function readOutcomes(steps: Record<string, unknown>[] | null | undefined): Map<string, StepOutcomeView> {
+  const m = new Map<string, StepOutcomeView>();
+  for (const raw of steps ?? []) {
+    const x = rec(raw);
+    if (!x || !s(x.step_id)) continue;
+    m.set(x.step_id as string, {
+      step_id: x.step_id as string,
+      status: s(x.status) ?? "UNKNOWN",
+      attempt: typeof x.attempt === "number" ? x.attempt : null,
+      warnings: list(x.warnings),
+      failure: failureText(x.failure),
+    });
+  }
+  return m;
+}
+
+/** Holds and pending gates from a result, plus the failure (the reasons a run is held). */
+export function heldReasons(e: Pick<BrainExecutionOut, "result" | "failure">): string[] {
+  const r = rec(e.result) ?? {};
+  const out = [...list(r.holds).map((h) => `Hold: ${h}`), ...list(r.gates_pending).map((g) => `Gate pending: ${g}`)];
+  const stop = s(r.stop_reason) ?? s(r.reason);
+  if (stop) out.push(`Stop reason: ${stop}`);
+  const f = failureText(e.failure);
+  if (f) out.push(`Failure: ${f}`);
+  return out;
+}

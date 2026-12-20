@@ -20,6 +20,7 @@ import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../..
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { ApproverMfaNotice } from "../ui/auth";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 
 function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) {
@@ -319,6 +320,7 @@ function ConnectedApprovals() {
             independent human review.
           </span>
         </Notice>
+        <ApproverMfaNotice />
         {result && (
           <div role="status" data-testid="decision-result">
             <Notice tone={result.decision === "GO" ? "ok" : "warn"}>

@@ -62,9 +62,11 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const incoming = new URL(req.url);
   target.search = incoming.search;
 
+  // Binary media reads (asset bytes) accept any type; every other call is JSON.
+  const binary = req.method === "GET" && ["download", "content"].includes(path[path.length - 1]);
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
-    accept: "application/json",
+    accept: binary ? "*/*" : "application/json",
   };
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
@@ -84,6 +86,13 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     };
     const resCid = res.headers.get("x-correlation-id");
     if (resCid) outHeaders["X-Correlation-ID"] = resCid;
+    outHeaders["X-Content-Type-Options"] = "nosniff";
+    if (!outHeaders["content-type"].toLowerCase().startsWith("application/json")) {
+      // Media bytes served same-origin: never executable as a document (an SVG opened directly runs no script).
+      outHeaders["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+      const disp = res.headers.get("content-disposition");
+      if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
+    }
     return new NextResponse(data, { status: res.status, headers: outHeaders });
   } catch {
     return unavailable(

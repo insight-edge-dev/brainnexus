@@ -9,8 +9,10 @@
  * POST logout. Roles are display only. This page has no sign-in bypass, role switch, impersonation or token entry.
  */
 import { useState } from "react";
+import { formatRemaining, type MfaState } from "../../lib/session-reader";
+import { useShellStatus } from "../shell/ShellStatus";
 import type { ApiMode } from "../../lib/mode";
-import type { AuthStatus } from "../../contracts/pending";
+import type { AuthStatus } from "../../contracts/generated";
 import { IDP_PENDING_TEXT, authApi, safeIdpUrl, type SessionResult } from "../../lib/auth-client";
 import type { Optional } from "../../lib/optional";
 import { errText } from "../forms/shared";
@@ -28,9 +30,15 @@ const STATUS_CONTRACT = "GET /auth/v1/status → {oidc, reason, login_available,
 const SESSION_CONTRACT = "GET /auth/v1/session → SessionView (401 when signed out)";
 const STATUS_SAMPLE: Optional<AuthStatus> = { available: true, data: MOCK_AUTH_STATUS };
 const SESSION_SAMPLE: SessionResult & { synthetic: true } = { state: "SIGNED_OUT", reason: "Offline Demo Mode: no session (sample)", synthetic: true };
-/** Build fact (lane E): the shipped token exchanger refuses and no signature verifier is installed. */
+/** Shown while the backend reports no usable identity provider (login_available false or status unknown). */
 export const LOGIN_BUILD_NOTE =
-  "Sign-in cannot complete in this build: the backend ships no token signature verifier (crypto dependency pending owner approval), so the callback always refuses.";
+  "Sign-in cannot complete in this build until the backend reports an identity provider CONFIGURED with login available; the callback refuses otherwise.";
+
+const MFA_TEXT: Record<MfaState, string> = {
+  VERIFIED: "Verified for this session",
+  NOT_VERIFIED: "Not verified: approver actions require multi-factor authentication",
+  UNKNOWN: "Not reported by this backend build",
+};
 
 function SignedIn({ r }: { r: SessionResult }) {
   if (r.state !== "SIGNED_IN") {
@@ -42,7 +50,21 @@ function SignedIn({ r }: { r: SessionResult }) {
   }
   const s = r.session;
   return (
-    <dl className="kv" data-testid="auth-session" data-state="SIGNED_IN">
+    <dl className="kv" data-testid="auth-session" data-state="SIGNED_IN" data-mfa={s.mfa}>
+      {s.user && (
+        <>
+          <dt>Signed-in user</dt>
+          <dd data-testid="auth-user">
+            {s.user.display_name ?? "No display name"}
+            {s.user.user_id ? (
+              <>
+                {" "}
+                (<code>{s.user.user_id}</code>)
+              </>
+            ) : null}
+          </dd>
+        </>
+      )}
       <dt>Actor</dt>
       <dd>
         <code>{s.actor_id}</code> ({s.human ? "human" : "service"}, {s.audience})
@@ -55,9 +77,37 @@ function SignedIn({ r }: { r: SessionResult }) {
       </dd>
       <dt>Method</dt>
       <dd>{s.auth_method}</dd>
+      <dt>Multi-factor authentication</dt>
+      <dd data-testid="auth-mfa" data-state={s.mfa}>
+        <span className={`badge ${s.mfa === "VERIFIED" ? "badge-ok" : "badge-warn"}`}>{s.mfa}</span> {MFA_TEXT[s.mfa]}
+        {s.mfa_method ? ` (${s.mfa_method})` : ""}
+      </dd>
       <dt>Expires</dt>
+      <dd data-testid="auth-expiry">
+        idle in {formatRemaining(s.idle_expires_in_s)} · absolute in {formatRemaining(s.absolute_expires_in_s)} (enforced by the backend)
+      </dd>
+      <dt>Tenant memberships</dt>
       <dd>
-        idle in {s.idle_expires_in_s}s · absolute in {s.absolute_expires_in_s}s
+        {s.memberships === null ? (
+          <span className="muted">Not reported by this backend build</span>
+        ) : s.memberships.length === 0 ? (
+          "None"
+        ) : (
+          <ul style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="auth-memberships">
+            {s.memberships.map((m, i) => (
+              <li key={`${m.tenant_id}-${m.brand_id ?? ""}-${i}`} data-testid="auth-membership">
+                <code>{m.tenant_id}</code>
+                {m.brand_id ? (
+                  <>
+                    {" "}/ <code>{m.brand_id}</code>
+                  </>
+                ) : null}{" "}
+                · {m.roles.length ? m.roles.join(", ") : "no roles"}
+                {m.status ? ` · ${m.status}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
       </dd>
     </dl>
   );
@@ -69,6 +119,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const shell = useShellStatus();
   const st = status.state.data;
   const loginAvailable = !offline && !!st?.available && st.data.login_available === true && !!tenantId;
   const signedIn = session.state.data?.state === "SIGNED_IN";
@@ -93,6 +144,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
       const r = await authApi.logout();
       setNote(r.revoked ? "Session revoked." : "No active session was found.");
       session.refresh();
+      shell.refreshAuth();
       const url = safeIdpUrl(r.logout_url);
       if (url) window.location.assign(url);
     } catch (e) {
@@ -136,9 +188,11 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
         ) : (
           <p className="muted" role="status">Checking the session…</p>
         )}
-        <p className="muted" data-testid="auth-build-note">
-          {LOGIN_BUILD_NOTE}
-        </p>
+        {!loginAvailable && !signedIn && (
+          <p className="muted" data-testid="auth-build-note">
+            {LOGIN_BUILD_NOTE}
+          </p>
+        )}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={signIn} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
             <Icon name="user" size={14} /> Sign in with identity provider

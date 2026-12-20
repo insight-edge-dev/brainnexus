@@ -1,5 +1,5 @@
 /**
- * Client for lane D creative/media tools (/sandbox/v1/creative/*). Local types (contracts/pending.ts) until regen.
+ * Client for lane D creative/media tools (/sandbox/v1/creative/*). Request bodies are generated; response types stay local (contracts/pending.ts, TODO-regen) until the routes declare response models.
  *
  * Reads: profiles (PROPOSED, never approvals), asset list / detail / validate. Tools: subtitle validation and the
  * rights check (pure checks; nothing is stored, rendered, sent or published). There is no upload, generation, render,
@@ -10,12 +10,11 @@ import type {
   CreativeAssetList,
   CreativeProfilesView,
   MediaLicenseStatus,
-  RightsCheckRequest,
   RightsCheckResponse,
   StoredAsset,
-  SubtitleCheckRequest,
   SubtitleCheckResponse,
 } from "../contracts/pending";
+import type { RightsBody as RightsCheckRequest, SubtitleCheckBody as SubtitleCheckRequest } from "../contracts/generated";
 import { absentReason, optionalGet, type Optional } from "./optional";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -69,4 +68,59 @@ export function publishLabel(status: MediaLicenseStatus | string | null | undefi
 /** Backend as_of format (RFC 3339 UTC with ms). */
 export function nowUtcMs(d: Date = new Date()): string {
   return d.toISOString();
+}
+
+/* ---- Batch 7 lane G: media download + preview (lane C adds GET /creative/assets/{sha}/download) ---- */
+
+/** Content types rendered inline. Anything else (SVG included) is offered as a download only, never rendered. */
+export const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export const INLINE_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
+
+/** Same-origin BFF URL of an asset's bytes (never a backend URL or a credential). */
+export function assetDownloadUrl(brandId: string, sha: string): string | null {
+  if (!SHA.test(sha) || !brandId) return null;
+  return `/api/sandbox/creative/assets/${sha}/download?${b(brandId)}`;
+}
+
+export type DownloadProbe =
+  | { state: "AVAILABLE"; url: string; contentType: string | null }
+  | { state: "UNAVAILABLE"; reason: string }
+  | { state: "STORE_NOT_CONFIGURED"; message: string };
+
+/** Probes the download endpoint (reads only the response headers; the body is cancelled). */
+export async function probeDownload(brandId: string, sha: string, fetchImpl: typeof fetch = fetch): Promise<DownloadProbe> {
+  const url = assetDownloadUrl(brandId, sha);
+  if (!url) return { state: "UNAVAILABLE", reason: "invalid asset hash or brand" };
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { method: "GET", cache: "no-store" });
+  } catch {
+    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+  }
+  const ct = res.headers.get("content-type");
+  if (res.ok) {
+    void res.body?.cancel().catch(() => undefined);
+    return { state: "AVAILABLE", url, contentType: ct ? ct.split(";")[0].trim().toLowerCase() : null };
+  }
+  let json: Record<string, unknown> = {};
+  try {
+    const j: unknown = await res.json();
+    if (j && typeof j === "object") json = j as Record<string, unknown>;
+  } catch {
+    json = {};
+  }
+  const code = typeof json.error_code === "string" ? json.error_code : `HTTP_${res.status}`;
+  const msg = typeof json.message === "string" ? json.message : `HTTP ${res.status}`;
+  if (res.status === 503 && code === STORE_NOT_CONFIGURED) return { state: "STORE_NOT_CONFIGURED", message: msg };
+  if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `the backend has no media download endpoint (HTTP ${res.status})` };
+  throw new SandboxApiError(msg, res.status, code, typeof json.correlation_id === "string" ? json.correlation_id : null, json.retryable === true);
+}
+
+/** Inline preview kind: only when the stored record and the served bytes report the same allowed content type. */
+export function previewKind(recordMime: string | null | undefined, servedType: string | null | undefined): "image" | "video" | null {
+  const m = (recordMime ?? "").toLowerCase();
+  if (!m || m !== (servedType ?? "").toLowerCase()) return null;
+  if (INLINE_IMAGE_TYPES.has(m)) return "image";
+  if (INLINE_VIDEO_TYPES.has(m)) return "video";
+  return null;
 }
