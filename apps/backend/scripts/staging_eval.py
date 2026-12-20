@@ -123,6 +123,10 @@ def render_human(rep: dict[str, Any]) -> str:
     if rep["missing"]:
         out += ["", f"  missing requirements: {len(rep['missing'])} (codes: "
                 + ", ".join(dict.fromkeys(m["code"] for m in rep["missing"])) + ")"]
+    acts = rep.get("remaining_human_actions") or []  # Batch 9 lane 1
+    if acts:
+        out += ["", "  REMAINING ACTIONS (in order; an AI agent cannot perform the human ones):"]
+        out += [f"   {i}. [{a['who']}] {a['action']}\n      $ {a['command']}" for i, a in enumerate(acts, 1)]
     return "\n".join(out)
 
 
@@ -157,6 +161,13 @@ def cmd_smoke_plan(args: argparse.Namespace) -> int:
     data, problem, _ = _config(args.env_file)
     plan = se.smoke_plan(data, problem, args.tenant)
     plan["approved_cap_microcredits"] = "CHECKED_BY_BACKEND (0 today)"
+    # Batch 9 lane 1: the exact run command (run by main ONLY after the human records exist). The run sets the
+    # real-execution flag for its own process only, writes the report, reconciles usage and then disables itself.
+    plan["run_command"] = ("BN_PROVIDER_REAL_ENABLED=1 ./dev.sh openai smoke --live --confirm-spend "
+                           "--max-microcredits <N: worst case <= N <= GO max> --actor <billing-approved operator id>")
+    plan["after_run"] = ["kind=smoke report in BN_STAGING_EVAL_DIR (connectivity, availability, structured validity, "
+                         "expected-answer quality, latency, tokens, actual cost)", "usage-reconciliation event",
+                         "GO ended + staging authorization revoked automatically"]
     emit({"event": "smoke-plan", **plan})
     return EXIT_OK if plan["local_checks_pass"] else EXIT_REFUSED
 

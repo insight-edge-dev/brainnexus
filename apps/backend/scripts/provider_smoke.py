@@ -231,9 +231,25 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
     gw.register_adapter_factory(PROVIDER, lambda: OpenAIAdapter(adapter_cfg))
     gw.route_resolver = lambda r: model_routing.resolve(r, routes, rates)
     gw.rates = rates
+    # Batch 9 lane 1: the named-human activation records are required (owner verification of THIS file's hash).
+    gw.activation_required = True
+    gw.provider_config_sha256 = config_sha256(cfg_path)
     rc = EXIT_OK
     results: list[dict[str, Any]] = []  # Batch 8 lane A: persisted as a kind="smoke" evaluation report
     real_before = int(getattr(gw, "real_calls", {}).get(PROVIDER, 0))
+    try:
+        rc = _run_live(gw, principal, scope, args, run_id, results)
+    finally:
+        # Batch 9 lane 1: real execution is disabled after the authorized run, whatever happened (GO ended, staging
+        # authorization revoked); a new run needs a new named-human authorization and GO.
+        _auto_disable(gw, principal, run_id)
+    save_smoke_report(args, run_id, results, int(getattr(gw, "real_calls", {}).get(PROVIDER, 0)) - real_before)
+    emit_usage_reconciliation(gw, args.tenant, [r.idempotency_key for r in smoke_requests(args.tenant, run_id)])
+    return rc
+
+
+def _run_live(gw: Any, principal: Any, scope: Any, args: Any, run_id: str, results: list[dict[str, Any]]) -> int:
+    rc = EXIT_OK
     for req in smoke_requests(args.tenant, run_id):
         outcome = gw.execute(principal, scope, req)
         resp, err = getattr(outcome, "response", None), getattr(outcome, "error", None)
@@ -245,7 +261,8 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
                         "charge": getattr(getattr(err, "charge", None), "value", None),
                         "reason": getattr(outcome, "reason", None),
                         "request_ref": getattr(resp, "provider_request_ref", None)
-                        or getattr(err, "provider_request_ref", None)})
+                        or getattr(err, "provider_request_ref", None),
+                        "quality_ok": expected_answer(req, resp)})
         line: dict[str, Any] = {"event": "result", "operation": req.operation.value,
                                 "decision": getattr(getattr(outcome, "decision", None), "value", None),
                                 "reason": getattr(outcome, "reason", None)}
@@ -260,8 +277,66 @@ def main(argv: list[str] | None = None, *, gateway_factory: Any = None) -> int:
         emit(line)
         if rc != EXIT_OK:
             break  # never continue after a failure (uncertain charges are reconciled, not retried)
-    save_smoke_report(args, run_id, results, int(getattr(gw, "real_calls", {}).get(PROVIDER, 0)) - real_before)
     return rc
+
+
+# ---- Batch 9 lane 1: quality check, automatic disable, usage reconciliation -----------------------------------------
+def config_sha256(path: Path) -> str | None:
+    import hashlib
+
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def expected_answer(req: ProviderRequest, resp: Any) -> bool | None:
+    """Deterministic quality check of the two smoke prompts (the output text itself is never printed)."""
+    if resp is None:
+        return None
+    if req.operation is Operation.TEXT:
+        return (getattr(resp, "output_text", None) or "").strip().strip(".!").casefold() == "ok"
+    return getattr(resp, "output_json", None) == {"ok": True}
+
+
+def _auto_disable(gw: Any, principal: Any, run_id: str) -> None:
+    try:
+        from brain_nexus.connectors import activation_b91 as act  # noqa: PLC0415
+
+        reason = f"automatic disable after the authorized smoke run {run_id}"
+        for what in ("GO", "PROVIDER_APPROVE"):  # PROVIDER_APPROVE also revokes the staging authorization
+            act.revoke(gw.db, gw.settings, principal, provider_id=PROVIDER, what=what, reason=reason, auto=True)
+        emit({"event": "real-execution-disabled", "revoked": ["GO", "PROVIDER_APPROVE", "staging_authorization"]})
+    except Exception as e:  # noqa: BLE001 - never hide a failed disable: the operator must revoke by hand
+        emit({"event": "auto-disable-FAILED", "error": type(e).__name__,
+              "action": "run ./dev.sh openai revoke --what ALL immediately"})
+
+
+def emit_usage_reconciliation(gw: Any, tenant: str, request_keys: list[str]) -> None:
+    """Per request: the staging usage state (RESERVED/SETTLED/UNCERTAIN/...), estimate, actual cost and variance.
+    UNCERTAIN = possibly charged without a result: reconciled by the billing approver against the provider usage
+    export, never retried."""
+    try:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        from brain_nexus.connectors import staging_usage as su  # noqa: PLC0415
+
+        with gw.db.scoped(tenant, None) as conn:
+            rows = [dict(r) for r in conn.execute(
+                text("SELECT seq, kind, request_key, provider_id, model_id, run_id, brand_id, estimate_microcredits,"
+                     " input_units, output_units, cost_microcredits, variance_microcredits, synthetic"
+                     " FROM staging_usage_records WHERE tenant_id=:t AND request_key = ANY(:k) ORDER BY seq"),
+                {"t": tenant, "k": request_keys}).mappings()]
+        eff = su.effective_rows(rows)
+        emit({"event": "usage-reconciliation", "billing_scope": su.BILLING_SCOPE,
+              "items": [{k: e[k] for k in ("request_key", "model_id", "state", "estimate_microcredits",
+                                           "cost_microcredits", "variance_microcredits")} for e in eff],
+              "settled_cost_microcredits": sum(e["cost_microcredits"] or 0 for e in eff),
+              "needs_provider_export_reconciliation": [e["request_key"] for e in eff if e["state"] == "UNCERTAIN"],
+              "next": "billing_approver compares with the OpenAI usage export; differences -> POST "
+                      "/sandbox/v1/staging-eval/corrections with evidence"})
+    except Exception as e:  # noqa: BLE001
+        emit({"event": "usage-reconciliation-failed", "error": type(e).__name__})
 
 
 def save_smoke_report(args: Any, run_id: str, results: list[dict[str, Any]], real_calls: int) -> None:
@@ -296,6 +371,11 @@ def _gateway(tenant: str, actor: str):  # pragma: no cover - requires the sandbo
     from brain_nexus.connectors import gateway_policy as gp
 
     gw.gateway_settings = gp.load_gateway_settings()
+    # Batch 9 lane 1: readiness --db and live runs read the named-human activation records for THIS config file.
+    from brain_nexus.connectors.provider_setup import provider_config_path
+
+    gw.activation_required = True
+    gw.provider_config_sha256 = config_sha256(provider_config_path(os.environ))
     return gw, principal, scope
 
 

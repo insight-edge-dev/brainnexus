@@ -495,9 +495,9 @@ __all__ = ["DEFAULT_REPORT_DIR", "EvalAggregate", "EvalItemReport", "EvalReport"
 # =====================================================================================================================
 # Batch 8 lane A: consolidated staging readiness (one report, every requirement, never a secret, never a call)
 # =====================================================================================================================
-READINESS_CHECKS = ("environment", "api_key", "provider_config", "model_config", "pricing", "registry_decision",
-                    "budget_authorization", "operator_authorization", "billing_approval", "kill_switch",
-                    "real_execution_flag")
+READINESS_CHECKS = ("environment", "api_key", "provider_config", "model_config", "pricing", "owner_verification",
+                    "registry_decision", "budget_authorization", "operator_authorization", "billing_approval",
+                    "human_go", "kill_switch", "real_execution_flag")  # owner_verification, human_go: Batch 9 lane 1
 # staging_readiness / real-run codes -> the consolidated check that owns them
 _CODE_CHECK = {
     "PROVIDER_NOT_APPROVED": "registry_decision",
@@ -506,8 +506,14 @@ _CODE_CHECK = {
     "HUMAN_AUTHORIZATION_MISSING": "operator_authorization", "MODEL_NOT_ALLOWLISTED": "operator_authorization",
     "STAGING_SHUTDOWN": "kill_switch", "PROVIDER_NOT_ALLOWLISTED": "provider_config",
     "REAL_EXECUTION_DISABLED": "real_execution_flag",
+    # Batch 9 lane 1: named-human activation records
+    "OWNER_VERIFICATION_PENDING": "owner_verification", "OWNER_VERIFICATION_STALE": "owner_verification",
+    "PROVIDER_APPROVAL_MISSING": "registry_decision", "MODEL_NOT_APPROVED": "registry_decision",
+    "HUMAN_GO_MISSING": "human_go", "GO_EXHAUSTED": "human_go", "GO_BUDGET_EXHAUSTED": "human_go",
+    "GO_OPERATOR_MISMATCH": "human_go",
 }
-_DB_CHECKS = ("registry_decision", "budget_authorization", "operator_authorization", "billing_approval", "kill_switch")
+_DB_CHECKS = ("registry_decision", "budget_authorization", "operator_authorization", "billing_approval", "human_go",
+              "kill_switch")
 
 
 def consolidated_readiness(data: dict[str, Any] | None, config_problem: str | None, *, tenant: str,
@@ -558,7 +564,17 @@ def consolidated_readiness(data: dict[str, Any] | None, config_problem: str | No
             fail("provider_config", "ADAPTER_CONFIG_INVALID", "providers.openai is invalid")
     plan = smoke_plan(data, config_problem, tenant, run_id="readiness")
     model_ids: list[str | None] = []
+    docs_read = docs_read_smoke_models(data)  # Batch 9 lane 1: generated AI_DOCS_READ proposals
+    if not config_problem and any(docs_read_sources(data)):
+        fail("owner_verification", "OWNER_VERIFICATION_PENDING",
+             "the provider config holds AI_DOCS_READ model ids/rates: a named owner must verify them "
+             f"({', '.join(sorted(docs_read_sources(data)))})")
+    elif config_problem:
+        fail("owner_verification", "PROVIDER_CONFIG_MISSING", "no provider config to verify")
     for row in plan["requests"]:
+        if row["model_id"] is None and row["operation"] in docs_read:
+            model_ids.append(docs_read[row["operation"]])
+            continue  # config PRESENT (AI_DOCS_READ): only owner verification is missing for this route
         model_ids.append(row["model_id"])
         if row["model_id"] is None:
             fail("model_config", "ROUTE_PENDING_OWNER", f"{row['operation']}/simple: {row['refused'] or 'no route'}")
@@ -575,6 +591,9 @@ def consolidated_readiness(data: dict[str, Any] | None, config_problem: str | No
              "BN_PROVIDER_REAL_ENABLED is not 1 (set it only for the authorized run, then unset)")
     cap: int | None = None
     if gateway is None:
+        if checks["owner_verification"]["status"] == "PASS":
+            fail("owner_verification", "DB_GATES_NOT_CHECKED", "the owner-verification record is in the DB (--db)",
+                 "NOT_CHECKED")
         for c in _DB_CHECKS:
             fail(c, "DB_GATES_NOT_CHECKED", "run with --db against the target database (read-only)", "NOT_CHECKED")
     else:
@@ -613,6 +632,10 @@ def consolidated_readiness(data: dict[str, Any] | None, config_problem: str | No
                   "indicative_upper_bound_usd": plan["indicative_upper_bound_usd"]},
         "purposes_owner_verified": verified, "purposes_total": len(purposes),
         "purpose_warnings": {p["purpose"]: p["warnings"] for p in purposes if p["warnings"]},
+        "remaining_human_actions": remaining_human_actions(
+            missing + ([{"code": c, "detail": "expected (DB not checked)"} for c in
+                        ("PROVIDER_APPROVAL_MISSING", "BILLING_APPROVAL_MISSING", "HUMAN_GO_MISSING")]
+                       if gateway is None else [])),
         "network_calls": 0,
     }
 
@@ -646,7 +669,10 @@ def smoke_report(*, tenant: str, actor: str, run_id: str, max_microcredits: int 
         items.append(EvalItemReport(
             task_kind=f"smoke_{req}", purpose=purpose, operation=req, complexity="simple", provider_id="openai",
             model_id=r.get("model_id"), outcome="MODEL_OUTPUT_VALID" if ok else "FALLBACK", schema_valid=ok,
-            checks=(QualityCheck(name="provider_answer_valid", passed=ok, detail=str(r.get("reason") or "")[:300]),),
+            checks=(QualityCheck(name="provider_answer_valid", passed=ok, detail=str(r.get("reason") or "")[:300]),
+                    *((QualityCheck(name="expected_answer", passed=bool(r.get("quality_ok")),
+                                    detail="deterministic check of the smoke prompt's expected answer"),)
+                      if ok and r.get("quality_ok") is not None else ())),  # Batch 9 lane 1
             guard_findings=(), fallback_used=not ok, fallback_reason=None if ok else f"PROVIDER_ERROR:{r.get('error_kind')}",
             failure_class=None if ok else classify_failure(f"PROVIDER_ERROR:{r.get('error_kind')}")[0],
             error_kind=None if ok else r.get("error_kind"), charge_status=r.get("charge") or ("CONFIRMED" if ok else None),
@@ -669,3 +695,99 @@ def smoke_report(*, tenant: str, actor: str, run_id: str, max_microcredits: int 
 
 
 __all__ += ["READINESS_CHECKS", "consolidated_readiness", "smoke_report"]
+
+
+# =====================================================================================================================
+# Batch 9 lane 1: AI_DOCS_READ config (generated) + the remaining genuine human actions, each with its exact command
+# =====================================================================================================================
+def docs_read_sources(data: dict[str, Any] | None) -> set[str]:
+    """Which sections of the config still hold AI_DOCS_READ (unverified) entries."""
+    out: set[str] = set()
+    for sec in ("routes", "rates", "purpose_routes"):
+        if any(isinstance(r, dict) and r.get("source") == mr.AI_DOCS_READ for r in (data or {}).get(sec, []) or []):
+            out.add(sec)
+    return out
+
+
+def docs_read_smoke_models(data: dict[str, Any] | None) -> dict[str, str]:
+    """operation -> AI_DOCS_READ model id of the (operation, simple) route that has an AI_DOCS_READ rate."""
+    rates = {(r.get("provider_id"), r.get("model_id")) for r in (data or {}).get("rates", []) or []
+             if isinstance(r, dict) and r.get("source") == mr.AI_DOCS_READ}
+    out: dict[str, str] = {}
+    for r in (data or {}).get("routes", []) or []:
+        if isinstance(r, dict) and r.get("source") == mr.AI_DOCS_READ and r.get("complexity") == "simple" and \
+                r.get("operation") in ("text", "structured") and ("openai", r.get("model_id")) in rates:
+            out[r["operation"]] = r["model_id"]
+    return out
+
+
+_WHO = '--name "<full name>" --actor-id <id> --evidence-ref <ref>'
+_OV = f"./dev.sh openai owner-verify {_WHO}"
+_AUTH = f"./dev.sh openai authorize {_WHO} --models gpt-6-luna"
+_BILL = f"./dev.sh openai billing-approve {_WHO} --operator-id <id> --operator-name \"<operator full name>\""
+_GO = f"./dev.sh openai go {_WHO} --operator-id <id>"
+# code -> (order, who, action, exact command). ``who`` is a genuine human role unless it says "technical".
+HUMAN_ACTIONS: dict[str, tuple[int, str, str, str]] = {
+    "PROVIDER_CONFIG_MISSING": (0, "operator (technical, no approval)", "generate the git-ignored provider config",
+                                "./dev.sh openai prepare-config"),
+    "CREDENTIAL_ABSENT": (1, "owner", "put OPENAI_API_KEY in the root .env with an editor (never echoed)",
+                          "(editor) root .env"),
+    "OWNER_VERIFICATION_PENDING": (2, "owner (account_owner)", "re-check model ids and prices on the official pages "
+                                   "and record the owner verification", _OV),
+    "OWNER_VERIFICATION_STALE": (2, "owner (account_owner)", "the config changed: verify it again",
+                                 _OV),
+    "ADAPTER_DISABLED": (2, "owner (account_owner)", "re-check model ids and prices on the official pages "
+                         "and record the owner verification (this also enables the adapter)",
+                         _OV),
+    "PROVIDER_NOT_APPROVED": (3, "owner (account_owner)", "approve the provider for the staging evaluation and "
+                              "authorize the model allow-list", _AUTH),
+    "PROVIDER_APPROVAL_MISSING": (3, "owner (account_owner)", "approve the provider (staging only)",
+                                  _AUTH),
+    "HUMAN_AUTHORIZATION_MISSING": (3, "owner (account_owner)", "named-human staging authorization",
+                                    _AUTH),
+    "MODEL_NOT_ALLOWLISTED": (3, "owner (account_owner)", "authorize the routed models", _AUTH),
+    "MODEL_NOT_APPROVED": (3, "owner (account_owner)", "approve the routed models", _AUTH),
+    "NO_APPROVED_SPEND_CAP": (4, "independent billing_approver", "approve the staging budget (<= USD 5 proposal)",
+                              _BILL),
+    "BILLING_APPROVAL_MISSING": (4, "independent billing_approver", "approve the staging budget (<= USD 5 proposal)",
+                                 _BILL),
+    "STAGED_LIMITS_MISSING": (4, "independent billing_approver", "approve request/run/daily/total limits",
+                              _BILL),
+    "BILLING_APPROVAL_NOT_INDEPENDENT": (4, "a DIFFERENT billing_approver", "approver must differ from the authorizer "
+                                         "and the operator", _BILL),
+    "HUMAN_GO_MISSING": (5, "named human (account_owner, not the operator)", "GO for one bounded run",
+                         _GO),
+    "GO_EXHAUSTED": (5, "named human", "a new GO for another run", _GO),
+    "GO_BUDGET_EXHAUSTED": (5, "named human", "a new GO for another run", _GO),
+    "GO_OPERATOR_MISMATCH": (5, "named human", "GO naming the billing-approved operator",
+                             _GO),
+    "KILL_SWITCH": (6, "owner", "lift the kill switch deliberately", "(DB kill_switches, owner only)"),
+    "STAGING_SHUTDOWN": (6, "authorizer or billing_approver", "resume after the emergency shutdown",
+                         "POST /sandbox/v1/staging-eval/resume"),
+    "DB_GATES_NOT_CHECKED": (7, "operator (technical)", "check the DB-held records",
+                             "./dev.sh openai readiness --db --human"),
+    "REAL_EXECUTION_DISABLED": (8, "operator, at run time only", "the run command sets the flag for its own process "
+                                "and the run disables real execution afterwards", "./dev.sh openai smoke-plan"),
+}
+
+
+def remaining_human_actions(missing: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """De-duplicated, ordered list of what is left, each with who and the exact command (never a secret)."""
+    seen: dict[str, dict[str, str]] = {}
+    for m in missing:
+        a = HUMAN_ACTIONS.get(m["code"])
+        if a is None:
+            key = m["code"]
+            seen.setdefault(key, {"order": "9", "who": "technical", "action": m["detail"][:200], "command": "-",
+                                  "codes": m["code"]})
+            continue
+        key = a[3]
+        if key in seen:
+            if m["code"] not in seen[key]["codes"].split(","):
+                seen[key]["codes"] += "," + m["code"]
+            continue
+        seen[key] = {"order": str(a[0]), "who": a[1], "action": a[2], "command": a[3], "codes": m["code"]}
+    return sorted(seen.values(), key=lambda x: (int(x["order"]), x["command"]))
+
+
+__all__ += ["HUMAN_ACTIONS", "docs_read_smoke_models", "docs_read_sources", "remaining_human_actions"]

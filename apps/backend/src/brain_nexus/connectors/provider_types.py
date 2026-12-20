@@ -246,7 +246,8 @@ class RateSnapshot(BaseModel):
     unit: Literal["token", "1k_tokens", "image", "character", "second"]
     input_microcredits_per_unit: int | None
     output_microcredits_per_unit: int | None
-    source: Literal["SYNTHETIC", "OWNER_VERIFIED", "PENDING_OWNER"]
+    # Batch 9 lane 1: AI_DOCS_READ = generated from AI-read official docs; never admissible (owner verification pending)
+    source: Literal["SYNTHETIC", "OWNER_VERIFIED", "PENDING_OWNER", "AI_DOCS_READ"]
     # Batch 8 lane A: optional discounted rate for provider-cached input units. ``None`` = cached input is costed at
     # the full input rate (an upper bound, never an under-estimate). Reasoning units are billed at the output rate.
     cached_input_microcredits_per_unit: int | None = None
