@@ -33,8 +33,11 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 
 # Digest of the full WhatsApp W06 plan (minus its random plan_id and the digest over it) produced by the code at
 # 7729602, before this change: WhatsApp routing must stay byte-for-byte identical.
-WHATSAPP_PLAN_DIGEST = {False: "b118477d2bd1c83bade08267a9ce61dbf846d0acb8f055372b73526cdaabb128",
-                        True: "44a3668f4ac7bebac8b90577d580f1af15a87ad115d22a8b4e16256ce20f2c9c"}
+# Batch 6 lane F: the only byte change is step 8's rejection text for A29 C040, which now lists the new prepare-only
+# W15 variant ("declared for ['W14', 'W15', 'W26'] only, not W06"); with that text reverted the digests are the
+# 7729602 values (b118477d... / 44a3668f...). Routing, dispositions and every other field are unchanged.
+WHATSAPP_PLAN_DIGEST = {False: "77cdac1a1d1fb8d2487c7b22a7b253fa6a1f2b33b8121692a446a85d23b806e1",
+                        True: "58ba64c99c6daa0a26f04561ea0b7ac3cbe14b16a15e567efbcaaf0438e03771"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

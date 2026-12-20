@@ -474,3 +474,10 @@ from brain_nexus.agents.central_brain.skills_b6f_commercial import B6F_COMMERCIA
 
 IMPLEMENTATIONS = IMPLEMENTATIONS + B6F_COMMERCIAL_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = frozenset((i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
+# Batch 6 lane F: W13 organic SEO diagnostics and W15 audience journey & CTA (skills_b6f_journey; analysis and
+# preparation only, website scope HOLD, W15 step 6 prepare-only). Adds W13/W15 variants of A41 O41, A29 C040 and
+# A38 C127 (same pairs) and new pairs, so the sandbox execution policy is recomputed.
+from brain_nexus.agents.central_brain.skills_b6f_journey import B6F_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B6F_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = frozenset((i.role_id, i.capability_id) for i in IMPLEMENTATIONS)
