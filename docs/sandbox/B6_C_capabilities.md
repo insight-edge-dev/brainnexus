@@ -17,6 +17,21 @@ There are four new executable (role, capability) pairs. Each is a **format varia
 | A06 | C006 Emerging signals | W03 step 1 | `emerging_signals` | CA44-C006 |
 | A11 | C007 Predictive hypotheses | W03 step 4 | `predictive_hypotheses` | CA44-C007 |
 
+### Follow-up (same lane): editorial format variants, in `agents/central_brain/skills_b6c_editorial.py`
+
+| Role | Capability | Workflow / step (platform) | Format | Default kept | Requirement row |
+|---|---|---|---|---|---|
+| A15 | C020 Opening hook | W12 step 2 (whatsapp) | `opening_hook` | C096 | CA44-C020 |
+| A17 | C078 Glossary/tools/research page | W11 step 1 (article) | `glossary` | C014 | CA44-C078 |
+
+- **C020:** runs C096 unchanged (bounded LangGraph, typed model task with deterministic fallback, approved knowledge only), then opens the copy with the shortest evidence-linked point instead of the generic intro. It adds no new claim, CTA or bait. C036 (length, structure, disclaimer) and C034 (independent review) still run on the result.
+- **C078:** runs C014 unchanged, with every gate kept. When no sections are requested, the outline becomes one alphabetical entry per approved term, each defined only by its item. A HOLD, or a requested outline, is returned exactly as C014 made it. Website publishing stays disabled.
+- **Inputs (`service.py` block):** a variant gets exactly the inputs of its default capability (`planner.VARIANT_DEFAULTS`). The builders see the default ID in its place, so author lookups keep working.
+- **Routing:** W11 step 1 is now pinned to C014, which is today's selection. Without the pin, C078's Google / Search platform would outrank C014.
+- **Not reachable:**
+  - C020 in W06: W06 entries come from calendar formats (`text_post`, ...).
+  - C020 on YouTube: W12 is WhatsApp only.
+
 Only the workflows that were tested are declared. A11 C007 is also mapped to W05 and W18, but neither is declared. The requirement status stays `NOT_STARTED` / `PENDING_PRIVATE` in docs/h0: this is sandbox work only.
 
 ## Rules enforced (tests in `tests/test_cb_b6c_research.py`)
@@ -62,11 +77,12 @@ Only the workflows that were tested are declared. A11 C007 is also mapped to W05
 - **A16 C019 (W06/W11):** the existing decision is that the C038 report already contains the claim ledger (`skills_factcheck`), and a step routes one capability. Registering C019 would add a capability that never runs.
 - **A15 C020, C057, C089, C106, C113 and C114:**
   - C089, C106, C113 and C114 are for Facebook, Telegram and X. Those platforms have no channel in the sandbox (`PLATFORM_LABELS`) and are disabled.
-  - C020 (cross-platform hook) and C057 (YouTube description) would need a format/variant routing decision for steps that are already served by C096/C021/C058/C026/C065. Not done in this time box.
+  - C020: done as a W12 variant (see the follow-up section above).
+  - C057 (YouTube description and references): the A15 step output in W08/W09 is a script (`LongScriptOutput`/short script), which has no description field. The description is produced by A28 C027 at step 6. Missing: an output-contract decision. A variant that returns the same type cannot carry it honestly.
 - **A28 C085, C093 and C117** (Instagram, Facebook, X metadata): the platforms are disabled. Missing: platform enablement and current platform rules.
 - **A17 C078, C099 and C105:**
   - C099 (WhatsApp) and C105 (Telegram): W11 runs only on the article platform.
-  - C078 (Google / Search) would change the routing of W11 step 1, which is currently C014. Adding it needs a pin and a W11 input-builder variant. Not done in this time box.
+  - C078: done as a W11 variant (see the follow-up section above).
 - **A42 C087, C109 and C118** (Instagram, Telegram, X compliance): the platforms are disabled. Missing: platform source rules and current policy receipts for them.
 - **A29 C102 and C108** (publishing adapters): A29 is a publishing role. Only prepare-only C040 may run while live publishing is OFF. C102 and C108 need approved publishing adapters and an authorized endpoint.
 - **A39 C128** (Own Website / First-party): the website scope is PENDING. W18 runs on the analytics platform, and its step 4 is pinned to C049.
@@ -83,6 +99,11 @@ Only the workflows that were tested are declared. A11 C007 is also mapped to W05
    - `skills_b6c_research.py`;
    - `tests/test_cb_b6c_research.py`;
    - the `# Batch 6 lane C` blocks at the end of `skills.py` and `planner.py`.
-2. In `test_cb_registry.py`, restore the expected value 87 → 83.
+2. Revert the follow-up commits ea6e218 and b11d7a0 (editorial variants). Their expected-value changes are reverted with them:
+   - the `WHATSAPP_PLAN_DIGEST` values in `test_cb_w06_youtube.py`;
+   - the C020 rejection reason in `test_cb_planner.py` and the C078 rejection reason in `test_cb_article_skills.py`;
+   - the not_implemented example in `test_cb_registry.py`, C089 back to C020;
+   - the counts 89 → 87.
+3. Revert 8d2303a (research variants): counts 87 → 83. Revert 20d214b (the list of allowed acceptance modules in `test_cb_skills.py`).
 
 There is no migration, no schema change, no API contract change and no nav entry.
