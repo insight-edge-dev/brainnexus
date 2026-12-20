@@ -45,7 +45,8 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
-from brain_nexus.connectors import staging_usage as su  # Batch 6 lane A: staging-evaluation usage accounting
+from brain_nexus.connectors import staging_usage as su
+from brain_nexus.connectors import usage_cost_b8a as _b8a_cost  # Batch 8 lane A  # Batch 6 lane A: staging-evaluation usage accounting
 from brain_nexus.connectors.circuit_breaker import CircuitBreaker, ConcurrencyLimiter
 from brain_nexus.connectors.mock_adapter import MockAdapter, mock_model_for, synthetic_rates
 from brain_nexus.connectors.provider_types import (
@@ -659,6 +660,13 @@ class ProviderGateway:
             out.insert(0, {"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"})
         return out
 
+    def kill_switch_status(self, tenant_id: str, provider_id: str) -> dict[str, str | None]:
+        """Batch 8 lane A (read-only): ``{"kill_switch": "<level>:<key>" | None, "staging_shutdown": "env" |
+        "tenant" | None}`` for the consolidated staging readiness."""
+        with self.db.scoped(tenant_id) as conn:
+            return {"kill_switch": self._killed(conn, tenant_id, provider_id),
+                    "staging_shutdown": su.shutdown_active(conn, tenant_id, self._env())}
+
     # ---- execute -----------------------------------------------------------------------------------------------
     def execute(self, p: Principal, claim: Scope, request: ProviderRequest, *,
                 cancel: CancelToken | None = None) -> GatewayOutcome:
@@ -971,12 +979,12 @@ class ProviderGateway:
     def _finish_success(self, p: Principal, scope: Scope, request: ProviderRequest, req_id: uuid.UUID,
                         rid: uuid.UUID, own: bool, attempts: int, resp: ProviderResponse, rate: RateSnapshot | None,
                         estimate: int, latency_ms: int) -> GatewayOutcome:
-        cost = gp.actual_cost(resp.usage, rate)
+        # Batch 8 lane A: unit-aware cost with cached-input / cache-write / reasoning detail (usage_cost_b8a)
+        cost = _b8a_cost.actual_cost(resp.usage, rate)
         status = "KNOWN" if cost is not None else "ESTIMATED"
         if cost is None:
             cost = estimate  # usage missing: keep the reserved amount (never assume 0)
-        usage = Usage(input_units=resp.usage.input_units, output_units=resp.usage.output_units,
-                      cost_microcredits=cost, cost_status=status)
+        usage = resp.usage.model_copy(update={"cost_microcredits": cost, "cost_status": status})
         resp = resp.model_copy(update={"usage": usage, "latency_ms": resp.latency_ms if resp.latency_ms is not None
                                        else latency_ms})
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
@@ -1228,3 +1236,4 @@ class RunExecuteHandle:
         if out.error is not None:
             raise out.error
         raise ProviderError(ErrorKind.INVALID_REQUEST, f"{out.reason}: no replayable response")
+

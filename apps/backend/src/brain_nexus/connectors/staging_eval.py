@@ -98,6 +98,10 @@ class EvalItemReport(BaseModel):
     cost_microcredits: int | None
     cost_status: Literal["NONE", "KNOWN", "ESTIMATED", "UNKNOWN"]
     synthetic: bool
+    # Batch 8 lane A: provider-reported subsets of input/output units (None = not reported)
+    cached_input_units: int | None = None
+    reasoning_units: int | None = None
+    provider_request_refs: tuple[str, ...] = ()   # provider-side ids for reconciliation (never a secret)
 
 
 class EvalAggregate(BaseModel):
@@ -486,3 +490,182 @@ __all__ = ["DEFAULT_REPORT_DIR", "EvalAggregate", "EvalItemReport", "EvalReport"
            "PROPOSED_INITIAL_CAP_USD", "QualityCheck", "REPORT_DIR_ENV", "ReportStore", "SMOKE_SCHEMA", "aggregate",
            "classify_failure", "load_provider_config", "new_report_id", "probe_request", "real_run_refusals",
            "report_dir", "route_for", "smoke_plan", "smoke_requests", "summarize"]
+
+
+# =====================================================================================================================
+# Batch 8 lane A: consolidated staging readiness (one report, every requirement, never a secret, never a call)
+# =====================================================================================================================
+READINESS_CHECKS = ("environment", "api_key", "provider_config", "model_config", "pricing", "registry_decision",
+                    "budget_authorization", "operator_authorization", "billing_approval", "kill_switch",
+                    "real_execution_flag")
+# staging_readiness / real-run codes -> the consolidated check that owns them
+_CODE_CHECK = {
+    "PROVIDER_NOT_APPROVED": "registry_decision",
+    "BILLING_APPROVAL_MISSING": "billing_approval", "STAGED_LIMITS_MISSING": "billing_approval",
+    "BILLING_APPROVAL_NOT_INDEPENDENT": "billing_approval",
+    "HUMAN_AUTHORIZATION_MISSING": "operator_authorization", "MODEL_NOT_ALLOWLISTED": "operator_authorization",
+    "STAGING_SHUTDOWN": "kill_switch", "PROVIDER_NOT_ALLOWLISTED": "provider_config",
+    "REAL_EXECUTION_DISABLED": "real_execution_flag",
+}
+_DB_CHECKS = ("registry_decision", "budget_authorization", "operator_authorization", "billing_approval", "kill_switch")
+
+
+def consolidated_readiness(data: dict[str, Any] | None, config_problem: str | None, *, tenant: str,
+                           environ: Mapping[str, str] | None = None, gateway: Any = None,
+                           today: str | None = None) -> dict[str, Any]:
+    """Every requirement of the first controlled OpenAI evaluation (the two-request smoke), as one report.
+
+    ``checks[]``: ``{check, status (PASS|FAIL|NOT_CHECKED), codes[], details[]}`` for each of ``READINESS_CHECKS``;
+    ``missing[]``: every failing or unchecked code; ``ready``: every check PASS. The API key is reported as a boolean
+    only (never its value, length or prefix). Without ``gateway`` (no DB) the DB-held checks are NOT_CHECKED, which is
+    never ready. With a gateway the reads are: ``approved_cap``, ``staging_readiness`` and ``kill_switch_status``
+    (read-only). Never builds an adapter, never sends a request."""
+    from brain_nexus.config import environment as cfg_env
+
+    env = os.environ if environ is None else environ
+    checks: dict[str, dict[str, Any]] = {c: {"check": c, "status": "PASS", "codes": [], "details": []}
+                                         for c in READINESS_CHECKS}
+
+    def fail(check: str, code: str, detail: str, status: str = "FAIL") -> None:
+        row = checks[check]
+        if (code, detail[:300]) not in zip(row["codes"], row["details"], strict=True):
+            row["codes"].append(code)
+            row["details"].append(detail[:300])
+        if row["status"] != "FAIL":
+            row["status"] = status
+
+    try:
+        if cfg_env.canonical_env(env.get("BN_ENV")) == cfg_env.TEST:
+            fail("environment", "TEST_ENVIRONMENT", "BN_ENV=test refuses real provider calls")
+    except cfg_env.ConfigError:
+        fail("environment", "TEST_ENVIRONMENT", "unknown BN_ENV is treated as test")
+    prov = ((data or {}).get("providers", {}) or {}).get("openai", {}) or {}
+    key_env = prov.get("api_key_env") or "OPENAI_API_KEY"
+    key_present = bool(env.get(key_env))  # presence only: the value never enters this report
+    if not key_present:
+        fail("api_key", "CREDENTIAL_ABSENT", f"{key_env} is not set in the runtime environment")
+    if config_problem:
+        fail("provider_config", config_problem.split(":", 1)[0], config_problem)
+        fail("model_config", "PROVIDER_CONFIG_MISSING", "no provider config: every route is PENDING_OWNER")
+        fail("pricing", "PROVIDER_CONFIG_MISSING", "no provider config: every rate is UNKNOWN")
+    else:
+        from brain_nexus.connectors.adapters.openai_adapter import adapter_config_from
+
+        try:
+            if not adapter_config_from(data or {}, provider_id="openai").enabled:
+                fail("provider_config", "ADAPTER_DISABLED", "providers.openai.enabled is false")
+        except ValueError:
+            fail("provider_config", "ADAPTER_CONFIG_INVALID", "providers.openai is invalid")
+    plan = smoke_plan(data, config_problem, tenant, run_id="readiness")
+    model_ids: list[str | None] = []
+    for row in plan["requests"]:
+        model_ids.append(row["model_id"])
+        if row["model_id"] is None:
+            fail("model_config", "ROUTE_PENDING_OWNER", f"{row['operation']}/simple: {row['refused'] or 'no route'}")
+        elif row["rate_source"] != "OWNER_VERIFIED":
+            fail("pricing", "RATE_NOT_OWNER_VERIFIED", f"{row['model_id']}: rate source {row['rate_source']}")
+        elif row["worst_case_microcredits"] is None:
+            fail("pricing", "WORST_CASE_UNBOUNDED", f"{row['model_id']}: worst case cannot be bounded")
+        if row["model_id"] is None and not config_problem:
+            fail("pricing", "RATE_UNKNOWN", f"{row['operation']}: no owner-verified route and rate")
+    purposes = mr.purpose_readiness(data, today=today)
+    verified = [p["purpose"] for p in purposes if p["status"] == "OWNER_VERIFIED"]
+    if env.get("BN_PROVIDER_REAL_ENABLED") != "1":
+        fail("real_execution_flag", "REAL_EXECUTION_DISABLED",
+             "BN_PROVIDER_REAL_ENABLED is not 1 (set it only for the authorized run, then unset)")
+    cap: int | None = None
+    if gateway is None:
+        for c in _DB_CHECKS:
+            fail(c, "DB_GATES_NOT_CHECKED", "run with --db against the target database (read-only)", "NOT_CHECKED")
+    else:
+        try:
+            cap = int(gateway.approved_cap(tenant, "openai"))
+        except Exception:  # noqa: BLE001 - an unreadable cap is no cap
+            cap = 0
+        if cap <= 0:
+            fail("budget_authorization", "NO_APPROVED_SPEND_CAP", "no APPROVED staging spend limit (cap 0)")
+        elif plan["worst_case_total_microcredits"] is not None and plan["worst_case_total_microcredits"] > cap:
+            fail("budget_authorization", "WORST_CASE_EXCEEDS_CAP", "the smoke worst case exceeds the approved cap")
+        try:
+            for m in gateway.staging_readiness(tenant, "openai", model_ids):
+                fail(_CODE_CHECK.get(m["code"], "billing_approval"), m["code"], m["detail"])
+        except Exception as e:  # noqa: BLE001
+            fail("billing_approval", "STAGING_READINESS_UNAVAILABLE", type(e).__name__)
+        try:
+            ks = gateway.kill_switch_status(tenant, "openai")
+            if ks.get("kill_switch"):
+                fail("kill_switch", "KILL_SWITCH", f"kill switch active ({ks['kill_switch']})")
+            if ks.get("staging_shutdown"):
+                fail("kill_switch", "STAGING_SHUTDOWN", f"emergency shutdown in force ({ks['staging_shutdown']})")
+        except Exception as e:  # noqa: BLE001
+            fail("kill_switch", "KILL_SWITCH_UNREADABLE", type(e).__name__)
+    rows = [checks[c] for c in READINESS_CHECKS]
+    missing = [{"check": r["check"], "code": code, "detail": d} for r in rows if r["status"] != "PASS"
+               for code, d in zip(r["codes"], r["details"], strict=True)]
+    return {
+        "event": "readiness", "kind": "consolidated_readiness", "provider_id": "openai", "tenant_id": tenant,
+        "ready": all(r["status"] == "PASS" for r in rows), "checks": rows, "missing": missing,
+        "api_key_present": key_present, "credential_env": key_env,
+        "real_enabled_flag": env.get("BN_PROVIDER_REAL_ENABLED") == "1",
+        "db_checked": gateway is not None, "approved_cap_microcredits": cap,
+        "proposed_initial_cap_usd": PROPOSED_INITIAL_CAP_USD,
+        "smoke": {"models": model_ids, "worst_case_total_microcredits": plan["worst_case_total_microcredits"],
+                  "indicative_upper_bound_usd": plan["indicative_upper_bound_usd"]},
+        "purposes_owner_verified": verified, "purposes_total": len(purposes),
+        "purpose_warnings": {p["purpose"]: p["warnings"] for p in purposes if p["warnings"]},
+        "network_calls": 0,
+    }
+
+
+def smoke_report(*, tenant: str, actor: str, run_id: str, max_microcredits: int | None,
+                 results: list[dict[str, Any]], real_provider_calls: int, refusals: list[GateItem] | None = None,
+                 created_at: str | None = None) -> EvalReport:
+    """The persisted ``kind="smoke"`` report of a (live) two-request smoke run, built from the gateway outcomes.
+
+    ``results``: one dict per request sent (``operation``, ``model_id``, ``ok``, ``usage`` dict or None,
+    ``latency_ms``, ``error_kind``, ``charge``, ``reason``, ``request_ref``). An unsent request is NOT_RUN. A failed
+    request with a possible charge is UNKNOWN cost (reconciled by a billing approver, never retried)."""
+    from brain_nexus.core.contracts import format_utc, utc_now_ms
+
+    items: list[EvalItemReport] = []
+    for req, purpose in zip(("text", "structured"), ("economical_generation", "structured_output"), strict=True):
+        r = next((x for x in results if x.get("operation") == req), None)
+        if r is None:
+            items.append(EvalItemReport(
+                task_kind=f"smoke_{req}", purpose=purpose, operation=req, complexity="simple", provider_id="openai",
+                model_id=None, outcome="NOT_RUN", schema_valid=False, checks=(), guard_findings=(),
+                fallback_used=False, fallback_reason=None, failure_class=None, error_kind=None, charge_status=None,
+                gateway_reasons=("NOT_SENT",), requests=0, latency_ms=None, input_units=0, output_units=0,
+                cost_microcredits=0, cost_status="NONE", synthetic=False))
+            continue
+        u = r.get("usage") or {}
+        ok = bool(r.get("ok"))
+        charged = r.get("charge") not in (None, "NONE")
+        cost = u.get("cost_microcredits") if ok else (None if charged else 0)
+        cstatus = (u.get("cost_status") or "UNKNOWN") if ok else ("UNKNOWN" if charged else "NONE")
+        items.append(EvalItemReport(
+            task_kind=f"smoke_{req}", purpose=purpose, operation=req, complexity="simple", provider_id="openai",
+            model_id=r.get("model_id"), outcome="MODEL_OUTPUT_VALID" if ok else "FALLBACK", schema_valid=ok,
+            checks=(QualityCheck(name="provider_answer_valid", passed=ok, detail=str(r.get("reason") or "")[:300]),),
+            guard_findings=(), fallback_used=not ok, fallback_reason=None if ok else f"PROVIDER_ERROR:{r.get('error_kind')}",
+            failure_class=None if ok else classify_failure(f"PROVIDER_ERROR:{r.get('error_kind')}")[0],
+            error_kind=None if ok else r.get("error_kind"), charge_status=r.get("charge") or ("CONFIRMED" if ok else None),
+            gateway_reasons=(str(r.get("reason") or "")[:80],) if r.get("reason") else (), requests=1,
+            latency_ms=r.get("latency_ms"), input_units=u.get("input_units") if ok else None,
+            output_units=u.get("output_units") if ok else None, cost_microcredits=cost, cost_status=cstatus,
+            synthetic=False, cached_input_units=u.get("cached_input_units"), reasoning_units=u.get("reasoning_units"),
+            provider_request_refs=tuple(x for x in (r.get("request_ref"),) if isinstance(x, str) and x)))
+    refusals = list(refusals or [])
+    sent_ok = [i for i in items if i.outcome == "MODEL_OUTPUT_VALID"]
+    status = "REFUSED" if refusals else ("COMPLETED" if len(sent_ok) == len(items) else "HALTED")
+    return EvalReport(
+        report_id=new_report_id(), kind="smoke", mode="real", status=status, tenant_id=tenant, brand_id=None,
+        requested_by=actor, run_id=run_id, created_at=created_at or format_utc(utc_now_ms()),
+        max_microcredits=max_microcredits, gate_refusals=tuple(refusals), items=tuple(items),
+        aggregate=aggregate(items, real_provider_calls), attribution={"source": "scripts/provider_smoke.py"},
+        synthetic=False, evidence_eligible=status == "COMPLETED" and real_provider_calls > 0,
+        notes=("real smoke run through ProviderGateway.execute; evidence still needs independent human review",
+               "usage: provider-reported tokens x OWNER_VERIFIED rate; reconcile against the provider usage export"))
+
+
+__all__ += ["READINESS_CHECKS", "consolidated_readiness", "smoke_report"]

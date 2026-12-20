@@ -157,6 +157,9 @@ def test_readiness_warns_about_deprecations_and_media_costs():
 
 def test_image_response_format_can_be_omitted_by_config():
     data = template()
+    # Batch 8 lane A: the template omits it (Images API reference: unsupported for GPT image models)
+    assert adapter_config_from(data).image_response_format is None
+    data["providers"]["openai"]["image_response_format"] = "b64_json"
     assert adapter_config_from(data).image_response_format == "b64_json"
     data["providers"]["openai"]["image_response_format"] = None
     assert adapter_config_from(data).image_response_format is None
@@ -380,7 +383,7 @@ def lines(capsys) -> list[dict]:
 
 
 def test_cli_readiness_and_smoke_plan(cli, capsys):
-    assert cli.main(["readiness"]) == 0
+    assert cli.main(["readiness"]) == 2  # Batch 8 lane A: consolidated readiness exits 2 while anything is missing
     out = lines(capsys)[0]
     assert out["event"] == "readiness" and out["credential"] == "absent" and out["network_calls"] == 0
     assert len(out["purposes"]) == 10 and len(out["tasks"]) == 12 and len(out["route_refusals"]) == 12

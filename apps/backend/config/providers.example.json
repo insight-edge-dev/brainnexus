@@ -9,7 +9,10 @@
       "default_timeout_s": 30,
       "connect_timeout_s": 5,
       "store_responses": false,
-      "image_response_format": "b64_json"
+      "image_response_format": null,
+      "text_reasoning_effort": {
+        "gpt-6-luna": "none"
+      }
     }
   },
   "routes": [
@@ -185,7 +188,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
           "read_at": "2026-12-20",
-          "notes": "structured outputs listed; >272K input tokens priced 2x",
+          "notes": "structured outputs supported; default reasoning effort medium (none accepted); >272K input tokens at Long rates",
           "docs_read_usd_per_1m": {
             "input": "0.10",
             "cached_input": "0.01",
@@ -232,9 +235,9 @@
         {
           "model_id": "gpt-6.3-astra",
           "status": "DOCS_READ_UNVERIFIED",
-          "source_url": "https://developers.openai.com/api/docs/models",
+          "source_url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
           "read_at": "2026-12-20",
-          "notes": "flagship; structured outputs NOT verified; effort low..max",
+          "notes": "flagship; structured outputs supported (model page, re-read 2026-12-20); effort low..max (no none)",
           "docs_read_usd_per_1m": {
             "input": "8.00",
             "cached_input": "0.40",
@@ -279,9 +282,9 @@
         {
           "model_id": "gpt-6.3-astra",
           "status": "DOCS_READ_UNVERIFIED",
-          "source_url": "https://developers.openai.com/api/docs/models",
+          "source_url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
           "read_at": "2026-12-20",
-          "notes": "flagship; structured outputs NOT verified; effort low..max",
+          "notes": "flagship; structured outputs supported (model page, re-read 2026-12-20); effort low..max (no none)",
           "docs_read_usd_per_1m": {
             "input": "8.00",
             "cached_input": "0.40",
@@ -304,7 +307,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
           "read_at": "2026-12-20",
-          "notes": "structured outputs listed; >272K input tokens priced 2x",
+          "notes": "structured outputs supported; default reasoning effort medium (none accepted); >272K input tokens at Long rates",
           "docs_read_usd_per_1m": {
             "input": "0.10",
             "cached_input": "0.01",
@@ -351,7 +354,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
           "read_at": "2026-12-20",
-          "notes": "structured outputs listed; >272K input tokens priced 2x",
+          "notes": "structured outputs supported; default reasoning effort medium (none accepted); >272K input tokens at Long rates",
           "docs_read_usd_per_1m": {
             "input": "0.10",
             "cached_input": "0.01",
@@ -389,7 +392,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
           "read_at": "2026-12-20",
-          "notes": "structured outputs listed; >272K input tokens priced 2x",
+          "notes": "structured outputs supported; default reasoning effort medium (none accepted); >272K input tokens at Long rates",
           "docs_read_usd_per_1m": {
             "input": "0.10",
             "cached_input": "0.01",
@@ -415,7 +418,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
           "read_at": "2026-12-20",
-          "notes": "structured outputs listed; >272K input tokens priced 2x",
+          "notes": "structured outputs supported; default reasoning effort medium (none accepted); >272K input tokens at Long rates",
           "docs_read_usd_per_1m": {
             "input": "0.10",
             "cached_input": "0.01",
@@ -446,30 +449,26 @@
       "source": "PENDING_OWNER",
       "candidates": [
         {
-          "model_id": "gpt-image-2.6-sunburst",
+          "model_id": "gpt-image-2.6-flare",
           "status": "DOCS_READ_UNVERIFIED",
-          "source_url": "https://developers.openai.com/api/docs/guides/image-generation",
+          "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
           "read_at": "2026-12-20",
-          "notes": "guide names gpt-image-2.5-*, pricing/models pages name 2.6 (naming discrepancy unresolved); per-image price NOT stated",
+          "notes": "API reference: 'Use gpt-image-2.6-flare for quick iterations'; token-priced (image output 30.00/1M); no per-image price published",
           "docs_read_usd_per_1m": {
             "text_input": "5.00",
             "image_input": "8.00",
-            "cached_text_input": "1.25",
-            "cached_image_input": "2.00",
             "image_output": "30.00"
           }
         },
         {
-          "model_id": "gpt-image-2.6-flare",
+          "model_id": "gpt-image-2.6-sunburst",
           "status": "DOCS_READ_UNVERIFIED",
-          "source_url": "https://developers.openai.com/api/docs/guides/image-generation",
+          "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
           "read_at": "2026-12-20",
-          "notes": "guide names gpt-image-2.5-*, pricing/models pages name 2.6 (naming discrepancy unresolved); per-image price NOT stated",
+          "notes": "same token prices; for fine detail / editing precision",
           "docs_read_usd_per_1m": {
             "text_input": "5.00",
             "image_input": "8.00",
-            "cached_text_input": "1.25",
-            "cached_image_input": "2.00",
             "image_output": "30.00"
           }
         },
@@ -479,12 +478,13 @@
           "source_url": "https://developers.openai.com/api/docs/deprecations",
           "read_at": "2026-12-20",
           "deprecated": true,
-          "shutdown_date": "2027-02-10"
+          "shutdown_date": "2027-02-10",
+          "replacement": "gpt-image-2.6-flare"
         }
       ],
       "warnings": [
-        "image model naming discrepancy: guide says gpt-image-2.5-*, pricing/models pages say gpt-image-2.6-*",
-        "per-image price not stated: worst case cannot be bounded until an owner-verified per-image rate exists"
+        "naming resolved (2026-12-20 re-read): both gpt-image-2.5-* and gpt-image-2.6-* exist (models page, pricing page, SDK 3.63.0 ImageModel literal); the guide's examples use 2.5, the API reference recommends 2.6",
+        "per-image price not published for 2.6: worst case cannot be bounded until an owner-verified per-image rate (unit 'image') exists"
       ]
     },
     {
@@ -536,7 +536,7 @@
         }
       ],
       "warnings": [
-        "every documented TTS model found is deprecated (shutdown 2027-01-06); no current dedicated TTS model found"
+        "every model the /v1/audio/speech endpoint supports (tts-1, tts-1-hd, gpt-4o-mini-tts) is deprecated, shutdown 2027-01-06; the replacement gpt-realtime-2.1-mini 'isn't a supported model for /v1/audio/speech' (Realtime API only; not implemented by the adapter): do not route speech"
       ]
     },
     {
@@ -570,5 +570,6 @@
         }
       ]
     }
-  ]
+  ],
+  "_batch8_comment": "Batch 8 lane A (AI_DOCS_READ 2026-12-20, owner verification pending): see openai_models.example.json for the per-purpose recommendation, docs prices, proposed 1k_tokens rate snapshots and source URLs. image_response_format is null because the Images API reference says response_format is unsupported for GPT image models (always base64). text_reasoning_effort sends effort 'none' to gpt-6-luna on text/structured requests (its default is 'medium' and reasoning tokens count against max_output_tokens)."
 }

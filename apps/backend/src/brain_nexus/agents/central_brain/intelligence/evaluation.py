@@ -96,6 +96,12 @@ class _Telemetry:
     error_kind: str | None = None
     charge: str | None = None
     model_id: str | None = None
+    cached_input_units: int | None = None   # Batch 8 lane A: summed provider-reported detail (None = not reported)
+    reasoning_units: int | None = None
+
+
+def _add_opt(total: int | None, v: int | None) -> int | None:
+    return total if v is None else (total or 0) + v
 
 
 class _TelemetryHandle:
@@ -118,6 +124,8 @@ class _TelemetryHandle:
             raise
         self.t.latency_ms += int(resp.latency_ms if resp.latency_ms is not None else (self.clock() - t0) * 1000)
         self.t.model_id = resp.model_id
+        self.t.cached_input_units = _add_opt(self.t.cached_input_units, resp.usage.cached_input_units)
+        self.t.reasoning_units = _add_opt(self.t.reasoning_units, resp.usage.reasoning_units)
         return resp
 
 
@@ -160,7 +168,9 @@ def _item(spec: BrainTaskSpec, inp: Any, res: Any, tel: _Telemetry, provider_id:
         latency_ms=tel.latency_ms if sent else None,
         input_units=u.input_units if sent else 0, output_units=u.output_units if sent else 0,
         cost_microcredits=u.cost_microcredits if sent else 0, cost_status=_cost_status(sent, u),
-        synthetic=res.provenance.synthetic)
+        synthetic=res.provenance.synthetic,
+        cached_input_units=tel.cached_input_units if sent else None,
+        reasoning_units=tel.reasoning_units if sent else None)
 
 
 def _cost_status(sent: bool, u: Any) -> str:

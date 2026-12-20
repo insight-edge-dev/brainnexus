@@ -2,8 +2,12 @@
 
 Subcommands (one JSON object per line on stdout; never a key value, never model output text):
 
-* ``readiness``   purpose routes (status, documentation candidates, deprecation warnings), the route of each of the
-                  twelve Central Brain tasks, the installed SDK version, credential *presence* and the local gates.
+* ``readiness``   (Batch 8: consolidated) every requirement of the first controlled evaluation: environment, API key
+                  *presence* (boolean only), provider config, model routes, OWNER_VERIFIED pricing, registry decision,
+                  budget authorization (approved cap), named-operator authorization, independent billing approval,
+                  kill switch / emergency shutdown, the real-execution flag; ``missing[]``; exit 0 ready / 2 not.
+                  ``--db`` reads the DB-held gates read-only (otherwise NOT_CHECKED); ``--human`` prints a table.
+                  Also: purpose routes, the twelve Central Brain task routes and the installed SDK version.
 * ``smoke-plan``  the first two-request smoke evaluation (one TEXT + one STRUCTURED, 16 output units): routes,
                   worst case from OWNER_VERIFIED rates (UNKNOWN otherwise) and an indicative bound from docs-read
                   prices (DOCS_READ_UNVERIFIED, never used by a gate). Never sends.
@@ -98,20 +102,53 @@ class _LocalOnlyGateway:
                  " staged limits and shutdown are checked by the backend (POST /sandbox/v1/staging-eval/evaluations)"}]
 
 
-def cmd_readiness(args: argparse.Namespace) -> int:
+def _db_gateway(tenant: str) -> Any:  # pragma: no cover - needs a database; never used by tests
+    """Read-only gateway for the DB-held checks (approved cap, authorization, billing approval, kill switches)."""
+    gw, _, _ = _provider_smoke()._gateway(tenant, "readiness-reader")
+    return gw
+
+
+def render_human(rep: dict[str, Any]) -> str:
+    """Plain-text table of the consolidated readiness (never a secret)."""
+    out = [f"OpenAI staging readiness (tenant {rep['tenant_id']}): "
+           + ("READY" if rep["ready"] else "NOT READY") + f"   network calls: {rep['network_calls']}",
+           f"  SDK openai {rep['sdk']['installed_version']} (pinned {rep['sdk']['pinned']})"
+           f"   API key {rep['credential_env']}: {'present' if rep['api_key_present'] else 'absent'}"
+           f"   DB checks: {'yes' if rep['db_checked'] else 'NOT CHECKED (use --db)'}",
+           f"  purposes OWNER_VERIFIED: {len(rep['purposes_owner_verified'])}/{rep['purposes_total']}"
+           f"   proposed cap USD {rep['proposed_initial_cap_usd']} (approved: {rep['approved_cap_microcredits']})", ""]
+    for c in rep["checks"]:
+        out.append(f"  [{c['status']:<11}] {c['check']}")
+        out.extend(f"                {code}: {d}" for code, d in zip(c["codes"], c["details"], strict=True))
+    if rep["missing"]:
+        out += ["", f"  missing requirements: {len(rep['missing'])} (codes: "
+                + ", ".join(dict.fromkeys(m["code"] for m in rep["missing"])) + ")"]
+    return "\n".join(out)
+
+
+def cmd_readiness(args: argparse.Namespace, gateway: Any = None) -> int:
+    """Batch 8 lane A: one consolidated report; exit 0 = every requirement met, 2 = something is missing."""
     from brain_nexus.connectors import model_routing as mr
+    from brain_nexus.connectors import staging_eval as se
 
     data, problem, loaded = _config(args.env_file)
     rows, refused, _ = _task_routes(data, args.tenant)
-    prov = ((data or {}).get("providers", {}) or {}).get("openai", {}) or {}
-    key_env = prov.get("api_key_env") or "OPENAI_API_KEY"
-    emit({"event": "readiness", "config_problem": problem, "env_names_loaded": sorted(loaded),
-          "credential_env": key_env, "credential": "present" if os.environ.get(key_env) else "absent",
-          "real_enabled_flag": os.environ.get("BN_PROVIDER_REAL_ENABLED") == "1",
-          "sdk": {"package": "openai", "installed_version": _sdk_version(), "pinned": "3.63.0"},
-          "purposes": mr.purpose_readiness(data), "tasks": rows, "route_refusals": refused,
-          "approved_cap_microcredits": "CHECKED_BY_BACKEND", "network_calls": 0})
-    return EXIT_OK
+    if gateway is None and getattr(args, "db", False):
+        try:
+            gateway = _db_gateway(args.tenant)
+        except Exception as e:  # noqa: BLE001
+            emit({"event": "refused", "codes": ["DB_UNAVAILABLE"], "reasons": [type(e).__name__], "network_calls": 0})
+            return EXIT_REFUSED
+    rep = se.consolidated_readiness(data, problem, tenant=args.tenant, environ=os.environ, gateway=gateway)
+    rep.update({"config_problem": problem, "env_names_loaded": sorted(loaded),
+                "credential": "present" if rep["api_key_present"] else "absent",
+                "sdk": {"package": "openai", "installed_version": _sdk_version(), "pinned": "3.63.0"},
+                "purposes": mr.purpose_readiness(data), "tasks": rows, "route_refusals": refused})
+    if getattr(args, "human", False):
+        print(render_human(rep), flush=True)
+    else:
+        emit(rep)
+    return EXIT_OK if rep["ready"] else EXIT_REFUSED
 
 
 def cmd_smoke_plan(args: argparse.Namespace) -> int:
@@ -168,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--env-file", default=None, help="explicit env file (default: the central configuration layers)")
     ap.add_argument("--tenant", default="tenant-sandbox")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("readiness")
+    rd = sub.add_parser("readiness", help="consolidated readiness of the first controlled evaluation (exit 0/2)")
+    rd.add_argument("--db", action="store_true", help="also read the DB-held gates (read-only; target DB from config)")
+    rd.add_argument("--human", action="store_true", help="plain-text table instead of JSON")
     sub.add_parser("smoke-plan")
     sub.add_parser("smoke", help="delegates every further argument to provider_smoke.py", add_help=False)
     ev = sub.add_parser("evaluate")
