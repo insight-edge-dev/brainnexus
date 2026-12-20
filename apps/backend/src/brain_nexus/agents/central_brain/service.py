@@ -1275,6 +1275,9 @@ def _b7d_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx
     if plan.workflow_id == "W03" and step.capability_id == "C009":
         snap = self.published_index.snapshot(ctx.scope.tenant_id, ctx.scope.brand_id or "")  # type: ignore[attr-defined]
         inputs = {**inputs, "published_index": snap.model_dump(mode="json")}
+    if plan.workflow_id in ("W08", "W09") and step.capability_id == "C057":  # C058/C021 inputs + recorded sources
+        knowledge = (ctx.get("topic_knowledge").value or []) if ctx.get("topic_knowledge") else []
+        inputs = {**inputs, "source_refs": {k["item_id"]: k["source_ref"] for k in knowledge if k.get("source_ref")}}
     return inputs
 
 

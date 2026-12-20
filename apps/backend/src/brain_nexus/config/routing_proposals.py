@@ -66,3 +66,16 @@ def proposals_after(workflow_id: str, step_index: int, env: dict[str, str] | Non
 
 
 __all__ = ["ENV_VAR", "PROPOSALS", "RoutingProposal", "enabled_proposals", "proposals_after"]
+
+# Batch 7 lane D: A15 owns W08/W09 step 1 (workflows[W08|W09].steps[0]) and two mapped YouTube capabilities produce a
+# step-1 script there: C058 (W08) / C021 (W09) today, and C057 "Description and references" (roleMappings (A15, C057,
+# W08|W09)). RC4 does not say which one step 1 runs, so C057 is an opt-in replacement that returns a superset of the
+# same script contract (skills_b7d_description). The planner reads this at plan time; plans are unchanged when OFF.
+PROPOSALS["RP-W08-W09-DESCRIPTION-REFERENCES"] = RoutingProposal(
+    proposal_id="RP-W08-W09-DESCRIPTION-REFERENCES", workflow_id="W08|W09", after_step=0,
+    supporting=(("A15", "C057"),),
+    selection="when enabled, W08/W09 step 1 on YouTube runs C057 (C058/C021 script + description and references) "
+              "instead of C058/C021",
+    rc4_sources=("TEAM_REQUIREMENTS_TREE_RC3.json capabilities[C057] (owner A15, YouTube)",
+                 "TEAM_REQUIREMENTS_TREE_RC3.json roleMappings (A15,C057,W08) (A15,C057,W09)",
+                 "TEAM_REQUIREMENTS_TREE_RC3.json workflows[W08|W09].steps[0] 'Script with timing and claims' (A15)"))

@@ -523,3 +523,9 @@ from brain_nexus.agents.central_brain.skills_b7d_research import B7D_RESEARCH_IM
 IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_RESEARCH_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in B7D_RESEARCH_IMPLEMENTATIONS)
+# Batch 7 lane D: A15 C057 description and references (skills_b7d_description; W08/W09 step 1, opt-in proposal).
+from brain_nexus.agents.central_brain.skills_b7d_description import B7D_DESCRIPTION_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + B7D_DESCRIPTION_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in B7D_DESCRIPTION_IMPLEMENTATIONS)

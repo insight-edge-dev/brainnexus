@@ -77,8 +77,8 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # Batch 6 lane D: 6 new (A19 C028, A20 C025, A21 C029 C032, A22 C063, A43 C030; existing step routes pinned);
     # no new role (all five roles were already executable)
     # Batch 7 lane D: 7 new (A49 O49, A56 O56, A57 O57, A58 O58, A59 O59, A60 O60 for W21 only; A08 C009 as a W03
-    # step 3 format variant of C008)
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 123  # integration: 83 + 6 (C) + 21 (F) + 6 (D) + 7 (B7 D)
+    # step 3 format variant of C008) + 1 (A15 C057 at W08/W09 step 1, opt-in proposal; C058/C021 pinned)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 124  # integration: 83 + 6 (C) + 21 (F) + 6 (D) + 8 (B7 D)
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
