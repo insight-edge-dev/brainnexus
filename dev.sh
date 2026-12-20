@@ -98,6 +98,7 @@ load_sandbox_env() {
     k="${line%%=*}"
     case "$k" in BN_SANDBOX_APP_PASSWORD|BN_SANDBOX_AUDIT_KEY|BN_SANDBOX_AUDIT_KEY_ID|BN_SANDBOX_TOKEN) export "$k=${line#*=}" ;;
       BN_SANDBOX_APPROVER_TOKEN) export "$k=${line#*=}" ;;  # Batch 5 lane E: synthetic approver (optional)
+      BN_SANDBOX_DEMO_TOKEN) export "$k=${line#*=}" ;;  # Batch 9: demo-brand development token (optional)
       *) die "unexpected key '$k' in $SANDBOX_ENV" ;; esac
   done <"$SANDBOX_ENV"
   : "${BN_SANDBOX_APP_PASSWORD:?missing in .local/sandbox.env}" "${BN_SANDBOX_AUDIT_KEY:?missing in .local/sandbox.env}"
