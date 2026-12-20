@@ -165,13 +165,14 @@ test.describe("lane G helpers", () => {
     expect(heldReasons({ result: { holds: ["h"], gates_pending: ["g"] }, failure: { failure_class: "POLICY" } })).toEqual(["Hold: h", "Gate pending: g", "Failure: POLICY"]);
   });
 
-  test("previewKind: only matching raster image / mp4 / webm types render inline; svg never", () => {
+  test("previewKind: only matching raster image / mp4 / webm (B9: + wav audio) types render inline; svg never", () => {
     expect(previewKind("image/png", "image/png")).toBe("image");
     expect(previewKind("video/mp4", "video/mp4")).toBe("video");
     expect(previewKind("image/svg+xml", "image/svg+xml")).toBeNull();
     expect(previewKind("image/png", "text/html")).toBeNull();
     expect(previewKind(null, "image/png")).toBeNull();
-    expect(previewKind("audio/wav", "audio/wav")).toBeNull();
+    expect(previewKind("audio/wav", "audio/wav")).toBe("audio"); // Batch 9 lane 5: WAV plays inline via /preview (intended)
+    expect(previewKind("audio/mpeg", "audio/mpeg")).toBeNull();
     const sha = "a".repeat(64);
     expect(assetDownloadUrl("brand-synthetic-a", sha)).toBe(`/api/sandbox/creative/assets/${sha}/download?brand_id=brand-synthetic-a`);
     expect(assetDownloadUrl("brand-synthetic-a", "../etc")).toBeNull();
