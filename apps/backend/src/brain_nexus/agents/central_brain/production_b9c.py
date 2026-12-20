@@ -593,9 +593,33 @@ class _Ctx:
         rec.reason = f"{len(out['pillars'])} pillar(s); human decision required (advisory)"
         return prov
 
+    def _free_calendar_slot(self, rec: StageRecord) -> None:
+        """Batch 9 integration: a long-lived sandbox already holds earlier runs' entries. A topic may be active only
+        once per channel (calendar policy), so a planned topic holds the run with guidance (topics go into the copy
+        verbatim and are never altered here; nothing is cancelled). Without a requested date, the first free date
+        for the slot is used (the runner's negative check also probes date + 1, refused before insert)."""
+        from brain_nexus.publishing.calendar import topic_key
+
+        rows = self.api.all_items("/sandbox/v1/calendar/entries", self.who,
+                                  {"channel_id": self.st["channel"], "brand_id": self.runner.brand_id,
+                                   "include_inactive": "false"})
+        topic = self.runner._topic(self.spec)
+        if topic_key(topic) in {r.get("topic_key") for r in rows}:
+            raise _Held(f"TOPIC_ALREADY_PLANNED: '{topic}' already has an active entry on {self.st['channel']}; "
+                        "start a run with another topic (nothing was cancelled or changed)",
+                        {"channel_id": self.st["channel"], "topic": topic})
+        if not self.req.get("planned_date"):
+            slots = {(r.get("planned_date"), r.get("slot_local")) for r in rows}
+            d = self.runner.planned_date
+            while (d.isoformat(), self.spec.slot) in slots:
+                d += timedelta(days=2)
+            self.runner.planned_date = d
+
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
+        self._free_calendar_slot(rec)
         self.runner._s3_plan(self.spec, self.st, rec)
+        rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
         full = self.st["full"]
         self.st["entry"] = {"entry_id": self.st["entry"]["entry_id"]}
         self.st["run"] = {"execution_id": full["execution_id"]}

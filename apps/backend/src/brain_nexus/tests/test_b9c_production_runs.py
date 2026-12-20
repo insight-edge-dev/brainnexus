@@ -198,6 +198,29 @@ def test_idempotency_conflict_scope_and_auth(runs, env):
     assert c.get("/sandbox/v1/production/runs").status_code == 401
 
 
+def test_a_planned_topic_holds_and_an_unset_date_takes_the_next_free_slot(runs, env):
+    """Batch 9 integration: a long-lived sandbox already holds earlier runs' calendar entries."""
+    c, a = env["c"], env["pr"].author.token
+    by_key = lambda v: {s["key"]: s for s in v["stages"]}  # noqa: E731
+    # the fixture's whatsapp run planned the default topic on this channel: a second run holds, nothing is cancelled
+    v = c.post("/sandbox/v1/production/runs", headers=_h(a, "b9c-dup-topic"),
+               json={"brand_id": B, "property_id": P, "pipeline": "whatsapp"}).json()
+    st = by_key(v)
+    assert st["agent_delegation"]["status"] == "HELD", st["agent_delegation"]
+    assert st["agent_delegation"]["reason"].startswith("TOPIC_ALREADY_PLANNED"), st["agent_delegation"]
+    assert v["run_status"] == "COMPLETED_WITH_HOLDS" and not v["waiting_for"], v["run_status"]
+    assert "FAILED" not in {s["status"] for s in v["stages"]}
+    # two new topics, no requested date: the second run takes the next free date for the same slot
+    dates = []
+    for n, topic in enumerate(("Stop loss placement for forex beginners", "Leverage limits for forex beginners")):
+        v = c.post("/sandbox/v1/production/runs", headers=_h(a, f"b9c-free-{n}"),
+                   json={"brand_id": B, "property_id": P, "pipeline": "whatsapp", "topic": topic}).json()
+        st = by_key(v)
+        assert st["agent_delegation"]["status"] == "PASS", st["agent_delegation"]
+        dates.append(st["agent_delegation"]["evidence"]["planned_date"])
+    assert dates[0] != dates[1], dates
+
+
 def test_real_mode_fails_closed_without_any_provider_request(env, admin_engine):
     c, a = env["c"], env["pr"].author.token
     body = {"brand_id": B, "property_id": P, "pipeline": "static", "ai_mode": "real", "max_microcredits": 5000,

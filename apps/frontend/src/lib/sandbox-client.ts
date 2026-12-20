@@ -144,7 +144,9 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
 
 /** Central Brain step outputs and result count maps are typed agent payloads (e.g. W04 counts keyed by status), not wire envelopes, and the
  * console never renders them raw; every envelope key and timestamp is still checked (Batch 7 integration). */
-const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$/;
+const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$|\.result\.stages\[\d+\]\.(evidence|provenance|media)$/;
+// ^ production runs are stored as Central Brain executions (objective.kind production_run_b9c), so /runs lists them
+//   too: their stage payloads are the same agent payloads PRODUCTION_OPAQUE exempts (Batch 9 integration finding).
 /** Batch 9: production-run stage evidence/provenance/media and run invariants/ai are agent payloads too (untyped in
  * the contract and never rendered raw); the run envelope and its timestamps are still checked. */
 const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(invariants|ai|waiting_for)$|\.counts$/;

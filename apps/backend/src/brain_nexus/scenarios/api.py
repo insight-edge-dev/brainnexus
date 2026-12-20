@@ -58,16 +58,17 @@ class Api:
              idem: bool = True, headers: dict[str, str] | None = None) -> tuple[int, Any]:
         return self._do("POST", path, who, json=json, params=params, idem=idem, headers=headers)
 
-    def all_items(self, path: str, who: Identity | None, max_pages: int = 50) -> list[Any]:
+    def all_items(self, path: str, who: Identity | None, params: dict[str, Any] | None = None,
+                  max_pages: int = 50) -> list[Any]:
         """Every item of a paged list endpoint (limit 100 + next_cursor). Batch 9 integration: a long-lived sandbox
         holds more than one page, so first-page lookups missed the run's own approval/receipt."""
         out: list[Any] = []
         cursor: str | None = None
         for _ in range(max_pages):
-            params: dict[str, Any] = {"limit": 100}
+            q: dict[str, Any] = {**(params or {}), "limit": 100}
             if cursor:
-                params["cursor"] = cursor
-            code, body = self.get(path, who, params)
+                q["cursor"] = cursor
+            code, body = self.get(path, who, q)
             page = self.ok(code, body, 200)
             out += page.get("items") or []
             cursor = page.get("next_cursor")

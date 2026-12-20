@@ -127,8 +127,14 @@ test("dev IdP: admin sign-in, operator action, independent MFA approval, admin r
       return approvalId && assetHash ? approvalId : "";
     }, { timeout: 90_000, intervals: [1_000, 2_000, 3_000] })
     .not.toBe("");
-  const approvals = await api(op, "GET", "/api/sandbox/approvals?limit=100");
-  const item = (approvals.json.items as Json[]).find((a) => a.approval_id === approvalId);
+  // the persistent sandbox holds more than one page of approvals: follow next_cursor
+  let item: Json | undefined;
+  for (let cursor: string | null = null, n = 0; !item && n < 50; n++) {
+    const res: { json: Json } = await api(op, "GET", `/api/sandbox/approvals?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    item = (res.json.items as Json[]).find((a) => a.approval_id === approvalId);
+    cursor = (res.json.next_cursor as string | null) ?? null;
+    if (!cursor) break;
+  }
   expect(item?.decision).toBe("PENDING");
   const decision = { decision: "approve", asset_hash: assetHash };
 

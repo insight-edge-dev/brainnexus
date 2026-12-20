@@ -910,6 +910,8 @@ test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 st
   await page.getByTestId("production-pipeline").selectOption("whatsapp");
   await page.getByTestId("production-ai-mode").selectOption("mock");
   await expect(page.getByTestId("production-ai-mode").locator("option[value=real]")).toBeDisabled();
+  // a topic may be active once per channel and the sandbox DB persists, so each run plans its own topic
+  await page.getByTestId("production-topic").fill(`Risk management basics for forex beginners, lesson ${Date.now() % 1_000_000}`);
   await submit.click();
   const run = page.getByTestId("production-latest").getByTestId("production-run");
   await expect(run).toBeVisible({ timeout: 200_000 });
