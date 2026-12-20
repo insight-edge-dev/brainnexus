@@ -99,11 +99,49 @@ def seed_brand(settings: Settings, db: Database, *, tenant_id: str, brand_id: st
     for title, content in FULLER:
         mem.add_knowledge(ed, brand_id, kind="knowledge", title=title, content=content, source_ref=SOURCE_REF,
                           tags=seed.FOREX_TAGS)
-    from brain_nexus.memory.intelligence import MemoryIntelligence  # memory search index (synthetic embeddings)
+    seed_memory(settings, db, tenant_id=tenant_id, brand_id=brand_id)
 
+
+DEFAULT_TOPIC = "Risk management basics for forex beginners"
+
+
+def memory_tags(topic: str = DEFAULT_TOPIC) -> tuple[str, ...]:
+    """The topic tags Lane F retrieval matches on, from the objectives the calendar/pipeline build for ``topic``."""
+    from brain_nexus.agents.central_brain.context import topic_tags
+    from brain_nexus.agents.central_brain.contracts import ObjectiveRequest
+    from brain_nexus.agents.central_brain.intent import normalize
+
+    tags: list[str] = []
+    for platform in ("whatsapp", "youtube"):
+        for text_ in (f"Topic: {topic}\n\nCreate educational {platform} content explaining {topic}. "
+                      "Angle: the basics. Category: forex.",
+                      f"Topic: {topic}\n\nRun the standard content pipeline for {platform}: {topic}."):
+            req = ObjectiveRequest(objective=text_, brand_id="x", platform=platform, channel_id=f"x-{platform}-1")
+            tags += topic_tags(normalize(req, False).keywords)
+    return tuple(dict.fromkeys(tags))
+
+
+def seed_memory(settings: Settings, db: Database, *, tenant_id: str, brand_id: str,
+                topic: str = DEFAULT_TOPIC) -> list[str]:
+    """Approved brand knowledge through the existing memory review path: a human writer (no editor role) ingests,
+    so each chunk starts PENDING; an independent human editor reviews it APPROVED (``MemoryIntelligence.review``
+    refuses self-review and non-human reviewers). Only these chunks are Lane F ``claim_support``."""
+    from brain_nexus.memory.intelligence import MemoryIntelligence
+
+    writer = Principal(actor_id=f"b7h-writer-{brand_id}", roles=frozenset({"viewer"}),
+                       scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=None), human=True)
+    reviewer = Principal(actor_id=f"b7h-reviewer-{brand_id}", roles=frozenset({"brand_editor"}),
+                         scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=None), human=True)
     mi = MemoryIntelligence(db, settings)
-    for title, content in FULLER:
-        mi.ingest(ed, brand_id, f"{title}. {content}", source_kind="manual", source_ref=SOURCE_REF, origin="human")
+    tags = memory_tags(topic)
+    approved: list[str] = []
+    for i, (title, content) in enumerate(FULLER):
+        ing = mi.ingest(writer, brand_id, f"{title}. {content}", source_kind="brand_document",
+                        source_ref=f"{SOURCE_REF}#{i}", origin="human", domain="financial", tags=tags)
+        for cid in ing.chunk_ids:
+            mi.review(reviewer, brand_id, cid, "APPROVED", "B7-H synthetic seed: independent human review")
+            approved.append(str(cid))
+    return approved
 
 
 def build_client(settings: Settings, db: Database, table: dict[str, dict]):

@@ -69,15 +69,29 @@ def test_scenario_stages_pass_or_hold_with_reason(reports, key):
     assert st[10].evidence["publish_state"] == "NOT_PUBLISHED" and "A29" in st[10].evidence["blocked_by_policy"]
     assert st[11].evidence["receipt"]["delivery"] == "SANDBOX_NO_EXTERNAL_CALL"
     assert st[12].evidence["verdict"] == "SYNTHETIC_ONLY" and st[12].evidence["self_decision"] == "SELF_APPROVAL"
-    # stage 8: previews rendered; HELD until the full renderer (Lane C) is wired in the seam
-    expected8 = StageStatus.PASS if st[8].evidence["full_render"] else StageStatus.HELD
-    assert st[8].status is expected8 and st[8].artifacts, st[8].reason
-    if expected8 is StageStatus.HELD:
-        assert st[8].reason.startswith(render_adapter.PENDING)
+    # stage 8: Lane C real rendering; PASS only if clean, an honest QA issue is HELD with its reason
+    ev8 = st[8].evidence
+    assert ev8["full_render"] is True and ev8["checks"]["sha256_verified"] is True, st[8].reason
+    assert all(b["publish"] == "BLOCKED" and b["real_media_verified"] for b in ev8["bundles"])
+    if ev8["issues"]:
+        assert st[8].status is StageStatus.HELD and st[8].reason.startswith(render_adapter.ISSUES), st[8].reason
+    else:
+        assert st[8].status is StageStatus.PASS, st[8].reason
+    # Lane F: memory evidence in the plan context; claim support only from human-APPROVED, non-model chunks
+    ret = st[3].evidence["retrieval"]
+    assert ret["memory_evidence"]["present"] and ret["memory_evidence"]["origin"].startswith("db:memory_chunks"), ret
+    if rep.workflow_id in ("W09", "W08"):  # Lane F finalize summary (W12/W09/W08 only)
+        res = ret["result_memory_evidence"]
+        assert res["present"] and res["claim_support_ids"], res
+        sup = [i for i in res["items"] if i["usage"] == "claim_support"]
+        assert sup and all(i["origin"] == "human" and f"mem:{i['chunk_id']}" in res["claim_support_ids"]
+                           for i in sup)
+        assert all(i["usage"] != "claim_support" for i in res["items"] if i["origin"] == "model")
     # stage 13: W18 refuses synthetic-only evidence; nothing applied
     assert st[13].status is StageStatus.HELD and "synthetic" in st[13].reason, st[13].reason
     assert st[13].evidence["applied"] is False
     assert rep.outcome == "COMPLETED_WITH_HOLDS"
+    assert (st[3].evidence["retrieval"]["brain_memory_linked"]) is True
 
 
 @pytest.mark.parametrize("key", list(SCENARIOS))
@@ -93,11 +107,13 @@ def test_negative_checks_hold_in_every_scenario(reports, key):
 
 def test_artifacts_are_written_to_disk(reports, out_dir):
     expect = {
-        "whatsapp": ["content.md", "message.txt", "media/message_card_wireframe.png"],
+        "whatsapp": ["content.md", "message.txt", "media/whatsapp_static_creative.png", "render.json"],
         "shorts": ["content.md", "script.txt", "description.txt", "media/captions.srt", "media/captions.vtt",
-                   "media/storyboard_preview.svg", "media/composition_manifest.json", "media/cover_wireframe.png"],
-        "longform": ["script.txt", "media/captions.srt", "media/captions.vtt", "media/storyboard_preview.svg"],
-        "static": ["content.md", "slides.md", "media/slide_1_wireframe.png", "media/layout_previews.json"],
+                   "media/storyboard_preview.svg", "media/composition_manifest.json", "media/short_video.mp4",
+                   "media/cover_thumbnail_9x16.jpg"],
+        "longform": ["script.txt", "media/captions.srt", "media/captions.vtt", "media/storyboard_preview.svg",
+                     "media/longform_video.mp4", "media/cover_thumbnail_16x9.jpg"],
+        "static": ["content.md", "slides.md", "media/w10_slide_1.png", "media/layout_previews.json"],
     }
     for key, names in expect.items():
         d = out_dir / key
@@ -115,7 +131,9 @@ def test_artifacts_are_written_to_disk(reports, out_dir):
     sh = out_dir / "shorts" / "artifacts"
     assert (sh / "media" / "captions.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
     assert (sh / "media" / "storyboard_preview.svg").read_text(encoding="utf-8").startswith("<svg")
-    assert (sh / "media" / "cover_wireframe.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (sh / "media" / "short_video.mp4").read_bytes()[4:8] == b"ftyp"
+    assert (out_dir / "whatsapp" / "artifacts" / "media" / "whatsapp_static_creative.png").read_bytes()[:8] == \
+        b"\x89PNG\r\n\x1a\n"
     assert "Not financial advice" in (out_dir / "whatsapp" / "artifacts" / "content.md").read_text(encoding="utf-8")
     assert "Chapters:" in (out_dir / "longform" / "artifacts" / "script.txt").read_text(encoding="utf-8")
     idx = (out_dir / "index.md").read_text(encoding="utf-8")

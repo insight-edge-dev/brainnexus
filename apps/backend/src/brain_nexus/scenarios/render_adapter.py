@@ -1,13 +1,18 @@
-"""Stage 8 seam: media rendering (Batch 7 lane H).
+"""Stage 8 seam: media rendering (Batch 7 lane H; connected to Lane C ``media.render.pipelines``).
 
-**Integration point for Lane C** (``media/render``: Pillow + bundled FFmpeg). Today this renders only what exists in
-the base: the Batch 6 SVG storyboard contact sheet (``POST /sandbox/v1/creative/composition``), SRT validated by
-``POST /sandbox/v1/creative/subtitles/validate`` plus its WebVTT conversion, and the PNG layout wireframes of
-``media.preview.layout_png``. No video, audio, generated image or final thumbnail is produced, so the result says
-``full_render=False`` and the stage is HELD with ``FULL_RENDER_PENDING_LANE_C``.
+Real local rendering (Pillow + bundled FFmpeg) from the run's own step outputs, into Lane C's brand-scoped
+``LocalAssetStore`` under ``<out_dir>/store``; every rendered file is read back, its sha256 verified, and copied into
+the scenario's artifact directory:
 
-To switch: replace the body of :func:`render` (keep its signature and :class:`RenderResult`) with calls to Lane C's
-renderer, set ``RENDERER`` and return ``full_render=True`` only for media that was really rendered to a file.
+* WhatsApp W06 text   -> ``render_static_creative`` (``whatsapp:static_post``, workflow ``W12`` profile) PNG
+* W10 static          -> ``render_w10_design`` (A20 C024 ``DesignOutput``) one PNG per slide
+* W09 Shorts          -> ``render_short_from_w09`` (C022 storyboard + C031 captions) MP4 + ``render_thumbnail_from_cover``
+* W08 long-form       -> ``render_longform_from_w08`` (sample, ``max_duration_ms``) MP4 + thumbnail
+
+The Batch 6 previews (SVG storyboard via ``/creative/composition``, SRT/VTT validated by the API) are still written.
+``full_render`` is True only when every bundle produced real MP4/PNG/JPEG files whose sha256 verified. A bundle that is
+``RENDERED_WITH_ISSUES`` (e.g. C063 encoding QA HELD on a short sample) is reported as an issue: the stage is HELD with
+that reason, never forced to PASS. Everything rendered is synthetic and ``publish: BLOCKED``.
 """
 
 from __future__ import annotations
@@ -20,8 +25,12 @@ from typing import Any
 from brain_nexus.media import preview, subtitles
 from brain_nexus.scenarios.api import Api, Identity
 
-RENDERER = "b6_previews"  # Lane C at integration
-PENDING = "FULL_RENDER_PENDING_LANE_C"
+RENDERER = "lane_c_pipelines+b6_previews"
+PENDING = "FULL_RENDER_PENDING_LANE_C"  # only when the renderer is unavailable
+ISSUES = "RENDERED_WITH_ISSUES"
+LONGFORM_SAMPLE_MS = 20_000  # long-form renders a sample (Lane C max_duration_ms)
+_EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt",
+        "text/vtt": "vtt", "audio/wav": "wav", "audio/x-wav": "wav", "image/svg+xml": "svg"}
 DEFAULT_SAFE_ZONE = {"top_px": 96, "bottom_px": 96, "left_px": 72, "right_px": 72}
 
 
@@ -33,6 +42,8 @@ class RenderResult:
     checks: dict[str, Any] = field(default_factory=dict)
     pending: list[str] = field(default_factory=list)      # what was NOT rendered, by name
     note: str = ""
+    bundles: list[dict[str, Any]] = field(default_factory=list)  # Lane C bundle summaries
+    issues: list[str] = field(default_factory=list)              # honest QA holds (bundle reason)
 
 
 def _write(out_dir: Path, name: str, data: str | bytes) -> str:
@@ -53,9 +64,9 @@ def _storyboard(media_id: str, frame: dict[str, int], shots: list[dict[str, Any]
             "scenes": scenes}
 
 
-def render(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict[str, Any],
-           out_dir: Path) -> RenderResult:
-    """Render what can be rendered locally for ``kind`` (``text`` | ``short_video`` | ``long_video`` | ``static``)."""
+def _previews(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict[str, Any],
+              out_dir: Path) -> RenderResult:
+    """Batch 6 previews for ``kind`` (``text`` | ``short_video`` | ``long_video`` | ``static``)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     res = RenderResult(renderer=RENDERER, full_render=False,
                        note="previews only (Batch 6 SVG storyboard / PNG wireframe / SRT+VTT); "
@@ -108,4 +119,82 @@ def render(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict
         res.pending = ["message share card image"]
     res.checks["png_signature_ok"] = all((out_dir / f).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
                                          for f in res.files if f.endswith(".png"))
+    return res
+
+
+# ---- Lane C ---------------------------------------------------------------------------------------------------
+def _collect(res: RenderResult, ctx: Any, bundle: Any, out_dir: Path, prefix: str) -> None:
+    import hashlib
+
+    files_ok = []
+    for a in bundle.assets:
+        data = ctx.store.get(ctx.tenant_id, ctx.brand_id, a.asset_sha256)
+        verified = hashlib.sha256(data).hexdigest() == a.asset_sha256 and len(data) == a.byte_size
+        name = f"{prefix}_{a.role}.{_EXT.get(a.mime_type, 'bin')}"
+        res.files.append(_write(out_dir, name, data))
+        files_ok.append({"file": name, "role": a.role, "mime_type": a.mime_type, "sha256": a.asset_sha256,
+                         "bytes": a.byte_size, "sha256_verified": verified, "width": a.width, "height": a.height,
+                         "duration_ms": a.duration_ms, "video_codec": a.video_codec, "publish": a.publish_status,
+                         "synthetic": a.synthetic})
+    real = [f for f in files_ok if f["mime_type"] in ("video/mp4", "image/png", "image/jpeg")]
+    res.bundles.append({"kind": bundle.kind, "workflow_id": bundle.workflow_id, "status": bundle.status,
+                        "reason": bundle.reason, "profile_id": bundle.profile_id,
+                        "profile_status": bundle.profile_status, "publish": bundle.publish,
+                        "approval_effect": bundle.approval_effect, "files": files_ok,
+                        "capability_runs": [{"role_id": r.role_id, "capability_id": r.capability_id,
+                                             "status": r.status, "warnings": list(r.warnings)}
+                                            for r in bundle.capability_runs],
+                        "real_media_verified": bool(real) and all(f["sha256_verified"] for f in real)})
+    if bundle.status != "RENDERED":
+        res.issues.append(f"{prefix} {bundle.status}: {bundle.reason}")
+
+
+def render(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict[str, Any],
+           out_dir: Path, tenant_id: str | None = None) -> RenderResult:
+    """Lane C real rendering + Batch 6 previews. Signature kept for the runner."""
+    from datetime import datetime, timezone
+
+    from brain_nexus.media.render import pipelines as P
+    from brain_nexus.media.store import LocalAssetStore
+
+    res = _previews(api, who, brand_id=brand_id, kind=kind, execution=execution, out_dir=out_dir)
+    res.renderer, res.pending = RENDERER, []
+    res.note = "Lane C local render (Pillow + bundled FFmpeg; synthetic, publish BLOCKED) + Batch 6 previews"
+    tenant = tenant_id
+    if not tenant:
+        raise ValueError("tenant_id is required for the brand-scoped render store")
+    ctx = P.RenderContext(store=LocalAssetStore(out_dir.parent.parent / "store"), tenant_id=tenant,
+                          brand_id=brand_id, as_of=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                          correlation_id=f"b7h-{kind}")  # scratch: fresh temp dir per render, removed afterwards
+    steps = {s["capability_id"]: s.get("output") or {} for s in execution.get("steps", [])}
+    result = execution.get("result") or {}
+    platform = (execution.get("objective") or {}).get("platform") or "whatsapp"
+    try:
+        if kind == "text":
+            body = next((s for s in (steps.get("C036") or {}).get("sentences", []) if s), "")
+            _collect(res, ctx, P.render_static_creative(
+                ctx, headline=str(result.get("title") or "")[:120], body=str(body)[:400],
+                footer="Educational content only. Not financial advice.", profile_key="whatsapp:static_post",
+                workflow_id="W12"), out_dir, "whatsapp")
+        elif kind == "static":
+            fmt = (result.get("media") or {}).get("format") or "static_post"
+            _collect(res, ctx, P.render_w10_design(ctx, steps["C024"], profile_key=f"{platform}:{fmt}"),
+                     out_dir, "w10")
+        elif kind == "short_video":
+            _collect(res, ctx, P.render_short_from_w09(ctx, steps["C022"], steps.get("C031")), out_dir, "short")
+            _collect(res, ctx, P.render_thumbnail_from_cover(ctx, steps["C056"], fmt="short_video",
+                                                             workflow_id="W09"), out_dir, "cover")
+        elif kind == "long_video":
+            _collect(res, ctx, P.render_longform_from_w08(ctx, steps["C022"], steps.get("C031"),
+                                                          max_duration_ms=LONGFORM_SAMPLE_MS), out_dir, "longform")
+            _collect(res, ctx, P.render_thumbnail_from_cover(ctx, steps["C056"], fmt="long_video",
+                                                             workflow_id="W08"), out_dir, "cover")
+    finally:
+        ctx.cleanup()
+    unavailable = [b for b in res.bundles if b["status"] == "RENDERER_UNAVAILABLE"]
+    res.full_render = bool(res.bundles) and not unavailable and all(b["real_media_verified"] for b in res.bundles)
+    if unavailable:
+        res.pending = [f"{b['kind']} ({PENDING})" for b in unavailable]
+    res.checks["lane_c_bundles"] = len(res.bundles)
+    res.checks["sha256_verified"] = all(f["sha256_verified"] for b in res.bundles for f in b["files"])
     return res
