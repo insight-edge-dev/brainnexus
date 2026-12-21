@@ -40,6 +40,7 @@ from brain_nexus.media.rights import Provenance, rights_decision
 
 MAX_PROVIDER_IMAGE_BYTES = 25 * 1024 * 1024
 MAX_PROVIDER_AUDIO_BYTES = 50 * 1024 * 1024
+MAX_PROVIDER_VIDEO_BYTES = 400 * 1024 * 1024  # HeyGen presenter clips (2026-12-21); within inspect bound
 MAX_IMAGE_PIXELS = 4096 * 4096
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 _SPEECH_MIME = {"audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/flac": "flac",
@@ -226,14 +227,25 @@ def ingest_gateway_asset(store: Any, tenant_id: str, brand_id: str, asset: Any, 
     if mime.startswith("image/"):
         data, mime, w, h, warns = validate_image_bytes(data)
         src: Literal["gateway_asset"] = "gateway_asset"
+    elif mime == "video/mp4":  # 2026-12-21 HeyGen lane: provider avatar video (Operation.VIDEO)
+        src = "gateway_asset"
+        if len(data) > MAX_PROVIDER_VIDEO_BYTES:
+            raise ProviderMediaError("VIDEO_INVALID", "video above the size bound")
+        info = inspect_bytes(data)
+        if info.format != "mp4" or info.kind != "video" or info.problems:
+            raise ProviderMediaError("VIDEO_INVALID", "provider video is not a readable MP4 with a video track")
+        w, h = info.width, info.height
+        if asset.duration_ms and info.duration_ms and abs(info.duration_ms - asset.duration_ms) > 1500:
+            warns.append("container duration differs from the provider-reported duration by more than 1.5 s")
     elif not mime.startswith("audio/"):
-        raise ProviderMediaError("UNSUPPORTED_MEDIA", f"{mime} is not an image or audio asset")
+        raise ProviderMediaError("UNSUPPORTED_MEDIA", f"{mime} is not an image, audio or MP4 video asset")
     else:
         src = "gateway_asset"
         if len(data) > MAX_PROVIDER_AUDIO_BYTES:
             raise ProviderMediaError("AUDIO_INVALID", "audio above the size bound")
     prov = provider_provenance(ref)
-    label = provider_label("image" if mime.startswith("image/") else "audio", ref)
+    label = provider_label("image" if mime.startswith("image/") else "video" if mime.startswith("video/") else "audio",
+                           ref)
     rec = store.put(tenant_id, brand_id, data, prov, label=label)
     dur = rec.info.duration_ms
     return IngestedAsset(role=role, sha256=rec.sha256, mime_type=mime, byte_size=rec.byte_size, width=w, height=h,

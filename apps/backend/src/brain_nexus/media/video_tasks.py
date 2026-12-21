@@ -1,0 +1,150 @@
+"""Avatar (presenter) video task preparation for the provider gateway (2026-12-21, office HeyGen lane, sandbox).
+
+Builds ``ProviderRequest`` specs (``Operation.VIDEO``, routing purpose ``avatar_video``). Never calls a provider and
+never builds an adapter: ``provider_tasks.submit`` hands the request to ``ProviderGateway.execute``, which enforces the
+ADR-0017 order (scope, kill switch, idempotency, approval, route, rate, cap, activation records). In the sandbox only
+the ``mock`` provider answers (synthetic video reference, nothing rendered).
+
+Consent (master spec: "HeyGen: consented avatar only"): a real request is built ONLY for an avatar that has an
+owner-recorded consent entry covering this brand and still in force, with an owner-approved voice. Nothing here can
+grant consent; the registry is git-ignored local data (``.local/heygen_avatars.json``) filled by a human. Script text is
+caller data and travels as the script only (never as instructions).
+
+Cost bound: HeyGen bills video by output duration and cannot be told a maximum duration, so the bound is computed here
+from the script, never trusted from the caller: ``ceil(chars / (MIN_CHARS_PER_S * speed)) + PADDING_S``, rounded up to
+the configured billing increment (default 60 s = assume whole-minute rounding until the owner confirms otherwise). The
+adapter refuses to settle a render longer than this bound (charge CONFIRMED -> UNCERTAIN -> reconciliation).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.connectors.provider_types import Operation, ProviderRequest, RateSnapshot
+from brain_nexus.media.provider_tasks import PreparedTask
+
+MAX_SCRIPT_CHARS = 5000        # HeyGen v3 documented script limit
+MIN_CHARS_PER_S = 8.0          # conservative: slower than typical narration (~12-15 chars/s), so the bound is high
+PADDING_S = 3
+DEFAULT_MAX_CLIP_S = 300       # sandbox pilot ceiling per presenter clip (owner may lower it)
+MOCK_AVATAR = "mock-avatar"
+MOCK_VOICE = "mock-voice"
+_ID = r"^[A-Za-z0-9_-]{1,128}$"
+
+
+class AvatarConsent(BaseModel):
+    """One owner-recorded consent for a provider avatar (digital twin / photo / stock look)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    avatar_id: str = Field(pattern=_ID)
+    consent_ref: str = Field(min_length=3, max_length=200)    # non-secret reference to the signed consent/licence
+    subject: Literal["self", "employee", "contractor", "stock"]  # whose likeness; stock = provider-licensed look
+    recorded_by: str = Field(min_length=2, max_length=120)       # named human; never an AI identity
+    brands: tuple[str, ...] = Field(min_length=1)                # brands the consent covers (no wildcard)
+    voice_ids: tuple[str, ...] = Field(min_length=1)             # voices approved for this avatar
+    expires_on: date
+    allowed_uses: tuple[Literal["presenter_segment", "long_form_intro", "short_presenter"], ...] = \
+        ("presenter_segment",)
+
+
+class AvatarVideoTask(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    task_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    script: str = Field(min_length=1, max_length=MAX_SCRIPT_CHARS)
+    avatar_id: str = Field(pattern=_ID)
+    voice_id: str = Field(pattern=_ID)
+    aspect_ratio: Literal["16:9", "9:16", "1:1", "4:5"] = "16:9"
+    use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = "presenter_segment"
+    speed: float = Field(default=1.0, ge=0.5, le=1.5)
+    language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+
+
+def duration_bound_s(script: str, *, speed: float = 1.0, billing_increment_s: int = 60) -> int:
+    """Conservative upper bound of billable seconds for ``script`` (see module docstring)."""
+    if not 0.5 <= speed <= 1.5 or not 1 <= billing_increment_s <= 60:
+        raise ValueError("speed 0.5..1.5 and billing increment 1..60 s")
+    raw = math.ceil(len(script) / (MIN_CHARS_PER_S * speed)) + PADDING_S
+    return math.ceil(raw / billing_increment_s) * billing_increment_s
+
+
+def cost_bound_microcredits(bound_s: int, rate: RateSnapshot | None) -> int | None:
+    """Worst-case cost of one clip at a per-second rate; ``None`` = unknown (the gateway refuses)."""
+    if rate is None or rate.unit != "second" or rate.output_microcredits_per_unit is None:
+        return None
+    return bound_s * rate.output_microcredits_per_unit
+
+
+def load_consents(path: Path) -> dict[str, AvatarConsent]:
+    """Read the git-ignored consent registry (absent => empty => every real request HELD)."""
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    items = raw.get("avatars") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("consent registry must be {\"avatars\": [...]}")
+    out: dict[str, AvatarConsent] = {}
+    for it in items:
+        c = AvatarConsent.model_validate(it)
+        if c.recorded_by.lower().startswith(("ai-", "claude", "codex", "agent")):
+            raise ValueError("consent must be recorded by a named human")
+        out[c.avatar_id] = c
+    return out
+
+
+def _key(tenant_id: str, brand_id: str, task_id: str, body: str) -> str:
+    return f"media:video:{hashlib.sha256(f'{tenant_id}|{brand_id}|{task_id}|{body}'.encode()).hexdigest()[:40]}"
+
+
+def _held(task: AvatarVideoTask, reason: str) -> PreparedTask:
+    return PreparedTask(task_id=task.task_id, status="HELD", reason=reason)
+
+
+def prepare_avatar_video(task: AvatarVideoTask, *, tenant_id: str, brand_id: str, correlation_id: str,
+                         provider_id: str = "mock", consents: Mapping[str, AvatarConsent] | None = None,
+                         billing_increment_s: int = 60, max_clip_s: int = DEFAULT_MAX_CLIP_S,
+                         as_of: date | None = None, run_id: str | None = None,
+                         timeout_s: float | None = None) -> PreparedTask:
+    """PREPARED (request for the gateway) or HELD with a reason code. Real providers need recorded consent."""
+    if provider_id != "mock":
+        c = (consents or {}).get(task.avatar_id)
+        today = as_of or date.today()
+        if c is None:
+            return _held(task, "AVATAR_CONSENT_MISSING: no owner-recorded consent for this avatar (none is assumed)")
+        if c.expires_on < today:
+            return _held(task, "AVATAR_CONSENT_EXPIRED: the recorded consent is no longer in force")
+        if brand_id not in c.brands:
+            return _held(task, "AVATAR_CONSENT_BRAND: the consent does not cover this brand")
+        if task.voice_id not in c.voice_ids:
+            return _held(task, "VOICE_NOT_APPROVED: the voice is not approved for this avatar")
+        if task.use not in c.allowed_uses:
+            return _held(task, "AVATAR_USE_NOT_COVERED: the consent does not cover this use")
+    bound = duration_bound_s(task.script, speed=task.speed, billing_increment_s=billing_increment_s)
+    if bound > max_clip_s:
+        return _held(task, f"CLIP_TOO_LONG: bound {bound}s exceeds the {max_clip_s}s clip ceiling; split the script")
+    body = "|".join([task.avatar_id, task.voice_id, task.aspect_ratio, task.use, f"{task.speed:.2f}", task.language,
+                     task.script])
+    opts: dict[str, Any] = {"avatar_id": task.avatar_id, "voice_id": task.voice_id, "aspect_ratio": task.aspect_ratio,
+                            "max_duration_s": bound, "media_purpose": task.use,
+                            "language": task.language}
+    if task.speed != 1.0:
+        opts["speed"] = task.speed
+    req = ProviderRequest(
+        idempotency_key=_key(tenant_id, brand_id, task.task_id, body), correlation_id=correlation_id,
+        tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.VIDEO,
+        input_texts=(task.script,), max_output_units=bound, options=opts, run_id=run_id, timeout_s=timeout_s)
+    return PreparedTask(task_id=task.task_id, status="PREPARED", reason=f"request prepared (bound {bound}s)",
+                        request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())
+
+
+__all__ = ["AvatarConsent", "AvatarVideoTask", "prepare_avatar_video", "duration_bound_s", "cost_bound_microcredits",
+           "load_consents", "MAX_SCRIPT_CHARS", "MIN_CHARS_PER_S", "DEFAULT_MAX_CLIP_S", "MOCK_AVATAR", "MOCK_VOICE"]

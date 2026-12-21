@@ -118,6 +118,8 @@ class ProviderSpec:
 DEFAULT_REGISTRY: dict[str, ProviderSpec] = {
     "mock": ProviderSpec("mock", "mock", "MOCK_ALLOWED", "synthetic-rate-v0", 1),
     "openai": ProviderSpec("openai", "real", "CORE_AFTER_APPROVAL", None, None),
+    # 2026-12-21 office HeyGen lane: mirrors reference P06 (SCOPE_AFTER_APPROVAL, owner L04), cap 0, no rate card.
+    "heygen": ProviderSpec("heygen", "real", "SCOPE_AFTER_APPROVAL", None, None),
 }
 APPROVED_DECISIONS = {"APPROVED"}
 

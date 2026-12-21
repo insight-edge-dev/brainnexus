@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -173,7 +174,7 @@ def estimated_units(r: ProviderRequest, unit: str) -> tuple[int, int] | None:
     chars = _text_chars(r)
     image_parts = sum(1 for m in r.messages for p in m.parts if p.kind == "image_ref")
     if unit in ("token", "1k_tokens"):
-        if r.operation in (Operation.IMAGE, Operation.SPEECH):
+        if r.operation in (Operation.IMAGE, Operation.SPEECH, Operation.VIDEO):
             return None  # token pricing for media output is not estimable here
         # Conservative: one token per 2 chars (+ overhead per message), images need their own rate => refuse.
         if image_parts:
@@ -192,7 +193,8 @@ def estimated_units(r: ProviderRequest, unit: str) -> tuple[int, int] | None:
         return (0, int(n)) if isinstance(n, int) and 1 <= n <= 10 else None
     if unit == "second":
         d = r.options.get("max_duration_s")
-        return (0, int(d)) if isinstance(d, int) and d > 0 else None
+        ok = isinstance(d, int) and not isinstance(d, bool) and 0 < d <= MAX_VIDEO_DURATION_S
+        return (0, int(d)) if ok else None
     return None
 
 
@@ -231,8 +233,8 @@ def strict_token_estimate(r: ProviderRequest, rate: RateSnapshot) -> int | None:
     i_rate, o_rate = _nonneg(rate.input_microcredits_per_unit), _nonneg(rate.output_microcredits_per_unit)
     if i_rate is None or o_rate is None or rate.unit not in ("token", "1k_tokens"):
         return None
-    if r.operation is Operation.IMAGE:
-        return None
+    if r.operation in (Operation.IMAGE, Operation.VIDEO):
+        return None  # media generation is priced per image / per second, never by tokens
     text_bytes = sum(len(t.encode("utf-8")) for t in r.input_texts)
     text_bytes += sum(len((p.text or "").encode("utf-8")) for m in r.messages for p in m.parts)
     if r.json_schema is not None:
@@ -355,6 +357,31 @@ def schema_errors(v: Any, schema: dict[str, Any], path: str = "$", limit: int = 
 
 
 # ---- request / response validation ----------------------------------------------------------------------------
+# 2026-12-21 (HeyGen lane): VIDEO bounds. HeyGen v3 documents a 5,000-character script limit and 30 minutes per
+# scene (developers.heygen.com/docs/usage-limits, AI-read 2026-12-21); the sandbox pilot bound is far lower.
+MAX_VIDEO_SCRIPT_CHARS = 5000
+MAX_VIDEO_DURATION_S = 1800
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def video_request_problem(r: ProviderRequest) -> str | None:
+    """Shape check for an avatar VIDEO request (no provider knowledge beyond documented limits)."""
+    if len(r.input_texts) != 1 or not r.input_texts[0].strip():
+        return "a video request carries exactly one non-empty script in input_texts"
+    if len(r.input_texts[0]) > MAX_VIDEO_SCRIPT_CHARS:
+        return f"video script exceeds {MAX_VIDEO_SCRIPT_CHARS} characters"
+    if r.messages:
+        return "video requests carry the script in input_texts only"
+    for k in ("avatar_id", "voice_id"):
+        v = r.options.get(k)
+        if not isinstance(v, str) or not _VIDEO_ID.match(v):
+            return f"options.{k} is required and must be a provider id token"
+    d = r.options.get("max_duration_s")
+    if not (isinstance(d, int) and not isinstance(d, bool) and 0 < d <= MAX_VIDEO_DURATION_S):
+        return "options.max_duration_s (bounded integer seconds) is required"
+    return None
+
+
 def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None = None) -> tuple[str, str] | None:
     """(reason, message) when the request is inadmissible; None when valid."""
     if supported is not None and r.operation not in supported:
@@ -366,6 +393,8 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
         return "REQUEST_INVALID", "input_texts are required"
     if op is Operation.IMAGE and not (r.messages or r.input_texts):
         return "REQUEST_INVALID", "an image prompt is required"
+    if op is Operation.VIDEO and (p := video_request_problem(r)) is not None:
+        return "REQUEST_INVALID", p
     if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
         return "REQUEST_INVALID", "structured requests need json_schema and schema_name"
     if r.json_schema is not None and (p := schema_problem(r.json_schema)) is not None:
@@ -398,8 +427,8 @@ def response_problem(r: ProviderRequest, resp: ProviderResponse, *, synthetic: b
         dim = len(e[0])
         if dim == 0 or any(len(v) != dim for v in e) or any(not math.isfinite(x) for v in e for x in v):
             return "embedding vectors invalid"
-    if op in (Operation.IMAGE, Operation.SPEECH):
-        want = MediaKind.IMAGE if op is Operation.IMAGE else MediaKind.AUDIO
+    if op in (Operation.IMAGE, Operation.SPEECH, Operation.VIDEO):
+        want = {Operation.IMAGE: MediaKind.IMAGE, Operation.SPEECH: MediaKind.AUDIO}.get(op, MediaKind.VIDEO)
         if resp.asset is None or resp.asset.kind is not want:
             return f"{want.value} asset reference missing"
         if resp.asset.synthetic is not synthetic:
@@ -410,7 +439,7 @@ def response_problem(r: ProviderRequest, resp: ProviderResponse, *, synthetic: b
 __all__ = [
     "REAL_ENABLED_ENV", "CONFIG_ENV", "DEFAULT_CONFIG_PATH", "GatewaySettings", "ProviderTimeouts", "StagedLimits",
     "load_gateway_settings", "real_execution_enabled", "backoff_delay", "estimate_cost", "estimated_units",
-    "strict_token_estimate",
+    "strict_token_estimate", "video_request_problem", "MAX_VIDEO_SCRIPT_CHARS", "MAX_VIDEO_DURATION_S",
     "actual_cost", "rate_admissible", "schema_problem", "schema_errors", "request_problem", "response_problem",
     "safe_text",
 ]

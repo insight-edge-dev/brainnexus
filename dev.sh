@@ -562,6 +562,29 @@ cmd_openai_b91() {
 }
 [ "${1:-}" = openai ] && { shift; cmd_openai_b91 "$@"; exit $?; }
 # ---- end Batch 9 lane 1 ----
+# ---- 2026-12-21 office HeyGen lane: HeyGen pilot (P06; ships disabled; never spends from here) ----
+# ./dev.sh heygen readiness [--db] | estimate --chars N [--usd-per-minute X] | prepare-config [--force]
+# ./dev.sh heygen catalog avatars|voices|wallet [--public]   HUMAN ONLY: free read-only API calls
+# ./dev.sh heygen owner-verify|authorize|billing-approve|go|reconcile ...   HUMAN ONLY (same guarded CLI as openai)
+# ./dev.sh heygen revoke|kill|status ...
+cmd_heygen() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    readiness|estimate|prepare-config) with_backend_env "$p" scripts/heygen_tool.py "$@" ;;
+    catalog|owner-verify|authorize|billing-approve|go|reconcile)
+      local script=scripts/openai_activation.py; local pre=(--provider heygen)
+      [ "$1" = catalog ] && { script=scripts/heygen_tool.py; pre=(); }
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" "$script" "${pre[@]}" "$@"
+      else
+        with_backend_env "$p" "$script" "${pre[@]}" "$@"
+      fi ;;
+    revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py --provider heygen "$@" ;;
+    *) die "usage: ./dev.sh heygen readiness [--db]|estimate|prepare-config|catalog|owner-verify|authorize|billing-approve|go|reconcile|revoke|kill|status" ;;
+  esac
+}
+[ "${1:-}" = heygen ] && { shift; cmd_heygen "$@"; exit $?; }
+# ---- end HeyGen lane ----
 
 # Final mission fm-7-security: `deploy check` validates the staging AND production templates (and the backend config
 # file) via tools/ci/deploy_check.sh; `--build` keeps building both images. Placed before the dispatcher (like the

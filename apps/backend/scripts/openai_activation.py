@@ -168,7 +168,7 @@ def cmd_owner_verify(args: argparse.Namespace, io: dict[str, Any]) -> int:
         return EXIT_REFUSED
     data = mr.load_config(path)
     print("\n".join(review_table(data)), file=io["stdout"], flush=True)
-    if (why := confirm("VERIFY THESE OPENAI MODEL IDS AND PRICES", args.name, **_cio(io))) is not None:
+    if (why := confirm(f"VERIFY THESE {PROVIDER.upper()} MODEL IDS AND PRICES", args.name, **_cio(io))) is not None:
         return _refused(why)
     today = datetime.now(timezone.utc).date().isoformat()
     new, models = verify_config(data, full_name=" ".join(args.name.split()), today=today)
@@ -195,7 +195,7 @@ def cmd_authorize(args: argparse.Namespace, io: dict[str, Any]) -> int:
         return EXIT_REFUSED
     print(f"Approve provider {PROVIDER} for the STAGING EVALUATION only (production HOLD) with models {models}, "
           f"expiring in {args.expires_days} days.", file=io["stdout"], flush=True)
-    if (why := confirm("APPROVE OPENAI FOR STAGING EVALUATION", args.name, **_cio(io))) is not None:
+    if (why := confirm(f"APPROVE {PROVIDER.upper()} FOR STAGING EVALUATION", args.name, **_cio(io))) is not None:
         return _refused(why)
     db, settings = io["db_factory"]()
     p = _principal(args.actor_id, "account_owner", args.tenant)
@@ -226,7 +226,7 @@ def cmd_billing_approve(args: argparse.Namespace, io: dict[str, Any]) -> int:
           f"{usd['per_run_max_microcredits']}, per day USD {usd['daily_max_microcredits']}; operator "
           f"{args.operator_name} ({args.operator_id}); expires in {args.expires_days} days.", file=io["stdout"],
           flush=True)
-    if (why := confirm(f"APPROVE OPENAI STAGING SPEND UP TO USD {usd['max_microcredits']}", args.name, **_cio(io))) is not None:
+    if (why := confirm(f"APPROVE {PROVIDER.upper()} STAGING SPEND UP TO USD {usd['max_microcredits']}", args.name, **_cio(io))) is not None:
         return _refused(why)
     db, settings = io["db_factory"]()
     p = _principal(args.actor_id, "billing_approver", args.tenant)
@@ -243,7 +243,7 @@ def cmd_go(args: argparse.Namespace, io: dict[str, Any]) -> int:
     print(f"GO for ONE staging evaluation run by operator {args.operator_id}: at most {args.max_requests} requests and "
           f"{args.max_microcredits} microcredits, expiring in {args.expires_hours} hours. Not a production GO.",
           file=io["stdout"], flush=True)
-    if (why := confirm("GIVE GO FOR ONE OPENAI STAGING RUN", args.name, **_cio(io))) is not None:
+    if (why := confirm(f"GIVE GO FOR ONE {PROVIDER.upper()} STAGING RUN", args.name, **_cio(io))) is not None:
         return _refused(why)
     db, settings = io["db_factory"]()
     p = _principal(args.actor_id, "account_owner", args.tenant)
@@ -298,6 +298,8 @@ def _refused(code: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tenant", default="tenant-sandbox")
+    # 2026-12-21 office HeyGen lane: the same human-only records for the HeyGen pilot (P06). Default unchanged.
+    ap.add_argument("--provider", default="openai", choices=["openai", "heygen"])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def human(sp: argparse.ArgumentParser) -> None:
@@ -310,7 +312,8 @@ def build_parser() -> argparse.ArgumentParser:
     ov.add_argument("--expires-days", type=float, default=7)
     au = sub.add_parser("authorize")
     human(au)
-    au.add_argument("--models", default="gpt-6-luna", help="comma-separated allow-list (default: the smoke model)")
+    au.add_argument("--models", default=None, help="comma-separated allow-list (openai default: the smoke model; "
+                                                   "heygen: required, e.g. heygen-avatar-6-turbo)")
     au.add_argument("--expires-days", type=float, default=7)
     ba = sub.add_parser("billing-approve")
     human(ba)
@@ -349,9 +352,9 @@ def cmd_reconcile(args: argparse.Namespace, io: dict[str, Any]) -> int:
     if (args.actual_microcredits is None) == (not args.no_charge):
         return _refused("ACTUAL_OR_NO_CHARGE_REQUIRED")
     what = ("NO CHARGE" if args.no_charge else f"ACTUAL COST {args.actual_microcredits} MICROCREDITS")
-    print(f"Reconcile UNCERTAIN OpenAI request {args.request_key} as {what}, evidence {args.evidence_ref}. The request "
+    print(f"Reconcile UNCERTAIN {PROVIDER} request {args.request_key} as {what}, evidence {args.evidence_ref}. The request "
           "is never re-sent.", file=io["stdout"], flush=True)
-    if (why := confirm(f"RECONCILE OPENAI REQUEST AS {what}", args.name, **_cio(io))) is not None:
+    if (why := confirm(f"RECONCILE {PROVIDER.upper()} REQUEST AS {what}", args.name, **_cio(io))) is not None:
         return _refused(why)
     db, settings = io["db_factory"]()
     p = _principal(args.actor_id, "billing_approver", args.tenant)
@@ -378,6 +381,14 @@ COMMANDS = {"reconcile": cmd_reconcile, "owner-verify": cmd_owner_verify, "autho
 
 def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    global PROVIDER
+    PROVIDER = args.provider
+    if getattr(args, "cmd", None) == "authorize" and args.models is None:
+        if PROVIDER != "openai":
+            emit({"event": "refused", "codes": ["MODELS_REQUIRED"], "network_calls": 0,
+                  "reasons": ["name the engine allow-list explicitly, e.g. --models heygen-avatar-6-turbo"]})
+            return EXIT_REFUSED
+        args.models = "gpt-6-luna"
     io = {"stdin": sys.stdin, "stdout": sys.stdout, "environ": os.environ, "input_fn": input,
           "db_factory": _db_and_settings, **(io or {})}
     from brain_nexus.connectors.activation_b91 import ActivationError

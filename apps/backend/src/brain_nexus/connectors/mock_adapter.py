@@ -28,7 +28,7 @@ from brain_nexus.connectors.provider_types import (
 )
 
 MOCK_PROVIDER_ID = "mock"
-MOCK_MODELS = {Operation.IMAGE: "mock-image", Operation.SPEECH: "mock-speech"}
+MOCK_MODELS = {Operation.IMAGE: "mock-image", Operation.SPEECH: "mock-speech", Operation.VIDEO: "mock-video"}
 MOCK_DEFAULT_MODEL = "mock-text"
 
 
@@ -43,7 +43,8 @@ def synthetic_rates(provider_id: str = MOCK_PROVIDER_ID) -> dict[tuple[str, str]
 
     return {(provider_id, MOCK_DEFAULT_MODEL): rs(MOCK_DEFAULT_MODEL, "token"),
             (provider_id, "mock-image"): rs("mock-image", "image"),
-            (provider_id, "mock-speech"): rs("mock-speech", "character")}
+            (provider_id, "mock-speech"): rs("mock-speech", "character"),
+            (provider_id, "mock-video"): rs("mock-video", "second")}
 
 
 def _instance(schema: dict[str, Any], seed: str) -> Any:
@@ -129,6 +130,16 @@ class MockAdapter:
                 h = hashlib.sha256(t.encode()).digest()
                 vecs.append(tuple(round((b - 127.5) / 127.5, 6) for b in h[:8]))
             out["embeddings"] = tuple(vecs)
+        elif op is Operation.VIDEO:
+            secs = int(r.options.get("max_duration_s", 1)) if isinstance(r.options.get("max_duration_s"), int) else 1
+            secs = max(1, min(secs, math.ceil(len(text) / 15) or 1))  # ~15 chars/s of speech, within the bound
+            vertical = r.options.get("aspect_ratio") == "9:16"
+            out["asset"] = MediaAssetRef(
+                asset_id=f"mock-{digest[:16]}", kind=MediaKind.VIDEO, mime_type="video/mp4", sha256=digest,
+                byte_size=0, storage_ref=f"mock://synthetic/{digest[:32]}", width=1080 if vertical else 1920,
+                height=1920 if vertical else 1080, duration_ms=secs * 1000, provider_id=self.provider_id,
+                model_id=r.model_id, request_id=None, synthetic=True)
+            tin, tout = 0, secs
         elif op in (Operation.IMAGE, Operation.SPEECH):
             img = op is Operation.IMAGE
             out["asset"] = MediaAssetRef(

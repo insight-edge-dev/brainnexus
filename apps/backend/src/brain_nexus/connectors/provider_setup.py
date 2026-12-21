@@ -82,4 +82,10 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
         config = adapter_config_from(data)
         gw.register_adapter_factory("openai", lambda: OpenAIAdapter(config),
                                     supported_operations=OpenAIAdapter.supported_operations)
+    if "heygen" in real_providers:  # 2026-12-21 office HeyGen lane: P06, ships disabled (providers.heygen.enabled)
+        from brain_nexus.connectors.adapters.heygen_adapter import HeyGenAdapter, heygen_config_from
+
+        hcfg = heygen_config_from(data)
+        gw.register_adapter_factory("heygen", lambda: HeyGenAdapter(hcfg),
+                                    supported_operations=HeyGenAdapter.supported_operations)
     return gw

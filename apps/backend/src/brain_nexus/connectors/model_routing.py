@@ -183,7 +183,7 @@ def worst_case_microcredits(request: ProviderRequest, rate: RateSnapshot) -> int
     Token units: input bounded by the UTF-8 byte length of all text (a byte-level tokenizer never emits more tokens
     than bytes), output by ``max_output_units`` (which, for the Responses API, includes reasoning tokens). Image
     inputs add provider-side tokens that cannot be bounded here -> ``None``. Characters: input character count.
-    Images: one generated image. Seconds: not boundable -> ``None``.
+    Images: one generated image. Seconds: VIDEO ``options["max_duration_s"]`` x the output rate, else ``None``.
     """
     if not rate_known(rate):
         return None
@@ -203,6 +203,10 @@ def worst_case_microcredits(request: ProviderRequest, rate: RateSnapshot) -> int
         return chars * i_rate
     if rate.unit == "image":
         return 1 * o_rate if request.operation is Operation.IMAGE else None
+    if rate.unit == "second":  # 2026-12-21 HeyGen lane: VIDEO carries a computed duration bound (media/video_tasks)
+        d = request.options.get("max_duration_s")
+        ok = request.operation is Operation.VIDEO and isinstance(d, int) and not isinstance(d, bool) and d > 0
+        return d * o_rate if ok else None
     return None
 
 
@@ -235,6 +239,7 @@ _COMPATIBLE: dict[Operation, frozenset[Operation]] = {
     Operation.REASONING: frozenset({Operation.REASONING, Operation.STRUCTURED}),
     Operation.IMAGE: frozenset({Operation.IMAGE}),
     Operation.SPEECH: frozenset({Operation.SPEECH}),
+    Operation.VIDEO: frozenset({Operation.VIDEO}),
     Operation.EMBEDDING: frozenset({Operation.EMBEDDING}),
 }
 

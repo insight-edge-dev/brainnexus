@@ -434,6 +434,17 @@ export interface AuthStatus {
   "session_cookie": string;
 }
 
+export interface AvatarVideoTask {
+  "aspect_ratio"?: "16:9" | "9:16" | "1:1" | "4:5";
+  "avatar_id": string;
+  "language"?: string;
+  "script": string;
+  "speed"?: number;
+  "task_id": string;
+  "use"?: "presenter_segment" | "long_form_intro" | "short_presenter";
+  "voice_id": string;
+}
+
 export interface B6FRunList {
   "items": B6FRunResult[];
   "next_cursor"?: string | null;
@@ -3103,6 +3114,38 @@ export interface PreparedRequestView {
   "options": Record<string, unknown>;
   "provider_id": string;
   "untrusted_input": true;
+}
+
+export interface PresenterVideoBody {
+  "brand_id"?: string | null;
+  "provider_id"?: string;
+  "submit"?: boolean;
+  "video": AvatarVideoTask;
+  "workflow_id"?: "W08" | "W09" | null;
+}
+
+export interface PresenterVideoResponse {
+  "approval_effect": "NONE";
+  "asset"?: Record<string, unknown> | null;
+  "asset_is_mock": boolean;
+  "billing_increment_s": number;
+  "bound_seconds"?: number | null;
+  "consent_required": boolean;
+  "decision": string;
+  "error_kind"?: string | null;
+  "ingested"?: Record<string, unknown> | null;
+  "note"?: string | null;
+  "operation": "video";
+  "prepared": string;
+  "presented_as": string;
+  "provider_generated_video": boolean;
+  "publish": "BLOCKED";
+  "reason"?: string | null;
+  "spec_sha256"?: string | null;
+  "synthetic": boolean;
+  "task_id": string;
+  "used_in_render": false;
+  "workflow_id"?: string | null;
 }
 
 export interface ProductionActivityAction {

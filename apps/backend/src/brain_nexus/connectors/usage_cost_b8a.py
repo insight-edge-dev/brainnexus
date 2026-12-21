@@ -46,6 +46,11 @@ def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
     # (cost_status ESTIMATED) until the billing approver reconciles it against the usage export.
     if rate.unit == "image" and rate.source != "SYNTHETIC":
         return None
+    # 2026-12-21 (HeyGen lane): a real per-second video rate is a bound too. HeyGen reports no per-request charge and
+    # its rounding is not published, so the reserved bound is kept (ESTIMATED) until the billing approver reconciles
+    # it against the wallet / usage export (``ProviderGateway.reconcile``).
+    if rate.unit == "second" and rate.source != "SYNTHETIC":
+        return None
     audio = u.audio_output_units or 0
     if audio > u.output_units:
         return None

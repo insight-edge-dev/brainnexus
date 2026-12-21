@@ -68,6 +68,9 @@ def req(op=Operation.TEXT, tenant=T1, brand=B1, **kw) -> ProviderRequest:
                 brand_id=brand, provider_id="mock", operation=op, max_output_units=50)
     if op in (Operation.EMBEDDING, Operation.SPEECH):
         base["input_texts"] = ("hello world",)
+    elif op is Operation.VIDEO:  # 2026-12-21 HeyGen lane: script in input_texts + avatar/voice/duration bound
+        base["input_texts"] = ("hello world",)
+        base["options"] = {"avatar_id": "mock-avatar", "voice_id": "mock-voice", "max_duration_s": 60}
     else:
         base["messages"] = (Message(role="user", parts=(ContentPart(kind="text", text="hello world"),),
                                     trusted=False),)

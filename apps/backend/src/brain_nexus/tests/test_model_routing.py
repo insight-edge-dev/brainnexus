@@ -73,12 +73,19 @@ def test_env_template_has_names_only():
                       "BN_PROVIDER_CONFIG": ".local/providers.json"}
 
 
-@pytest.mark.parametrize("op", list(Operation))
+@pytest.mark.parametrize("op", [o for o in Operation if o is not Operation.VIDEO])
 def test_template_routes_refuse_pending(op):
     routes = mr.load_routes(TEMPLATE)
     with pytest.raises(ProviderError) as e:
         mr.resolve(req(op), routes)
     assert e.value.kind is ErrorKind.NOT_AUTHORIZED and "PENDING_OWNER" in e.value.message
+
+
+def test_openai_template_has_no_video_route():
+    # 2026-12-21 HeyGen lane: VIDEO is served only by the heygen provider; the OpenAI template must not route it.
+    with pytest.raises(ProviderError) as e:
+        mr.resolve(req(Operation.VIDEO), mr.load_routes(TEMPLATE))
+    assert e.value.kind is ErrorKind.UNSUPPORTED
 
 
 # ---- routing rule -------------------------------------------------------------------------------------------------
