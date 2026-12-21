@@ -153,3 +153,53 @@ def test_provider_errors_are_never_repaired(err, prefix, charged):
 def test_repair_count_is_bounded_by_configuration(bad):
     with pytest.raises(ValueError):
         so.run_with_repair(SCHEMA, Fake([]), max_repairs=bad, per_attempt_bound=1, budget_microcredits=1)
+
+
+# ---- OpenAI strict-schema limits on the gateway (refused before anything is reserved or sent) -----------------
+def _obj(props: dict) -> dict:
+    return {"type": "object", "additionalProperties": False, "required": list(props), "properties": props}
+
+
+def _sreq(schema, provider="openai"):
+    from brain_nexus.connectors.provider_types import ContentPart, Message, Operation, ProviderRequest
+
+    return ProviderRequest(idempotency_key="idem-schema-001", correlation_id="c", tenant_id="t", brand_id=None,
+                           provider_id=provider, operation=Operation.STRUCTURED, json_schema=schema, schema_name="s",
+                           messages=(Message(role="user", trusted=True, parts=(ContentPart(kind="text", text="x"),)),))
+
+
+def test_strict_schema_accepted():
+    from brain_nexus.connectors import gateway_policy as gp
+
+    assert gp.openai_structured_schema_problem(SCHEMA) is None
+    assert gp.request_problem(_sreq(SCHEMA)) is None
+
+
+@pytest.mark.parametrize("schema,code", [
+    ({"type": "array", "items": {"type": "string"}}, "SCHEMA_ROOT_NOT_OBJECT"),
+    ({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}, "SCHEMA_NOT_STRICT"),
+    ({"type": "object", "additionalProperties": False, "properties": {"a": {"type": "string"}}, "required": []},
+     "SCHEMA_NOT_STRICT"),
+    (_obj({"a": _obj({"b": {"type": "object", "properties": {}}})}), "SCHEMA_NOT_STRICT"),
+])
+def test_non_strict_schemas_refused(schema, code):
+    from brain_nexus.connectors import gateway_policy as gp
+
+    reason, msg = gp.request_problem(_sreq(schema))
+    assert reason == "REQUEST_INVALID" and msg.startswith(code)
+    assert gp.request_problem(_sreq(schema, provider="mock")) is None  # the synthetic mock is not OpenAI
+
+
+def test_depth_property_and_enum_limits():
+    from brain_nexus.connectors import gateway_policy as gp
+
+    deep = {"type": "string"}
+    for _ in range(10):
+        deep = _obj({"n": deep})
+    assert gp.openai_structured_schema_problem(deep) is None  # exactly 10 object levels (a scalar leaf adds none)
+    deeper = _obj({"n": deep})
+    assert gp.openai_structured_schema_problem(deeper).startswith("SCHEMA_TOO_DEEP")
+    many = _obj({f"p{i}": {"type": "string"} for i in range(5001)})
+    assert gp.openai_structured_schema_problem(many).startswith("SCHEMA_TOO_MANY_PROPERTIES")
+    enums = _obj({"e": {"type": "string", "enum": [f"v{i}" for i in range(1001)]}})
+    assert gp.openai_structured_schema_problem(enums).startswith("SCHEMA_TOO_MANY_ENUM_VALUES")

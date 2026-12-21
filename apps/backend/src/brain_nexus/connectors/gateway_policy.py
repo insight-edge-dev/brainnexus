@@ -404,6 +404,64 @@ def video_request_problem(r: ProviderRequest) -> str | None:
     return None
 
 
+# Home lane A (2026-12-21): OpenAI strict Structured Outputs limits (guides/structured-outputs, AI-read 2026-12-21,
+# partly from a fetched summary of the page; NOT owner-verified): "Schemas support up to 10 levels of nesting";
+# "5,000 object properties" per root schema / definition; "1,000 values per schema" for enums; the root must be an
+# object; strict mode needs every property listed in ``required`` and ``additionalProperties: false`` on every object.
+# The adapter always sends ``strict: true``, so a schema outside these rules would only earn a 400 after the
+# reservation: refuse it before anything is reserved or sent.
+OPENAI_SCHEMA_MAX_DEPTH = 10
+OPENAI_SCHEMA_MAX_PROPERTIES = 5000
+OPENAI_SCHEMA_MAX_ENUM_VALUES = 1000
+
+
+def openai_structured_schema_problem(schema: Any) -> str | None:
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return "SCHEMA_ROOT_NOT_OBJECT: the root of a strict schema must be an object"
+    if "anyOf" in schema:
+        return "SCHEMA_ROOT_ANYOF: root-level anyOf is not allowed"
+    counts = {"props": 0, "enum": 0}
+
+    def walk(node: Any, depth: int, path: str) -> str | None:
+        if not isinstance(node, dict):
+            return None
+        if isinstance(node.get("enum"), list):
+            counts["enum"] += len(node["enum"])
+        props = node.get("properties")
+        t = node.get("type")
+        is_obj = t == "object" or (isinstance(t, list) and "object" in t) or isinstance(props, dict)
+        # nesting levels = containers (objects / arrays); a scalar leaf adds no level (interpretation, documented)
+        if (is_obj or isinstance(node.get("items"), dict)) and depth > OPENAI_SCHEMA_MAX_DEPTH:
+            return f"SCHEMA_TOO_DEEP: more than {OPENAI_SCHEMA_MAX_DEPTH} nesting levels at {path}"
+        if is_obj:
+            props = props if isinstance(props, dict) else {}
+            counts["props"] += len(props)
+            if node.get("additionalProperties") is not False:
+                return f"SCHEMA_NOT_STRICT: additionalProperties must be false at {path}"
+            if set(node.get("required") or []) != set(props):
+                return f"SCHEMA_NOT_STRICT: every property must be required at {path}"
+            for k, sub in props.items():
+                if (p := walk(sub, depth + 1, f"{path}.{k}")) is not None:
+                    return p
+        if isinstance(node.get("items"), dict) and (p := walk(node["items"], depth + 1, f"{path}[]")) is not None:
+            return p
+        for i, alt in enumerate(node.get("anyOf") or []):
+            if (p := walk(alt, depth, f"{path}|{i}")) is not None:
+                return p
+        for name, d in (node.get("$defs") or node.get("definitions") or {}).items():
+            if (p := walk(d, 1, f"$defs.{name}")) is not None:
+                return p
+        return None
+
+    if (p := walk(schema, 1, "$")) is not None:
+        return p
+    if counts["props"] > OPENAI_SCHEMA_MAX_PROPERTIES:
+        return f"SCHEMA_TOO_MANY_PROPERTIES: {counts['props']} > {OPENAI_SCHEMA_MAX_PROPERTIES}"
+    if counts["enum"] > OPENAI_SCHEMA_MAX_ENUM_VALUES:
+        return f"SCHEMA_TOO_MANY_ENUM_VALUES: {counts['enum']} > {OPENAI_SCHEMA_MAX_ENUM_VALUES}"
+    return None
+
+
 def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None = None) -> tuple[str, str] | None:
     """(reason, message) when the request is inadmissible; None when valid."""
     if supported is not None and r.operation not in supported:
@@ -426,6 +484,9 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
     if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
         return "REQUEST_INVALID", "structured requests need json_schema and schema_name"
     if r.json_schema is not None and (p := schema_problem(r.json_schema)) is not None:
+        return "REQUEST_INVALID", p
+    if r.provider_id == "openai" and r.json_schema is not None and op in (Operation.STRUCTURED, Operation.REASONING) \
+            and (p := openai_structured_schema_problem(r.json_schema)) is not None:
         return "REQUEST_INVALID", p
     if not all(m.trusted for m in r.messages if m.role in ("system", "developer")):
         return "REQUEST_INVALID", "system/developer messages must be trusted (untrusted input is never instructions)"
@@ -469,5 +530,5 @@ __all__ = [
     "load_gateway_settings", "real_execution_enabled", "backoff_delay", "estimate_cost", "estimated_units",
     "strict_token_estimate", "video_request_problem", "MAX_VIDEO_SCRIPT_CHARS", "MAX_VIDEO_DURATION_S",
     "actual_cost", "rate_admissible", "schema_problem", "schema_errors", "request_problem", "response_problem",
-    "safe_text",
+    "safe_text", "openai_structured_schema_problem", "retry_after_exceeds_cap",
 ]
