@@ -31,6 +31,7 @@ from brain_nexus.agents.central_brain.production_b9c import (
     stage_model,
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 
 def build_production_router(svc: Any) -> APIRouter:
@@ -121,6 +122,80 @@ def build_production_router(svc: Any) -> APIRouter:
                                       "aspect_ratio": "9:16" if shorts else "16:9",
                                       "use": "short_presenter" if shorts else "long_form_intro"}} for c in chunks]
         return out
+
+    # ---- Mission 37 lane A3/I: OpenAI/Central Brain script -> presenter jobs -> W08/W09 timeline -------------------
+    def _gate_chunks(view: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+        """The run's stage-14 presenter gate and its validated chunks, each re-hashed (CHUNK_INTEGRITY on mismatch).
+        Chunks come only from the server-side run record (never from the caller)."""
+        import hashlib
+
+        s14 = next((s for s in view.get("stages") or [] if s.get("index") == 14), None) or {}
+        seg = (s14.get("evidence") or {}).get("presenter_segment") or {}
+        gate = seg.get("script_gate") or {}
+        if gate.get("decision") != "READY":
+            raise SandboxError(409, "PRESENTER_SCRIPT_NOT_READY", "the run's presenter script gate is not READY",
+                               details={"reasons": list(gate.get("reasons") or ["NO_PRESENTER_SEGMENT"])[:10]})
+        chunks = seg.get("validated_chunks") or []
+        if not chunks:
+            raise SandboxError(409, "VALIDATED_CHUNKS_ABSENT", "run predates chunk recording; start a new run")
+        out = []
+        for c in chunks:
+            t = "".join(c.get("parts") or [])
+            if hashlib.sha256(t.encode("utf-8")).hexdigest() != c.get("sha256") or len(t) != c.get("chars"):
+                raise SandboxError(409, "CHUNK_INTEGRITY", "a stored chunk does not match its validated hash")
+            out.append({"index": c.get("index"), "sha256": c.get("sha256"), "chars": c.get("chars"), "text": t})
+        return seg, gate, out
+
+    def _orchestrate(request: Request, authorization: str | None, run_id: str, body: TM.ProductionPresenterVideoBody,
+                     dry_run: bool) -> dict[str, Any]:
+        from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient
+
+        p = svc.principal(authorization)
+        view = guarded(lambda: coordinator(request).get(p, run_id))
+        seg, gate, chunks = _gate_chunks(view)
+        tag = run_id[:8]
+        payload = {"brand_id": view.get("brand_id"), "workflow_id": seg.get("workflow_id"), "run_id": f"prod-{tag}",
+                   "task_prefix": f"run-{tag}", "script_sha256": gate.get("script_sha256"),
+                   "expected_script_sha256": body.expected_script_sha256, "chunks": chunks,
+                   "provider_id": body.provider_id, "avatar_id": body.avatar_id, "voice_id": body.voice_id,
+                   "retry_failed": body.retry_failed, "assemble": body.assemble, "burn_in": body.burn_in,
+                   "dry_run": dry_run}
+        cid = getattr(request.state, "correlation_id", "missing-correlation-id")
+        # the media endpoint runs with exactly the caller's credentials (same scope, role and gateway checks)
+        res = AsgiClient(request.app).request("POST", "/sandbox/v1/creative/video/presenter/orchestrate",
+                                              headers={**forwarded_headers(request.headers),
+                                                       "X-Correlation-ID": str(cid)[:120]}, json=payload)
+        try:
+            data = res.json()
+        except ValueError:
+            data = None
+        if res.status_code != 200 or not isinstance(data, dict):
+            d = data if isinstance(data, dict) else {}
+            raise SandboxError(res.status_code if res.status_code >= 400 else 502,
+                               str(d.get("error_code") or "PRESENTER_ORCHESTRATION_FAILED"),
+                               str(d.get("message") or "presenter orchestration failed")[:400],
+                               details=d.get("details"))
+        return {**data, "script_source": "production_run_gate"}
+
+    @r.post("/runs/{run_id}/presenter-video", response_model=TM.PresenterOrchestrationResult)
+    def presenter_video(run_id: str, body: TM.ProductionPresenterVideoBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 37: submit the run's gate-validated, hash-checked script chunks as presenter jobs through the single
+        gateway (mock in the sandbox; a real provider stays held by consent, readiness, approval and GO), complete
+        in-flight segments by id, and assemble the W08/W09 timeline when every segment is COMPLETED. Idempotent:
+        re-invocation never duplicates a job (billable key), and a stage-14 mock clip of the same chunk is reused."""
+        return _orchestrate(request, authorization, run_id, body, dry_run=False)
+
+    @r.get("/runs/{run_id}/presenter-video", response_model=TM.PresenterOrchestrationResult)
+    def presenter_video_status(run_id: str, request: Request, provider_id: str = "mock",
+                               avatar_id: str = "mock-avatar", voice_id: str = "mock-voice",
+                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Read-only per-segment state of the run's presenter timeline (no submission, no reconciliation, no render)."""
+        try:
+            body = TM.ProductionPresenterVideoBody(provider_id=provider_id, avatar_id=avatar_id, voice_id=voice_id)
+        except ValueError as e:
+            raise SandboxError(422, "VALIDATION_FAILED", "invalid provider/avatar/voice id") from e
+        return _orchestrate(request, authorization, run_id, body, dry_run=True)
 
     @r.post("/runs/{run_id}/advance", response_model=ProductionRunOut)
     def advance(run_id: str, body: ProductionAdvance, request: Request,

@@ -51,6 +51,7 @@ from brain_nexus.media.render import production  # Batch 8 lane C
 from brain_nexus.media import retention as media_retention  # Batch 9 lane 4
 from brain_nexus.media import templates as media_templates  # Batch 9 lane 4
 from brain_nexus.media.render import ffmpeg_caps, production_b9  # Batch 9 lane 4
+from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -667,6 +668,27 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
                                                                                      limit=limit)]}
 
+    def _status_readers(gw: Any) -> dict[str, Any]:
+        """Provider status readers for reconciliation by id (free reads; never a create). Only with real execution
+        enabled and an enabled heygen section; otherwise none (jobs are reported SKIPPED_PROVIDER_READS_DISABLED)."""
+        from brain_nexus.media.render import presenter_video as pv
+
+        readers: dict[str, Any] = {}
+        if not (bool(gw.real_execution_enabled()) if gw is not None else False):
+            return readers
+        try:
+            import json as _json
+
+            from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
+            from brain_nexus.connectors.provider_setup import provider_config_path
+
+            cfg = heygen_config_from(_json.loads(provider_config_path().read_text(encoding="utf-8")))
+            if cfg.enabled:
+                readers["heygen"] = pv.heygen_reader(HeyGenClient(cfg))
+        except (OSError, ValueError):
+            return {}
+        return readers
+
     @r.post("/video/presenter/jobs/reconcile", response_model=PM.PresenterReconcileResponse)
     def presenter_reconcile(body: _Body, request: Request,
                             authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -676,21 +698,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
-        gw = _gateway(True)
-        readers: dict[str, Any] = {}
-        enabled = bool(gw.real_execution_enabled()) if gw is not None else False
-        if enabled:
-            try:
-                import json as _json
-
-                from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
-                from brain_nexus.connectors.provider_setup import provider_config_path
-
-                cfg = heygen_config_from(_json.loads(provider_config_path().read_text(encoding="utf-8")))
-                if cfg.enabled:
-                    readers["heygen"] = pv.heygen_reader(HeyGenClient(cfg))
-            except (OSError, ValueError):
-                readers = {}
+        readers = _status_readers(_gateway(True))
         ingest_readers = {k: v[1] for k, v in readers.items()}
         out = vjobs.reconcile(
             vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b,
@@ -718,6 +726,69 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
         return {**out, "job": _job_view(b, out["job"])}
+
+    # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
+    def _timeline_refused(e: Any) -> SandboxError:
+        return SandboxError(409, f"TIMELINE_{e.code}", str(e)[:400], details={"errors": e.errors[:16]})
+
+    @r.post("/video/presenter/timeline", response_model=TM.PresenterTimelineResult)
+    def presenter_timeline(body: TM.PresenterTimelineBody, request: Request,
+                           authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Assemble COMPLETED presenter clips into one W08/W09 timeline in validated chunk order. Refuses missing,
+        duplicated, out-of-order, hash-mismatched or incomplete segments (409 ``TIMELINE_<code>``). Local FFmpeg only:
+        no provider call, nothing published."""
+        from brain_nexus.media.render import presenter_timeline as ptl
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        st = vjobs.VideoJobStore(svc.db)
+        jobs = {s.job_id: st.get(p.scope.tenant_id, b, s.job_id) for s in body.segments}
+        expected = [ptl.ExpectedChunk(index=c.index, sha256=c.sha256, chars=c.chars, text=c.text) for c in body.chunks]
+        if any(c.text is not None and _sha256_text(c.text) != c.sha256 for c in body.chunks):
+            raise SandboxError(409, "TIMELINE_SEGMENT_HASH_MISMATCH", "a chunk text does not match its sha256")
+        try:
+            planned = ptl.plan_timeline(expected, [ptl.SegmentRef(index=s.index, chunk_sha256=s.chunk_sha256,
+                                                                  job_id=s.job_id) for s in body.segments], jobs)
+            return ptl.assemble_timeline(ctx, planned, workflow_id=body.workflow_id, burn_in=body.burn_in,
+                                         run_id=body.run_id)
+        except ptl.TimelineRefused as e:
+            raise _timeline_refused(e) from e
+
+    def _sha256_text(t: str) -> str:
+        import hashlib
+
+        return hashlib.sha256(t.encode("utf-8")).hexdigest()
+
+    @r.post("/video/presenter/orchestrate", response_model=TM.PresenterOrchestrationResult)
+    def presenter_orchestrate(body: TM.PresenterOrchestrateBody, request: Request,
+                              authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Hash-checked chunks -> one durable presenter job per chunk through the single gateway (idempotent by the
+        billable key; consent pre-flight + per-submission) -> reconciliation by id of in-flight segments (never a
+        re-submission) -> timeline assembly when every segment is COMPLETED. ``dry_run`` only reports."""
+        from brain_nexus.media.render import presenter_orchestration as po
+        from brain_nexus.media.render import presenter_timeline as ptl
+        from brain_nexus.media.render import presenter_video as pv
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        gw = _gateway(not body.dry_run)
+        ctx.gateway, ctx.principal = gw, (p if gw is not None else None)
+        readers = _status_readers(gw)
+        ing = {k: v[1] for k, v in readers.items()}
+        try:
+            return po.orchestrate(
+                ctx, svc.db, chunks=[c.model_dump() for c in body.chunks], script_sha256=body.script_sha256,
+                workflow_id=body.workflow_id, provider_id=body.provider_id, avatar_id=body.avatar_id,
+                voice_id=body.voice_id, run_id=body.run_id, task_prefix=body.task_prefix,
+                expected_script_sha256=body.expected_script_sha256, retry_failed=body.retry_failed,
+                assemble=body.assemble, burn_in=body.burn_in, dry_run=body.dry_run, actor_id=p.actor_id,
+                reader_for=lambda pid: readers[pid][0] if pid in readers else None,
+                ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
+                                                            ing.get(job["provider_id"]))(job, got))
+        except po.OrchestrationRefused as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
+        except ptl.TimelineRefused as e:
+            raise _timeline_refused(e) from e
 
     @r.get("/assets/{sha}/preview", response_class=Response,
            responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",

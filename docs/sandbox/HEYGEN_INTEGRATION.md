@@ -62,8 +62,8 @@ The following comes from the official HeyGen help centre ("HeyGen API Pricing & 
 | Tests | `tests/test_heygen_*.py` | 45 DB-free + 5 gateway DB + 8 API cases (targeted runs green on a throwaway DB). No socket is opened. |
 
 Not built by the office (2026-12-21): the webhook route, a Studio panel, a durable dedup store. Home lane B added
-all three; see §6. Still not built: assembly of a HeyGen clip into the W08 FFmpeg timeline (the clip is stored as a
-provider asset and composited manually in the sandbox).
+all three; see §6. Assembly of presenter clips into the W08/W09 FFmpeg timeline and the script → presenter
+orchestration were added by Mission 37 lane A3/I; see §8.
 
 ## 4. Activation sequence (after purchase)
 
@@ -301,3 +301,131 @@ Finding (real, from the test run on 2026-12-21):
 The minimal HeyGen smoke test, the OpenAI smoke test and the combined end-to-end test are written in
 `docs/sandbox/ACTIVATION_SMOKE_TESTS.md`. They cover environment variables, commands, cost per test and per video,
 permissions, remaining configuration and shutdown. None was executed.
+
+## 8. Presenter timeline + script → presenter orchestration (Mission 37 lane A3/I, 2026-12-22; AI-built, not gate evidence)
+
+Sandbox only. Every run used the **mock** provider: synthetic placeholder clips, no avatar, no AI video. **No HeyGen
+or OpenAI request was sent**, no key was read, nothing was spent and nothing was published. A real HeyGen clip has
+never passed through this path. The real path is wired to the same gateway, but the existing consent, readiness,
+approval, billing and GO gates still hold it.
+
+### 8.1 Timeline assembly (`media/render/presenter_timeline.py`)
+
+**Inputs:**
+- the gate-validated chunks, given as `index`, `sha256` and `chars`;
+- one COMPLETED `video_jobs` row per chunk.
+
+**Planning** (`plan_timeline`) is pure. It refuses with an explicit code and never repairs an input:
+
+| Code | Meaning |
+|---|---|
+| `SEGMENT_INDEX_INVALID` | the chunks are not indexed exactly 0..n-1 (n ≤ 8) |
+| `SEGMENT_DUPLICATE` | an index or a job appears twice. Two identical chunk texts would share one billable render, so they are refused too (fail closed). |
+| `SEGMENT_OUT_OF_ORDER` | the segments are not in strictly increasing chunk order |
+| `SEGMENT_MISSING` | a chunk has no segment, or its job is not visible in this tenant/brand (RLS-scoped read) |
+| `SEGMENT_UNEXPECTED` | an index the script does not have |
+| `SEGMENT_HASH_MISMATCH` | the segment's chunk hash ≠ the validated chunk, or the job rendered other text (`video_jobs.script_sha256`/`script_chars` must equal the chunk) |
+| `SEGMENT_NOT_COMPLETED` | the job is not COMPLETED |
+| `SEGMENT_ASSET_MISSING` / `SEGMENT_ASSET_CORRUPTED` | no clip, or the stored bytes do not match their hash |
+| `SEGMENT_PROVIDER_MIXED` | the segments come from different providers. A mock placeholder never joins a real clip. |
+| `SEGMENT_MEDIA_INVALID` | the clip is not H.264/AAC, has no audio, is empty, or runs longer than its billed bound + 1.5 s |
+| `SEGMENT_RESOLUTION_MISMATCH` | the clips differ in resolution, or do not match the workflow aspect (W08 16:9, W09 9:16) |
+
+**Assembly** (`assemble_timeline`, local FFmpeg):
+1. Each segment is normalised to the common frame and fps.
+2. Each segment's duration is frame-snapped. Its audio is padded or trimmed to exactly its video length (A/V sync per segment).
+3. The segments are concatenated in chunk order.
+4. The joined audio is normalised with the W08 mixer's own target: `loudnorm=I=-16:TP=-1.5:LRA=11`.
+
+**Captions:**
+- Each segment's stored SRT is shifted by that segment's offset and clamped to its window, so no cue crosses into the next segment. The SRT is the provider sidecar, or the mock's captions.
+- A segment without captions gets cues derived from its chunk text. These are named `derived_from_script`.
+- SRT and WebVTT sidecars are stored. Burn-in is optional (`burn_in`, default off).
+
+**Validation before storage:**
+- duration within one frame per segment;
+- resolution;
+- H.264 / AAC / yuv420p;
+- subtitle sync per segment window (`subtitle_sync_report`);
+- measured loudness (EBU R128, recorded).
+
+An output that fails validation is **not stored** (`TIMELINE_OUTPUT_INVALID`). Without FFmpeg the status is
+`RENDERER_UNAVAILABLE` and nothing is fabricated.
+
+**Provenance:**
+- The MP4 is `derived_from` every clip hash.
+- A JSON manifest (`bn.presenter_timeline.v1`) records, for each segment: job id, provider and video id, chunk hash, clip sha256, caption hash and source, offset and duration.
+- The output is synthetic whenever any segment is synthetic.
+- Provider clips keep rights UNKNOWN, so publish stays BLOCKED.
+
+### 8.2 Orchestration (`media/render/presenter_orchestration.py`)
+
+1. **Hash check:**
+   - each chunk text must hash to its recorded sha256 and length;
+   - the chunks must be indexed 0..n-1;
+   - the chunks joined with single spaces must hash to the gate's `script_sha256`. The gate chunks the normalised script at sentence and word boundaries, so the join reproduces it.
+   - Optional: a caller-pinned `expected_script_sha256` must also match.
+   - Refusal codes: `CHUNK_INTEGRITY`, `CHUNK_ORDER_INVALID`, `SCRIPT_HASH_MISMATCH`. All are refused before any job exists.
+2. **Consent pre-flight:** for a real provider, every chunk is checked against `.local/heygen_avatars.json` before the first submission. A failure returns `CONSENT_NOT_IN_FORCE` and nothing is submitted. `submit_job` re-checks consent at every submission and again before a finished render is used.
+3. **Submission:** `presenter_video.submit_job` sends through the single `ProviderGateway`. It is idempotent by the billable key (tenant, brand, provider, chunk hash, avatar, voice, settings).
+   - A re-invocation returns the existing job and never reaches the gateway again.
+   - The stage-14 mock clip of the same chunk is the same billable render and is reused.
+   - After a fresh REFUSED or HELD outcome, no further chunk is sent in that call (`NOT_ATTEMPTED`).
+4. **Partial failure recovery:**
+   - COMPLETED segments are reused (`REUSED`).
+   - SUBMITTED, PROCESSING and UNCERTAIN segments are completed **only by provider video id** through `video_jobs.reconcile`, using free status reads (`RECONCILE_BY_ID`). They are never re-submitted: `resubmitted_in_flight: 0`. An UNCERTAIN job without a video id goes to the billing approver as `NEEDS_HUMAN_NO_VIDEO_ID`.
+   - FAILED segments (documented as not charged) get a new attempt only with `retry_failed: true` (`RETRIED`, attempt key `:r2`, consent re-checked). Without that flag the status is `FAILED_RETRY_NOT_REQUESTED`.
+   - REFUSED or HELD segments that never sent anything are re-claimed with the same key.
+5. **Assembly:** once every segment is COMPLETED, the segments are assembled in strict chunk order (§8.1).
+
+`dry_run` reports the state of each segment (`next_step`) without submitting, reconciling or rendering.
+
+### 8.3 Routes (sandbox; contracts to be regenerated by the coordinator)
+
+| Method + path | Body / query | Response |
+|---|---|---|
+| `POST /sandbox/v1/creative/video/presenter/timeline` | `{brand_id, workflow_id: W08\|W09, run_id?, chunks: [{index, sha256, chars, text?}], segments: [{index, chunk_sha256, job_id}], burn_in}` | `PresenterTimelineResult`. 409 `TIMELINE_<code>` with `details.errors` on refusal. |
+| `POST /sandbox/v1/creative/video/presenter/orchestrate` | `{brand_id, workflow_id, run_id?, task_prefix, script_sha256, expected_script_sha256?, chunks: [{index, sha256, chars, text}], provider_id, avatar_id, voice_id, retry_failed, assemble, burn_in, dry_run}` | `PresenterOrchestrationResult` (`script_source: caller_chunks`) |
+| `POST /sandbox/v1/production/runs/{run_id}/presenter-video` | `{provider_id, avatar_id, voice_id, expected_script_sha256?, retry_failed, assemble, burn_in}` | `PresenterOrchestrationResult` (`script_source: production_run_gate`) |
+| `GET /sandbox/v1/production/runs/{run_id}/presenter-video` | `?provider_id&avatar_id&voice_id` | Same model, `dry_run: true`: status only. |
+
+**Production route:**
+- The chunks come **only** from the run's stage-14 gate record. Each is re-hashed (`CHUNK_INTEGRITY`).
+- A gate that is not READY returns 409 `PRESENTER_SCRIPT_NOT_READY`.
+- The call goes in-process to the media route with exactly the caller's credentials, so the same scope, write role and gateway checks apply.
+- Job ids follow stage 14: `run_id = prod-<run8>`, `task_id = run-<run8>-presenter-<i>`.
+
+Write routes need the publisher or brand_editor role, and a client principal is refused.
+
+### 8.4 Tests (disposable test DB, mock only)
+
+- `tests/test_m37_presenter_timeline.py`: 8 DB-free tests.
+  - Every refusal code.
+  - `verify_chunks`.
+  - A real FFmpeg assembly that decodes every frame, with duration, resolution, codecs, per-segment cue windows, loudness, manifest and deterministic re-assembly checked.
+  - Resolution, aspect and corruption refusals; a video-only clip; a clip over its bound.
+  - No FFmpeg: nothing fabricated.
+- `tests/test_m37_presenter_orchestration_db.py`: 10 DB-backed tests.
+  - Mock end to end through the API: a decodable 640×360 MP4 whose duration equals the sum of its segments.
+  - Idempotent re-invocation: no new provider request, same timeline.
+  - Hash-mismatch refusals, with no job created.
+  - Partial failure: only the failed segment gets a second request.
+  - An uncertain segment is never re-sent.
+  - Consent pre-flight, wrong use, and the real path refused by the gateway: zero non-synthetic requests.
+  - Timeline route refusals and roles.
+  - Production route via a run view.
+  - A real W09 production run whose stage-14 clip is reused, with one presenter request in total.
+- FFmpeg tests skip like the existing media tests when FFmpeg is absent.
+
+### 8.5 Remaining gaps (honest)
+
+- **Never exercised with a real HeyGen clip.**
+  - Real 1080p/25 fps clips, the HeyGen SRT sidecar format, and the duration margin against the billed bound (1.5 s slack) are PENDING a human-run smoke test (`ACTIVATION_SMOKE_TESTS.md`).
+  - The timeline does not upscale. All clips must share one resolution, and the output keeps it: the mock gives 640×360, not the 1920×1080 W08 profile.
+- **Layering:**
+  - The timeline is a presenter-only video. It is not yet interleaved with the W08 storyboard scene cards or B-roll.
+  - The production run does not call the orchestration on its own: stage 14 still submits mock clips only. A human or operator calls `POST …/presenter-video`.
+  - Nothing is persisted on the run row (no migration). Status is recomputed from `video_jobs` and the content-addressed store.
+- **Assets and assembly:**
+  - A reused job whose clip bytes are not in the current media store is refused with `SEGMENT_ASSET_MISSING`. It is not re-rendered, because that would be a second billable request.
+  - Assembly runs synchronously in the request. A long real W08 timeline (3 × up to 300 s) should move to a Temporal activity. The worker and task queues belong to another lane.
