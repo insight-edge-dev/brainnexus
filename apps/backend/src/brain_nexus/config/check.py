@@ -25,7 +25,7 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_WATCHDOG_URL": False, "BN_WATCHDOG_STATE": False, "BN_WATCHDOG_PROBE_HOSTS": False,
     "BN_BACKUP_DIR": False, "BN_SANDBOX_STATE_FILE": False,
     "BN_PROVIDER_REAL_ENABLED": False, "BN_PROVIDER_CONFIG": False, "BN_PROVIDER_GATEWAY_CONFIG": False,
-    "OPENAI_API_KEY": True,
+    "OPENAI_API_KEY": True, "HEYGEN_API_KEY": True, "HEYGEN_WEBHOOK_SECRET": True,
     "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
 }
 
@@ -57,6 +57,13 @@ def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
         "credential_source": sources.source("OPENAI_API_KEY"),
         "real_enabled_flag": env.get("BN_PROVIDER_REAL_ENABLED", "0") == "1",
         "note": "presence only; spending is governed by the gateway (registry decision, DB spend limit, GO)",
+    }
+    # Presence only, per provider (never a value). `provider` above stays the OpenAI block for compatibility.
+    result["providers"] = {
+        pid: {"credential_env": var, "credential": "present" if env.get(var) else "absent",
+              "credential_source": sources.source(var)}
+        for pid, var in (("openai", "OPENAI_API_KEY"), ("heygen", "HEYGEN_API_KEY"),
+                         ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"))
     }
     return result, code
 

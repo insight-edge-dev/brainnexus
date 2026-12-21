@@ -91,6 +91,8 @@ S = secret (never logged, never returned by the API, never in an image, document
 | Variable | S | Deployed | Meaning |
 |---|---|---|---|
 | `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
+| `HEYGEN_API_KEY` | S | when approved | HeyGen API key (P06 SCOPE_AFTER_APPROVAL). Read only by the HeyGen adapter by reference (`SecretRef`), after every gateway gate passes; the human-only free catalog reads also use it. Never sent to the frontend. |
+| `HEYGEN_WEBHOOK_SECRET` | S | when a public HTTPS ingress exists | HeyGen webhook signing secret (HMAC-SHA256 of the raw body). Read only by the webhook verifier. |
 | `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else. Changing it alone never spends. |
 | `BN_PROVIDER_CONFIG` | | | Model routes and owner-verified rates, non-secret JSON (default `.local/providers.json`; template `apps/backend/config/providers.example.json`) |
 | `BN_PROVIDER_GATEWAY_CONFIG` | | | Gateway policy and registry-decision overrides, non-secret JSON (default `.local/provider_gateway.json`) |

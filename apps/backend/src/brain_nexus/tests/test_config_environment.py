@@ -189,6 +189,21 @@ def test_config_check_reports_presence_never_values(monkeypatch):
     assert result["network_calls"] == 0 and result["provider"]["real_enabled_flag"] is False
 
 
+def test_config_check_reports_heygen_presence_never_values(monkeypatch):
+    from brain_nexus.config import check
+
+    monkeypatch.setenv("HEYGEN_API_KEY", SENTINEL)
+    monkeypatch.delenv("HEYGEN_WEBHOOK_SECRET", raising=False)
+    result, _ = check.report()
+    assert SENTINEL not in json.dumps(result)
+    assert result["variables"]["HEYGEN_API_KEY"]["secret"] and result["variables"]["HEYGEN_WEBHOOK_SECRET"]["secret"]
+    assert result["providers"]["heygen"] == {"credential_env": "HEYGEN_API_KEY", "credential": "present",
+                                             "credential_source": result["providers"]["heygen"]["credential_source"]}
+    assert result["providers"]["heygen_webhook"]["credential"] == "absent"
+    example = E.parse_env_file(REPO / ".env.example")
+    assert example["HEYGEN_API_KEY"] == "" and example["HEYGEN_WEBHOOK_SECRET"] == ""
+
+
 def test_probes_are_outside_the_api_contract():
     from fastapi.testclient import TestClient
 
