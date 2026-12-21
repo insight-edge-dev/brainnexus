@@ -43,5 +43,15 @@ Code + mapped requirement IDs + passing unit/contract/negative/isolation tests +
 ## Must-test invariants
 Disabled platforms cannot publish · cross-brand memory access denied · unauthorized actor denied · unapproved paid call denied · unapproved production action denied · duplicate execution never double-publishes · synthetic evidence rejected by gates · failed tasks recover per contract.
 
+## Standing directive (owner, Mission 37, 2026-12-22)
+RC4 is the **mandatory minimum**, not the ceiling. Implement every applicable RC4 requirement, then improve beyond it.
+- Complete RC4 traceability (`docs/sandbox/TRACEABILITY_MATRIX.*`); classify every item honestly (implemented+tested, partial, mock-only, not live-validated, missing, disabled by scope, externally blocked, governance-blocked, proposed beyond RC4).
+- Functional implementation, not placeholders; every UI action is backed by a validated backend path.
+- Multi-client SaaS: Platform → Client org (tenant) → Brands → Properties → Social accounts → Automations → Content/analytics; onboard clients without code or SQL.
+- Professional UX, intelligent automation, content quality, security, reliability, cost optimization, continuous improvement.
+- Accurate reporting: never fabricate implementation, metrics or test evidence; missing data is "not reported", never zero.
+- Beyond-RC4 work is labelled **PROPOSED** and never misrepresented as client-approved scope. Governance gates above still apply.
+- Never put confidential specification text in the repository; reference it by path/ID only.
+
 ## Production gate
 T19 staging → T47 independent gate → T50 named human GO → T51 single exact canary; T48 later. No deadline overrides this.
