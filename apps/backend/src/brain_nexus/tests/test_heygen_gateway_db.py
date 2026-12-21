@@ -62,10 +62,13 @@ def consent():
                                       expires_on=datetime.now(timezone.utc).date() + timedelta(days=30))}
 
 
-def prepared(task_id="seg-1", provider="heygen"):
+def prepared(task_id="seg-1", provider="heygen", variant=0):
+    # home lane B: the idempotency key is per billable render (script, avatar, voice, settings), not per task id;
+    # a test that needs a second, distinct render of the same script names a new variant.
     t = AvatarVideoTask(task_id=task_id, script="Diversification spreads risk. This is education, not advice.",
                         avatar_id="look_abc" if provider != "mock" else "mock-avatar",
-                        voice_id="voice_xyz" if provider != "mock" else "mock-voice", aspect_ratio="9:16")
+                        voice_id="voice_xyz" if provider != "mock" else "mock-voice", aspect_ratio="9:16",
+                        variant=variant)
     p = prepare_avatar_video(t, tenant_id=T1, brand_id=B1, correlation_id="corr-heygen", provider_id=provider,
                              consents=consent(), run_id="run-heygen-1")
     assert p.status == "PREPARED", p.reason
@@ -146,7 +149,7 @@ def test_unfinished_render_is_uncertain_and_never_resent(db, settings, admin_eng
                  per_request_max_microcredits=5_000_000, per_run_max_microcredits=10_000_000,
                  daily_max_microcredits=10_000_000)
     gw, t, _ = real_gw(db, settings, {("POST", "/v3/videos"): [CREATED], ("GET", "/v3/videos/v123"): [PROCESSING]})
-    p, r = P(), routed(prepared("seg-slow"))
+    p, r = P(), routed(prepared("seg-slow", variant=1))
     out = gw.execute(p, p.scope, r)
     assert out.reason == "UNCERTAIN" and out.decision is Decision.HOLD
     row = pr_row(admin_engine, r.idempotency_key)
@@ -157,7 +160,7 @@ def test_unfinished_render_is_uncertain_and_never_resent(db, settings, admin_eng
 def test_mock_path_serves_pipelines_with_synthetic_video(db, settings, admin_engine):
     gw, _ = make_gw(db, settings)
     p = P()
-    summary = provider_tasks.submit(gw, p, prepared("seg-mock", provider="mock"))
+    summary = provider_tasks.submit(gw, p, prepared("seg-mock", provider="mock", variant=2))
     assert summary["decision"] == "ALLOW" and summary["synthetic"] is True
     assert summary["asset"]["kind"] == "video" and summary["asset"]["synthetic"] is True
     assert gw.real_adapter_constructions == 0

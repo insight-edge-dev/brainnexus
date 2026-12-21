@@ -1359,8 +1359,10 @@ class _Ctx:
     @_needs("full")
     def s_video_composition(self, rec: StageRecord) -> dict[str, Any]:
         composed: list[dict[str, Any]] = []
+        rendered = False
         try:
             self.runner._s8_render(self.spec, self.st, rec)
+            rendered = True
         finally:
             composed = self._compose_provider_image(rec)
             self.st["_media"] = [{"asset_sha256": f.get("sha256") or f.get("asset_sha256"),
@@ -1370,6 +1372,11 @@ class _Ctx:
             self.st["_media"] += [{"asset_sha256": f["sha256"], "mime_type": f.get("mime_type"), "file": None,
                                    "role": f.get("role"), "synthetic": f.get("synthetic", True), "publish": "BLOCKED"}
                                   for f in composed]
+            # home lane B: W08/W09 presenter segment (see presenter_segment_b), only after a successful render; it
+            # runs before the package so lane C's optional presenter slot reflects it.
+            if rendered and self.spec.key in ("longform", "shorts"):
+                presenter_segment_b(self, rec.evidence)
+                self.st["presenter"] = rec.evidence.get("presenter_segment")
             self.st["package"] = self._package(rec, composed)
             rec.evidence["package"] = {k: self.st["package"].get(k) for k in ("content_type", "complete", "missing",
                                                                               "failing")}
@@ -1554,6 +1561,87 @@ class _Ctx:
             out[name] = {"passed": chk.passed, "detail": _trim(chk.detail)}
         return out
 
+
+
+# ---- home lane B (2026-12-21): W08/W09 presenter segment hook -------------------------------------------------------
+# Self-contained: called once from stage 14 for the longform (W08, 16:9, long_form_intro) and shorts (W09, 9:16,
+# short_presenter) pipelines. The presenter script IS the run's script-stage output (``_payload``): the deterministic
+# claims pipeline and content policy are re-run on exactly that text and ``presenter_script_gate`` refuses an
+# unvalidated, blocked, unreviewed or over-long script (chunks <= 5,000 chars). Each chunk is submitted through the
+# Content Studio endpoint (durable, idempotent video job) with the MOCK provider only: a production run never selects
+# a paid provider by itself (HeyGen needs consent naming the use + every activation record + a human's request).
+# A problem here is recorded as evidence and never fails, holds or changes the stage verdict.
+def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
+    from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+    from brain_nexus.agents.central_brain.compliance import claim_ledger
+    from brain_nexus.media.presenter_script import presenter_script_gate
+    from brain_nexus.scenarios import claims_adapter
+
+    shorts = ctx.spec.key == "shorts"
+    out: dict[str, Any] = {"workflow_id": "W09" if shorts else "W08", "provider_id": "mock", "publish": "BLOCKED",
+                           "synthetic": True, "used_in_render": False, "clips": []}
+    evidence["presenter_segment"] = out
+    try:
+        script = ctx._payload()
+        # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
+        # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
+        run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")
+                                             for s in ctx._steps().values()]) if r), None)
+        material = [c.statement for c in claim_ledger(script) if c.status != "NO_MATERIAL_CLAIM"]
+        texts = {c.get("text") for c in (run_rep or {}).get("claims", [])}
+        covered = bool(run_rep) and all(m in texts for m in material)
+        if covered:
+            rep, out["claims_source"] = run_rep, "run_report"
+        else:
+            ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
+                   "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in ctx._kn_full()]
+            rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
+                                      {"text": " ".join(script.split())[:20_000] or "(empty)", "evidence": ev},
+                                      role_id="A16", capability_id="C038").model_dump(mode="json")
+            out["claims_source"] = "presenter_recheck" + ("" if run_rep is None else " (run report incomplete)")
+        if rep.get("decision_effect") == "BLOCK":
+            rep = {**rep, "claims": [*rep.get("claims", []), {"verdict": "PROHIBITED"}]}
+        comp_path = ctx.st["dir"] / "artifacts" / "compliance.json"
+        review = (json.loads(comp_path.read_text(encoding="utf-8")).get("review") or {}) if comp_path.is_file() else {}
+        gate = presenter_script_gate(script, claims_report=rep, validated_text=" ".join(script.split())[:20_000],
+                                     policy_findings=claims_adapter.policy_findings(script),
+                                     review_decision=review.get("decision"), max_clips=1 if shorts else 3)
+        out["script_gate"] = {k: gate[k] for k in ("decision", "reasons", "script_sha256", "chars",
+                                                   "chunk_limit_chars", "claim_verdicts", "claims_pending_human",
+                                                   "claims_report_sha256", "source", "blocking_claims")}
+        if gate["decision"] != "READY":
+            out["status"] = "REFUSED"
+            return
+        for i, chunk in enumerate(gate["chunks"]):
+            body = {"brand_id": ctx.runner.brand_id, "provider_id": "mock", "submit": True,
+                    "workflow_id": out["workflow_id"], "run_id": f"prod-{ctx.runner.run_tag}",
+                    "video": {"task_id": f"prod-{ctx.runner.run_tag}-presenter-{i}", "script": chunk,
+                              "avatar_id": "mock-avatar", "voice_id": "mock-voice",
+                              "aspect_ratio": "9:16" if shorts else "16:9",
+                              "use": "short_presenter" if shorts else "long_form_intro"}}
+            code, r = ctx.api.post("/sandbox/v1/creative/video/presenter", ctx.who, body)
+            job = (r or {}).get("job") or {}
+            qa = {"video": bool(job.get("asset_sha256")), "captions": bool(job.get("captions_sha256")),
+                  "thumbnail": bool(job.get("thumbnail_sha256")), "publish_blocked": job.get("publish_status") ==
+                  "BLOCKED", "rights_unknown": job.get("rights_status") == "UNKNOWN"}
+            out["clips"].append({"index": i, "chars": len(chunk), "http_status": code,
+                                 "status": job.get("state") or (r or {}).get("decision") or f"HTTP_{code}",
+                                 "job_id": job.get("job_id"), "asset_sha256": job.get("asset_sha256"),
+                                 "thumbnail_sha256": job.get("thumbnail_sha256"),
+                                 "captions_sha256": job.get("captions_sha256"),
+                                 "duplicate": (r or {}).get("duplicate"),
+                                 "cost_estimate": (r or {}).get("cost_estimate"), "qa": qa,
+                                 "qa_pass": all(qa.values())})
+            if job.get("state") == "COMPLETED" and job.get("asset_sha256"):
+                ctx.st.setdefault("_media", []).append({"asset_sha256": job["asset_sha256"], "mime_type": "video/mp4",
+                                                        "role": "presenter_segment", "synthetic": True,
+                                                        "publish": "BLOCKED"})
+        done = [c for c in out["clips"] if c["status"] == "COMPLETED" and c["qa_pass"]]
+        out["status"] = "COMPLETED" if out["clips"] and len(done) == len(out["clips"]) else "INCOMPLETE"
+        out["note"] = ("synthetic placeholder clip(s) (no avatar, no AI video) rendered from the validated script; "
+                       "composited manually in the sandbox; the run's human approval still decides")
+    except Exception as e:  # noqa: BLE001 - evidence only
+        out["status"], out["reason"] = "ERROR", f"{type(e).__name__}"[:120]
 
 # Stage method names are derived from the stage keys.
 for _i, _k, _n in STAGES:

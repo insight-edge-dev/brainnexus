@@ -194,6 +194,15 @@ class PresenterVideoBody(_Body):  # 2026-12-21 office HeyGen lane
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     workflow_id: Literal["W08", "W09"] | None = None
     submit: bool = False
+    retry: bool = False  # home lane B: a new attempt only after a FAILED (not charged) render; consent re-checked
+    run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+class PresenterEstimateBody(_Body):  # home lane B: cost before submission (multi-clip videos)
+    script: str = Field(min_length=1, max_length=20_000)
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    speed: float = Field(default=1.0, ge=0.5, le=1.5)
+    max_clips: int = Field(default=3, ge=1, le=8)
 
 
 class LifecycleBody(_Body):
@@ -557,7 +566,158 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
-        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id)
+        # home lane B: submissions are durable, idempotent video jobs (migration 0022)
+        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id,
+                                        db=svc.db if body.submit else None, retry=body.retry, actor_id=p.actor_id,
+                                        run_id=body.run_id)
+
+    # ---- home lane B: presenter video jobs (status, cancel, reconcile-by-id, readiness) -------------------------
+    from brain_nexus.media import presenter_models as PM
+    from brain_nexus.media import video_jobs as vjobs
+
+    def _job_view(b: str, job: dict[str, Any] | None) -> dict[str, Any]:
+        from brain_nexus.media.render.presenter_video import job_out
+
+        if job is None:
+            raise SandboxError(404, "NOT_FOUND", "video job not found")
+        return job_out(job, b)  # type: ignore[return-value]
+
+    @r.get("/video/presenter/readiness", response_model=PM.PresenterReadiness)
+    def presenter_readiness(brand_id: str | None = Query(default=None),
+                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read."""
+        from datetime import date as _date
+
+        from brain_nexus.media.render.presenter_video import _consents
+
+        p, b = scope(authorization, brand_id)
+        reg: Literal["ABSENT", "LOADED", "INVALID"] = "ABSENT"
+        try:
+            cons = _consents()
+            from brain_nexus.config.environment import REPO_ROOT
+
+            reg = "LOADED" if (REPO_ROOT / ".local" / "heygen_avatars.json").is_file() else "ABSENT"
+        except (ValueError, OSError):
+            cons, reg = {}, "INVALID"
+        gw = _gateway(True)
+        today = _date.today()
+        from brain_nexus.media.render.presenter_video import cost_bound
+
+        rate_ok = cost_bound(gw, p.scope.tenant_id, b, "heygen", 60)["cost_bound_microcredits"] is not None
+        spec = gw.registry.get("heygen") if gw is not None else None
+        decision = gw._decision(spec) if spec is not None else None  # noqa: SLF001 - read-only registry decision
+        real = bool(gw.real_execution_enabled()) if gw is not None else False
+        entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
+                    "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
+                    "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        blockers = []
+        if not real:
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+        if decision not in ("APPROVED",):
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+        if not rate_ok:
+            blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
+        if not any(e["in_force"] and e["covers_brand"] for e in entries):
+            blockers.append("AVATAR_CONSENT_MISSING: no in-force consent covering this brand")
+        blockers.append("ACTIVATION_RECORDS: owner verification, billing approval and named-human GO are required")
+        return {"providers": ["mock", "heygen"], "real_execution_enabled": real, "heygen_registry_decision": decision,
+                "heygen_rate_configured": rate_ok, "consents": entries, "consent_registry": reg,
+                "renderer_available": render_engine.ffmpeg_path() is not None, "blockers": blockers}
+
+    @r.get("/video/presenter/catalog", response_model=PM.PresenterCatalog)
+    def presenter_catalog(brand_id: str | None = Query(default=None),
+                          source: Literal["heygen", "mock"] = Query(default="heygen"),
+                          use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = Query(
+                              default="long_form_intro"),
+                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Avatar/voice selection. ``heygen``: the catalog a HUMAN cached with ``./dev.sh heygen catalog`` (served
+        read-only; the backend never fetches it), each avatar with its consent state for this brand and use.
+        ``mock``: the labelled synthetic mock catalog. No provider call, no key read."""
+        from brain_nexus.media import presenter_catalog as pc
+        from brain_nexus.media.render.presenter_video import _consents
+
+        _p, b = scope(authorization, brand_id)
+        if source == "mock":
+            return pc.mock_catalog(use=use)
+        try:
+            cons = _consents()
+        except (ValueError, OSError):
+            cons = {}  # an invalid consent registry = no consent (fail closed)
+        try:
+            cache = pc.load_cache()
+        except pc.CatalogError as e:
+            return pc.catalog_view(None, cons, brand_id=b, use=use, state="INVALID",
+                                   error=f"cached catalog rejected: {e}"[:200])
+        return pc.catalog_view(cache, cons, brand_id=b, use=use)
+
+    @r.post("/video/presenter/estimate", response_model=PM.PresenterEstimate)
+    def presenter_estimate(body: PresenterEstimateBody, authorization: str | None = Header(default=None)
+                           ) -> dict[str, Any]:
+        """Worst-case cost per clip and per generated video BEFORE submission (no reservation, nothing sent)."""
+        from brain_nexus.media.render.presenter_video import estimate
+
+        p, b = scope(authorization, body.brand_id)
+        return estimate(_gateway(True), p.scope.tenant_id, b, body.provider_id, body.script, speed=body.speed,
+                        max_clips=body.max_clips)
+
+    @r.get("/video/presenter/jobs", response_model=PM.PresenterJobList)
+    def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        return {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+                                                                                     limit=limit)]}
+
+    @r.post("/video/presenter/jobs/reconcile", response_model=PM.PresenterReconcileResponse)
+    def presenter_reconcile(body: _Body, request: Request,
+                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Complete SUBMITTED/PROCESSING/UNCERTAIN jobs by provider video id (free status reads; never a create).
+        Provider reads need real execution enabled and a configured heygen section; otherwise jobs are skipped."""
+        from brain_nexus.media.render import presenter_video as pv
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        gw = _gateway(True)
+        readers: dict[str, Any] = {}
+        enabled = bool(gw.real_execution_enabled()) if gw is not None else False
+        if enabled:
+            try:
+                import json as _json
+
+                from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
+                from brain_nexus.connectors.provider_setup import provider_config_path
+
+                cfg = heygen_config_from(_json.loads(provider_config_path().read_text(encoding="utf-8")))
+                if cfg.enabled:
+                    readers["heygen"] = pv.heygen_reader(HeyGenClient(cfg))
+            except (OSError, ValueError):
+                readers = {}
+        ingest_readers = {k: v[1] for k, v in readers.items()}
+        out = vjobs.reconcile(
+            vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b,
+            reader_for=lambda pid: readers[pid][0] if pid in readers else None,
+            ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
+                                                        ingest_readers.get(job["provider_id"]))(job, got),
+            consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
+        return {**out, "provider_reads": "ENABLED" if readers else "DISABLED"}
+
+    @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
+    def presenter_job(job_id: str, brand_id: str | None = Query(default=None),
+                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        st = vjobs.VideoJobStore(svc.db)
+        job = st.get(p.scope.tenant_id, b, job_id)
+        view = _job_view(b, job)
+        return {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)}
+
+    @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
+    def presenter_cancel(job_id: str, body: _Body, authorization: str | None = Header(default=None)
+                         ) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        try:
+            out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
+        except vjobs.JobError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+        return {**out, "job": _job_view(b, out["job"])}
 
     @r.get("/assets/{sha}/preview", response_class=Response,
            responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",

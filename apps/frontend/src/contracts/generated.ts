@@ -442,6 +442,7 @@ export interface AvatarVideoTask {
   "speed"?: number;
   "task_id": string;
   "use"?: "presenter_segment" | "long_form_intro" | "short_presenter";
+  "variant"?: number;
   "voice_id": string;
 }
 
@@ -783,6 +784,45 @@ export interface CaptionOutput {
   "srt": string;
 }
 
+export interface CatalogAvatar {
+  "approved_voice_ids": string[];
+  "avatar_id": string;
+  "avatar_type"?: string | null;
+  "blocked_reason"?: string | null;
+  "consent": CatalogConsent;
+  "default_voice_id"?: string | null;
+  "gender"?: string | null;
+  "name": string;
+  "preferred_orientation"?: string | null;
+  "selectable": boolean;
+  "status"?: string | null;
+  "supported_api_engines": string[];
+}
+
+export interface CatalogConsent {
+  "allowed_uses": string[];
+  "expires_on"?: string | null;
+  "reason"?: string | null;
+  "status": "IN_FORCE" | "MISSING" | "EXPIRED" | "BRAND_NOT_COVERED" | "USE_NOT_COVERED" | "RECORDER_INVALID" | "NOT_REQUIRED_MOCK";
+  "voice_ids": string[];
+}
+
+export interface CatalogVoice {
+  "gender"?: string | null;
+  "language"?: string | null;
+  "locale"?: string | null;
+  "mode"?: string | null;
+  "name": string;
+  "status"?: string | null;
+  "voice_id": string;
+}
+
+export interface CatalogWallet {
+  "billing_type"?: string | null;
+  "currency"?: string | null;
+  "remaining_balance"?: number | null;
+}
+
 export interface CertificationRunCreate {
   "authorized_client_scopes"?: string[];
   "brand_id"?: string | null;
@@ -1079,6 +1119,16 @@ export interface ConnectorCredentialOut {
   "rotation_due_at"?: string | null;
   "state": "NO_CREDENTIAL" | "ACTIVE" | "REVOKED";
   "tools"?: string[];
+}
+
+export interface ConsentEntry {
+  "allowed_uses": string[];
+  "avatar_id": string;
+  "covers_brand": boolean;
+  "expires_on": string;
+  "in_force": boolean;
+  "subject": string;
+  "voice_ids": string[];
 }
 
 export interface ContainmentActionOut {
@@ -1595,6 +1645,13 @@ export interface EncodingQABody {
   "format": "short_video" | "long_video";
   "manifest_duration_ms"?: number | null;
   "workflow_id": "W08" | "W09";
+}
+
+export interface EstimateClip {
+  "bound_seconds": number;
+  "chars": number;
+  "cost_bound_microcredits"?: number | null;
+  "index": number;
 }
 
 export interface EvalAggregate {
@@ -3142,9 +3199,132 @@ export interface PreparedRequestView {
   "untrusted_input": true;
 }
 
+export interface PresenterCancelResponse {
+  "billing": "NONE" | "RECONCILE";
+  "effect": "CANCELLED_NOT_SENT" | "CANCEL_REQUESTED_PROVIDER_MAY_STILL_BILL";
+  "job": PresenterJob;
+}
+
+export interface PresenterCatalog {
+  "avatars": CatalogAvatar[];
+  "fetched_at"?: Record<string, string | null> | null;
+  "note": string;
+  "publish"?: "BLOCKED";
+  "source": "heygen" | "mock";
+  "state": "CACHED" | "UNAVAILABLE" | "INVALID" | "MOCK";
+  "synthetic": boolean;
+  "use": string;
+  "voices": CatalogVoice[];
+  "wallet"?: CatalogWallet | null;
+}
+
+export interface PresenterEstimate {
+  "blockers": string[];
+  "chunk_limit_chars": number;
+  "clips": EstimateClip[];
+  "cost_note": string;
+  "per_clip_max_microcredits"?: number | null;
+  "per_video_microcredits"?: number | null;
+  "provider_id": string;
+  "rate_source"?: string | null;
+  "sent"?: false;
+  "spend_limits": SpendLimitView;
+  "synthetic": boolean;
+  "usd_per_video_bound"?: number | null;
+  "within_limits"?: boolean | null;
+}
+
+export interface PresenterEstimateBody {
+  "brand_id"?: string | null;
+  "max_clips"?: number;
+  "provider_id"?: string;
+  "script": string;
+  "speed"?: number;
+}
+
+export interface PresenterJob {
+  "asset_sha256"?: string | null;
+  "attempt": number;
+  "avatar_id": string;
+  "bound_seconds": number;
+  "cancel_requested_at"?: string | null;
+  "captions_path"?: string | null;
+  "captions_sha256"?: string | null;
+  "completed_at"?: string | null;
+  "consent_expires_on"?: string | null;
+  "cost_bound_microcredits"?: number | null;
+  "created_at": string;
+  "download_path"?: string | null;
+  "duration_ms"?: number | null;
+  "failure_code"?: string | null;
+  "gateway_reason"?: string | null;
+  "hold_reason"?: string | null;
+  "job_id": string;
+  "last_signal"?: string | null;
+  "preview_path"?: string | null;
+  "provider_id": string;
+  "provider_video_id"?: string | null;
+  "publish_status": "BLOCKED";
+  "rights_status": "UNKNOWN";
+  "run_id"?: string | null;
+  "script_chars": number;
+  "state": "PREPARED" | "SUBMITTED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED" | "UNCERTAIN" | "REFUSED" | "HELD";
+  "status_reads": number;
+  "synthetic": boolean;
+  "task_id": string;
+  "thumbnail_path"?: string | null;
+  "thumbnail_sha256"?: string | null;
+  "updated_at": string;
+  "voice_id": string;
+  "warnings": string[];
+  "workflow_id"?: string | null;
+}
+
+export interface PresenterJobDetail {
+  "events": PresenterJobEvent[];
+  "job": PresenterJob;
+  "publish"?: "BLOCKED";
+}
+
+export interface PresenterJobEvent {
+  "actor_id": string;
+  "cause": string;
+  "created_at": string;
+  "from_state"?: string | null;
+  "seq": number;
+  "to_state": string;
+}
+
+export interface PresenterJobList {
+  "items": PresenterJob[];
+  "publish"?: "BLOCKED";
+}
+
+export interface PresenterReadiness {
+  "blockers": string[];
+  "consent_registry": "ABSENT" | "LOADED" | "INVALID";
+  "consents": ConsentEntry[];
+  "heygen_rate_configured": boolean;
+  "heygen_registry_decision"?: string | null;
+  "providers": string[];
+  "publish"?: "BLOCKED";
+  "real_execution_enabled": boolean;
+  "renderer_available": boolean;
+  "synthetic"?: true;
+}
+
+export interface PresenterReconcileResponse {
+  "count": number;
+  "items": (Record<string, unknown>)[];
+  "provider_reads": "DISABLED" | "ENABLED";
+  "resubmitted": 0;
+}
+
 export interface PresenterVideoBody {
   "brand_id"?: string | null;
   "provider_id"?: string;
+  "retry"?: boolean;
+  "run_id"?: string | null;
   "submit"?: boolean;
   "video": AvatarVideoTask;
   "workflow_id"?: "W08" | "W09" | null;
@@ -3157,15 +3337,21 @@ export interface PresenterVideoResponse {
   "billing_increment_s": number;
   "bound_seconds"?: number | null;
   "consent_required": boolean;
+  "cost_bound_microcredits"?: number | null;
+  "cost_estimate"?: Record<string, unknown> | null;
+  "cost_note"?: string | null;
   "decision": string;
+  "duplicate"?: boolean;
   "error_kind"?: string | null;
   "ingested"?: Record<string, unknown> | null;
+  "job"?: PresenterJob | null;
   "note"?: string | null;
   "operation": "video";
   "prepared": string;
   "presented_as": string;
   "provider_generated_video": boolean;
   "publish": "BLOCKED";
+  "rate_source"?: string | null;
   "reason"?: string | null;
   "spec_sha256"?: string | null;
   "synthetic": boolean;
@@ -4299,6 +4485,14 @@ export interface SmokePlanRequestOut {
   "worst_case_microcredits": number | null;
 }
 
+export interface SpendLimitView {
+  "daily_max_microcredits"?: number | null;
+  "max_microcredits"?: number | null;
+  "per_request_max_microcredits"?: number | null;
+  "per_run_max_microcredits"?: number | null;
+  "state": "APPROVED" | "NONE";
+}
+
 export interface SpendProviderItem {
   "calls_denied": number;
   "cap_microcredits": number;
@@ -5127,6 +5321,14 @@ export interface Webhook {
   "sent_at": string;
   "signature"?: string | null;
   "tenant_id": string;
+}
+
+export interface WebhookAck {
+  "acted": boolean;
+  "event_id": string;
+  "outcome": "ACCEPTED" | "DUPLICATE" | "UNKNOWN_VIDEO" | "IGNORED_EVENT";
+  "publish_effect"?: "NONE";
+  "signal_only"?: true;
 }
 
 export interface WorkflowExecutionItem {
