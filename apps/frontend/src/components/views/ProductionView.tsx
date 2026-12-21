@@ -49,6 +49,7 @@ import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { ProductionActivityPanel, ProductionRecovery } from "./ProductionActivity";
+import { StageProgress, countsFrom } from "../ui/StageProgress";
 
 const LIST_SAMPLE: Optional<ProductionRunList> = { available: true, data: MOCK_PRODUCTION_RUNS };
 
@@ -259,11 +260,9 @@ function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSumma
         </button>
       </div>
       <p className="small muted" style={{ margin: 0 }}>
-        {formatUtc(s.created_at)} ·{" "}
-        {Object.entries(s.counts ?? {})
-          .map(([k, v]) => `${humanize(k)} ${v}`)
-          .join(" · ") || "no stage counts"}
+        {formatUtc(s.created_at)}
       </p>
+      <StageProgress counts={countsFrom(run ?? s)} testId="production-progress" />
       {open && error && <Notice tone="bad">{error}</Notice>}
       {open && !run && !error && <p className="small muted">Loading stages…</p>}
       {open && run && <RunDetail run={run} brand={brand} actorId={actorId} offline={offline} onChanged={setRun} />}

@@ -225,8 +225,12 @@ function ConnectedDashboard() {
         <KpiCard
           label="Pending approvals"
           value={pendingItems.length}
-          unit={`of ${a.items.length}`}
-          note={<span data-testid="approvals-waiting">{pendingItems.length} pending of {a.items.length} loaded (synthetic sandbox approvals)</span>}
+          unit={`of ${a.items.length}${a.next_cursor ? "+" : ""}`}
+          note={
+            <span data-testid="approvals-waiting">
+              {pendingItems.length} pending of {a.items.length} loaded{a.next_cursor ? " (first page only; more exist)" : ""} (synthetic sandbox approvals)
+            </span>
+          }
           icon="approvals"
           tone="amber"
         />

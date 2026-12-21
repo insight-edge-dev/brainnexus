@@ -18,6 +18,7 @@ import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { StagingReadiness } from "./StagingReadiness";
+import { ProviderReadinessCards } from "./ProviderReadinessCards";
 
 const SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
 
@@ -99,6 +100,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
           {d.checked_at ? <> Checked {formatUtc(d.checked_at)}.</> : null}
         </div>
       </div>
+      <ProviderReadinessCards list={d} />
       {d.items.length === 0 ? (
         <EmptyState icon="plug" title="No providers registered" testId="providers-empty">
           The provider gateway returned no providers.
