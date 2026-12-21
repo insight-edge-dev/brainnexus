@@ -1,0 +1,41 @@
+// Grafana Alloy log shipping TEMPLATE (every host). PREPARED, NOT DEPLOYED.
+// Ships container logs to Loki over the private mesh. Logs must already be secret-free (the app redacts; tracing
+// exporters are refused at startup, ADR-0055). Security review item: Docker socket mounted read-only.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.labels.receiver]
+}
+
+loki.process "labels" {
+  stage.static_labels {
+    values = {
+      deploy_env = sys.env("BN_DEPLOY_ENV"),
+      role       = sys.env("BN_HOST_ROLE"),
+    }
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = sys.env("BN_LOKI_PUSH_URL")
+  }
+}

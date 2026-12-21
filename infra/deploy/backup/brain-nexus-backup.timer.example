@@ -1,0 +1,13 @@
+# systemd timer TEMPLATE (copy to /etc/systemd/system/brain-nexus-backup.timer; `systemctl enable --now` only after
+# review and the owner's backup-storage decision D-6). PREPARED, NOT DEPLOYED.
+[Unit]
+Description=Nightly BRAIN NEXUS backup (T24: nightly checks)
+
+[Timer]
+# 02:30 Asia/Kolkata (21:00 UTC); low-traffic window to confirm with the owner.
+OnCalendar=*-*-* 21:00:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
