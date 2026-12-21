@@ -6,22 +6,34 @@ economics. No consumer subscription substitution." Tool tag "HeyGen pilot" on A1
 Instagram / C090 Facebook tags are for platforms that are OFF/EXCLUDED). Master spec (batch F1 note): "consented avatar
 only; asynchronous; reconcile a duplicate request before retry; hash the output."
 
-API facts used here (AI-read 2026-12-21 from developers.heygen.com; NOT owner-verified; v1/v2 ended 2026-10-31):
+API facts used here (AI-read 2026-12-21 from developers.heygen.com; NOT owner-verified; v1/v2 ended 2026-10-31).
+Re-read 2026-12-21 (home lane B) against reference/create-video, reference/get-video, reference/delete-video,
+docs/webhooks, docs/webhook-events, docs/error-codes, docs/usage-limits; differences fixed below are marked [B-2026-12-21]:
 
-* base ``https://api.heygen.com``; header ``X-Api-Key``; errors ``{"error": {"code", "message", "request_id"}}`` and
-  ``X-HeyGen-Request-Id`` (docs/error-codes).
+* base ``https://api.heygen.com``; header ``X-Api-Key`` (``x-api-key``; a Bearer token is also accepted, not used);
+  errors ``{"error": {"code", "message", "param", "doc_url", "errors", "request_id"}}`` and ``X-HeyGen-Request-Id``.
 * create ``POST /v3/videos`` with ``type: "avatar"``, ``avatar_id``, ``script``, ``voice_id``, ``engine: {"type": <id>}``
-  (``avatar_iii | avatar_iv | avatar_v | heygen-avatar-6 | heygen-avatar-6-turbo``), ``resolution`` (``720p|1080p|4k``;
-  Avatar 6: ``1080p|2k``), ``aspect_ratio`` (``16:9 9:16 4:5 5:4 1:1``), ``service_tier`` (``default``; ``fast`` is
-  billed 2x and is refused here), optional ``title`` / ``callback_id`` / ``voice_settings``. Response
-  ``data.video_id``. Header ``Idempotency-Key`` (1-255 chars ``[A-Za-z0-9_:.-]``): a repeat within 24 h replays the
-  original response; a concurrent repeat gets 409 ``request_in_progress`` (reference/create-video).
-* status ``GET /v3/videos/{id}``: ``status`` in ``pending|processing|completed|failed`` (Avatar 6 also ``cancelled``),
-  ``video_url`` (presigned, limited expiry; re-read for a fresh URL), ``duration`` (seconds), ``failure_code`` /
-  ``failure_message`` (reference/get-video, models/avatar-6).
-* limits: script <= 5,000 characters; 10 concurrent jobs on Pay-As-You-Go; ``POST /v3/videos`` 10/s; 429 carries
-  ``Retry-After`` (docs/usage-limits). Failed, cancelled or refused requests are not charged (help-center pricing
-  article, updated 2026-12-15). No documented cancel endpoint.
+  (``avatar_iii | avatar_iv | avatar_v | heygen-avatar-6 | heygen-avatar-6-turbo``; omitted = Avatar IV until
+  2027-01-01, then Avatar 6, so it is always sent), ``resolution`` (``720p|1080p|4k``, default 720p; **4k only for
+  Avatar III digital twins / studio avatars** [B-2026-12-21]; ``2k`` appears only in the service-tier text for
+  Avatar 6 -> PENDING_OWNER), ``aspect_ratio`` (``16:9 9:16 4:5 5:4 1:1 auto``), ``service_tier`` (``default``;
+  ``fast`` is billed 2x and is refused here), optional ``title`` / ``callback_id`` / ``voice_settings`` /
+  ``output_format`` (``mp4`` | ``webm``) / ``caption`` (``{"file_format": "srt"}``; a sidecar comes back as
+  ``subtitle_url``; ``style`` would burn captions in and is never sent). Unknown body fields are rejected by HeyGen
+  (``additionalProperties: false``). Response ``data.video_id`` + initial ``status`` (e.g. ``waiting``).
+  Header ``Idempotency-Key`` (``^[A-Za-z0-9_:.-]{1,255}$``): a repeat within 24 h replays the original response
+  (even if the body differs slightly), per endpoint; a concurrent repeat gets 409 ``request_in_progress``.
+* status ``GET /v3/videos/{id}``: ``status`` in ``pending|processing|completed|failed`` (``waiting`` on create;
+  ``cancelled`` is tolerated, not documented on get-video), ``video_url`` / ``thumbnail_url`` / ``gif_url`` /
+  ``subtitle_url`` / ``captioned_video_url`` (presigned; expiry not documented -> re-read for a fresh URL),
+  ``duration`` (seconds), ``created_at`` / ``completed_at`` (unix), ``failure_code`` / ``failure_message``.
+* limits (docs/usage-limits): script <= 5,000 characters; 30 min per scene; Pay-As-You-Go 10 concurrent jobs;
+  ``POST /v3/videos`` 10/s; ``GET /v3/videos/{id}`` 500/min per user + 600/min per IP; 429 ``rate_limit_exceeded``
+  with ``Retry-After`` (integer seconds) and ``X-RateLimit-*``. Failed, cancelled or refused requests are not
+  charged (help-center pricing article, updated 2026-12-15); ``503 render_not_started``: "nothing charged".
+* cancellation: there is **no cancel endpoint**. ``DELETE /v3/videos/{id}`` "permanently deletes a video and its
+  associated files"; whether it stops an in-progress render or refunds credits is not documented -> never called
+  automatically (PENDING_OWNER). A locally cancelled submitted render therefore stays billable and is reconciled.
 * catalog (free reads): ``GET /v3/avatars/looks`` (``avatar_type``, ``ownership``, ``limit`` <= 50, cursor ``token`` /
   ``next_token``), ``GET /v3/models/audio/voices`` (``type`` private|public, ``limit`` <= 100), ``GET /v3/users/me``
   (``billing_type`` + ``wallet.remaining_balance`` / ``wallet.currency``).
@@ -86,8 +98,14 @@ _SAFE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _IDEM = re.compile(r"^[A-Za-z0-9_:.-]{1,255}$")
 _PROVIDER_ID_TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MAX_RETRY_AFTER_S = 3600.0
-_POLICY_CODES = frozenset({"moderation_rejected", "content_policy_violation", "content_moderation"})
-_QUOTA_CODES = frozenset({"insufficient_credit", "usage_limit_reached", "subscription_required", "quota_exceeded"})
+# [B-2026-12-21] documented codes (docs/error-codes); the two undocumented legacy names are kept as tolerated aliases
+_POLICY_CODES = frozenset({"content_policy_violation", "content_policy_blocked", "avatar_not_usable",
+                           "moderation_rejected", "content_moderation"})
+_QUOTA_CODES = frozenset({"insufficient_credit", "usage_limit_reached", "subscription_required", "quota_exceeded",
+                          "trial_limit_exceeded", "plan_upgrade_required", "workspace_payment_required"})
+# provider-side consent / expiry refusals (documented 400 codes): surfaced as CONSENT_* so the job layer HOLDs
+CONSENT_CODES = frozenset({"avatar_consent_required", "avatar_expired", "voice_expired"})
+NOT_CHARGED_5XX = frozenset({"render_not_started"})  # documented "nothing charged"
 
 AssetSink = Callable[[bytes, str, dict[str, Any]], MediaAssetRef]
 Sleeper = Callable[[float], None]
@@ -171,6 +189,12 @@ class HeyGenAdapterConfig:
     # confirmed at owner verification; a refused host leaves the request UNCERTAIN (asset retrievable later).
     download_host_suffixes: tuple[str, ...] = ("heygen.ai", "heygen.com")
     title_prefix: str = "bn-sandbox"
+    # [B-2026-12-21] ask for the SRT sidecar (``caption: {"file_format": "srt"}``). Off until the owner confirms on the
+    # signed-in price table that captions add no charge (PENDING_OWNER). Captions are never burned in.
+    request_captions: bool = False
+    # NAME of the env var holding the webhook endpoint secret (never the value; read only by the webhook route)
+    webhook_secret_env: str = "HEYGEN_WEBHOOK_SECRET"
+    max_sidecar_bytes: int = 8 * 1024 * 1024
 
 
 def heygen_config_from(data: Mapping[str, Any], *, provider_id: str = PROVIDER_ID) -> HeyGenAdapterConfig:
@@ -180,7 +204,7 @@ def heygen_config_from(data: Mapping[str, Any], *, provider_id: str = PROVIDER_I
         raise ValueError(f"provider config has no section for {provider_id}")
     allowed = {"enabled", "api_key_env", "base_url", "connect_timeout_s", "read_timeout_s", "poll_interval_s",
                "engine_resolutions", "billing_increment_s", "max_video_bytes", "download_host_suffixes",
-               "title_prefix", "_comment"}
+               "title_prefix", "request_captions", "webhook_secret_env", "_comment"}
     if set(sec) - allowed:
         raise ValueError("heygen provider section has unknown keys")
     kw: dict[str, Any] = {}
@@ -202,6 +226,17 @@ def heygen_config_from(data: Mapping[str, Any], *, provider_id: str = PROVIDER_I
         raise ValueError("engine_resolutions maps documented engine ids to documented resolutions")
     if any(e in _AVATAR6 and r not in ("1080p", "2k") for e, r in er.items()):
         raise ValueError("Avatar 6 supports only 1080p or 2k")
+    if any(r == "4k" and e != "avatar_iii" for e, r in er.items()):
+        raise ValueError("4k is documented only for Avatar III digital twins / studio avatars")  # [B-2026-12-21]
+    rc = sec.get("request_captions", False)
+    if not isinstance(rc, bool):
+        raise ValueError("request_captions must be a boolean")
+    kw["request_captions"] = rc
+    ws = sec.get("webhook_secret_env")
+    if ws is not None:
+        if not isinstance(ws, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", ws):
+            raise ValueError("webhook_secret_env must name an environment variable (the value never goes here)")
+        kw["webhook_secret_env"] = ws
     kw["engine_resolutions"] = dict(er)
     inc = sec.get("billing_increment_s", 60)
     if isinstance(inc, bool) or not isinstance(inc, int) or not 1 <= inc <= 60:
@@ -269,6 +304,9 @@ def classify_http(resp: HttpResponse, *, submitted: bool, video_id: str | None =
                                  charge=after, **common)
         return ProviderError(ErrorKind.RATE_LIMITED, f"heygen rate limited ({tag})", charge=after,
                              retry_after_s=parse_retry_after(resp.headers), **common)
+    if status == 403 and code in _QUOTA_CODES:
+        return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"heygen workspace payment required ({tag})", charge=after,
+                             **common)
     if status in (401, 403):
         return ProviderError(ErrorKind.AUTHENTICATION, f"heygen authentication/scope refused ({tag})",
                              charge=after, **common)
@@ -276,12 +314,17 @@ def classify_http(resp: HttpResponse, *, submitted: bool, video_id: str | None =
         # the same Idempotency-Key is already being processed: the original job may be billed -> never re-send
         return ProviderError(ErrorKind.READ_TIMEOUT, f"heygen request already in progress ({tag})",
                              charge=ChargeStatus.POSSIBLE, **common)
+    if code in CONSENT_CODES:
+        return ProviderError(ErrorKind.INVALID_REQUEST, f"heygen refused: avatar/voice consent or expiry ({tag})",
+                             charge=ChargeStatus.NONE if not submitted else after, **common)
     if code in _POLICY_CODES or status == 451:
         return ProviderError(ErrorKind.CONTENT_POLICY, f"heygen refused content ({tag})", charge=after, **common)
     if status >= 500:
         # 504: upstream timeout, the job may have been created -> ambiguous. Other 5xx on create are safe to retry
         # ONLY because HeyGen replays an identical Idempotency-Key; still, 502/503/504 after a submit stay POSSIBLE.
         charge = ChargeStatus.POSSIBLE if (status == 504 or submitted) else ChargeStatus.NONE
+        if code in NOT_CHARGED_5XX:
+            charge = ChargeStatus.NONE  # [B-2026-12-21] documented: the render did not start, nothing charged
         return ProviderError(ErrorKind.SERVER_ERROR, f"heygen server error ({tag})", charge=charge,
                              retry_after_s=parse_retry_after(resp.headers), **common)
     return ProviderError(ErrorKind.INVALID_REQUEST, f"heygen rejected the request ({tag})", charge=after, **common)
@@ -308,6 +351,10 @@ class VideoStatus:
     has_video_url: bool
     failure_code: str | None
     video_url: str | None = field(default=None, repr=False)  # presigned: never logged / repr'd
+    # [B-2026-12-21] documented sidecars (presigned as well: never logged / repr'd)
+    thumbnail_url: str | None = field(default=None, repr=False)
+    subtitle_url: str | None = field(default=None, repr=False)
+    completed_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -410,7 +457,16 @@ class HeyGenClient:
         status = str(d.get("status") or "").lower()
         dur = d.get("duration")
         url = d.get("video_url")
-        return VideoStatus(video_id=video_id, status=status,
+
+        def _u(k: str) -> str | None:
+            v = d.get(k)
+            return v if isinstance(v, str) and v else None
+
+        done = d.get("completed_at")
+        return VideoStatus(video_id=video_id, status=status, thumbnail_url=_u("thumbnail_url"),
+                           subtitle_url=_u("subtitle_url"),
+                           completed_at=float(done) if isinstance(done, (int, float)) and not isinstance(done, bool)
+                           and math.isfinite(done) else None,
                            duration_s=float(dur) if isinstance(dur, (int, float)) and not isinstance(dur, bool)
                            and math.isfinite(dur) and dur >= 0 else None,
                            has_video_url=isinstance(url, str) and bool(url), failure_code=_safe(d.get("failure_code")),
@@ -431,6 +487,25 @@ class HeyGenClient:
         if resp.status != 200 or not resp.body:
             raise ProviderError(ErrorKind.RESPONSE_INVALID, f"video download answered http {resp.status}",
                                 charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
+        return resp.body
+
+    def download_sidecar(self, url: str, *, accept: str, video_id: str | None = None) -> bytes:
+        """Thumbnail / SRT sidecar (free read): same host allow-list and no-redirect transport, smaller size bound.
+        Failures raise ``RESPONSE_INVALID`` with charge NONE (the render itself is not affected)."""
+        if not host_allowed(url, self.config.download_host_suffixes):
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "sidecar host is not allow-listed",
+                                provider_request_ref=video_id)
+        try:
+            resp = self._transport.request("GET", url, headers={"Accept": accept}, body=None,
+                                           connect_timeout_s=self.config.connect_timeout_s,
+                                           read_timeout_s=self.config.read_timeout_s,
+                                           max_bytes=self.config.max_sidecar_bytes)
+        except TransportError:
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "sidecar download failed",
+                                provider_request_ref=video_id) from None
+        if resp.status != 200 or not resp.body:
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, f"sidecar download answered http {resp.status}",
+                                provider_request_ref=video_id)
         return resp.body
 
     def _paged(self, path: str, query: dict[str, Any], max_pages: int) -> list[dict[str, Any]]:
@@ -515,6 +590,8 @@ def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> 
         "title": f"{config.title_prefix}-{request.idempotency_key[-24:]}"[:120],
         "callback_id": request.idempotency_key[:256],
     }
+    if config.request_captions:
+        body["caption"] = {"file_format": "srt"}  # sidecar only (no ``style`` => nothing burned in)
     speed = o.get("speed")
     if speed is not None:
         if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.5 <= speed <= 1.5:
@@ -621,22 +698,18 @@ class HeyGenAdapter:
                                     provider_request_ref=video_id)
             # pending / processing / waiting / an undocumented interim value: keep polling
         assert st is not None
-        if st.duration_s is None or not st.video_url:
-            raise uncertain(ErrorKind.RESPONSE_INVALID, "completed render lacks duration or download URL",
-                            ChargeStatus.CONFIRMED)
-        if st.duration_s > bound:
-            raise uncertain(ErrorKind.BUDGET_EXCEEDED, "rendered duration exceeds the reserved bound",
-                            ChargeStatus.CONFIRMED)
-        data = self.client.download(st.video_url, video_id=video_id)
-        if not _is_mp4(data):
-            raise uncertain(ErrorKind.RESPONSE_INVALID, "downloaded file is not an MP4", ChargeStatus.CONFIRMED)
-        asset = self._sink(data, "video/mp4", {"duration_ms": int(round(st.duration_s * 1000)),
-                                               "provider_id": self.provider_id, "model_id": request.model_id,
-                                               "request_id": video_id, "synthetic": False})
+        # [B-2026-12-21] video + documented sidecars (thumbnail, SRT), all host-checked, type-checked and hashed
+        got = retrieve_assets(self.client, video_id, self._sink, model_id=request.model_id, status=st,
+                              max_duration_s=bound)
+        asset = got.video
+        assert asset is not None and st.duration_s is not None
+        sidecars = {"thumbnail": got.thumbnail.model_dump(mode="json") if got.thumbnail else None,
+                    "captions": got.captions.model_dump(mode="json") if got.captions else None,
+                    "warnings": list(got.warnings), "synthetic": False}
         billed = billed_seconds(st.duration_s, self.config.billing_increment_s)
         return ProviderResponse(
             idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
-            operation=Operation.VIDEO, asset=asset,
+            operation=Operation.VIDEO, asset=asset, output_json=sidecars,
             usage=Usage(input_units=0, output_units=billed, cost_status="ESTIMATED"),
             provider_request_ref=video_id, latency_ms=int((self._clock() - t0) * 1000), synthetic=False)
 
@@ -655,7 +728,81 @@ def retrieve_video(client: HeyGenClient, video_id: str, sink: AssetSink, *, mode
                                     "model_id": model_id, "request_id": video_id, "synthetic": False})
 
 
+def sniff_image(data: bytes) -> str | None:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def valid_srt(data: bytes) -> bool:
+    """A minimal SRT sanity check: UTF-8 text with at least one ``-->`` cue timing line and no NUL bytes."""
+    try:
+        t = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return False
+    return "\x00" not in t and bool(re.search(r"\d\d:\d\d:\d\d[,.]\d{3} --> \d\d:\d\d:\d\d[,.]\d{3}", t))
+
+
+@dataclass(frozen=True)
+class RetrievedAssets:
+    """Result of :func:`retrieve_assets` (no spend). Sidecar problems are warnings, never a failed render."""
+
+    status: VideoStatus
+    video: MediaAssetRef | None
+    thumbnail: MediaAssetRef | None
+    captions: MediaAssetRef | None
+    warnings: tuple[str, ...]
+
+
+def retrieve_assets(client: HeyGenClient, video_id: str, sink: AssetSink, *, model_id: str | None,
+                    status: VideoStatus | None = None, max_duration_s: int | None = None) -> RetrievedAssets:
+    """Status read + (when completed) MP4 + thumbnail + SRT sidecar, each host-checked, type-checked and hashed by
+    the sink. Never creates or re-submits anything. A non-completed status returns ``video=None``."""
+    st = status or client.get_video(video_id)
+    if st.status != "completed":
+        return RetrievedAssets(st, None, None, None, ())
+    if not st.video_url or st.duration_s is None:
+        raise ProviderError(ErrorKind.RESPONSE_INVALID, "completed render lacks duration or download URL",
+                            charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
+    if max_duration_s is not None and st.duration_s > max_duration_s:
+        raise ProviderError(ErrorKind.BUDGET_EXCEEDED, "rendered duration exceeds the reserved bound",
+                            charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
+    data = client.download(st.video_url, video_id=video_id)
+    if not _is_mp4(data):
+        raise ProviderError(ErrorKind.RESPONSE_INVALID, "downloaded file is not an MP4", charge=ChargeStatus.CONFIRMED,
+                            provider_request_ref=video_id)
+    meta = {"provider_id": PROVIDER_ID, "model_id": model_id, "request_id": video_id, "synthetic": False}
+    video = sink(data, "video/mp4", {**meta, "duration_ms": int(round(st.duration_s * 1000))})
+    warns: list[str] = []
+    thumb = caps = None
+    if st.thumbnail_url:
+        try:
+            tb = client.download_sidecar(st.thumbnail_url, accept="image/*", video_id=video_id)
+            mime = sniff_image(tb)
+            if mime is None:
+                warns.append("THUMBNAIL_INVALID: not a PNG/JPEG/WebP image")
+            else:
+                thumb = sink(tb, mime, meta)
+        except ProviderError as e:
+            warns.append(f"THUMBNAIL_UNAVAILABLE: {e.message}")
+    if st.subtitle_url:
+        try:
+            sb = client.download_sidecar(st.subtitle_url, accept="application/x-subrip, text/plain", video_id=video_id)
+            if valid_srt(sb):
+                caps = sink(sb, "text/srt", meta)
+            else:
+                warns.append("CAPTIONS_INVALID: not an SRT file")
+        except ProviderError as e:
+            warns.append(f"CAPTIONS_UNAVAILABLE: {e.message}")
+    return RetrievedAssets(st, video, thumb, caps, tuple(warns))
+
+
 __all__ = [
+    "RetrievedAssets", "retrieve_assets", "sniff_image", "valid_srt", "CONSENT_CODES",
     "HeyGenAdapter", "HeyGenAdapterConfig", "HeyGenClient", "heygen_config_from", "build_create_body",
     "classify_http", "billed_seconds", "host_allowed", "retrieve_video", "HttpResponse", "Transport",
     "TransportError", "StdlibTransport", "VideoStatus", "AvatarLook", "Voice", "Wallet", "ENGINES", "RESOLUTIONS",
