@@ -393,6 +393,12 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
         return "REQUEST_INVALID", "input_texts are required"
     if op is Operation.IMAGE and not (r.messages or r.input_texts):
         return "REQUEST_INVALID", "an image prompt is required"
+    if op is Operation.IMAGE and r.provider_id == "openai":
+        # Home lane A (2026-12-21): exactly the sizes/qualities/counts the GPT-image docs allow (AI-read 2026-12-21)
+        from brain_nexus.connectors.model_routing import openai_image_request_problem
+
+        if (p := openai_image_request_problem(dict(r.options))) is not None:
+            return "REQUEST_INVALID", p
     if op is Operation.VIDEO and (p := video_request_problem(r)) is not None:
         return "REQUEST_INVALID", p
     if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
