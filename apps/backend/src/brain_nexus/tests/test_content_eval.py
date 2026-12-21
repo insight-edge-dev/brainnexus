@@ -110,15 +110,18 @@ def test_every_deterministic_case_matches(loaded, no_network):
     assert {r.case_id for r in rep.results if r.outcome == "NOT_RUN_MODEL_GATED"} == gated
     assert all(r.actual_verdict is None for r in rep.results if r.case_id in gated)
     declared = {c.case_id for c in cf.cases if c.known_deviation}
-    assert {r.case_id for r in rep.results if r.outcome == "KNOWN_DEVIATION"} == declared == {"CE-FC-011"}
+    # home lane A (2026-12-21): CE-FC-011 was the only KNOWN_DEVIATION; the negation-aware disclosure rule fixed it
+    assert {r.case_id for r in rep.results if r.outcome == "KNOWN_DEVIATION"} == declared == set()
     assert rep.counts["total"] == len(cf.cases) == sum(rep.counts[k] for k in ce.Outcome.__args__)
 
 
-def test_known_deviation_is_the_negated_guarantee_false_positive(loaded):
+def test_negated_guarantee_disclosure_now_matches(loaded):
+    # home lane A (2026-12-21): behaviour intentionally changed. The former KNOWN_DEVIATION (negated-guarantee false
+    # positive) is fixed by agents/central_brain/disclosure_rules.py (PENDING compliance-owner review).
     cf, sha = loaded
     r = ce.run_cases(cf, sha, only={"CE-FC-011"}).results[0]
-    assert r.expected_verdict == "PASS" and r.actual_verdict == "FAIL"
-    assert "policy.no_guaranteed_outcomes" in r.actual_reason_codes
+    assert r.expected_verdict == "PASS" and r.actual_verdict == "PASS" and r.outcome == "MATCH"
+    assert "policy.no_guaranteed_outcomes" not in r.actual_reason_codes
 
 
 def test_a_wrong_expectation_is_reported_as_mismatch_and_the_cli_fails(tmp_path, capsys):
