@@ -77,7 +77,8 @@ ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"  # batch 8 lane D: per-tenant account st
 ACCOUNT_DISABLED = "ACCOUNT_DISABLED"
 MAX_HTTP_BYTES = 64 * 1024
 DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner",
-                                      "tenant_admin"})  # batch 8 lane D: tenant_admin needs MFA too
+                                      "tenant_admin",  # batch 8 lane D: tenant_admin needs MFA too
+                                      "platform_admin"})  # Mission 37: platform administration needs MFA
 DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).

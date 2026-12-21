@@ -1,0 +1,559 @@
+"""Multi-client management (Mission 37 lane B/C; migration 0023_multi_client; sandbox, pre-T00; PROPOSED beyond RC4).
+
+Deterministic code owns every decision here (never an agent): who may create or change a client, lifecycle
+transitions, entitlement limits, and whether a client may execute anything.
+
+Authority model
+* **Platform administrator** (``platform_admin``): a human, internal principal whose membership is tenant-wide in the
+  configured *platform operator* tenant (``BN_PLATFORM_OPERATOR_TENANT``, default ``platform-operator``). On an OIDC
+  session the role needs MFA on every request (``core.oidc.DEFAULT_PRIVILEGED_ROLES``). It can create clients, change
+  their lifecycle, plans and limits, and read cross-client *aggregates*. It never gets a database bypass: listing
+  organizations uses the SELECT-only ``tenants_platform_read`` policy, and every per-client number is read in that
+  client's own RLS scope. Every platform action is written to the operator's audit chain **and** the client's chain
+  in the same transaction.
+* **Client administrator** (``tenant_admin`` on a tenant-wide membership): manages its own brands and settings only.
+* Everything else is read-only inside the principal's own tenant/brand scope.
+
+Execution guard: ``require_executable`` refuses new automation/content execution for a client that is not ``active``
+(``CLIENT_SUSPENDED`` / ``CLIENT_ARCHIVED`` / ``CLIENT_ONBOARDING``; onboarding clients may run *synthetic tests*).
+Suspension never deletes anything: queued automation runs are cancelled with ``CLIENT_SUSPENDED`` and in-flight runs are
+reported for reconciliation (they finish or fail under their own contracts).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
+
+from brain_nexus.config.settings import Settings
+from brain_nexus.core import audit
+from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.contracts import EventStatus, format_utc
+from brain_nexus.infra.db import Database
+
+PLATFORM_ADMIN_ROLE = "platform_admin"
+CLIENT_ADMIN_ROLE = "tenant_admin"
+STATUSES = ("onboarding", "active", "suspended", "archived")
+TRANSITIONS: dict[str, frozenset[str]] = {
+    "onboarding": frozenset({"active", "suspended", "archived"}),
+    "active": frozenset({"suspended"}),
+    "suspended": frozenset({"active", "archived"}),
+    "archived": frozenset(),
+}
+BRAND_STATUSES = ("active", "paused", "archived")
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+SETTINGS_KEYS = frozenset({"default_language", "default_timezone", "industry", "regulated", "approval_policy",
+                           "brand_voice", "content_pillars", "notification_channels", "knowledge_base_enabled"})
+APPROVAL_POLICIES = ("single_independent", "dual_independent")
+
+
+class ClientError(Exception):
+    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.status, self.code, self.message, self.details = status, code, message, details
+
+
+def operator_tenant() -> str:
+    return os.environ.get("BN_PLATFORM_OPERATOR_TENANT", "platform-operator")
+
+
+def is_platform_admin(p: Principal) -> bool:
+    return (PLATFORM_ADMIN_ROLE in p.roles and p.human and not is_client(p)
+            and p.scope.tenant_id == operator_tenant() and p.scope.brand_id is None)
+
+
+def require_platform_admin(p: Principal) -> None:
+    if PLATFORM_ADMIN_ROLE not in p.roles:
+        raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")
+    if is_client(p) or not p.human:
+        raise ClientError(403, "FORBIDDEN", "only a human internal principal may administer the platform")
+    if p.scope.tenant_id != operator_tenant() or p.scope.brand_id is not None:
+        raise ClientError(403, "PLATFORM_SCOPE_REQUIRED",
+                          "platform administration needs a tenant-wide membership in the platform operator tenant")
+
+
+def require_client_admin(p: Principal, tenant_id: str) -> None:
+    if is_platform_admin(p):
+        return
+    if p.scope.tenant_id != tenant_id:
+        raise ClientError(403, "SCOPE_DENIED", "client is outside the authenticated scope")
+    if CLIENT_ADMIN_ROLE not in p.roles or is_client(p) or not p.human:
+        raise ClientError(403, "CLIENT_ADMIN_REQUIRED", "a human 'tenant_admin' is required")
+    if p.scope.brand_id is not None:
+        raise ClientError(403, "ADMIN_SCOPE_REQUIRED", "client administration needs a tenant-wide membership")
+
+
+def target_tenant(p: Principal, tenant_id: str | None) -> str:
+    """The client a request addresses: a platform admin must name it; anyone else is pinned to its own tenant."""
+    if is_platform_admin(p):
+        if not tenant_id:
+            raise ClientError(422, "VALIDATION_FAILED", "tenant_id is required for a platform administrator")
+        return tenant_id
+    if tenant_id not in (None, p.scope.tenant_id):
+        raise ClientError(403, "SCOPE_DENIED", "client is outside the authenticated scope")
+    return p.scope.tenant_id
+
+
+def _iso(v: Any) -> Any:
+    if isinstance(v, datetime):
+        return format_utc(v)
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, uuid.UUID):
+        return str(v)
+    return v
+
+
+def row(r: Any) -> dict[str, Any]:
+    return {k: (list(v) if isinstance(v, (list, tuple)) else _iso(v)) for k, v in dict(r).items()}
+
+
+def claim(conn: Connection, tenant_id: str, brand_id: str | None = None, *, platform: bool = False) -> None:
+    """Switch this transaction's RLS claim (``SET LOCAL`` semantics; dies with the transaction)."""
+    conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.brand_id', :b, true),"
+                      " set_config('app.platform_admin', :p, true)"),
+                 {"t": tenant_id, "b": brand_id or "", "p": "on" if platform else ""})
+
+
+def _check_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    unknown = set(settings) - SETTINGS_KEYS
+    if unknown:
+        raise ClientError(422, "VALIDATION_FAILED", "unknown client settings", {"unknown": sorted(unknown)})
+    pol = settings.get("approval_policy")
+    if pol is not None and pol not in APPROVAL_POLICIES:
+        raise ClientError(422, "VALIDATION_FAILED", "approval_policy must be one of " + ", ".join(APPROVAL_POLICIES))
+    tz = settings.get("default_timezone")
+    if tz is not None:
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(str(tz))
+        except Exception:  # noqa: BLE001 - any unknown zone is a validation failure
+            raise ClientError(422, "VALIDATION_FAILED", "default_timezone is not an IANA time zone") from None
+    return settings
+
+
+@dataclass
+class ClientStore:
+    db: Database
+    settings: Settings
+
+    # ---- audit -----------------------------------------------------------------------------------------------
+    def _audit(self, conn: Connection, tenant: str, actor: str, event_type: str, ref: str, detail: dict[str, Any],
+               *, brand: str | None = None, ok: bool = True) -> None:
+        env = audit.audit_envelope(
+            tenant_id=tenant, brand_id=brand, property_id=None, actor_id=actor, event_type=event_type, task_id=ref,
+            correlation_id=ref, idempotency_key=f"{ref}:{event_type}:{uuid.uuid4()}", payload_ref=f"client:{ref}",
+            status=EventStatus.accepted if ok else EventStatus.rejected)
+        audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
+
+    def _audit_both(self, conn: Connection, p: Principal, tenant: str, event_type: str, detail: dict[str, Any],
+                    *, brand: str | None = None) -> None:
+        """Client chain always; operator chain too when a platform admin acted (same transaction)."""
+        claim(conn, tenant, brand)
+        self._audit(conn, tenant, p.actor_id, event_type, tenant, detail, brand=brand)
+        if is_platform_admin(p) and tenant != operator_tenant():
+            claim(conn, operator_tenant())
+            self._audit(conn, operator_tenant(), p.actor_id, event_type, tenant, {**detail, "client": tenant})
+            claim(conn, tenant, brand)
+
+    def ensure_operator(self) -> None:
+        with self.db.scoped(operator_tenant()) as conn:
+            conn.execute(text("INSERT INTO tenants (tenant_id, name, status, display_name, settings)"
+                              " VALUES (:t, 'Platform operator', 'active', 'Platform operator',"
+                              " '{\"kind\": \"platform_operator\"}'::jsonb) ON CONFLICT (tenant_id) DO NOTHING"),
+                         {"t": operator_tenant()})
+
+    # ---- reads -----------------------------------------------------------------------------------------------
+    def _tenant(self, conn: Connection, tenant_id: str) -> dict[str, Any]:
+        r = conn.execute(text("SELECT tenant_id, name, display_name, status, status_reason, plan_id, settings,"
+                              " paid_execution_enabled, publishing_enabled, version, created_by, created_at,"
+                              " updated_at FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "client not found")
+        return row(r)
+
+    def get(self, p: Principal, tenant_id: str) -> dict[str, Any]:
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            out = self._tenant(conn, tid)
+            ent = conn.execute(text("SELECT * FROM client_entitlements WHERE tenant_id=:t"),
+                               {"t": tid}).mappings().first()
+            out["entitlements"] = row(ent) if ent else None
+            out["brands"] = [row(b) for b in conn.execute(text(
+                "SELECT brand_id, name, status, settings, version, created_at FROM brands WHERE tenant_id=:t"
+                " ORDER BY brand_id"), {"t": tid}).mappings()]
+            if p.scope.brand_id is not None:
+                out["brands"] = [b for b in out["brands"] if b["brand_id"] == p.scope.brand_id]
+            return out
+
+    def tenant_ids(self) -> list[str]:
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            return [r[0] for r in conn.execute(text(
+                "SELECT tenant_id FROM tenants WHERE tenant_id <> :op ORDER BY tenant_id"),
+                {"op": operator_tenant()})]
+
+    def list_clients(self, p: Principal, *, status: str | None = None, q: str | None = None, limit: int = 50,
+                     offset: int = 0) -> dict[str, Any]:
+        require_platform_admin(p)
+        if status is not None and status not in STATUSES:
+            raise ClientError(422, "VALIDATION_FAILED", "unknown status")
+        limit = max(1, min(limit, 200))
+        where, args = ["tenant_id <> :op"], {"op": operator_tenant(), "lim": limit, "off": max(0, offset)}
+        if status:
+            where.append("status = :s")
+            args["s"] = status
+        if q:
+            where.append("(tenant_id ILIKE :q OR coalesce(display_name, name) ILIKE :q)")
+            args["q"] = f"%{q[:100]}%"
+        w = " AND ".join(where)
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            total = conn.execute(text(f"SELECT count(*) FROM tenants WHERE {w}"), args).scalar_one()
+            rows = [row(r) for r in conn.execute(text(
+                f"SELECT tenant_id, name, display_name, status, status_reason, plan_id, version, created_at, updated_at"
+                f" FROM tenants WHERE {w} ORDER BY tenant_id LIMIT :lim OFFSET :off"), args).mappings()]
+        for r in rows:  # per-client counts in the client's own RLS scope
+            r["counts"] = self._counts(r["tenant_id"])
+        return {"items": rows, "total": total, "limit": limit, "offset": max(0, offset)}
+
+    def _counts(self, tenant_id: str) -> dict[str, Any]:
+        with self.db.scoped(tenant_id) as conn:
+            one = lambda sql: conn.execute(text(sql), {"t": tenant_id}).scalar_one()  # noqa: E731
+            return {
+                "brands": one("SELECT count(*) FROM brands WHERE tenant_id=:t AND status <> 'archived'"),
+                "accounts": one("SELECT count(*) FROM social_accounts WHERE tenant_id=:t AND status <> 'archived'"),
+                "connected_accounts": one("SELECT count(*) FROM social_accounts WHERE tenant_id=:t"
+                                          " AND status = 'connected_synthetic'"),
+                "automations": one("SELECT count(*) FROM automations WHERE tenant_id=:t AND status <> 'archived'"),
+                "running_runs": one("SELECT count(*) FROM automation_runs WHERE tenant_id=:t"
+                                    " AND status IN ('queued','running')"),
+                "failed_runs": one("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='failed'"),
+                "pending_approvals": one("SELECT count(*) FROM approvals WHERE tenant_id=:t AND decision='PENDING'"),
+                "members": one("SELECT count(*) FROM tenant_memberships WHERE tenant_id=:t AND active"),
+            }
+
+    # ---- create / onboarding ---------------------------------------------------------------------------------
+    def create(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        require_platform_admin(p)
+        tid = body["tenant_id"]
+        if not SLUG.match(tid) or tid == operator_tenant():
+            raise ClientError(422, "VALIDATION_FAILED", "tenant_id must be a lowercase slug (2-63 chars)")
+        settings = _check_settings(dict(body.get("settings") or {}))
+        brands = body.get("brands") or []
+        plan_id = body.get("plan_id")
+        self.ensure_operator()
+        with self.db.scoped(tid) as conn:
+            plan = None
+            if plan_id is not None:
+                plan = conn.execute(text("SELECT plan_id, limits, active FROM subscription_plans WHERE plan_id=:p"),
+                                    {"p": plan_id}).mappings().first()
+                if plan is None or not plan["active"]:
+                    raise ClientError(422, "PLAN_UNAVAILABLE", "plan not found or inactive")
+            limits = dict(plan["limits"]) if plan else {}
+            lim = {k: int(body.get(k, limits.get(k, d))) for k, d in
+                   (("max_brands", 3), ("max_accounts", 20), ("max_automations", 20), ("max_concurrent_runs", 2))}
+            if len(brands) > lim["max_brands"]:
+                raise ClientError(422, "LIMIT_EXCEEDED", "more brands than the client's brand limit")
+            try:
+                conn.execute(text(
+                    "INSERT INTO tenants (tenant_id, name, display_name, status, plan_id, settings, created_by)"
+                    " VALUES (:t, :n, :n, 'onboarding', :p, CAST(:s AS jsonb), :a)"),
+                    {"t": tid, "n": body["display_name"], "p": plan_id, "s": _json(settings), "a": p.actor_id})
+            except IntegrityError:
+                raise ClientError(409, "CLIENT_EXISTS", "a client with this tenant_id already exists") from None
+            conn.execute(text(
+                "INSERT INTO client_entitlements (tenant_id, plan_id, credit_allocation_microcredits,"
+                " spend_limit_microcredits, max_brands, max_accounts, max_automations, max_concurrent_runs, updated_by)"
+                " VALUES (:t, :p, :c, :s, :mb, :ma, :mau, :mc, :a)"),
+                {"t": tid, "p": plan_id, "c": int(body.get("credit_allocation_microcredits", 0)),
+                 "s": int(body.get("spend_limit_microcredits", 0)), "mb": lim["max_brands"],
+                 "ma": lim["max_accounts"], "mau": lim["max_automations"], "mc": lim["max_concurrent_runs"],
+                 "a": p.actor_id})
+            for b in brands:
+                self._insert_brand(conn, tid, b, p.actor_id)
+            self._event(conn, tid, None, "onboarding", body.get("reason") or "client created", p.actor_id)
+            self._audit_both(conn, p, tid, "client.created",
+                             {"plan_id": plan_id, "brands": [b["brand_id"] for b in brands], "limits": lim})
+        return self.get(p, tid)
+
+    def _insert_brand(self, conn: Connection, tid: str, b: dict[str, Any], actor: str) -> None:
+        bid = b["brand_id"]
+        if not SLUG.match(bid):
+            raise ClientError(422, "VALIDATION_FAILED", "brand_id must be a lowercase slug (2-63 chars)")
+        try:
+            with conn.begin_nested():
+                conn.execute(text("INSERT INTO brands (brand_id, tenant_id, name, settings) VALUES (:b, :t, :n,"
+                                  " CAST(:s AS jsonb))"),
+                             {"b": bid, "t": tid, "n": b["name"], "s": _json(b.get("settings") or {})})
+        except IntegrityError:
+            raise ClientError(409, "BRAND_EXISTS", f"brand {bid!r} already exists") from None
+        risk = "REGULATED" if b.get("regulated") else "STANDARD"
+        conn.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
+                          " VALUES (:p, :t, :b, :s, :r)"),
+                     {"p": f"{bid}-main", "t": tid, "b": bid, "s": f"{bid}-main", "r": risk})
+
+    def _event(self, conn: Connection, tid: str, frm: str | None, to: str, reason: str, actor: str,
+               detail: dict[str, Any] | None = None) -> None:
+        conn.execute(text("INSERT INTO tenant_lifecycle_events (event_id, tenant_id, from_status, to_status, reason,"
+                          " actor_id, detail) VALUES (:e, :t, :f, :to, :r, :a, CAST(:d AS jsonb))"),
+                     {"e": uuid.uuid4(), "t": tid, "f": frm, "to": to, "r": reason[:500], "a": actor,
+                      "d": _json(detail or {})})
+
+    # ---- edit ------------------------------------------------------------------------------------------------
+    def update(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        if "plan_id" in body and not is_platform_admin(p):
+            raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator changes the plan")
+        with self.db.scoped(tid) as conn:
+            cur = self._tenant(conn, tid)
+            if cur["status"] == "archived":
+                raise ClientError(409, "CLIENT_ARCHIVED", "an archived client cannot be edited")
+            if cur["version"] != body["expected_version"]:
+                raise ClientError(409, "VERSION_CONFLICT", "client changed since it was read",
+                                  {"version": cur["version"]})
+            settings = cur["settings"]
+            if body.get("settings") is not None:
+                settings = {**settings, **_check_settings(dict(body["settings"]))}
+            conn.execute(text("UPDATE tenants SET display_name=:n, plan_id=:p, settings=CAST(:s AS jsonb),"
+                              " version=version+1, updated_at=now() WHERE tenant_id=:t"),
+                         {"n": body.get("display_name") or cur["display_name"], "p": body.get("plan_id",
+                          cur["plan_id"]), "s": _json(settings), "t": tid})
+            self._audit_both(conn, p, tid, "client.updated", {"fields": sorted(k for k in body
+                                                                              if k != "expected_version")})
+        return self.get(p, tid)
+
+    def set_limits(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        require_platform_admin(p)
+        fields = ("credit_allocation_microcredits", "spend_limit_microcredits", "max_brands", "max_accounts",
+                  "max_automations", "max_concurrent_runs")
+        with self.db.scoped(tenant_id) as conn:
+            self._tenant(conn, tenant_id)
+            cur = conn.execute(text("SELECT * FROM client_entitlements WHERE tenant_id=:t FOR UPDATE"),
+                               {"t": tenant_id}).mappings().first()
+            if cur is None:
+                raise ClientError(404, "NOT_FOUND", "client has no entitlements row")
+            if cur["version"] != body["expected_version"]:
+                raise ClientError(409, "VERSION_CONFLICT", "limits changed since they were read",
+                                  {"version": cur["version"]})
+            new = {f: int(body[f]) if body.get(f) is not None else cur[f] for f in fields}
+            conn.execute(text(
+                "UPDATE client_entitlements SET credit_allocation_microcredits=:credit_allocation_microcredits,"
+                " spend_limit_microcredits=:spend_limit_microcredits, max_brands=:max_brands,"
+                " max_accounts=:max_accounts, max_automations=:max_automations,"
+                " max_concurrent_runs=:max_concurrent_runs, overrides=CAST(:o AS jsonb), version=version+1,"
+                " updated_by=:a, updated_at=now() WHERE tenant_id=:t"),
+                {**new, "o": _json(body.get("overrides") or cur["overrides"]), "a": p.actor_id, "t": tenant_id})
+            self._audit_both(conn, p, tenant_id, "client.limits_changed",
+                             {"before": {f: cur[f] for f in fields}, "after": new})
+        return self.get(p, tenant_id)
+
+    # ---- lifecycle -------------------------------------------------------------------------------------------
+    def transition(self, p: Principal, tenant_id: str, to: str, reason: str, expected_version: int) -> dict[str, Any]:
+        require_platform_admin(p)
+        if to not in STATUSES:
+            raise ClientError(422, "VALIDATION_FAILED", "unknown status")
+        with self.db.scoped(tenant_id) as conn:
+            cur = conn.execute(text("SELECT status, version FROM tenants WHERE tenant_id=:t FOR UPDATE"),
+                               {"t": tenant_id}).mappings().first()
+            if cur is None or tenant_id == operator_tenant():
+                raise ClientError(404, "NOT_FOUND", "client not found")
+            if cur["version"] != expected_version:
+                raise ClientError(409, "VERSION_CONFLICT", "client changed since it was read",
+                                  {"version": cur["version"]})
+            if to not in TRANSITIONS[cur["status"]]:
+                raise ClientError(409, "INVALID_TRANSITION", f"{cur['status']} -> {to} is not allowed",
+                                  {"allowed": sorted(TRANSITIONS[cur["status"]])})
+            detail: dict[str, Any] = {}
+            if to in ("suspended", "archived"):
+                running = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t"
+                                            " AND status='running'"), {"t": tenant_id}).scalar_one()
+                if to == "archived" and running:
+                    raise ClientError(409, "RUNS_IN_FLIGHT", "archive needs every run reconciled first",
+                                      {"running": running})
+                cancelled = conn.execute(text(
+                    "UPDATE automation_runs SET status='cancelled', error_code='CLIENT_SUSPENDED', finished_at=now()"
+                    " WHERE tenant_id=:t AND status='queued' RETURNING run_id"), {"t": tenant_id}).all()
+                detail = {"cancelled_queued_runs": len(cancelled), "in_flight_runs": running}
+            if to == "archived":
+                conn.execute(text("UPDATE automation_schedules SET status='archived', version=version+1,"
+                                  " updated_at=now() WHERE tenant_id=:t AND status <> 'archived'"), {"t": tenant_id})
+            conn.execute(text("UPDATE tenants SET status=:s, status_reason=:r, version=version+1, updated_at=now()"
+                              " WHERE tenant_id=:t"), {"s": to, "r": reason[:500], "t": tenant_id})
+            self._event(conn, tenant_id, cur["status"], to, reason, p.actor_id, detail)
+            self._audit_both(conn, p, tenant_id, f"client.{to}", {"from": cur["status"], "reason": reason, **detail})
+        out = self.get(p, tenant_id)
+        out["reconciliation"] = detail
+        return out
+
+    def lifecycle_events(self, p: Principal, tenant_id: str) -> list[dict[str, Any]]:
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            return [row(r) for r in conn.execute(text(
+                "SELECT event_id, from_status, to_status, reason, actor_id, detail, created_at"
+                " FROM tenant_lifecycle_events WHERE tenant_id=:t ORDER BY created_at DESC, event_id"),
+                {"t": tid}).mappings()]
+
+    # ---- brands ----------------------------------------------------------------------------------------------
+    def add_brand(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        with self.db.scoped(tid) as conn:
+            t = self._tenant(conn, tid)
+            if t["status"] == "archived":
+                raise ClientError(409, "CLIENT_ARCHIVED", "an archived client cannot add brands")
+            limit = conn.execute(text("SELECT max_brands FROM client_entitlements WHERE tenant_id=:t"),
+                                 {"t": tid}).scalar()
+            have = conn.execute(text("SELECT count(*) FROM brands WHERE tenant_id=:t AND status <> 'archived'"),
+                                {"t": tid}).scalar_one()
+            if limit is not None and have >= limit:
+                raise ClientError(422, "LIMIT_EXCEEDED", "brand limit reached", {"max_brands": limit})
+            self._insert_brand(conn, tid, body, p.actor_id)
+            self._audit_both(conn, p, tid, "client.brand_added", {"brand_id": body["brand_id"]},
+                             brand=body["brand_id"])
+        return self.brand(p, tid, body["brand_id"])
+
+    def brand(self, p: Principal, tenant_id: str, brand_id: str) -> dict[str, Any]:
+        tid = target_tenant(p, tenant_id)
+        if p.scope.brand_id not in (None, brand_id):
+            raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        with self.db.scoped(tid, brand_id) as conn:
+            r = conn.execute(text("SELECT brand_id, tenant_id, name, status, settings, version, created_at, updated_at"
+                                  " FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                             {"b": brand_id, "t": tid}).mappings().first()
+            if r is None:
+                raise ClientError(404, "NOT_FOUND", "brand not found")
+            out = row(r)
+            out["properties"] = [row(x) for x in conn.execute(text(
+                "SELECT property_id, slug, risk_class FROM properties WHERE tenant_id=:t AND brand_id=:b"
+                " ORDER BY property_id"), {"t": tid, "b": brand_id}).mappings()]
+            return out
+
+    def update_brand(self, p: Principal, tenant_id: str, brand_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        status = body.get("status")
+        if status is not None and status not in BRAND_STATUSES:
+            raise ClientError(422, "VALIDATION_FAILED", "unknown brand status")
+        with self.db.scoped(tid, brand_id) as conn:
+            cur = conn.execute(text("SELECT name, status, settings, version FROM brands WHERE brand_id=:b"
+                                    " AND tenant_id=:t FOR UPDATE"), {"b": brand_id, "t": tid}).mappings().first()
+            if cur is None:
+                raise ClientError(404, "NOT_FOUND", "brand not found")
+            if cur["status"] == "archived":
+                raise ClientError(409, "BRAND_ARCHIVED", "an archived brand cannot be changed")
+            if cur["version"] != body["expected_version"]:
+                raise ClientError(409, "VERSION_CONFLICT", "brand changed since it was read",
+                                  {"version": cur["version"]})
+            settings = {**cur["settings"], **(body.get("settings") or {})}
+            conn.execute(text("UPDATE brands SET name=:n, status=:s, settings=CAST(:st AS jsonb), version=version+1,"
+                              " updated_at=now() WHERE brand_id=:b AND tenant_id=:t"),
+                         {"n": body.get("name") or cur["name"], "s": status or cur["status"], "st": _json(settings),
+                          "b": brand_id, "t": tid})
+            if status in ("paused", "archived"):
+                conn.execute(text("UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
+                                  " WHERE tenant_id=:t AND brand_id=:b AND status='active'"), {"t": tid, "b": brand_id})
+            self._audit_both(conn, p, tid, "client.brand_updated",
+                             {"brand_id": brand_id, "status": status or cur["status"]}, brand=brand_id)
+        return self.brand(p, tid, brand_id)
+
+    # ---- plans -----------------------------------------------------------------------------------------------
+    def plans(self, p: Principal) -> list[dict[str, Any]]:
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            return [row(r) for r in conn.execute(text(
+                "SELECT plan_id, name, description, entitlements, limits, price_status, active, version, created_at,"
+                " updated_at FROM subscription_plans ORDER BY plan_id")).mappings()]
+
+    def upsert_plan(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        require_platform_admin(p)
+        if not SLUG.match(body["plan_id"]):
+            raise ClientError(422, "VALIDATION_FAILED", "plan_id must be a lowercase slug")
+        bad = {k for k in body.get("limits") or {} if k not in ("max_brands", "max_accounts", "max_automations",
+                                                                  "max_concurrent_runs")}
+        if bad:
+            raise ClientError(422, "VALIDATION_FAILED", "unknown plan limits", {"unknown": sorted(bad)})
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            cur = conn.execute(text("SELECT version FROM subscription_plans WHERE plan_id=:p FOR UPDATE"),
+                               {"p": body["plan_id"]}).first()
+            args = {"p": body["plan_id"], "n": body["name"], "d": body.get("description"),
+                    "e": _json(body.get("entitlements") or {}), "l": _json(body.get("limits") or {}),
+                    "act": body.get("active", True), "a": p.actor_id}
+            if cur is None:
+                conn.execute(text("INSERT INTO subscription_plans (plan_id, name, description, entitlements, limits,"
+                                  " active, created_by) VALUES (:p, :n, :d, CAST(:e AS jsonb), CAST(:l AS jsonb),"
+                                  " :act, :a)"), args)
+            else:
+                if cur[0] != body.get("expected_version"):
+                    raise ClientError(409, "VERSION_CONFLICT", "plan changed since it was read", {"version": cur[0]})
+                conn.execute(text("UPDATE subscription_plans SET name=:n, description=:d, entitlements=CAST(:e AS"
+                                  " jsonb), limits=CAST(:l AS jsonb), active=:act, version=version+1, updated_at=now()"
+                                  " WHERE plan_id=:p"), args)
+            self._audit(conn, operator_tenant(), p.actor_id, "platform.plan_saved", body["plan_id"],
+                        {"plan_id": body["plan_id"], "price_status": "PENDING_OWNER"})
+            r = conn.execute(text("SELECT * FROM subscription_plans WHERE plan_id=:p"),
+                             {"p": body["plan_id"]}).mappings().one()
+            return row(r)
+
+    # ---- execution guard -------------------------------------------------------------------------------------
+    @staticmethod
+    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False) -> None:
+        st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
+        if st is None:
+            raise ClientError(404, "NOT_FOUND", "client not found")
+        if st == "active" or (st == "onboarding" and synthetic_test):
+            return
+        raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new execution is refused")
+
+    # ---- platform overview -----------------------------------------------------------------------------------
+    def overview(self, p: Principal) -> dict[str, Any]:
+        require_platform_admin(p)
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            by_status = {s: 0 for s in STATUSES}
+            for s, n in conn.execute(text("SELECT status, count(*) FROM tenants WHERE tenant_id <> :op GROUP BY"
+                                          " status"), {"op": operator_tenant()}):
+                by_status[s] = n
+            plans = conn.execute(text("SELECT count(*) FROM subscription_plans WHERE active")).scalar_one()
+        totals: dict[str, int] = {}
+        provider = {"mock": 0, "real": 0, "cost_microcredits_real": 0}
+        credits = {"allocated_microcredits": 0, "spend_limit_microcredits": 0}
+        recent: list[dict[str, Any]] = []
+        for tid in self.tenant_ids():
+            for k, v in self._counts(tid).items():
+                totals[k] = totals.get(k, 0) + v
+            with self.db.scoped(tid) as conn:
+                for mode_mock, n, cost in conn.execute(text(
+                        "SELECT provider_id = 'mock' OR synthetic, count(*), coalesce(sum(cost_microcredits), 0)"
+                        " FROM provider_requests WHERE tenant_id=:t GROUP BY 1"), {"t": tid}):
+                    provider["mock" if mode_mock else "real"] += n
+                    if not mode_mock:
+                        provider["cost_microcredits_real"] += int(cost)
+                e = conn.execute(text("SELECT credit_allocation_microcredits, spend_limit_microcredits FROM"
+                                      " client_entitlements WHERE tenant_id=:t"), {"t": tid}).first()
+                if e:
+                    credits["allocated_microcredits"] += int(e[0])
+                    credits["spend_limit_microcredits"] += int(e[1])
+                for r in conn.execute(text("SELECT event->'envelope'->>'event_type' AS event_type,"
+                                           " event->'envelope'->>'actor_id' AS actor_id, created_at FROM audit_log"
+                                           " WHERE tenant_id=:t ORDER BY chain_index DESC LIMIT 5"),
+                                      {"t": tid}).mappings():
+                    recent.append({"tenant_id": tid, **row(r)})
+        recent.sort(key=lambda r: r["created_at"], reverse=True)
+        return {"clients": {"total": sum(by_status.values()), **by_status}, "active_plans": plans,
+                "totals": totals, "provider_requests": provider, "credits": credits, "recent_audit": recent[:25]}
+
+
+def _json(obj: Any) -> str:
+    import json
+
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)

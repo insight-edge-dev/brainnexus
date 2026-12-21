@@ -1,0 +1,434 @@
+"""Typed, versioned automation workflow definitions (Mission 37 lane F; PROPOSED beyond RC4; sandbox, pre-T00).
+
+A definition is **data**, never code: a DAG of nodes from a closed catalogue, each with a strict (``extra=forbid``)
+configuration. There is no node that runs arbitrary code, fetches an arbitrary URL or skips a control.
+
+Deterministic validation (``validate``) rejects: unknown node types, duplicate ids, dangling or incompatible
+connections, cycles, missing/extra triggers, unauthorized providers, budgets above the client/account ceiling, and
+any path to scheduling/publication that does not pass financial-claim validation, quality assurance and an independent
+human approval (the **mandatory controls** — they cannot be removed through the editor; ``mandatory_controls`` lists
+them and validation fails if one is missing).
+
+Compilation (``compile_plan``) maps a valid definition onto the **existing** execution path: the production-run
+pipeline (``agents.central_brain.production_b9c``; W06 WhatsApp, W09 Shorts, W08 long-form, W10 static/carousel), which
+runs as Central Brain executions with the provider gateway, claim checks and approvals it already enforces. The
+publication node compiles to ``PREPARED_HELD``: live publishing is OFF, so nothing is ever sent.
+
+Cost preview (``estimate``) is a **ceiling**, not a price: the sum of each provider-calling node's configured
+``max_microcredits`` (defaults below are sandbox ceilings, not supplier rates). Real prices stay PENDING_OWNER.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+SCHEMA_VERSION = "bn.automation.v1"
+Category = Literal["trigger", "research", "intelligence", "generation", "media", "control", "delivery", "analytics"]
+PROVIDERS = {"mock", "openai", "heygen"}
+PROVIDER_OPERATIONS = {"text": {"mock", "openai"}, "image": {"mock", "openai"}, "speech": {"mock", "openai"},
+                       "video": {"mock", "heygen"}}
+FORMAT_PIPELINE = {"whatsapp_text": "whatsapp", "whatsapp_image": "whatsapp", "whatsapp_carousel": "carousel",
+                   "youtube_short": "shorts", "youtube_longform": "longform", "presenter_video": "longform",
+                   "static_graphic": "static", "carousel": "carousel"}
+
+
+class _Cfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NoConfig(_Cfg):
+    pass
+
+
+class ScheduleTriggerCfg(_Cfg):
+    note: str | None = Field(default=None, max_length=200)
+
+
+class EventTriggerCfg(_Cfg):
+    event: Literal["calendar_slot_opened", "approval_completed", "analytics_import_recorded"]
+
+
+class ResearchCfg(_Cfg):
+    approved_source_ids: list[str] = Field(default_factory=list, max_length=20)
+    max_items: int = Field(default=10, ge=1, le=50)
+
+
+class ScoringCfg(_Cfg):
+    min_score: float = Field(default=0.5, ge=0, le=1)
+    avoid_recent_days: int = Field(default=30, ge=0, le=365)
+
+
+class ProviderCfg(_Cfg):
+    provider: Literal["mock", "openai", "heygen"] = "mock"
+    max_microcredits: int = Field(default=2_000, ge=0, le=5_000_000)
+
+
+class ScriptCfg(ProviderCfg):
+    tone: Literal["educational", "conversational", "authoritative", "friendly"] = "educational"
+    max_words: int = Field(default=220, ge=20, le=3000)
+
+
+class PresenterCfg(ProviderCfg):
+    provider: Literal["mock", "heygen"] = "mock"
+    avatar_profile: str | None = Field(default=None, max_length=120)
+    max_microcredits: int = Field(default=50_000, ge=0, le=5_000_000)
+
+
+class RenderCfg(_Cfg):
+    profile: Literal["shorts_1080x1920", "longform_1920x1080", "static_1080x1080", "carousel_1080x1350"] | None = None
+
+
+class QaCfg(_Cfg):
+    min_quality_score: float = Field(default=0.7, ge=0, le=1)
+
+
+class ApprovalCfg(_Cfg):
+    stage: Literal["content", "compliance", "final"] = "content"
+    approvers_required: int = Field(default=1, ge=1, le=3)
+
+
+class PublicationCfg(_Cfg):
+    account_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class NodeSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    type: str
+    category: Category
+    label: str
+    config: type[_Cfg]
+    operation: str | None = None  # provider operation for routing / authorization
+    accepts: frozenset[str] = frozenset()  # predecessor node types allowed
+    calls_provider: bool = False
+
+
+def _n(t, cat, label, cfg=NoConfig, op=None, accepts=(), provider=False) -> NodeSpec:
+    return NodeSpec(type=t, category=cat, label=label, config=cfg, operation=op, accepts=frozenset(accepts),
+                    calls_provider=provider)
+
+
+TRIGGERS = ("schedule_trigger", "manual_trigger", "event_trigger")
+GEN = ("script_generation", "image_generation", "voice_generation", "presenter_generation")
+CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
+    _n("schedule_trigger", "trigger", "Schedule trigger", ScheduleTriggerCfg),
+    _n("manual_trigger", "trigger", "Manual trigger"),
+    _n("event_trigger", "trigger", "Approved event trigger", EventTriggerCfg),
+    _n("research", "research", "Research (approved sources)", ResearchCfg, accepts=TRIGGERS),
+    _n("opportunity_scoring", "intelligence", "Opportunity scoring", ScoringCfg, accepts=("research",)),
+    _n("central_brain", "intelligence", "Central Brain planning", ProviderCfg, op="text",
+       accepts=("research", "opportunity_scoring") + TRIGGERS, provider=True),
+    _n("script_generation", "generation", "Script generation", ScriptCfg, op="text",
+       accepts=("central_brain", "opportunity_scoring"), provider=True),
+    _n("image_generation", "generation", "Image generation", ProviderCfg, op="image",
+       accepts=("script_generation", "central_brain"), provider=True),
+    _n("voice_generation", "generation", "Voice generation", ProviderCfg, op="speech",
+       accepts=("script_generation", "financial_claim_validation"), provider=True),
+    _n("presenter_generation", "media", "AI presenter (HeyGen)", PresenterCfg, op="video",
+       accepts=("script_generation", "financial_claim_validation"), provider=True),
+    _n("media_rendering", "media", "Media rendering", RenderCfg,
+       accepts=("image_generation", "voice_generation", "presenter_generation", "script_generation",
+                "financial_claim_validation")),
+    _n("subtitle_generation", "media", "Subtitle generation", accepts=("media_rendering", "voice_generation",
+                                                                        "presenter_generation")),
+    _n("financial_claim_validation", "control", "Financial claim validation",
+       accepts=("script_generation", "image_generation", "media_rendering", "subtitle_generation")),
+    _n("quality_assurance", "control", "Quality assurance", QaCfg,
+       accepts=("financial_claim_validation", "media_rendering", "subtitle_generation")),
+    _n("human_approval", "control", "Independent human approval", ApprovalCfg,
+       accepts=("quality_assurance", "human_approval")),
+    _n("scheduling_preparation", "delivery", "Scheduling preparation", accepts=("human_approval",)),
+    _n("authorized_publication", "delivery", "Authorized publication (held: live OFF)", PublicationCfg,
+       accepts=("scheduling_preparation",)),
+    _n("analytics", "analytics", "Analytics (recorded imports)", accepts=("authorized_publication",
+                                                                           "scheduling_preparation")),
+    _n("optimization_proposals", "analytics", "Optimization proposals (need approval)", accepts=("analytics",)),
+)}
+MANDATORY = ("financial_claim_validation", "quality_assurance", "human_approval")
+DELIVERY = ("scheduling_preparation", "authorized_publication")
+
+
+class Node(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    type: str = Field(max_length=64)
+    config: dict[str, Any] = Field(default_factory=dict)
+    position: dict[str, float] | None = None  # editor layout only; never affects execution
+
+
+class Edge(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    source: str = Field(alias="from", max_length=40)
+    target: str = Field(alias="to", max_length=40)
+
+
+class AutomationSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content_format: str = Field(max_length=40)
+    content_categories: list[str] = Field(default_factory=list, max_length=20)
+    language: str = Field(default="en", pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+    audience: str | None = Field(default=None, max_length=500)
+    creative_profile: str | None = Field(default=None, max_length=120)
+    topic_hint: str | None = Field(default=None, min_length=3, max_length=200)
+    budget_microcredits: int = Field(default=20_000, ge=0, le=50_000_000)
+    account_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class Definition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal["bn.automation.v1"] = SCHEMA_VERSION
+    nodes: list[Node] = Field(min_length=1, max_length=60)
+    edges: list[Edge] = Field(default_factory=list, max_length=200)
+    settings: AutomationSettings
+
+
+def canonical(defn: dict[str, Any]) -> str:
+    return json.dumps(defn, sort_keys=True, separators=(",", ":"))
+
+
+def sha256(defn: dict[str, Any]) -> str:
+    return hashlib.sha256(canonical(defn).encode()).hexdigest()
+
+
+def _issue(code: str, message: str, node: str | None = None) -> dict[str, Any]:
+    return {"code": code, "message": message, "node": node}
+
+
+def parse(raw: dict[str, Any]) -> tuple[Definition | None, list[dict[str, Any]]]:
+    try:
+        return Definition.model_validate(raw), []
+    except ValidationError as e:
+        return None, [_issue("SCHEMA_INVALID", f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}")
+                      for err in e.errors()[:20]]
+
+
+def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
+             allowed_providers: set[str] | None = None, known_accounts: set[str] | None = None) -> dict[str, Any]:
+    """Return ``{"valid", "issues", "order", "estimate"}``. Never raises on bad input."""
+    d, issues = parse(raw)
+    if d is None:
+        return {"valid": False, "issues": issues, "order": [], "estimate": None}
+    allowed = (allowed_providers or {"mock"}) & PROVIDERS
+    nodes = {}
+    for n in d.nodes:
+        if n.id in nodes:
+            issues.append(_issue("DUPLICATE_NODE", "node ids must be unique", n.id))
+        nodes[n.id] = n
+    configs: dict[str, _Cfg] = {}
+    for n in d.nodes:
+        spec = CATALOG.get(n.type)
+        if spec is None:
+            issues.append(_issue("UNKNOWN_NODE_TYPE", f"node type {n.type!r} is not in the approved catalogue", n.id))
+            continue
+        try:
+            configs[n.id] = spec.config.model_validate(n.config)
+        except ValidationError as e:
+            issues.append(_issue("NODE_CONFIG_INVALID", "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}"
+                                                                for x in e.errors()[:5]), n.id))
+            continue
+        prov = getattr(configs[n.id], "provider", None)
+        if prov is not None:
+            if prov not in allowed:
+                issues.append(_issue("PROVIDER_NOT_AUTHORIZED", f"provider {prov!r} is not authorized for this client",
+                                     n.id))
+            elif spec.operation and prov not in PROVIDER_OPERATIONS[spec.operation]:
+                issues.append(_issue("PROVIDER_OPERATION_MISMATCH", f"{prov!r} does not serve {spec.operation}", n.id))
+    preds: dict[str, list[str]] = {i: [] for i in nodes}
+    succs: dict[str, list[str]] = {i: [] for i in nodes}
+    seen_edges = set()
+    for e in d.edges:
+        if e.source not in nodes or e.target not in nodes:
+            issues.append(_issue("DANGLING_EDGE", f"edge {e.source}->{e.target} names an unknown node"))
+            continue
+        if (e.source, e.target) in seen_edges:
+            issues.append(_issue("DUPLICATE_EDGE", f"edge {e.source}->{e.target} is repeated"))
+            continue
+        seen_edges.add((e.source, e.target))
+        st, tt = nodes[e.source].type, nodes[e.target].type
+        spec = CATALOG.get(tt)
+        if spec is not None and st in CATALOG and st not in spec.accepts:
+            issues.append(_issue("INCOMPATIBLE_CONNECTION", f"{st} cannot feed {tt}", e.target))
+        preds[e.target].append(e.source)
+        succs[e.source].append(e.target)
+    # topological order (Kahn); a remainder means a cycle
+    indeg = {i: len(preds[i]) for i in nodes}
+    order = [i for i in nodes if indeg[i] == 0]
+    k = 0
+    while k < len(order):
+        for s in succs[order[k]]:
+            indeg[s] -= 1
+            if indeg[s] == 0:
+                order.append(s)
+        k += 1
+    if len(order) != len(nodes):
+        issues.append(_issue("CYCLE", "workflows must be acyclic (bounded loops are not supported)"))
+    triggers = [i for i, n in nodes.items() if n.type in TRIGGERS]
+    if len(triggers) != 1:
+        issues.append(_issue("TRIGGER_COUNT", "exactly one trigger node is required"))
+    for i, n in nodes.items():
+        if n.type in TRIGGERS and preds[i]:
+            issues.append(_issue("TRIGGER_HAS_INPUT", "a trigger cannot have inputs", i))
+        if n.type not in TRIGGERS and not preds[i]:
+            issues.append(_issue("UNREACHABLE_NODE", "every non-trigger node needs an input", i))
+    # mandatory controls on every path to delivery
+    ancestors: dict[str, set[str]] = {}
+    for i in order:
+        a: set[str] = set()
+        for p in preds[i]:
+            a |= ancestors.get(p, set()) | {nodes[p].type}
+        ancestors[i] = a
+    present = {n.type for n in nodes.values()}
+    has_gen = bool(present & set(GEN))
+    for c in MANDATORY:
+        if has_gen and c not in present:
+            issues.append(_issue("MANDATORY_CONTROL_MISSING", f"{c} is mandatory and cannot be removed"))
+    for i, n in nodes.items():
+        if n.type in DELIVERY or n.type == "human_approval":
+            need = ("financial_claim_validation", "quality_assurance") + (() if n.type == "human_approval"
+                                                                          else ("human_approval",))
+            for c in need:
+                if has_gen and c not in ancestors.get(i, set()):
+                    issues.append(_issue("CONTROL_BYPASSED", f"every path into {n.type} must pass {c}", i))
+        if n.type in GEN or n.type in ("media_rendering",):
+            downstream = _descendants(i, succs)
+            if not any(nodes[x].type == "human_approval" for x in downstream):
+                issues.append(_issue("APPROVAL_GATE_MISSING", f"{n.type} output must reach a human approval", i))
+    fmt = d.settings.content_format
+    if fmt not in FORMAT_PIPELINE:
+        issues.append(_issue("FORMAT_UNSUPPORTED", f"content format {fmt!r} has no execution path"))
+    if fmt in ("presenter_video",) and "presenter_generation" not in present:
+        issues.append(_issue("FORMAT_NEEDS_NODE", "presenter_video needs a presenter_generation node"))
+    if known_accounts is not None:
+        targets = set(d.settings.account_ids)
+        for n in nodes.values():
+            if n.type == "authorized_publication":
+                targets |= set(n.config.get("account_ids") or [])
+        unknown = targets - known_accounts
+        if unknown:
+            issues.append(_issue("ACCOUNT_NOT_ELIGIBLE", f"accounts not eligible for this brand: {sorted(unknown)}"))
+    est = estimate(d, configs)
+    if est["ceiling_microcredits"] > d.settings.budget_microcredits:
+        issues.append(_issue("BUDGET_BELOW_CEILING", "node ceilings exceed the automation budget"))
+    if ceiling_microcredits is not None and d.settings.budget_microcredits > ceiling_microcredits:
+        issues.append(_issue("BUDGET_ABOVE_LIMIT", "automation budget exceeds the client/account spending limit"))
+    return {"valid": not issues, "issues": issues, "order": order if len(order) == len(nodes) else [],
+            "estimate": est}
+
+
+def _descendants(i: str, succs: dict[str, list[str]]) -> set[str]:
+    out, stack = set(), list(succs.get(i, []))
+    while stack:
+        x = stack.pop()
+        if x not in out:
+            out.add(x)
+            stack.extend(succs.get(x, []))
+    return out
+
+
+def estimate(d: Definition, configs: dict[str, _Cfg] | None = None) -> dict[str, Any]:
+    lines = []
+    for n in d.nodes:
+        spec = CATALOG.get(n.type)
+        if spec is None or not spec.calls_provider:
+            continue
+        cfg = (configs or {}).get(n.id)
+        if cfg is None:
+            try:
+                cfg = spec.config.model_validate(n.config)
+            except ValidationError:
+                continue
+        lines.append({"node": n.id, "type": n.type, "provider": getattr(cfg, "provider", "mock"),
+                      "ceiling_microcredits": int(getattr(cfg, "max_microcredits", 0))})
+    total = sum(x["ceiling_microcredits"] for x in lines)
+    real = any(x["provider"] != "mock" for x in lines)
+    return {"basis": "CONFIGURED_CEILING_NOT_A_PRICE", "lines": lines, "ceiling_microcredits": total,
+            "mock_cost_microcredits": 0 if not real else None, "real_execution_authorized": False}
+
+
+def mandatory_controls() -> list[str]:
+    return list(MANDATORY)
+
+
+def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, Any]:
+    """Compile a **valid** definition onto the production-run pipeline. Refuses an invalid one."""
+    if not validation.get("valid"):
+        raise ValueError("cannot compile an invalid definition")
+    d = Definition.model_validate(raw)
+    nodes = {n.id: n for n in d.nodes}
+    steps = [{"node": i, "type": nodes[i].type, "category": CATALOG[nodes[i].type].category,
+              "execution": _binding(nodes[i].type)} for i in validation["order"]]
+    return {"engine": "production_run", "pipeline": FORMAT_PIPELINE[d.settings.content_format],
+            "ai_mode": "mock", "topic_hint": d.settings.topic_hint, "budget_microcredits": d.settings.budget_microcredits,
+            "presenter": any(n.type == "presenter_generation" for n in d.nodes), "steps": steps,
+            "publication": "PREPARED_HELD", "definition_sha256": sha256(raw)}
+
+
+def _binding(t: str) -> str:
+    return {
+        "schedule_trigger": "automation_scheduler", "manual_trigger": "api", "event_trigger": "approved_event",
+        "research": "production.stage.research", "opportunity_scoring": "production.stage.opportunities",
+        "central_brain": "production.stage.topic_selection", "script_generation": "production.stage.script",
+        "image_generation": "production.stage.creative_assets", "voice_generation": "production.stage.voice",
+        "presenter_generation": "production.stage.presenter (video_jobs)",
+        "media_rendering": "media.render (media worker)", "subtitle_generation": "media.subtitles",
+        "financial_claim_validation": "production.stage.claims_check",
+        "quality_assurance": "production.stage.qa", "human_approval": "approvals (independent human)",
+        "scheduling_preparation": "calendar.schedule_intent", "authorized_publication": "platform.work_order (HELD)",
+        "analytics": "analytics.recorded_imports", "optimization_proposals": "analytics.proposals (approval)",
+    }[t]
+
+
+# ---- templates ----------------------------------------------------------------------------------------------------
+def _linear(types: list[tuple[str, dict[str, Any]]]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    nodes, edges = [], []
+    for i, (t, cfg) in enumerate(types):
+        nid = f"{t}_{i}" if t not in [x[0] for x in types[:i]] else f"{t}_{i}b"
+        nodes.append({"id": nid, "type": t, "config": cfg, "position": {"x": 40.0 + 220 * i, "y": 120.0}})
+        if i:
+            edges.append({"from": nodes[i - 1]["id"], "to": nid})
+    return nodes, edges
+
+
+_CORE = [("research", {}), ("opportunity_scoring", {}), ("central_brain", {}), ("script_generation", {})]
+_TAIL = [("financial_claim_validation", {}), ("quality_assurance", {}), ("human_approval", {}),
+         ("scheduling_preparation", {}), ("authorized_publication", {})]
+TEMPLATES: dict[str, dict[str, Any]] = {
+    "whatsapp_educational": {"label": "WhatsApp educational post", "format": "whatsapp_text",
+                             "chain": _CORE + _TAIL},
+    "youtube_short": {"label": "YouTube Short", "format": "youtube_short",
+                      "chain": _CORE + [("voice_generation", {}), ("media_rendering", {"profile": "shorts_1080x1920"}),
+                                        ("subtitle_generation", {})] + _TAIL},
+    "youtube_longform_presenter": {"label": "YouTube long-form with AI presenter", "format": "presenter_video",
+                                   "chain": _CORE + [("financial_claim_validation", {}), ("presenter_generation", {}),
+                                                     ("media_rendering", {"profile": "longform_1920x1080"}),
+                                                     ("subtitle_generation", {}), ("quality_assurance", {}),
+                                                     ("human_approval", {}), ("scheduling_preparation", {}),
+                                                     ("authorized_publication", {})]},
+    "static_graphic": {"label": "Static graphic", "format": "static_graphic",
+                       "chain": _CORE + [("image_generation", {}), ("media_rendering", {"profile": "static_1080x1080"})]
+                       + _TAIL},
+    "carousel": {"label": "Carousel", "format": "carousel",
+                 "chain": _CORE + [("image_generation", {}), ("media_rendering", {"profile": "carousel_1080x1350"})]
+                 + _TAIL},
+}
+
+
+def template_definition(template_id: str, *, trigger: str = "schedule_trigger", **settings: Any) -> dict[str, Any]:
+    t = TEMPLATES.get(template_id)
+    if t is None:
+        raise KeyError(template_id)
+    chain = [(trigger, {})] + t["chain"]
+    nodes, edges = _linear(chain)
+    budget = sum(int(CATALOG[n["type"]].config.model_validate(n["config"]).max_microcredits)  # type: ignore[attr-defined]
+                 for n in nodes if CATALOG[n["type"]].calls_provider)
+    return {"schema_version": SCHEMA_VERSION, "nodes": nodes, "edges": edges,
+            "settings": {"content_format": t["format"], "budget_microcredits": max(budget, 1), **settings}}
+
+
+def catalog_view() -> list[dict[str, Any]]:
+    return [{"type": s.type, "category": s.category, "label": s.label, "operation": s.operation,
+             "accepts": sorted(s.accepts), "calls_provider": s.calls_provider, "mandatory": s.type in MANDATORY,
+             "config_schema": s.config.model_json_schema()} for s in CATALOG.values()]

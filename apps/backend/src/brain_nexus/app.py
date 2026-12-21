@@ -155,6 +155,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
+    from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
+    for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
+        app.include_router(_r)
+    from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
+    app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
 
