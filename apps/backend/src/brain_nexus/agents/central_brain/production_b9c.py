@@ -31,7 +31,9 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -45,6 +47,7 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
+from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held
@@ -150,6 +153,78 @@ class StageOut(BaseModel):
     media: list[dict[str, Any]]
     started_at: str | None
     finished_at: str | None
+    # home lane C (2026-12-21): per-stage timing, input/output refs, error + recovery, estimated provider cost bound
+    duration_ms: int | None = None
+    inputs: list[str] = Field(default_factory=list)
+    outputs: list[str] = Field(default_factory=list)
+    error: dict[str, Any] | None = None
+    cost: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---- home lane C (2026-12-21): content pipeline, package, assets, approval and cost views (additive) -------------
+class ProductionPipelineStage(BaseModel):
+    """One of the fifteen content-pipeline stages (derived from the nineteen run stages + the package)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    key: str
+    name: str
+    status: StageState
+    reason: str
+    source_stages: list[int]
+    started_at: str | None
+    finished_at: str | None
+    duration_ms: int | None
+    errors: list[dict[str, Any]]
+    outputs: list[str]
+    package_items: list[str]
+    provider_requests: int
+    estimated_upper_bound_units: int
+    real_spent_microcredits: int
+    synthetic: Literal[True] = True
+
+
+class ProductionAsset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage_key: str
+    role: str | None
+    mime_type: str | None
+    asset_sha256: str | None
+    file: str | None
+    synthetic: bool
+    publish: str | None
+
+
+class ProductionApprovalView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: StageState
+    approval_id: str | None
+    decision: str | None
+    approver_kind: str | None
+    asset_hash: str | None
+    endpoint: str | None
+    decided_by_this_run: Literal[False] = False
+    rule: str = ("an independent approver decides; the requester is refused SELF_APPROVAL; a SANDBOX_SYNTHETIC "
+                 "approval never satisfies the release_human gate")
+
+
+class ProductionCostEstimate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider_requests: int
+    mock_requests: int
+    real_requests: int
+    reserved_units: int
+    estimated_upper_bound_units: int
+    estimated_upper_bound_microcredits: int | None
+    real_spent_microcredits: int
+    real_rate_status: str
+    per_stage: list[dict[str, Any]]
+    real_spend_authorized: Literal[False] = False
+    synthetic: Literal[True] = True
 
 
 # ---- Final mission fm-3-brain: "what the AI is doing" (typed, snake_case, derived from the stored stages) ----------
@@ -286,6 +361,13 @@ class ProductionRunOut(BaseModel):
     version: str
     created_at: str
     updated_at: str
+    # home lane C (2026-12-21): additive views for the frontend (older clients ignore them)
+    pipeline_stages: list[ProductionPipelineStage] = Field(default_factory=list)
+    package: dict[str, Any] | None = None
+    assets: list[ProductionAsset] = Field(default_factory=list)
+    approval: ProductionApprovalView | None = None
+    cost_estimate: ProductionCostEstimate | None = None
+    errors: list[dict[str, Any]] = Field(default_factory=list)
     published: Literal[False] = False
     real_spend_authorized: Literal[False] = False
     synthetic: Literal[True] = True
@@ -301,6 +383,7 @@ class ProductionRunSummary(BaseModel):
     topic: str
     counts: dict[str, int]
     status_counts: list[ProductionStatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
+    package_complete: bool | None = None  # home lane C: None until the package is assembled (stage 14)
     created_at: str
     synthetic: Literal[True] = True
 
@@ -358,6 +441,11 @@ class _Stage:
     media: list[dict[str, Any]] = field(default_factory=list)
     started_at: str | None = None
     finished_at: str | None = None
+    duration_ms: int | None = None                       # home lane C
+    inputs: list[str] = field(default_factory=list)
+    outputs: list[str] = field(default_factory=list)
+    error: dict[str, Any] | None = None
+    cost: dict[str, Any] = field(default_factory=dict)
 
 
 class _Waiting(Exception):
@@ -385,7 +473,8 @@ def _trim(v: Any, depth: int = 0) -> Any:
 
 # Persisted cross-stage state (ids only; everything else is re-read through the API).
 _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_sha256", "w16", "schedule",
-               "knowledge", "spend_baseline", "title", "storyboard_ready")
+               "knowledge", "spend_baseline", "title", "storyboard_ready",
+               "package", "image_asset", "image_request")  # home lane C
 
 
 class ProductionCoordinator:
@@ -435,6 +524,7 @@ class ProductionCoordinator:
                 "stages": stages, "invariants": res.get("invariants") or {},
                 "activity": activity(stages, res, obj, row), "version": VERSION,
                 "created_at": format_utc(row["created_at"]), "updated_at": format_utc(row["updated_at"]),
+                **content_views(stages, res, obj, row),
                 "published": False, "real_spend_authorized": False, "synthetic": True}
 
     @staticmethod
@@ -449,6 +539,7 @@ class ProductionCoordinator:
                 "pipeline": row["objective"]["pipeline"], "brand_id": row["brand_id"],
                 "topic": row["objective"]["topic"], "counts": counts,
                 "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
+                "package_complete": ((res.get("state") or {}).get("package") or {}).get("complete"),
                 "created_at": format_utc(row["created_at"]),
                 "synthetic": True}
 
@@ -578,6 +669,8 @@ class ProductionCoordinator:
                 continue
             s.started_at = s.started_at or _now()
             fn = getattr(ctx, f"s_{s.key}")
+            t0 = time.perf_counter()
+            s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
             missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
             if missing:
                 s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
@@ -609,6 +702,7 @@ class ProductionCoordinator:
                 s.media = st.pop("_media", [])
             if s.status != "WAITING":
                 s.finished_at = _now()
+            _finish_stage(s, t0, st)
             self._event(row, s)
             res.update(self._result(stages, st, ai, waiting, ctx))
             self._save(row, res)
@@ -675,6 +769,92 @@ STAGE_COMPONENTS: dict[str, tuple[str, str | None]] = {
     "performance": ("W16 performance analysis on recorded observations", None),
     "optimization": ("W18 optimization + optimization proposals (advisory, never applied)", "brain_optimization"),
 }
+# ---- home lane C (2026-12-21): stage records (timing, refs, errors, cost) and the content views ------------------
+STAGE_INPUTS: dict[str, tuple[str, ...]] = {
+    "research": ("request:topic", "source:W02/W03 synthetic fixture"),
+    "opportunity_discovery": ("stage:research",), "topic_selection": ("stage:opportunity_discovery",),
+    "content_strategy": ("stage:topic_selection",), "agent_delegation": ("stage:content_strategy",),
+    "script_generation": ("stage:agent_delegation",), "brand_memory": ("stage:research",),
+    "claim_extraction": ("stage:script_generation",), "evidence_matching": ("stage:claim_extraction",
+                                                                            "stage:brand_memory"),
+    "compliance": ("stage:script_generation", "stage:evidence_matching"),
+    "creative_direction": ("stage:script_generation",), "image_generation": ("stage:creative_direction",),
+    "voiceover": ("stage:script_generation", "step:C022 storyboard"),
+    "video_composition": ("stage:script_generation", "stage:image_generation", "stage:voiceover"),
+    "evaluation": ("stage:script_generation", "stage:video_composition"), "approval": ("stage:video_composition",),
+    "scheduling": ("stage:approval",), "performance": ("stage:scheduling", "request:observations"),
+    "optimization": ("stage:performance",),
+}
+_CODE = re.compile(r"^([A-Z][A-Z0-9_]{2,})\b")
+
+
+def _stage_error(s: "_Stage", st: dict[str, Any]) -> dict[str, Any] | None:
+    """A visible error with its recovery path per contract (nothing is retried or forced here)."""
+    if s.status not in ("FAILED", "HELD", "BLOCKED"):
+        return None
+    m = _CODE.match(s.reason or "")
+    code = m.group(1) if m else {"FAILED": "STAGE_FAILED", "HELD": "STAGE_HELD", "BLOCKED": "UPSTREAM_MISSING"}[
+        s.status]
+    if s.status == "FAILED":
+        recovery = ("POST /sandbox/v1/production/runs/{run_id}/recovery (W24 bounded-recovery assessment; a human "
+                    "decides)" if (st.get("run") or {}).get("execution_id") else
+                    "start a new run (new Idempotency-Key) after fixing the cause; no generation execution to recover")
+    elif s.status == "HELD":
+        recovery = ("a human / owner resolves the hold; the run finishes COMPLETED_WITH_HOLDS and a new run is "
+                    "started (a hold is never forced to PASS)")
+    else:
+        recovery = "resolve the earlier stage this stage needs; then start a new run"
+    return {"code": code, "status": s.status, "message": (s.reason or "")[:300], "recoverable": True,
+            "recovery": recovery, "stage_key": s.key, "stage_index": s.index}
+
+
+def _finish_stage(s: "_Stage", t0: float, st: dict[str, Any]) -> None:
+    s.duration_ms = int(round((time.perf_counter() - t0) * 1000))
+    s.outputs = [*s.artifacts, *(f"asset:{m['asset_sha256']}" for m in s.media if m.get("asset_sha256"))][:40]
+    s.error = _stage_error(s, st)
+    s.cost = stage_cost(dataclasses.asdict(s))
+
+
+def content_views(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, Any], row: dict[str, Any]
+                  ) -> dict[str, Any]:
+    """Home lane C: the content pipeline (15 stages), package, assets, approval, cost estimate and errors, derived
+    only from the stored record (older records without the new stage fields are handled)."""
+    state = res.get("state") or {}
+    package = state.get("package")
+    costs = [s.get("cost") or stage_cost(s) for s in stages]
+    by = {s["key"]: s for s in stages}
+    assets: list[dict[str, Any]] = []
+    for s in stages:
+        for m in s.get("media") or []:
+            assets.append({"stage_key": s["key"], "role": m.get("role"), "mime_type": m.get("mime_type"),
+                           "asset_sha256": m.get("asset_sha256"), "file": m.get("file"),
+                           "synthetic": bool(m.get("synthetic", True)), "publish": m.get("publish")})
+    ap = by.get("approval") or {}
+    ev = ap.get("evidence") or {}
+    aid = ev.get("approval_id") or state.get("approval_id")
+    totals = {k: sum(int(c.get(k) or 0) for c in costs) for k in ("provider_requests", "mock_requests",
+                                                                   "real_requests", "reserved_units",
+                                                                   "estimated_upper_bound_units",
+                                                                   "real_spent_microcredits")}
+    unknown = any(c.get("estimated_upper_bound_microcredits") is None for c in costs)
+    return {
+        "pipeline_stages": pipeline_view(stages, package, obj["pipeline"]),
+        "package": package,
+        "assets": assets[:80],
+        "approval": {"status": ap.get("status", "PENDING"), "approval_id": aid, "decision": ev.get("decision"),
+                     "approver_kind": ev.get("approver_kind"), "asset_hash": ev.get("asset_hash"),
+                     "endpoint": f"POST /sandbox/v1/approvals/{aid}/decision" if aid else None,
+                     "decided_by_this_run": False},
+        "cost_estimate": {**totals,
+                          "estimated_upper_bound_microcredits": None if unknown else totals["real_spent_microcredits"],
+                          "real_rate_status": "UNKNOWN_PENDING_OWNER_RATES",
+                          "per_stage": [{"stage_key": s["key"], **c} for s, c in zip(stages, costs, strict=True)
+                                        if c.get("bound_status") != "NO_PROVIDER_CALL"],
+                          "real_spend_authorized": False, "synthetic": True},
+        "errors": [s["error"] for s in stages if isinstance(s.get("error"), dict)],
+    }
+
+
 _ROLE_STAGES = frozenset({"agent_delegation", "script_generation", "brand_memory", "claim_extraction",
                           "evidence_matching", "compliance", "creative_direction", "evaluation"})
 
@@ -1101,8 +1281,12 @@ class _Ctx:
     # 12 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_image_generation(self, rec: StageRecord) -> dict[str, Any]:
+        from brain_nexus.media.provider_tasks import provider_image_size
+
         video = self.spec.render_kind in ("short_video", "long_video")
-        w, h = ((1280, 720) if self.spec.key == "longform" else (720, 1280)) if video else (1080, 1080)
+        # home lane C (G1): the delivery frame is composed at stage 14; the provider is asked for its own size
+        frame = ((1280, 720) if self.spec.key == "longform" else (1080, 1920)) if video else (1080, 1080)
+        w, h = provider_image_size(*frame)
         real = self.ai.requested_mode == "real"
         provider = "openai" if real else "mock"
         tone = ", ".join((self.st.get("direction") or {}).get("tone") or ["clear", "neutral"])
@@ -1115,6 +1299,13 @@ class _Ctx:
         r = self.api.ok(code, r, 200)
         rec.evidence = {k: r.get(k) for k in ("task_id", "decision", "reason", "error_kind", "asset_is_mock",
                                               "presented_as", "provider_generated_pixels", "spec_sha256")}
+        rec.evidence.update({"delivery_frame": f"{frame[0]}x{frame[1]}", "provider_size": f"{w}x{h}",
+                             "composition": "cover-fit into the delivery frame at stage 14 (when a stored provider "
+                                            "image exists)"})
+        self.st["image_request"] = {"delivery_frame": list(frame), "provider_size": [w, h]}
+        ing = r.get("ingested") or {}
+        if r.get("provider_generated_pixels") and ing.get("sha256"):
+            self.st["image_asset"] = ing["sha256"]  # G3: fed into composition at stage 14
         self.runner._art(self.st, rec, "image_task.json", r)
         asset = r.get("asset") or {}
         if r.get("decision") != "ALLOW":
@@ -1146,6 +1337,7 @@ class _Ctx:
         r = self.api.ok(code, r, 200)
         tasks = list(r.get("provider_tasks") or [])
         rec.evidence = {"status": r.get("status"), "reason": r.get("reason"), "provider_tasks": tasks,
+                        "speech_chunks": (r.get("checks") or {}).get("speech_chunks"),  # home lane C (G2)
                         "assets": [{"role": a.get("role"), "mime_type": a.get("mime_type"),
                                     "asset_sha256": a.get("asset_sha256")} for a in r.get("assets") or []]}
         self.st["_media"] = [{"asset_sha256": a.get("asset_sha256"), "mime_type": a.get("mime_type"),
@@ -1166,15 +1358,80 @@ class _Ctx:
     # 14 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_video_composition(self, rec: StageRecord) -> dict[str, Any]:
+        composed: list[dict[str, Any]] = []
         try:
             self.runner._s8_render(self.spec, self.st, rec)
         finally:
+            composed = self._compose_provider_image(rec)
             self.st["_media"] = [{"asset_sha256": f.get("sha256") or f.get("asset_sha256"),
-                                  "mime_type": f.get("mime_type"), "file": f.get("file"), "synthetic": True,
-                                  "publish": b.get("publish")}
+                                  "mime_type": f.get("mime_type"), "file": f.get("file"), "role": f.get("role"),
+                                  "synthetic": f.get("synthetic", True), "publish": b.get("publish")}
                                  for b in rec.evidence.get("bundles") or [] for f in b.get("files") or []]
+            self.st["_media"] += [{"asset_sha256": f["sha256"], "mime_type": f.get("mime_type"), "file": None,
+                                   "role": f.get("role"), "synthetic": f.get("synthetic", True), "publish": "BLOCKED"}
+                                  for f in composed]
+            self.st["package"] = self._package(rec, composed)
+            rec.evidence["package"] = {k: self.st["package"].get(k) for k in ("content_type", "complete", "missing",
+                                                                              "failing")}
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
                 "note": "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
+
+    def _compose_provider_image(self, rec: StageRecord) -> list[dict[str, Any]]:
+        """Home lane C (G3): a stored NON-mock stage-12 image is cover-fitted into the delivery frame through the
+        existing compose endpoint (caller's credentials; rights UNKNOWN => publish BLOCKED). Mock references never
+        are: the local SANDBOX layout render stands."""
+        base = self.st.get("image_asset")
+        variant = {"shorts": "9:16", "longform": "16:9"}.get(self.spec.key, "1:1")
+        if not base:
+            rec.evidence["provider_image_composition"] = {
+                "status": "NOT_APPLICABLE", "variant": variant,
+                "reason": "stage 12 stored no provider image (mock reference or refused); local SANDBOX layout used"}
+            return []
+        code, r = self.api.post("/sandbox/v1/creative/render/thumbnail/compose", self.who,
+                                {"brand_id": self.runner.brand_id, "variant": variant, "image_format": "png",
+                                 "headline": str(self.st.get("title") or self.req["topic"])[:200],
+                                 "base_asset_sha256": base})
+        if code != 200 or not isinstance(r, dict):
+            rec.evidence["provider_image_composition"] = {"status": "FAILED", "variant": variant, "http": code,
+                                                          "reason": str((r or {}).get("message") if isinstance(
+                                                              r, dict) else r)[:300]}
+            return []
+        files = [{"role": a.get("role"), "mime_type": a.get("mime_type"), "sha256": a.get("asset_sha256"),
+                  "width": a.get("width"), "height": a.get("height"), "synthetic": a.get("synthetic"),
+                  "derived_from": (a.get("provenance") or {}).get("derived_from")} for a in r.get("assets") or []]
+        rec.evidence["provider_image_composition"] = {"status": r.get("status"), "variant": variant,
+                                                      "base_asset_sha256": base, "files": files,
+                                                      "publish": "BLOCKED"}
+        return files
+
+    def _package(self, rec: StageRecord, composed: list[dict[str, Any]]) -> dict[str, Any]:
+        """Home lane C: the content type's output package, checked for completeness (never an approval)."""
+        try:
+            steps = {cap: (s.get("output") or {}) for cap, s in self._steps().items()}
+            media_dir = self.st["dir"] / "artifacts" / "media"
+            files, statuses = [], []
+            for b in rec.evidence.get("bundles") or []:
+                statuses.append(str(b.get("status")))
+                for f in b.get("files") or []:
+                    ff = dict(f)
+                    if f.get("mime_type") in ("application/x-subrip", "text/vtt") and f.get("file"):
+                        p = media_dir / str(f["file"])
+                        ff["text"] = p.read_text(encoding="utf-8") if p.is_file() else None
+                    files.append(ff)
+            files += composed
+            meta = steps.get("C027") or None
+            design = steps.get("C024") or None
+            palette = (steps.get("C023") or {}).get("palette")
+            caption = (steps.get("C026") or {}).get("caption")
+            text = caption if self.spec.key in ("static", "carousel") and caption else self._payload()
+            return build_package(self.spec.key, title=str(self.st.get("title") or ""), text=text, files=files,
+                                 metadata=meta, design=design, palette=palette,
+                                 alt_texts=[a.get("alt_text", "") for a in (design or {}).get("assets") or []],
+                                 presenter=self.st.get("presenter"), render_status=statuses or None)
+        except Exception as e:  # noqa: BLE001 - a package defect is recorded, never hidden
+            return {"content_type": self.spec.key, "complete": False, "missing": [], "failing": ["package_error"],
+                    "error": f"{type(e).__name__}: {str(e)[:300]}", "items": [], "synthetic": True,
+                    "publish": "BLOCKED"}
 
     # 15 -----------------------------------------------------------------------------------------------------------
     @_needs("full")

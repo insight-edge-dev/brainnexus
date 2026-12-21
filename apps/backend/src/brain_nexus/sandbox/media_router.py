@@ -726,7 +726,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
 class ThumbnailComposeBody(_Body):  # Batch 9 lane 4
     headline: str = Field(min_length=1, max_length=200)
-    variant: Literal["16:9", "9:16"]
+    variant: Literal["16:9", "9:16", "1:1"]  # home lane C (G3): "1:1" composes into the square delivery frame
     base_asset_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     template_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
     image_format: Literal["png", "jpeg"] = "jpeg"

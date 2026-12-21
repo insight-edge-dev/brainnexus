@@ -3228,6 +3228,41 @@ export interface ProductionAdvance {
   "observations"?: Observation[];
 }
 
+export interface ProductionApprovalView {
+  "approval_id": string | null;
+  "approver_kind": string | null;
+  "asset_hash": string | null;
+  "decided_by_this_run"?: false;
+  "decision": string | null;
+  "endpoint": string | null;
+  "rule"?: string;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+}
+
+export interface ProductionAsset {
+  "asset_sha256": string | null;
+  "file": string | null;
+  "mime_type": string | null;
+  "publish": string | null;
+  "role": string | null;
+  "stage_key": string;
+  "synthetic": boolean;
+}
+
+export interface ProductionCostEstimate {
+  "estimated_upper_bound_microcredits": number | null;
+  "estimated_upper_bound_units": number;
+  "mock_requests": number;
+  "per_stage": (Record<string, unknown>)[];
+  "provider_requests": number;
+  "real_rate_status": string;
+  "real_requests": number;
+  "real_spend_authorized"?: false;
+  "real_spent_microcredits": number;
+  "reserved_units": number;
+  "synthetic"?: true;
+}
+
 export interface ProductionModelAuthority {
   "can_approve"?: false;
   "can_authorize_spend"?: false;
@@ -3239,6 +3274,25 @@ export interface ProductionModelAuthority {
 export interface ProductionOriginCount {
   "count": number;
   "kind": string;
+}
+
+export interface ProductionPipelineStage {
+  "duration_ms": number | null;
+  "errors": (Record<string, unknown>)[];
+  "estimated_upper_bound_units": number;
+  "finished_at": string | null;
+  "index": number;
+  "key": string;
+  "name": string;
+  "outputs": string[];
+  "package_items": string[];
+  "provider_requests": number;
+  "real_spent_microcredits": number;
+  "reason": string;
+  "source_stages": number[];
+  "started_at": string | null;
+  "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
+  "synthetic"?: true;
 }
 
 export interface ProductionRecoveryOut {
@@ -3296,11 +3350,17 @@ export interface ProductionRunList {
 export interface ProductionRunOut {
   "activity": ProductionRunActivity;
   "ai": Record<string, unknown>;
+  "approval"?: ProductionApprovalView | null;
+  "assets"?: ProductionAsset[];
   "brand_id": string;
   "channel_id": string;
+  "cost_estimate"?: ProductionCostEstimate | null;
   "created_at": string;
+  "errors"?: (Record<string, unknown>)[];
   "invariants": Record<string, unknown>;
+  "package"?: Record<string, unknown> | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline_stages"?: ProductionPipelineStage[];
   "property_id": string | null;
   "published"?: false;
   "real_spend_authorized"?: false;
@@ -3321,6 +3381,7 @@ export interface ProductionRunSummary {
   "brand_id": string;
   "counts": Record<string, number>;
   "created_at": string;
+  "package_complete"?: boolean | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "run_id": string;
   "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
@@ -4282,12 +4343,17 @@ export interface StageDef {
 
 export interface StageOut {
   "artifacts": string[];
+  "cost"?: Record<string, unknown>;
+  "duration_ms"?: number | null;
+  "error"?: Record<string, unknown> | null;
   "evidence": Record<string, unknown>;
   "finished_at": string | null;
   "index": number;
+  "inputs"?: string[];
   "key": string;
   "media": (Record<string, unknown>)[];
   "name": string;
+  "outputs"?: string[];
   "provenance": Record<string, unknown>;
   "reason": string;
   "started_at": string | null;
@@ -4689,7 +4755,7 @@ export interface ThumbnailComposeBody {
   "headline": string;
   "image_format"?: "png" | "jpeg";
   "template_id"?: string | null;
-  "variant": "16:9" | "9:16";
+  "variant": "16:9" | "9:16" | "1:1";
 }
 
 export interface TrackInfo {

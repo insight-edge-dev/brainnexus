@@ -36,7 +36,8 @@ from brain_nexus.media.render.pipelines import (
 from brain_nexus.media.rights import Provenance, rights_decision
 from brain_nexus.media.store import AssetNotFound
 
-VARIANT_KEY = {"16:9": "thumbnail_16x9", "9:16": "thumbnail_9x16"}
+VARIANT_KEY = {"16:9": "thumbnail_16x9", "9:16": "thumbnail_9x16",
+               "1:1": "static_1x1"}  # home lane C (G3): a square delivery frame (W06/W10 static, carousel cover)
 
 
 def as_rendered(ctx: RenderContext, a: pa.IngestedAsset) -> RenderedAsset:
@@ -47,7 +48,7 @@ def as_rendered(ctx: RenderContext, a: pa.IngestedAsset) -> RenderedAsset:
 
 
 # ---- thumbnails ------------------------------------------------------------------------------------------------
-def compose_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:9", "9:16"],
+def compose_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:9", "9:16", "1:1"],
                       base_sha256: str | None = None, template_id: str | None = None,
                       image_format: Literal["png", "jpeg"] = "jpeg",
                       dims: tuple[int, int] | None = None) -> RenderBundle:
@@ -86,7 +87,7 @@ def compose_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16
     r = rimage.render_creative(spec)
     synthetic = tpl.synthetic or (base_prov is not None and base_prov.synthetic)
     derived = (base_sha256,) if base_sha256 else ()
-    a = _store(ctx, f"thumbnail_{variant.replace(':', 'x')}", r.data, synthetic=synthetic, derived_from=derived,
+    a = _store(ctx, f"thumbnail_{variant.replace(':', 'x')}" if variant != "1:1" else "composed_1x1", r.data, synthetic=synthetic, derived_from=derived,
                label=f"thumbnail {variant} {w}x{h} template {tpl.template_id} ({tpl.status})"
                      + (f" over {base_prov.source} image" if base_prov else ""))
     base_rights = (rights_decision(base_sha256, base_prov, use=ctx.use, as_of=ctx.as_of).model_dump(mode="json")
