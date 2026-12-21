@@ -151,12 +151,24 @@ def load_gateway_settings(path: str | Path | None = None, environ: Mapping[str, 
 
 # ---- retry / backoff ------------------------------------------------------------------------------------------
 def backoff_delay(attempt: int, s: GatewaySettings, rand: float, retry_after_s: float | None = None) -> float:
-    """Delay before attempt ``attempt + 1`` (attempt counts from 1). Full jitter; Retry-After honoured (capped)."""
+    """Delay before attempt ``attempt + 1`` (attempt counts from 1). Full jitter; Retry-After honoured.
+
+    Home lane A (2026-12-21), intentional behaviour change: a Retry-After longer than ``retry_after_cap_s`` used to be
+    shortened to the cap, i.e. the gateway retried *before* the provider said it may. It now returns ``math.inf``
+    (never retry earlier than told); the gateway's deadline check then stops with DEADLINE_EXCEEDED and releases the
+    reservation (nothing was charged). The wait is therefore always max(jitter, Retry-After) and bounded by the cap.
+    """
     ceiling = min(s.backoff_max_s, s.backoff_base_s * (2 ** max(0, attempt - 1)))
     delay = max(0.0, min(1.0, rand)) * ceiling
     if retry_after_s is not None and retry_after_s > 0:
-        delay = max(delay, min(float(retry_after_s), s.retry_after_cap_s))
+        if float(retry_after_s) > s.retry_after_cap_s:
+            return math.inf
+        delay = max(delay, float(retry_after_s))
     return delay
+
+
+def retry_after_exceeds_cap(retry_after_s: float | None, s: GatewaySettings) -> bool:
+    return retry_after_s is not None and float(retry_after_s) > s.retry_after_cap_s
 
 
 # ---- cost -----------------------------------------------------------------------------------------------------
@@ -254,9 +266,19 @@ def strict_token_estimate(r: ProviderRequest, rate: RateSnapshot) -> int | None:
         out_rate = max(o_rate, a_rate)
         tin += SPEECH_FRAMING_UNITS + len(str(r.options.get("instructions") or "").encode("utf-8"))
     tout = 0 if r.operation is Operation.EMBEDDING else r.max_output_units
+    # Home lane A (2026-12-21): the bound must dominate ``usage_cost_b8a.actual_cost`` for EVERY usage split.
+    # * Prompt-cache writes are billed ABOVE the input rate (gpt-6-luna 0.10 vs 0.125 USD/1M): price every input
+    #   unit at the highest configured input-side rate (input, cache write, cached).
+    # * ``1k_tokens``: settlement rounds each billed bucket up separately (fresh, cached, cache-write input; text and
+    #   audio output), so the sum of ceilings can exceed the ceiling of the sum by (buckets - 1) units. Add that
+    #   headroom (2 input units; 1 output unit when audio is priced separately).
+    in_rate = max(i_rate, _nonneg(rate.cache_write_microcredits_per_unit) or 0,
+                  _nonneg(rate.cached_input_microcredits_per_unit) or 0)
     if rate.unit == "1k_tokens":
-        return math.ceil(tin / 1000) * i_rate + math.ceil(tout / 1000) * out_rate
-    return tin * i_rate + tout * out_rate
+        in_units = math.ceil(tin / 1000) + 2
+        out_units = math.ceil(tout / 1000) + (1 if tout and r.operation is Operation.SPEECH else 0)
+        return in_units * in_rate + out_units * out_rate
+    return tin * in_rate + tout * out_rate
 
 
 def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:

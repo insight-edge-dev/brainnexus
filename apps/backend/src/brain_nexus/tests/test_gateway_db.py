@@ -141,12 +141,19 @@ def test_connect_timeout_is_retried_with_backoff(db, settings, admin_engine):
     assert pr_row(admin_engine, r.idempotency_key)["attempts"] == 2
 
 
-def test_rate_limit_honours_retry_after_capped(db, settings):
+def test_rate_limit_honours_retry_after_capped(db, settings, admin_engine):
     gw, ft = make_gw(db, settings, [ProviderError(ErrorKind.RATE_LIMITED, "429", retry_after_s=7),
-                                    ProviderError(ErrorKind.RATE_LIMITED, "429", retry_after_s=999)])
+                                    ProviderError(ErrorKind.RATE_LIMITED, "429", retry_after_s=29)])
     p = P()
     assert gw.execute(p, p.scope, req()).reason == "SUCCEEDED"
-    assert ft.sleeps == [7.0, 30.0]
+    assert ft.sleeps == [7.0, 29.0]
+    # home lane A (2026-12-21), intentional change: a Retry-After above the cap (30 s) is never shortened to the cap
+    # (that retried before the provider allowed it); the gateway stops, releases, and does not call again
+    gw2, ft2 = make_gw(db, settings, [ProviderError(ErrorKind.RATE_LIMITED, "429", retry_after_s=999)])
+    r = req()
+    out = gw2.execute(p, p.scope, r)
+    assert out.reason == "DEADLINE_EXCEEDED" and gw2.mock_adapter.calls == 1 and ft2.sleeps == []
+    assert res_state(admin_engine, out.reservation_id) == "RELEASED"
 
 
 def test_quota_exhausted_is_never_retried_and_releases(db, settings, admin_engine):

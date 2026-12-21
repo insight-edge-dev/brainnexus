@@ -111,7 +111,10 @@ def test_owner_verified_config_routes_and_bounds_the_smoke():
     cfg, models = cli.verify_config(generated(), full_name="Ada Owner", today="2026-12-20")
     assert "gpt-6-luna" in models and cfg["providers"]["openai"]["enabled"] is True
     plan = se.smoke_plan(cfg, None, "t")
-    assert plan["worst_case_status"] == "KNOWN" and plan["worst_case_total_microcredits"] == 2 * (100 + 500)
+    # home lane A (2026-12-21), intentional change: the strict bound prices input at the cache-write rate (125 > 100)
+    # and adds 2 input buckets of 1k-rounding headroom; still within the default 2,000 µcr smoke GO
+    assert plan["worst_case_status"] == "KNOWN" and plan["worst_case_total_microcredits"] == 2 * ((1 + 2) * 125 + 500)
+    assert plan["worst_case_total_microcredits"] <= 2000
     rep = se.consolidated_readiness(cfg, None, tenant="t", environ=ENV)
     st = {c["check"]: c["status"] for c in rep["checks"]}
     assert st["model_config"] == st["pricing"] == "PASS" and st["owner_verification"] == "NOT_CHECKED"
