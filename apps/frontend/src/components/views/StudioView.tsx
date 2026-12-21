@@ -19,6 +19,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 import { BrainExecutionLoader } from "./BrainExecutionDetail";
+import { PresenterVideoPanel } from "./PresenterVideoPanel"; // home lane B: W08 presenter segment (HeyGen pilot)
 
 /** Format options offered per planning-scope platform. The backend records the value with the request. */
 const FORMATS: Record<string, { value: string; label: string }[]> = {
@@ -536,6 +537,7 @@ function ConnectedStudio() {
               </ul>
             )}
           </section>
+          {effectiveBrand && <PresenterVideoPanel brandId={effectiveBrand} />}
           <Notice tone="warn" icon="lock">
             Generated drafts are synthetic and stop at the approval stage. Live publishing is OFF and paid providers are blocked
             by the ₹0 spend cap.

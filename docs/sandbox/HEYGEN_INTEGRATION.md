@@ -54,18 +54,16 @@ The following comes from the official HeyGen help centre ("HeyGen API Pricing & 
 | Policy | `connectors/gateway_policy.py`, `usage_cost_b8a.py`, `model_routing.py` | The request must be one script (≤ 5,000 chars) plus `avatar_id`, `voice_id` and a bounded `max_duration_s`. Cost is bounded as bound × rate. A real per-second cost settles at the reserved bound (ESTIMATED) until reconciled; HeyGen reports no per-request charge. |
 | Adapter | `connectors/adapters/heygen_adapter.py` | Ships **disabled** and is reached only through the gateway. Flow: `POST /v3/videos` with `Idempotency-Key` = gateway key (HeyGen replays repeats for 24 h), a bounded poll of `GET /v3/videos/{id}`, then a download from allow-listed https hosts only, with an MP4 check and hashing. |
 | Charge classification | same | Failed render: not charged. Anything uncertain after submission keeps the video id and stays `UNCERTAIN`; it is never re-sent. This covers timeouts, cancellation, download failure and a render longer than the bound. `retrieve_video` completes it later without spending. |
-| Webhook | `connectors/heygen_webhook.py` | Hex HMAC-SHA256 of the raw body in the `signature` header, compared in constant time. Events are deduplicated by `x-heygen-event-id`. Only video ids this deployment submitted are acted on. Unsigned `callback_url` notifications are never accepted. **No HTTP route is mounted:** that needs the public HTTPS ingress (the VPS plan reserves `/webhooks/*` in the Caddy template). Polling is the primary path. |
+| Webhook | `connectors/heygen_webhook.py`, `sandbox/webhooks_router.py` (home lane B) | Hex HMAC-SHA256 of the raw body in the `signature` header, compared in constant time. Events are deduplicated by `x-heygen-event-id` in a durable, tenant-scoped table (§6). Only video ids this deployment submitted are acted on. Unsigned `callback_url` notifications are never accepted. The sandbox route is mounted; a **public** endpoint still needs the HTTPS ingress (the VPS plan reserves `/webhooks/*` in the Caddy template) and a human registering it. Polling / reconciliation by id stays the primary path. |
 | Tasks | `media/video_tasks.py` | Consent registry: brand, voice, use and expiry are all required; recorders marked as AI are refused. Duration bound = `ceil(chars / (8 × speed)) + 3 s`, rounded up to the billing increment (default 60 s). The clip ceiling is 300 s. |
 | Studio/API | `POST /sandbox/v1/creative/video/presenter` (`media/render/presenter_video.py`) | W08/W09 presenter segment. `submit=false` prepares only. The mock returns a `mock://` synthetic reference. HeyGen without consent is HELD, and with consent but without approval it is refused by the gateway. A real answer would be ingested with provenance, rights UNKNOWN and publish BLOCKED. |
 | Registry | `provider_gateway.py` | `heygen` = `SCOPE_AFTER_APPROVAL` (mirrors P06), cap 0. `staging_usage.ALLOWED_PROVIDERS` now includes `heygen`. **Owner acceptance is requested:** this line only makes a named-human authorization possible. |
 | Tooling | `./dev.sh heygen …` (`scripts/heygen_tool.py`) | `readiness [--db]`, `estimate`, `prepare-config` (adds a disabled PENDING_OWNER section with a backup), `catalog avatars\|voices\|wallet`. The catalog commands are **human-only, free, real reads**. The human records reuse the guarded activation CLI: `scripts/openai_activation.py --provider heygen`. |
 | Tests | `tests/test_heygen_*.py` | 45 DB-free + 5 gateway DB + 8 API cases (targeted runs green on a throwaway DB). No socket is opened. |
 
-Not built:
-- the webhook HTTP route (needs ingress);
-- a Studio UI panel for the presenter endpoint (the API exists and the TypeScript types are generated);
-- assembly of a HeyGen clip into the W08 FFmpeg timeline: the clip is stored as a provider asset and composited manually in the current sandbox;
-- a durable webhook dedup store.
+Not built by the office (2026-12-21): the webhook route, a Studio panel, a durable dedup store. Home lane B added
+all three; see §6. Still not built: assembly of a HeyGen clip into the W08 FFmpeg timeline (the clip is stored as a
+provider asset and composited manually in the sandbox).
 
 ## 4. Activation sequence (after purchase)
 
@@ -94,3 +92,104 @@ Stop at any time: `./dev.sh heygen kill --reason …` or `./dev.sh heygen revoke
 - Remove the `heygen` section, route and rates from `.local/providers.json`, or restore its `.bak-*` copy.
 - Delete `HEYGEN_API_KEY` from the root `.env`.
 - Code rollback: revert commit `17b2134`. `Operation.VIDEO` rows, if any exist, are plain text and harmless.
+
+## 6. Home lane B (2026-12-21, home laptop; AI-built, not gate evidence)
+
+No HeyGen key exists on this laptop and **no HeyGen request was sent**. Everything below runs on mocks and scripted
+in-process transports.
+
+### 6.1 Contract re-verification (official docs, read-only, AI-read 2026-12-21)
+
+Pages read: `developers.heygen.com/reference/create-video`, `/reference/get-video`, `/reference/delete-video`,
+`/docs/webhooks`, `/docs/webhook-events`, `/docs/error-codes`, `/docs/usage-limits`.
+
+| Item | Docs say | Adapter before | Now |
+|---|---|---|---|
+| `resolution` | `720p`/`1080p`/`4k`, default 720p; 4k only for Avatar III digital twins / studio avatars | 4k allowed for any engine | 4k refused unless `avatar_iii` |
+| Caption sidecar | `caption: {"file_format": "srt"}`; sidecar via `subtitle_url`; `style` burns in | not requested, not retrieved | opt-in `request_captions` (default off, PENDING_OWNER cost); `subtitle_url` + `thumbnail_url` retrieved by id, host-checked, type-checked, hashed |
+| Consent/expiry codes | `avatar_consent_required`, `avatar_expired`, `voice_expired` (400) | generic invalid request | classified, charge NONE, message names consent |
+| Policy codes | `content_policy_violation` (400), `content_policy_blocked` (451), `avatar_not_usable` (400) | two undocumented names | documented codes added (old names kept as tolerated aliases) |
+| Quota/plan codes | `insufficient_credit`, `usage_limit_reached`, `subscription_required`, `trial_limit_exceeded`, `plan_upgrade_required` (402), `quota_exceeded` (429), `workspace_payment_required` (403) | partial | all → QUOTA_EXHAUSTED |
+| `503 render_not_started` | "nothing charged" | POSSIBLE after submit | charge NONE |
+| Idempotency-Key | 1–255 `[A-Za-z0-9_\-:.]`, 24 h replay (even if the body differs slightly), 409 `request_in_progress` | matches | unchanged |
+| Limits | 5,000 chars; 30 min/scene; PAYG 10 concurrent; `POST /v3/videos` 10/s; `GET /v3/videos/{id}` 500/min + 600/min/IP; 429 + `Retry-After` | matches | unchanged |
+| Cancel | no cancel endpoint; `DELETE /v3/videos/{id}` deletes a video, in-progress/refund behaviour undocumented | n/a | never called; cancel = local request + reconcile |
+| Webhook | `signature` = hex HMAC-SHA256(raw body); `x-heygen-event-id`; retries on timeout/5xx/429/408 (5 in ~35 s); 2xx within 5 s; **no timestamp** | library only | route + durable dedup (§6.3) |
+
+**PENDING_OWNER (cannot be confirmed from public docs):** the per-engine price table (signed-in page); whether
+`caption` adds cost; `2k` for Avatar 6 (only mentioned in the service-tier text); presigned URL lifetime; the exact
+download/thumbnail host names (`download_host_suffixes`); `voice_settings.engine_settings` shape ("always include"
+is stated without a schema); the `avatar_video.fail` payload fields; whether `DELETE` stops an in-progress render or
+refunds; whether a webhook timestamp/replay window will be added; billing granularity (`billing_increment_s`).
+
+### 6.2 Durable jobs, idempotency, consent, reconciliation (ADR-0059, PROPOSED)
+
+- Migration **`0022_video_jobs`** (reversible; forced RLS on all three tables; round trip validated):
+  `video_jobs`, `video_job_events` (append-only), `video_webhook_events` (append-only). `rights_status` is pinned
+  `UNKNOWN` and `publish_status` `BLOCKED` by CHECK.
+- `media/video_jobs.py`: the state machine (`TRANSITIONS`), gateway-outcome mapping, status mapping, cancel,
+  reconcile-by-id. `media/render/presenter_video.py`: the job-backed submission used by Studio and W08.
+- **Duplicate billable prevention:** key = (tenant, brand, provider, script SHA-256, avatar, voice, settings
+  incl. `variant`). A second identical request returns the first job without a gateway call; under 8 parallel
+  identical calls exactly one gateway submission happens (tested). A re-take must name a new `variant`.
+- **Retries:** only after FAILED (documented not charged) with `retry: true` → attempt key `…:r2`; consent is
+  re-checked. REFUSED or HELD jobs that never sent anything are re-claimed with the same key.
+- **Consent:** checked at every submission path and again when the render finishes; expiry mid-flight → HELD
+  (`MIDFLIGHT_AVATAR_CONSENT_EXPIRED`), the render is recorded but never used, and that job can never be re-sent.
+- **Timeouts:** a render not finished within the bounded wait becomes SUBMITTED (video id known); an outcome
+  without a video id stays UNCERTAIN and is listed `NEEDS_HUMAN_NO_VIDEO_ID`. `POST /sandbox/v1/creative/video/
+  presenter/jobs/reconcile` completes jobs by id with free status reads only when real execution is enabled and the
+  heygen section is enabled; otherwise `SKIPPED_PROVIDER_READS_DISABLED`. It never re-submits (`resubmitted: 0`).
+  Cost reconciliation stays with the billing approver (`./dev.sh heygen reconcile`).
+- **Cancel:** before any send → CANCELLED; after submission → `cancel_requested_at` only (the provider may still
+  render and bill); reconciliation then moves the job to CANCELLED without using the asset.
+- **Mock end to end:** the mock answer is turned into a locally rendered SYNTHETIC placeholder clip (solid frame +
+  tone, FFmpeg) + thumbnail + SRT captions, stored with `synthetic: true` provenance. Without FFmpeg the job is
+  UNCERTAIN `RENDERER_UNAVAILABLE` (nothing fabricated).
+- **W08:** stage 14 of a `longform` production run calls `presenter_segment_b` (mock only) and records
+  `presenter_segment` evidence; a problem there never changes the stage verdict.
+- **Routes:** `GET …/video/presenter/readiness`, `GET …/video/presenter/jobs`, `GET …/video/presenter/jobs/{id}`,
+  `POST …/video/presenter/jobs/{id}/cancel`, `POST …/video/presenter/jobs/reconcile`; `POST …/video/presenter`
+  gains `retry`, `run_id` and returns `job`, `duplicate`, `cost_bound_microcredits`, `rate_source`, `cost_note`.
+- **UI:** `apps/frontend/src/components/views/PresenterVideoPanel.tsx` in Content Studio: readiness/consent state,
+  blockers, provider choice, preview (stored hash only), thumbnail, download, captions, status, failure/hold reason,
+  cost bound (unknown stays unknown), cancel. Offline demo mode shows no panel.
+
+### 6.3 Webhook route (ADR-0060, PROPOSED)
+
+`POST /sandbox/v1/webhooks/heygen/{tenant_id}`. Secret: the env var NAMED by `providers.heygen.webhook_secret_env`
+(default `HEYGEN_WEBHOOK_SECRET`); the value comes from the endpoint registration response and goes into the root
+`.env` by hand. Outcomes: 413 too large, 404 unknown tenant, 503 secret not configured, 401 bad/missing signature,
+400 missing event id / bad body (all audited `provider.webhook.rejected`); 200 `ACCEPTED` (reconcile signal),
+`DUPLICATE` (stored event id: no-op), `IGNORED_EVENT`, `UNKNOWN_VIDEO` (stored + audited, nothing acted on).
+Public exposure needs the VPS ingress + a human `POST /v3/webhooks/endpoints` registration (not done).
+
+### 6.4 Smallest real smoke test (PREPARED, NOT EXECUTED)
+
+`./dev.sh heygen smoke-plan --brand <brand> --avatar <avatar_id> --voice <voice_id> [--usd-per-minute X] [--write]`
+prints (zero network) one clip with the shortest script (72 characters → bound 60 s at the default whole-minute
+increment), its worst-case cost from the configured owner-verified rate (or a planning rate you pass), the readiness
+gaps, and the exact commands:
+
+```
+./dev.sh sandbox backup
+./dev.sh heygen readiness --db                        # READY except BN_PROVIDER_REAL_ENABLED
+./dev.sh heygen smoke-plan --brand <brand> --avatar <avatar_id> --voice <voice_id> --write
+./dev.sh heygen billing-approve ... --max-microcredits <bound x rate> --per-request <bound x rate> ...   # billing approver
+./dev.sh heygen go ... --max-requests 1 --max-microcredits <bound x rate>                               # owner
+BN_PROVIDER_REAL_ENABLED=1 ./dev.sh up                                                                  # operator
+curl -sS -X POST http://127.0.0.1:8000/sandbox/v1/creative/video/presenter \
+  -H "Authorization: Bearer $BN_SANDBOX_TOKEN" -H 'Content-Type: application/json' \
+  --data @.local/heygen_smoke_request.json
+./dev.sh stop && ./dev.sh up                                                                            # flag unset
+curl -sS 'http://127.0.0.1:8000/sandbox/v1/creative/video/presenter/jobs?brand_id=<brand>' -H "Authorization: Bearer $BN_SANDBOX_TOKEN"
+./dev.sh heygen reconcile ... --request-key <media:video:...> --actual-microcredits <from the HeyGen wallet>
+```
+
+Example bound: 60 s × $6/min (the unverified RC4 quote) = **$6.00 worst case for the one clip**; at the unverified
+$3/min Avatar 6 Turbo figure, $3.00. Only the signed-in price table counts. The AI never runs these steps.
+
+### 6.5 Rollback (lane B)
+
+`alembic downgrade 0021_platform_connectors` drops the three tables (no other table touched), then revert the lane B
+commits. Webhook rows and job rows are sandbox data only.
