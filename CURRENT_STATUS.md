@@ -1,6 +1,12 @@
 # Current Status — updated 2026-12-19 (day 2, desktop: W10 static/carousel specs + W26 policy and rights changes + W20 context handoffs / T03 + W08 long-form video specs + W04 manual data fallback; development PAUSED by owner; verified against Docker/Postgres/Temporal, checkpoint #23)
 
-> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#36; home laptop: 5 lanes + integration, OpenAI/HeyGen activation readiness, 2026-12-22).
+> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#37; home laptop: Mission 37 RC4 audit, multi-client SaaS, Automation Studio, 2026-12-22).
+
+- **Mission 37 (2026-12-22, laptop, checkpoint #37; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0023_multi_client`**; audit valid; **0 non-mock provider requests, 0 real spend, 0 publications**. Standing directive added to `AGENTS.md`/`CLAUDE.md`.
+  - **Built:** multi-client hierarchy (client lifecycle incl. suspend/archive, brands, plans without prices, limits, social-account registry with vault refs only), Automation Studio (typed versioned definitions, mandatory controls, independent approval, schedules with DST handling, duplicate-proof scheduler tick through the production-run pipeline), per-brand knowledge API, usage/credits summaries, platform admin + client workspace + Automation Studio UI, distributed workers (I-2 done, I-3 partial), HeyGen timeline + script orchestration (mock only), bounded structured repair (opt-in), distroless frontend image, Codex `3877fb3` merged locally. Multi-client/Automation Studio are **PROPOSED** beyond RC4.
+  - **RC4 audit:** `docs/sandbox/RC4_AUDIT_M37.md` (all 185 capabilities classified; 141 executable; counts unchanged: 64/65 roles).
+  - **Tests:** backend **2918/0**, frontend **391/0**, integration **95/0**, contracts ok, secret scan 0, deploy check ok.
+  - **Not done:** Temporal Schedule driver for the tick, distributed-render route (L00), I-3 render pipelines on media workers, real HeyGen/OpenAI execution (held by owner records), Lane H beyond repair wiring. Decisions pending: K-S1, K-S5, two reviewed RLS policy exceptions, `on_invalid="hold"` adoption.
 
 - **Home session (2026-12-21/22, laptop, checkpoint #36; AI-run, not gate evidence):** branch `development/dec21-home` (local only) from `00de2fe`; 5 lanes (OpenAI, HeyGen, content pipeline, deployment, frontend) + integration fixes. DB **`0022_video_jobs`**; audit valid; zero real requests, spend and publications.
   - **Tests:** backend **2839/0**, frontend **340**, integration **95**, contracts ok, migrations ok, secret scan 0, npm audit 0, deploy/topology check ok, Trivy 0 fixable.

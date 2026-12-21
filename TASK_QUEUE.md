@@ -91,6 +91,19 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN (VPS): decisions D-0…D-12 in `docs/operations/VPS_DEPLOYMENT_PLAN.md` (purchase authorization with INR cap, IdP, domain/DNS, region, alert channel B-13, secret manager, backup storage, PITR/DBA, T13 topology, FFmpeg licence, T01 digests, object store, downsizing deviation)
 - [ ] Sandbox follow-ups: content gaps G1–G7 (`CONTENT_PRODUCTION_READINESS.md` §gaps); webhook receiver route for HeyGen; run frontend + connected tests against the added `heygen` provider; split worker entry point and FFmpeg in the production image (VPS plan)
 
+## Mission 37 follow-ups (sandbox, pre-T00; checkpoint #37)
+- [ ] HUMAN decision: K-S1 — bake `BN_ENV=production` into the frontend image (Codex review)
+- [ ] HUMAN decision: K-S5 — production workflow rejects the GitHub Actions app id as evidence signer
+- [ ] L00/human review: RLS exceptions `subscription_plans_*` and `tenants_platform_read` (migration 0023)
+- [ ] Independent human review of the Codex `3877fb3` merge (I-1) and all Mission 37 lanes
+- [ ] Decide which Central Brain tasks adopt bounded repair `on_invalid="hold"`
+- [ ] Temporal Schedule driver for the automation scheduler tick (today API-driven)
+- [ ] I-3: move W08/W09/presenter/audio render pipelines to media workers; `POST /sandbox/v1/media/distributed-renders` (contract, L00); move presenter timeline assembly into a media activity
+- [ ] `./dev.sh up` option to start core/media workers; make `.run/idp.env` loadable by `dev.sh` (JSON values are not shell-quoted)
+- [ ] Frontend: run-list `automation_id` filter (backend), edge deletion on the canvas
+- [ ] HUMAN: HeyGen/OpenAI owner records before any smoke test (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no paid request without them
+- [ ] Push/merge `development/dec21-home` — only on owner instruction
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).
 - [x] Batch 8 final core product completion (checkpoint #32): lanes A–F merged; 61/65 roles, 135/185 capabilities; demo (`./dev.sh demo init|run`), tenant admin + dev IdP, claims pipeline, media completion, OpenAI readiness command
