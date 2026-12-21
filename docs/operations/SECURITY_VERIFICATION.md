@@ -14,7 +14,7 @@ Machine checks, not independent review. Nothing was deployed, pushed or logged i
 | Migration safety | `deploy_db.py migrate` refuses without a verified recent pg_dump (`BACKUP_REQUIRED`/`BACKUP_*`), refuses non-forward revisions (`MIGRATION_NOT_FORWARD`); `lock_timeout` (deployed default 5s). `./dev.sh test migrations` round trip green with the lock timeout set. |
 
 ## Container images (built locally as `bn-b9-6-*`, removed after)
-- Base images pinned by registry digest (Dockerfile `ARG` defaults): `python:3.12-slim-bookworm@sha256:632b142d…d0b2`, `ghcr.io/astral-sh/uv:0.13.17@sha256:83780471…4fe9`, `node:24-bookworm-slim@sha256:57701ab7…0202` (full values in the Dockerfiles; resolved from `docker image inspect` RepoDigests).
+- Base images pinned by registry digest (Dockerfile `ARG` defaults): `python:3.12-slim-bookworm@sha256:632b142d…d0b2`, `ghcr.io/astral-sh/uv:0.13.17@sha256:83780471…4fe9`, `node:24-bookworm-slim@sha256:57701ab7…0202` (frontend replaced in Mission 37 lane A1: see "Frontend base image" below; full values in the Dockerfiles; resolved from `docker image inspect` RepoDigests).
 - Backend: uid 10001, HEALTHCHECK `/livez`, 115 MB, no env/.local/key files. Frontend: uid 1000 (`node`), HEALTHCHECK, 93 MB.
 - **Defect found and fixed:** `config/environment.py` used `parents[5]`, which does not exist in the image layout (`/app/src/...`): the backend image could not import the application at all (IndexError). Now resolves the container layout; regression test added; CI imports every module inside the built image.
 - **Open:** `scenarios/demo.py` has the same `parents[5]` pattern (Lane 3 file); the CI import step flags it until fixed.
@@ -58,6 +58,28 @@ CVE-2023-45853 is zlib's minizip (unused; Node bundles its own zlib). Backend sq
 SQL/CLI use; the only SQLite user is the watchdog with fixed queries. Accepted: CVE-2026-18140 (aws-smithy-json in
 temporalio's Rust bridge; affects smithy-rs generated servers, none here) in `tools/ci/trivyignore`, review by
 2027-01-31 or upgrade temporalio. CI runs `tools/ci/image_scan.sh` (fails on any fixable HIGH/CRITICAL).
+
+## Frontend base image (Mission 37 lane A1, 2026-12-22; AI-run on the laptop, not gate evidence)
+The Debian 12 runtime's CRITICAL finding (CVE-2023-45853, zlib minizip; no Debian 12 fix) is removed by moving the
+frontend runtime to **distroless Node 24 on Debian 13** (`gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b6…97fe`);
+the `deps`/`build` stages use `node:24-trixie-slim@sha256:fc3d17e5…6fe6` (same Debian 13 glibc). Same Trivy
+0.77.0 + `tools/ci/image_scan.sh`, public DB of 2026-12-22, all Node v24.24.0:
+
+| Candidate (built app image unless noted) | OS findings | Node findings | Size |
+|---|---|---|---|
+| previous `node:24-bookworm-slim` runtime (`brain-nexus-frontend:home-8da6307`) | Debian 12.15: 213 (**1 CRITICAL, 9 HIGH**), 0 fixable | 0 | 93.4 MB |
+| `node:24-trixie-slim` (base only) | Debian 13.8: 207 (0 CRITICAL, **50 HIGH**), 0 fixable | 27 (npm, removable) | — |
+| `node:24-alpine` 3.25.1 (built, same Dockerfile) | 12 (0 CRITICAL, **3 HIGH** busybox CVE-2026-124747, fixable via a newer base) | 0 | 74.8 MB |
+| **distroless nodejs24-debian13 (adopted)** | Debian 13.8: **41 (0 CRITICAL, 0 HIGH**; 29 MEDIUM, 12 LOW), 0 fixable | 0 (no npm in the image) | 67.8 MB |
+
+`image_scan.sh brain-nexus-frontend:<distroless>` exit 0. Smoke (as deployed: `--read-only --cap-drop ALL
+--security-opt no-new-privileges`, tmpfs `/tmp` and `/app/.next/cache` uid 1000): Docker health `healthy`, `GET /`
+200, `GET /policy` 200, process uid 1000, no shell in the image (`sh` not found). Runtime stays uid/gid 1000 (numeric
+`USER 1000:1000`), so the compose tmpfs is unchanged; the HEALTHCHECK calls `/nodejs/bin/node`; `CMD ["server.js"]`
+with the image's node ENTRYPOINT. `tools/ci/topology_check.py` D1 accepts a digest-pinned `gcr.io/distroless/`
+runtime as having no package managers to remove. Residuals: 41 unfixed MEDIUM/LOW Debian 13 findings (no fix
+published); alpine was not adopted (3 fixable HIGH today and musl). Refresh the two digests deliberately and rescan.
+Rollback: restore the previous `ARG NODE_IMAGE` (bookworm digest) and the runtime stage from git history.
 
 ## orjson PYSEC-2026-4403..4406 (verified from OSV + Trail of Bits advisory, 2026-12-21)
 Affected 2.0.10 … 3.13.0 (latest); **no fixed upstream release** (maintainer unresponsive). Pulled in by
