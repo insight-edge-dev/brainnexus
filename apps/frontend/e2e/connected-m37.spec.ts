@@ -181,7 +181,7 @@ test.describe("client workspace", () => {
     await page.getByTestId("acc-platform").selectOption("youtube");
     await page.getByTestId("acc-handle").fill("@fixture");
     await page.getByTestId("acc-name").fill("Fixture channel");
-    await page.getByTestId("acc-cred").fill("sk-abcdefghijklmnopqrstuvwx");
+    await page.getByTestId("acc-cred").fill("sk-" + "abcdefghijklmnopqrstuvwx");
     await expect(page.getByTestId("acc-errors")).toContainText("raw credential");
     await expect(page.getByTestId("acc-submit")).toBeDisabled();
     await page.getByTestId("acc-cred").fill("vault://clients/fx/youtube/main");

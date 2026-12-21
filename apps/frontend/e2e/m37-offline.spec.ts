@@ -86,7 +86,7 @@ test.describe("M37 helpers", () => {
     expect(qs({ a: "x", b: null, c: "", d: 0 })).toBe("?a=x&d=0");
     expect(VAULT_REF.test("vault://clients/a/b")).toBe(true);
     expect(VAULT_REF.test("sk-abc")).toBe(false);
-    expect(SECRETISH.test("sk-abcdefghijklmnopqrstu")).toBe(true);
+    expect(SECRETISH.test("sk-" + "abcdefghijklmnopqrstu")).toBe(true);
     expect(microcredits(null)).toBe("not reported");
     expect(microcredits(undefined)).toBe("not reported");
     expect(microcredits(0)).toBe("0 µcr");
