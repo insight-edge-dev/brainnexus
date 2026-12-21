@@ -35580,6 +35580,139 @@
         "title": "UsageInvoiceEntryOut",
         "type": "object"
       },
+      "UsageOut": {
+        "additionalProperties": true,
+        "properties": {
+          "alerts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "by_account": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "By Account",
+            "type": "array"
+          },
+          "by_automation": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "By Automation",
+            "type": "array"
+          },
+          "by_brand": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "By Brand",
+            "type": "array"
+          },
+          "credit_allocation_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Allocation Microcredits"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "prices": {
+            "const": "PENDING_OWNER",
+            "title": "Prices",
+            "type": "string"
+          },
+          "real_spend_authorized": {
+            "const": false,
+            "title": "Real Spend Authorized",
+            "type": "boolean"
+          },
+          "reserved_ceiling_microcredits": {
+            "title": "Reserved Ceiling Microcredits",
+            "type": "integer"
+          },
+          "spend_limit_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spend Limit Microcredits"
+          },
+          "supplier_costs": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Costs"
+          },
+          "supplier_costs_visible": {
+            "title": "Supplier Costs Visible",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "wallets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Wallets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "month",
+          "credit_allocation_microcredits",
+          "spend_limit_microcredits",
+          "reserved_ceiling_microcredits",
+          "by_brand",
+          "by_account",
+          "by_automation",
+          "wallets",
+          "supplier_costs",
+          "supplier_costs_visible",
+          "alerts",
+          "prices",
+          "real_spend_authorized"
+        ],
+        "title": "UsageOut",
+        "type": "object"
+      },
       "UsageRateCardCreate": {
         "additionalProperties": false,
         "description": "A supplied rate-card version (never invented). A rate change is a NEW version; an existing version is\nnever rewritten (a different body for the same version is refused).",
@@ -43198,6 +43331,80 @@
           }
         },
         "summary": "Lifecycle",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/usage": {
+      "get": {
+        "operationId": "usage_sandbox_v1_clients__tenant_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage",
         "tags": [
           "clients"
         ]
