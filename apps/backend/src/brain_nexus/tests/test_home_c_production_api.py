@@ -141,6 +141,20 @@ def test_video_packages_carry_subtitles_metadata_and_thumbnails(runs):
     assert wa["message_text"]["present"] and wa["image_card"]["present"]
 
 
+def test_connected_carousel_package_carries_its_sequence_manifest(runs):
+    """Home integration: the creative render stores slides only, so the run writes the W10 sequence manifest from the
+    rendered slide order and hashes (synthetic, publish BLOCKED); the package item is then present."""
+    v = runs["carousel"]
+    items = {i["key"]: i for i in v["package"]["items"]}
+    assert items["sequence_manifest"]["present"], items["sequence_manifest"]
+    s14 = {s["index"]: s for s in v["stages"]}[14]
+    man = s14["evidence"]["sequence_manifest"]
+    slides = [a for a in v["assets"] if str(a["role"]).startswith("slide_")]
+    assert man["slides"] == len(slides) >= 3 and man["synthetic"] is True
+    m = [a for a in v["assets"] if a["role"] == "sequence_manifest"]
+    assert len(m) == 1 and m[0]["asset_sha256"] == man["sha256"] and m[0]["publish"] == "BLOCKED"
+
+
 def test_list_and_get_carry_the_new_fields(env, runs):
     c, a = env["c"], env["pr"].author.token
     items = c.get("/sandbox/v1/production/runs", headers=_h(a)).json()["items"]

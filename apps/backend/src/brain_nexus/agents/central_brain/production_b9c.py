@@ -1365,6 +1365,7 @@ class _Ctx:
             rendered = True
         finally:
             composed = self._compose_provider_image(rec)
+            composed += self._carousel_manifest(rec)
             self.st["_media"] = [{"asset_sha256": f.get("sha256") or f.get("asset_sha256"),
                                   "mime_type": f.get("mime_type"), "file": f.get("file"), "role": f.get("role"),
                                   "synthetic": f.get("synthetic", True), "publish": b.get("publish")}
@@ -1382,6 +1383,33 @@ class _Ctx:
                                                                               "failing")}
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
                 "note": "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
+
+    def _carousel_manifest(self, rec: StageRecord) -> list[dict[str, Any]]:
+        """Home integration: the W10 carousel sequence manifest for a connected run (the creative render stores the
+        slides only). Deterministic JSON of the rendered slide order and hashes, stored next to the run media;
+        synthetic, publish BLOCKED. Nothing is written when no slide was rendered or a manifest already exists."""
+        if self.spec.key != "carousel":
+            return []
+        files = [f for b in rec.evidence.get("bundles") or [] for f in b.get("files") or []]
+        if any(str(f.get("role") or "") == "sequence_manifest" for f in files):
+            return []
+        slides = sorted((f for f in files if str(f.get("role") or "").startswith("slide_")),
+                        key=lambda f: int(str(f.get("role")).split("_", 1)[1]) if str(f.get("role")).split("_", 1)[1].isdigit() else 0)
+        if not slides:
+            return []
+        seq = {"kind": "carousel_sequence_manifest", "workflow_id": "W10", "run_id": self.st.get("run_id"),
+               "slides": [{"index": i, "role": f.get("role"), "asset_sha256": f.get("sha256") or f.get("asset_sha256"),
+                           "mime_type": f.get("mime_type"), "file": f.get("file")} for i, f in enumerate(slides, 1)],
+               "count": len(slides), "synthetic": True, "publish": "BLOCKED"}
+        body = json.dumps(seq, sort_keys=True, indent=1).encode("utf-8")
+        name = "w10_sequence_manifest.json"
+        media_dir = self.st["dir"] / "artifacts" / "media"
+        media_dir.mkdir(parents=True, exist_ok=True)
+        (media_dir / name).write_bytes(body)
+        sha = hashlib.sha256(body).hexdigest()
+        rec.evidence["sequence_manifest"] = {"sha256": sha, "slides": len(slides), "file": name, "synthetic": True}
+        return [{"sha256": sha, "role": "sequence_manifest", "mime_type": "application/json", "file": name,
+                 "synthetic": True}]
 
     def _compose_provider_image(self, rec: StageRecord) -> list[dict[str, Any]]:
         """Home lane C (G3): a stored NON-mock stage-12 image is cover-fitted into the delivery frame through the
