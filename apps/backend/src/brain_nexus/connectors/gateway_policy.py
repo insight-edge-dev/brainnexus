@@ -151,12 +151,24 @@ def load_gateway_settings(path: str | Path | None = None, environ: Mapping[str, 
 
 # ---- retry / backoff ------------------------------------------------------------------------------------------
 def backoff_delay(attempt: int, s: GatewaySettings, rand: float, retry_after_s: float | None = None) -> float:
-    """Delay before attempt ``attempt + 1`` (attempt counts from 1). Full jitter; Retry-After honoured (capped)."""
+    """Delay before attempt ``attempt + 1`` (attempt counts from 1). Full jitter; Retry-After honoured.
+
+    Home lane A (2026-12-21), intentional behaviour change: a Retry-After longer than ``retry_after_cap_s`` used to be
+    shortened to the cap, i.e. the gateway retried *before* the provider said it may. It now returns ``math.inf``
+    (never retry earlier than told); the gateway's deadline check then stops with DEADLINE_EXCEEDED and releases the
+    reservation (nothing was charged). The wait is therefore always max(jitter, Retry-After) and bounded by the cap.
+    """
     ceiling = min(s.backoff_max_s, s.backoff_base_s * (2 ** max(0, attempt - 1)))
     delay = max(0.0, min(1.0, rand)) * ceiling
     if retry_after_s is not None and retry_after_s > 0:
-        delay = max(delay, min(float(retry_after_s), s.retry_after_cap_s))
+        if float(retry_after_s) > s.retry_after_cap_s:
+            return math.inf
+        delay = max(delay, float(retry_after_s))
     return delay
+
+
+def retry_after_exceeds_cap(retry_after_s: float | None, s: GatewaySettings) -> bool:
+    return retry_after_s is not None and float(retry_after_s) > s.retry_after_cap_s
 
 
 # ---- cost -----------------------------------------------------------------------------------------------------
@@ -254,9 +266,19 @@ def strict_token_estimate(r: ProviderRequest, rate: RateSnapshot) -> int | None:
         out_rate = max(o_rate, a_rate)
         tin += SPEECH_FRAMING_UNITS + len(str(r.options.get("instructions") or "").encode("utf-8"))
     tout = 0 if r.operation is Operation.EMBEDDING else r.max_output_units
+    # Home lane A (2026-12-21): the bound must dominate ``usage_cost_b8a.actual_cost`` for EVERY usage split.
+    # * Prompt-cache writes are billed ABOVE the input rate (gpt-6-luna 0.10 vs 0.125 USD/1M): price every input
+    #   unit at the highest configured input-side rate (input, cache write, cached).
+    # * ``1k_tokens``: settlement rounds each billed bucket up separately (fresh, cached, cache-write input; text and
+    #   audio output), so the sum of ceilings can exceed the ceiling of the sum by (buckets - 1) units. Add that
+    #   headroom (2 input units; 1 output unit when audio is priced separately).
+    in_rate = max(i_rate, _nonneg(rate.cache_write_microcredits_per_unit) or 0,
+                  _nonneg(rate.cached_input_microcredits_per_unit) or 0)
     if rate.unit == "1k_tokens":
-        return math.ceil(tin / 1000) * i_rate + math.ceil(tout / 1000) * out_rate
-    return tin * i_rate + tout * out_rate
+        in_units = math.ceil(tin / 1000) + 2
+        out_units = math.ceil(tout / 1000) + (1 if tout and r.operation is Operation.SPEECH else 0)
+        return in_units * in_rate + out_units * out_rate
+    return tin * in_rate + tout * out_rate
 
 
 def actual_cost(u: Usage, rate: RateSnapshot | None) -> int | None:
@@ -382,6 +404,64 @@ def video_request_problem(r: ProviderRequest) -> str | None:
     return None
 
 
+# Home lane A (2026-12-21): OpenAI strict Structured Outputs limits (guides/structured-outputs, AI-read 2026-12-21,
+# partly from a fetched summary of the page; NOT owner-verified): "Schemas support up to 10 levels of nesting";
+# "5,000 object properties" per root schema / definition; "1,000 values per schema" for enums; the root must be an
+# object; strict mode needs every property listed in ``required`` and ``additionalProperties: false`` on every object.
+# The adapter always sends ``strict: true``, so a schema outside these rules would only earn a 400 after the
+# reservation: refuse it before anything is reserved or sent.
+OPENAI_SCHEMA_MAX_DEPTH = 10
+OPENAI_SCHEMA_MAX_PROPERTIES = 5000
+OPENAI_SCHEMA_MAX_ENUM_VALUES = 1000
+
+
+def openai_structured_schema_problem(schema: Any) -> str | None:
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return "SCHEMA_ROOT_NOT_OBJECT: the root of a strict schema must be an object"
+    if "anyOf" in schema:
+        return "SCHEMA_ROOT_ANYOF: root-level anyOf is not allowed"
+    counts = {"props": 0, "enum": 0}
+
+    def walk(node: Any, depth: int, path: str) -> str | None:
+        if not isinstance(node, dict):
+            return None
+        if isinstance(node.get("enum"), list):
+            counts["enum"] += len(node["enum"])
+        props = node.get("properties")
+        t = node.get("type")
+        is_obj = t == "object" or (isinstance(t, list) and "object" in t) or isinstance(props, dict)
+        # nesting levels = containers (objects / arrays); a scalar leaf adds no level (interpretation, documented)
+        if (is_obj or isinstance(node.get("items"), dict)) and depth > OPENAI_SCHEMA_MAX_DEPTH:
+            return f"SCHEMA_TOO_DEEP: more than {OPENAI_SCHEMA_MAX_DEPTH} nesting levels at {path}"
+        if is_obj:
+            props = props if isinstance(props, dict) else {}
+            counts["props"] += len(props)
+            if node.get("additionalProperties") is not False:
+                return f"SCHEMA_NOT_STRICT: additionalProperties must be false at {path}"
+            if set(node.get("required") or []) != set(props):
+                return f"SCHEMA_NOT_STRICT: every property must be required at {path}"
+            for k, sub in props.items():
+                if (p := walk(sub, depth + 1, f"{path}.{k}")) is not None:
+                    return p
+        if isinstance(node.get("items"), dict) and (p := walk(node["items"], depth + 1, f"{path}[]")) is not None:
+            return p
+        for i, alt in enumerate(node.get("anyOf") or []):
+            if (p := walk(alt, depth, f"{path}|{i}")) is not None:
+                return p
+        for name, d in (node.get("$defs") or node.get("definitions") or {}).items():
+            if (p := walk(d, 1, f"$defs.{name}")) is not None:
+                return p
+        return None
+
+    if (p := walk(schema, 1, "$")) is not None:
+        return p
+    if counts["props"] > OPENAI_SCHEMA_MAX_PROPERTIES:
+        return f"SCHEMA_TOO_MANY_PROPERTIES: {counts['props']} > {OPENAI_SCHEMA_MAX_PROPERTIES}"
+    if counts["enum"] > OPENAI_SCHEMA_MAX_ENUM_VALUES:
+        return f"SCHEMA_TOO_MANY_ENUM_VALUES: {counts['enum']} > {OPENAI_SCHEMA_MAX_ENUM_VALUES}"
+    return None
+
+
 def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None = None) -> tuple[str, str] | None:
     """(reason, message) when the request is inadmissible; None when valid."""
     if supported is not None and r.operation not in supported:
@@ -393,11 +473,20 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
         return "REQUEST_INVALID", "input_texts are required"
     if op is Operation.IMAGE and not (r.messages or r.input_texts):
         return "REQUEST_INVALID", "an image prompt is required"
+    if op is Operation.IMAGE and r.provider_id == "openai":
+        # Home lane A (2026-12-21): exactly the sizes/qualities/counts the GPT-image docs allow (AI-read 2026-12-21)
+        from brain_nexus.connectors.model_routing import openai_image_request_problem
+
+        if (p := openai_image_request_problem(dict(r.options))) is not None:
+            return "REQUEST_INVALID", p
     if op is Operation.VIDEO and (p := video_request_problem(r)) is not None:
         return "REQUEST_INVALID", p
     if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
         return "REQUEST_INVALID", "structured requests need json_schema and schema_name"
     if r.json_schema is not None and (p := schema_problem(r.json_schema)) is not None:
+        return "REQUEST_INVALID", p
+    if r.provider_id == "openai" and r.json_schema is not None and op in (Operation.STRUCTURED, Operation.REASONING) \
+            and (p := openai_structured_schema_problem(r.json_schema)) is not None:
         return "REQUEST_INVALID", p
     if not all(m.trusted for m in r.messages if m.role in ("system", "developer")):
         return "REQUEST_INVALID", "system/developer messages must be trusted (untrusted input is never instructions)"
@@ -441,5 +530,5 @@ __all__ = [
     "load_gateway_settings", "real_execution_enabled", "backoff_delay", "estimate_cost", "estimated_units",
     "strict_token_estimate", "video_request_problem", "MAX_VIDEO_SCRIPT_CHARS", "MAX_VIDEO_DURATION_S",
     "actual_cost", "rate_admissible", "schema_problem", "schema_errors", "request_problem", "response_problem",
-    "safe_text",
+    "safe_text", "openai_structured_schema_problem", "retry_after_exceeds_cap",
 ]

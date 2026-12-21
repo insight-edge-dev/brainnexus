@@ -153,29 +153,9 @@ def _safe(value: Any) -> str | None:
 
 def parse_retry_after(headers: Any) -> float | None:
     """Seconds to wait from ``retry-after-ms`` / ``retry-after`` (seconds or HTTP date); clamped to [0, 3600]."""
-    if headers is None:
-        return None
-    for name, divisor in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
-        raw = headers.get(name)
-        if raw is None:
-            continue
-        try:
-            v = float(raw)
-        except (TypeError, ValueError):
-            continue
-        if math.isnan(v):
-            continue
-        return max(0.0, min(v / divisor, MAX_RETRY_AFTER_S)) if math.isfinite(v) else MAX_RETRY_AFTER_S
-    raw = headers.get("retry-after")
-    if raw is None:
-        return None
-    try:
-        tup = email.utils.parsedate_tz(raw)
-        if tup is None:
-            return None
-        return max(0.0, min(float(email.utils.mktime_tz(tup) - time.time()), MAX_RETRY_AFTER_S))
-    except (TypeError, ValueError, OverflowError):
-        return None
+    from brain_nexus.connectors.adapters.openai_errors import parse_retry_after as _p
+
+    return _p(headers)
 
 
 def classify_sdk_error(exc: BaseException) -> ProviderError:
@@ -185,43 +165,31 @@ def classify_sdk_error(exc: BaseException) -> ProviderError:
 
     if isinstance(exc, ProviderError):
         return exc
+    from brain_nexus.connectors.adapters import openai_errors as oe  # home lane A: one shared decision table
+
     if isinstance(exc, openai.APITimeoutError):
         cause = exc.__cause__
-        if isinstance(cause, (httpx2.ConnectTimeout, httpx2.PoolTimeout)):
-            return ProviderError(ErrorKind.CONNECT_TIMEOUT, "connect timeout before the request was sent")
-        # read/write timeout: the request may have reached the provider and be billed -> never blind-retry
-        return ProviderError(ErrorKind.READ_TIMEOUT, "timeout after the request was sent", charge=ChargeStatus.POSSIBLE)
+        if isinstance(cause, httpx2.ConnectTimeout):
+            return oe.classify_transport("connect_timeout").to_error()
+        if isinstance(cause, httpx2.PoolTimeout):
+            return oe.classify_transport("pool_timeout").to_error()
+        if isinstance(cause, httpx2.WriteTimeout):
+            return oe.classify_transport("write_timeout").to_error()
+        # read timeout: the request may have reached the provider and be billed -> never blind-retry
+        return oe.classify_transport("read_timeout").to_error()
     if isinstance(exc, openai.APIConnectionError):
         if isinstance(exc.__cause__, httpx2.ConnectError):
-            return ProviderError(ErrorKind.CONNECT_TIMEOUT, "connection failed before the request was sent")
-        return ProviderError(ErrorKind.READ_TIMEOUT, "connection lost after the request was sent",
-                             charge=ChargeStatus.POSSIBLE)
+            return oe.classify_transport("connect_error").to_error()
+        if isinstance(exc.__cause__, httpx2.RemoteProtocolError):
+            return oe.classify_transport("remote_protocol_error").to_error()
+        return oe.classify_transport("connection_reset_after_send").to_error()
     if isinstance(exc, openai.APIResponseValidationError):
         return ProviderError(ErrorKind.RESPONSE_INVALID, "provider response failed SDK validation",
                              charge=ChargeStatus.POSSIBLE, http_status=exc.status_code)
     if isinstance(exc, openai.APIStatusError):
-        status = exc.status_code
-        code = _safe(getattr(exc, "code", None))
-        etype = _safe(getattr(exc, "type", None))
-        ref = _safe(exc.request_id)
-        tag = f"http {status}" + (f" code={code}" if code else "")
-        common = {"http_status": status, "provider_request_ref": ref}
-        if status == 429:
-            if code in _BILLING_429_CODES or etype in _BILLING_429_CODES:
-                return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"quota exhausted ({tag})", **common)
-            return ProviderError(ErrorKind.RATE_LIMITED, f"rate limited ({tag})",
-                                 retry_after_s=parse_retry_after(exc.response.headers), **common)
-        if status in (401, 403):
-            return ProviderError(ErrorKind.AUTHENTICATION, f"authentication/permission refused ({tag})", **common)
-        if code in _POLICY_CODES or (code and "content_policy" in code) or (etype and "content_policy" in etype):
-            return ProviderError(ErrorKind.CONTENT_POLICY, f"provider refused content ({tag})", **common)
-        if status >= 500:
-            # 504: an upstream gateway timed out and the work may have completed -> ambiguous charge
-            charge = ChargeStatus.POSSIBLE if status == 504 else ChargeStatus.NONE
-            # Final mission fm-2-ai: 503 server_is_overloaded -> honour Retry-After-Ms / Retry-After (error-codes guide)
-            return ProviderError(ErrorKind.SERVER_ERROR, f"provider server error ({tag})", charge=charge,
-                                 retry_after_s=parse_retry_after(exc.response.headers), **common)
-        return ProviderError(ErrorKind.INVALID_REQUEST, f"request rejected ({tag})", **common)
+        decision = oe.classify_http_status(exc.status_code, code=getattr(exc, "code", None),
+                                           etype=getattr(exc, "type", None), headers=exc.response.headers)
+        return decision.to_error(exc.request_id)
     if isinstance(exc, openai.OpenAIError):
         return ProviderError(ErrorKind.RESPONSE_INVALID, f"sdk error {type(exc).__name__}", charge=ChargeStatus.UNKNOWN)
     return ProviderError(ErrorKind.RESPONSE_INVALID, f"unexpected adapter failure {type(exc).__name__}",

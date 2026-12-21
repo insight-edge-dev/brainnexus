@@ -98,6 +98,11 @@ class BriefOutput(SkillModel):
     key_points: tuple[KnowledgePoint, ...]
     avoided_repetition: tuple[str, ...]
     model_task: ModelTaskRecord | None = None  # Batch 5 lane C: typed task record (mode, fallback, usage, evals)
+    # Home lane A (2026-12-21): explicit brand-voice rules parsed from the brand's guideline/tone memory
+    # (editorial_rules.brand_voice_from_guidelines) and the brief's deterministic completeness findings. Advisory here;
+    # the downstream review gates are unchanged.
+    brand_voice: dict[str, Any] | None = None
+    brief_findings: tuple[dict[str, Any], ...] = ()
 
 
 class BriefModelOutput(SkillModel):
@@ -166,11 +171,27 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
                           f"{best.scores.educational_utility}, novelty {best.scores.novelty}, compliance risk "
                           f"{best.scores.compliance_risk}); ties broken by idea id"),
         brief=mt.output.brief,  # type: ignore[attr-defined]
-        key_points=points, avoided_repetition=repeats, model_task=mt.record())
+        key_points=points, avoided_repetition=repeats, model_task=mt.record(),
+        **_editorial_checks(inp, best.title, points))
     if not points:
         return HandlerResult(ResultStatus.HELD, out, ("no approved brand knowledge for this topic; "
                                                       "content would require fabricated facts",), 0.0)
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.7)
+
+
+def _editorial_checks(inp: BriefInput, title: str, points: tuple[KnowledgePoint, ...]) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain import editorial_rules as er
+
+    voice = er.brand_voice_from_guidelines(inp.guidelines)
+    # BriefInput carries no format or audience field (the step input is unchanged), so those two checks are not
+    # applied here; nothing is invented for them.
+    brief = {"topic": inp.topic, "platform": inp.platform, "format": None, "objective": title, "audience": None,
+             "key_points": [p.model_dump() for p in points],
+             "tone_source": "brand_guidelines" if inp.guidelines else None, "financial": inp.financial,
+             "disclaimer_required": inp.financial, "cta": None}
+    skip = {"brief.format_missing", "brief.audience_missing"}
+    found = [f.as_dict() for f in er.brief_completeness(brief) if f.rule not in skip]
+    return {"brand_voice": voice.as_dict(), "brief_findings": tuple(found)}
 
 
 # ---- A15 / C096 -------------------------------------------------------------------------------

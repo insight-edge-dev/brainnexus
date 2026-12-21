@@ -15603,6 +15603,182 @@
         "title": "MetricDefinitionOut",
         "type": "object"
       },
+      "ModalityEvalCreate": {
+        "additionalProperties": false,
+        "description": "Home lane A: mock-only modality evaluation (text, image, embedding, speech) through the gateway.",
+        "properties": {
+          "inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "text",
+                    "image",
+                    "embedding",
+                    "speech"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs"
+          },
+          "modalities": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "text",
+                    "image",
+                    "embedding",
+                    "speech"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modalities"
+          },
+          "mode": {
+            "const": "mock",
+            "default": "mock",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "ModalityEvalCreate",
+        "type": "object"
+      },
+      "ModalityEvalReport": {
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "evidence_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Evidence Effect",
+            "type": "string"
+          },
+          "live_validated": {
+            "const": false,
+            "default": false,
+            "title": "Live Validated",
+            "type": "boolean"
+          },
+          "network_calls": {
+            "title": "Network Calls",
+            "type": "integer"
+          },
+          "provider_id": {
+            "const": "mock",
+            "default": "mock",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ModalityResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "results",
+          "counts",
+          "network_calls"
+        ],
+        "title": "ModalityEvalReport",
+        "type": "object"
+      },
+      "ModalityResultOut": {
+        "properties": {
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "modality": {
+            "enum": [
+              "text",
+              "image",
+              "embedding",
+              "speech"
+            ],
+            "title": "Modality",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "HELD",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "modality",
+          "status",
+          "checks",
+          "problems",
+          "request"
+        ],
+        "title": "ModalityResultOut",
+        "type": "object"
+      },
       "MonitoringRunCreate": {
         "additionalProperties": false,
         "description": "W33 run body: metrics, actions, operational records, optimization candidates (caller data).",
@@ -28164,6 +28340,24 @@
       "StagingEvalRunCreate": {
         "additionalProperties": false,
         "properties": {
+          "inputs": {
+            "anyOf": [
+              {
+                "maxProperties": 12,
+                "patternProperties": {
+                  "^[a-z_]{1,40}$": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs"
+          },
           "max_microcredits": {
             "anyOf": [
               {
@@ -45505,6 +45699,62 @@
           }
         },
         "summary": "Get Report"
+      }
+    },
+    "/sandbox/v1/staging-eval/modality-evaluations": {
+      "post": {
+        "operationId": "run_modalities_sandbox_v1_staging_eval_modality_evaluations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModalityEvalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModalityEvalReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Modalities"
       }
     },
     "/sandbox/v1/staging-eval/readiness": {
