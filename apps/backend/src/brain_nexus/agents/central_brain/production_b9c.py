@@ -1640,6 +1640,12 @@ def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
         if gate["decision"] != "READY":
             out["status"] = "REFUSED"
             return
+        # home integration: the validated chunks themselves (bounded: <= 3 x chunk limit; stored as <= 1,500-char parts
+        # because run evidence trims strings over 2,000 chars) so a human-run real HeyGen
+        # job can be built from exactly what the gate approved (GET /production/runs/{id}/presenter-script).
+        out["validated_chunks"] = [{"index": i, "parts": [c[j:j + 1500] for j in range(0, len(c), 1500)], "chars": len(c),
+                                    "sha256": hashlib.sha256(c.encode("utf-8")).hexdigest()}
+                                   for i, c in enumerate(gate["chunks"])]
         for i, chunk in enumerate(gate["chunks"]):
             body = {"brand_id": ctx.runner.brand_id, "provider_id": "mock", "submit": True,
                     "workflow_id": out["workflow_id"], "run_id": f"prod-{ctx.runner.run_tag}",

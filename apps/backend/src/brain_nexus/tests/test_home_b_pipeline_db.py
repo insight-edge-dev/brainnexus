@@ -157,6 +157,14 @@ def prod(db, settings, admin_engine, tmp_path_factory):
             jobs = c.get(f"{M}/video/presenter/jobs?brand_id={BP}",
                          headers={"Authorization": f"Bearer {pr.author.token}"})
             out[key] = {"run": r.json(), "jobs": jobs.json()}
+            # home integration: the run's validated script as ready-to-submit presenter requests (read-only)
+            h = {"Authorization": f"Bearer {pr.author.token}"}
+            ps = c.get(f"/sandbox/v1/production/runs/{r.json()['run_id']}/presenter-script"
+                       "?provider_id=mock&avatar_id=mock-avatar&voice_id=mock-voice", headers=h)
+            out[key]["presenter_script"] = (ps.status_code, ps.json())
+            if ps.status_code == 200 and ps.json()["requests"]:
+                prep = c.post(f"{M}/video/presenter", json=ps.json()["requests"][0], headers=h)
+                out[key]["prepared"] = (prep.status_code, prep.json())
     mp.undo()
     return out
 
@@ -254,3 +262,26 @@ def test_w08_hook_submits_a_validated_script_as_a_16x9_presenter_job(client, tmp
     assert job["workflow_id"] == "W08" and job["script_chars"] == len(" ".join(script.split()))
     assert job["publish_status"] == "BLOCKED" and job["synthetic"] is True
     assert ctx.st["_media"][-1]["role"] == "presenter_segment"
+
+
+def test_run_script_flows_into_presenter_requests_exactly_as_validated(prod):
+    """OpenAI/Central Brain script -> claims -> stage-14 gate -> GET .../presenter-script: each request carries exactly
+    a validated chunk (hash-checked); nothing is submitted by the read; preparing it is accepted by the Studio API."""
+    import hashlib
+
+    for key, wf, aspect, use in (("shorts", "W09", "9:16", "short_presenter"), ("longform", "W08", "16:9", "long_form_intro")):
+        code, ps = prod[key]["presenter_script"]
+        seg = {s["index"]: s for s in prod[key]["run"]["stages"]}[14]["evidence"]["presenter_segment"]
+        assert code == 200 and ps["submitted"] is False and ps["publish"] == "BLOCKED", ps
+        assert ps["decision"] == seg["script_gate"]["decision"] and ps["workflow_id"] == wf
+        if ps["decision"] != "READY":
+            assert ps["requests"] == [] and ps["reasons"], ps
+            continue
+        assert ps["script_sha256"] == seg["script_gate"]["script_sha256"] and len(ps["requests"]) == len(ps["chunks"]) >= 1
+        for req, ch in zip(ps["requests"], ps["chunks"]):
+            assert hashlib.sha256(req["video"]["script"].encode("utf-8")).hexdigest() == ch["sha256"]
+            assert req["submit"] is False and req["workflow_id"] == wf and req["run_id"] == f"prod-{ps['run_id'][:8]}"
+            assert req["video"]["aspect_ratio"] == aspect and req["video"]["use"] == use
+        pcode, prep = prod[key]["prepared"]
+        assert pcode == 200, prep
+

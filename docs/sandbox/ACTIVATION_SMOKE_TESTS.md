@@ -32,7 +32,7 @@ Required permissions:
 Full procedure: `docs/sandbox/OPENAI_ACTIVATION_GUIDE.md`.
 
 - **What it sends:** 1 TEXT and 1 STRUCTURED request on `gpt-6-luna`, 16 output tokens each.
-- **Worst case:** 1,200 µcr (≈ USD 0.0012). The GO caps the run at 2,000 µcr.
+- **Worst case:** 1,750 µcr (≈ USD 0.00175; raised from 1,200 by the home-session strict cost-bound fix, see `OPENAI_ACTIVATION_GUIDE.md`). The GO caps the run at 2,000 µcr.
 
 ```
 ./dev.sh openai owner-verify --name "<owner>" --actor-id <owner id> --evidence-ref <ref>             # owner

@@ -46046,6 +46046,94 @@
         "summary": "Advance"
       }
     },
+    "/sandbox/v1/production/runs/{run_id}/presenter-script": {
+      "get": {
+        "description": "Home integration: the OpenAI/Central Brain script of a W08/W09 run, as validated by its stage-14 presenter\ngate, turned into ready-to-submit presenter requests (one per chunk; the script is exactly the validated chunk).\nRead-only: nothing is submitted, no provider is called; submission stays a separate, gated human action.",
+        "operationId": "presenter_script_sandbox_v1_production_runs__run_id__presenter_script_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider_id",
+            "required": false,
+            "schema": {
+              "default": "heygen",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "avatar_id",
+            "required": false,
+            "schema": {
+              "default": "<avatar_id>",
+              "title": "Avatar Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "voice_id",
+            "required": false,
+            "schema": {
+              "default": "<voice_id>",
+              "title": "Voice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Presenter Script Sandbox V1 Production Runs  Run Id  Presenter Script Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Script"
+      }
+    },
     "/sandbox/v1/production/runs/{run_id}/recovery": {
       "post": {
         "operationId": "recovery_sandbox_v1_production_runs__run_id__recovery_post",

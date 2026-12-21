@@ -73,6 +73,54 @@ def build_production_router(svc: Any) -> APIRouter:
         p = svc.principal(authorization)
         return guarded(lambda: coordinator(request).get(p, run_id))
 
+    @r.get("/runs/{run_id}/presenter-script")
+    def presenter_script(run_id: str, request: Request, provider_id: str = "heygen", avatar_id: str = "<avatar_id>",
+                         voice_id: str = "<voice_id>", authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Home integration: the OpenAI/Central Brain script of a W08/W09 run, as validated by its stage-14 presenter
+        gate, turned into ready-to-submit presenter requests (one per chunk; the script is exactly the validated chunk).
+        Read-only: nothing is submitted, no provider is called; submission stays a separate, gated human action."""
+        p = svc.principal(authorization)
+        view = guarded(lambda: coordinator(request).get(p, run_id))
+        s14 = next((s for s in view.get("stages") or [] if s.get("index") == 14), None) or {}
+        seg = (s14.get("evidence") or {}).get("presenter_segment") or {}
+        gate = seg.get("script_gate") or {}
+        chunks = seg.get("validated_chunks") or []
+        out: dict[str, Any] = {"run_id": run_id, "pipeline": view.get("pipeline"), "workflow_id": seg.get("workflow_id"),
+                               "decision": gate.get("decision") or "NOT_AVAILABLE", "reasons": gate.get("reasons") or [],
+                               "script_sha256": gate.get("script_sha256"), "claims_report_sha256":
+                               gate.get("claims_report_sha256"), "chunks": [], "requests": [], "submitted": False,
+                               "publish": "BLOCKED", "synthetic": True,
+                               "note": "the script gate decides; consent, rate, approval and GO are checked again at "
+                                       "submission by the gateway"}
+        if out["decision"] != "READY":
+            if not gate:
+                out["reasons"] = ["NO_PRESENTER_SEGMENT: the run has no stage-14 presenter gate (only W08/W09 runs "
+                                  "that reached composition)"]
+            return out
+        if not chunks:
+            out["decision"], out["reasons"] = "NOT_AVAILABLE", ["VALIDATED_CHUNKS_ABSENT: run predates chunk recording; "
+                                                               "start a new run"]
+            return out
+        import hashlib
+
+        texts = ["".join(c.get("parts") or []) for c in chunks]
+        if any(hashlib.sha256(x.encode("utf-8")).hexdigest() != c.get("sha256") or len(x) != c.get("chars")
+               for x, c in zip(texts, chunks)):
+            out["decision"], out["reasons"] = "NOT_AVAILABLE", ["CHUNK_INTEGRITY: a stored chunk does not match its "
+                                                               "validated hash; start a new run"]
+            return out
+        chunks = [{**c, "text": x} for c, x in zip(chunks, texts)]
+        shorts = seg.get("workflow_id") == "W09"
+        tag = run_id[:8]
+        out["chunks"] = [{k: c.get(k) for k in ("index", "chars", "sha256")} for c in chunks]
+        out["requests"] = [{"brand_id": view.get("brand_id"), "provider_id": provider_id, "submit": False,
+                            "workflow_id": seg.get("workflow_id"), "run_id": f"prod-{tag}",
+                            "video": {"task_id": f"run-{tag}-presenter-{c['index']}", "script": c["text"],
+                                      "avatar_id": avatar_id, "voice_id": voice_id,
+                                      "aspect_ratio": "9:16" if shorts else "16:9",
+                                      "use": "short_presenter" if shorts else "long_form_intro"}} for c in chunks]
+        return out
+
     @r.post("/runs/{run_id}/advance", response_model=ProductionRunOut)
     def advance(run_id: str, body: ProductionAdvance, request: Request,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
