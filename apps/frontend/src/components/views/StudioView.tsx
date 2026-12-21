@@ -15,6 +15,7 @@ import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatTimeUtc, formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
+import { countText } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
@@ -102,7 +103,7 @@ function ShortPackage({ media }: { media: ShortMedia }) {
       <div className="grid grid-2">
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
           <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>
-          <li>Planned duration {media.duration_s ?? "—"} s · {media.shots ?? 0} shots · {media.caption_cues ?? 0} caption cues</li>
+          <li>Planned duration {media.duration_s ?? "—"} s · {countText(media.shots)} shots · {countText(media.caption_cues)} caption cues</li>
           <li>Cover headline “{media.cover_headline ?? "—"}”</li>
           <li>Hashtags {(media.hashtags ?? []).join(" ") || "—"}</li>
         </ul>

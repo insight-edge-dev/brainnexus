@@ -14,6 +14,7 @@ import type { Optional } from "../../lib/optional";
 import { MAX_UPLOAD_BYTES, MEDIA_OPS, mediaToolsApi, placeholderErrors, readLoudness, resultKind } from "../../lib/media-tools";
 import { parseObject } from "../../lib/platforms-client";
 import { formatInt, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -90,7 +91,7 @@ function Result({ r, brand }: { r: Record<string, unknown>; brand: string }) {
     return (
       <div className="stack" data-testid="media-tool-result" data-kind="capability" data-status={c.status}>
         <p className="small" style={{ margin: 0 }}>
-          <StatusBadge value={c.status} /> {humanize(c.capability)} · {c.workflow_id} · {c.reason} · approval effect {c.approval_effect ?? "NONE"} · publish {c.publish ?? "BLOCKED"}
+          <StatusBadge value={c.status} /> {humanize(c.capability)} · {c.workflow_id} · {c.reason} · approval effect {c.approval_effect ?? NOT_REPORTED} · publish {c.publish ?? NOT_REPORTED}
         </p>
         <Runs runs={c.runs} />
         <Assets items={c.assets} brand={brand} />

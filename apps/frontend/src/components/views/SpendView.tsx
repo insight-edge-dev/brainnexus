@@ -2,11 +2,12 @@
 
 import type { ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { SpendResponse } from "../../contracts/generated";
+import type { HealthResponse, SpendResponse } from "../../contracts/generated";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { sandboxApi } from "../../lib/sandbox-client";
-import { useSandbox } from "../../lib/use-sandbox";
+import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
+import { NOT_REPORTED, flagText, isReported, reported } from "../../lib/reported";
 import { realProviderCallAllowed } from "../../lib/policy";
 import { MOCK_USAGE, SAFETY } from "../../mock/data";
 import { formatInrMinor, formatInt } from "../../lib/format";
@@ -30,7 +31,20 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
-function CapPanel({ capMinor, currency, allowed, children }: { capMinor: number; currency: string; allowed: boolean; children?: ReactNode }) {
+/** `allowed` null = the backend did not report enough to decide (shown as such, never as "denied"). */
+function CapPanel({
+  capMinor,
+  currency,
+  paidUsage,
+  allowed,
+  children,
+}: {
+  capMinor: number | undefined;
+  currency: string | undefined;
+  paidUsage: string;
+  allowed: boolean | null;
+  children?: ReactNode;
+}) {
   return (
     <section className="card">
       <div className="card-head">
@@ -38,14 +52,17 @@ function CapPanel({ capMinor, currency, allowed, children }: { capMinor: number;
           <h2>Spend cap</h2>
           <p>Enforced by the backend provider gateway (ADR-0017, PROPOSED); this page only displays it.</p>
         </div>
-        <span className={`pill ${allowed ? "warn" : "ok"}`}>
-          <Icon name="shield" size={13} /> Zero-spend {allowed ? "not enforced" : "enforced"}
+        <span className={`pill ${allowed === false ? "ok" : "warn"}`} data-testid="zero-spend-state">
+          <Icon name="shield" size={13} /> Zero-spend {allowed === null ? "not reported" : allowed ? "not enforced" : "enforced"}
         </span>
       </div>
       <div className="card-body stack">
         <p data-testid="spend-cap" style={{ fontSize: "0.95rem" }}>
-          Cap: <strong>{capMinor} {currency}</strong> ({formatInrMinor(capMinor)}) · Paid usage <strong>{SAFETY.paid_usage}</strong> →
-          real provider calls: <strong data-testid="real-calls" className={allowed ? "" : "badge badge-bad"}>{allowed ? "ALLOWED" : "ALL DENIED"}</strong>
+          Cap: <strong>{reported(capMinor)} {currency ?? `(currency ${NOT_REPORTED})`}</strong> ({formatInrMinor(capMinor)}) · Paid usage{" "}
+          <strong data-testid="paid-usage">{paidUsage}</strong> → real provider calls:{" "}
+          <strong data-testid="real-calls" className={allowed === false ? "badge badge-bad" : ""}>
+            {allowed === null ? "NOT REPORTED" : allowed ? "ALLOWED" : "ALL DENIED"}
+          </strong>
         </p>
         {children}
       </div>
@@ -67,7 +84,7 @@ function OfflineSpend() {
         <KpiCard label="Calls denied" value={denied} unit={`of ${attempted}`} note="Mock provider usage" icon="ban" tone="red" />
       </div>
       <div className="stack section">
-        <CapPanel capMinor={SAFETY.spend_cap} currency={SAFETY.spend_cap_currency} allowed={allowed} />
+        <CapPanel capMinor={SAFETY.spend_cap} currency={SAFETY.spend_cap_currency} paidUsage={SAFETY.paid_usage} allowed={allowed} />
         <section className="card">
           <div className="card-head">
             <div>
@@ -108,16 +125,21 @@ function OfflineSpend() {
 }
 
 function ConnectedSpend() {
-  const { state, retry, refresh } = useSandbox<SpendResponse>("connected-sandbox", sandboxApi.spend);
-  if (state.status === "error" && state.error) {
+  const spend = useSandbox<SpendResponse>("connected-sandbox", sandboxApi.spend);
+  // Paid usage is a backend flag (GET /system/health), not the console's own policy constant.
+  const health = useSandbox<HealthResponse>("connected-sandbox", sandboxApi.systemHealth);
+  const retry = useRetryAll(spend.retry, health.retry);
+  const refresh = useRetryAll(spend.refresh, health.refresh);
+  const failed = [spend, health].find((r) => r.state.status === "error" && r.state.error);
+  if (failed?.state.error) {
     return (
       <>
         <Header />
-        <ConnectionError error={state.error} onRetry={retry} />
+        <ConnectionError error={failed.state.error} onRetry={retry} />
       </>
     );
   }
-  if (state.status !== "ok" || !state.data) {
+  if (!spend.state.data || !health.state.data) {
     return (
       <>
         <Header />
@@ -125,34 +147,59 @@ function ConnectedSpend() {
       </>
     );
   }
-  const s = state.data;
-  const capMinor = s.spend_cap_minor ?? 0;
-  const allowed = (s.real_cap_microcredits ?? 0) > 0 && capMinor > 0;
+  const s = spend.state.data;
+  const h = health.state.data;
+  const capMinor: number | undefined = s.spend_cap_minor;
+  const realCap: number | undefined = s.real_cap_microcredits;
+  // Decided only from reported caps; an absent cap is "not reported", never assumed to be 0.
+  const allowed = isReported(realCap) && isReported(capMinor) ? realCap > 0 && capMinor > 0 : null;
   const real = s.providers.filter((p) => p.kind === "real");
   const realConsumed = real.reduce((n, p) => n + p.consumed_microcredits, 0);
-  const realCap = s.real_cap_microcredits ?? 0;
-  const remaining = Math.max(0, realCap - realConsumed);
+  const remaining = isReported(realCap) ? Math.max(0, realCap - realConsumed) : undefined;
 
   return (
     <>
       <Header onRefresh={refresh} />
-      <div className="grid grid-kpi">
-        <KpiCard label="Current real spend" value={formatInt(realConsumed)} unit="µcredits" note={`${real.length} real provider(s) metered`} icon="spend" tone="green" />
-        <KpiCard label="Approved spend cap" value={formatInrMinor(capMinor)} note={`Real cap ${formatInt(realCap)} µcredits`} icon="lock" tone="amber" />
-        <KpiCard label="Remaining budget" value={formatInt(remaining)} unit="µcredits" note="Cap minus real spend" icon="layers" />
+      <div className="grid grid-kpi" data-testid="spend-kpis">
+        <KpiCard label="Current real spend" value={formatInt(realConsumed)} unit="µcredits" note={`${real.length} real provider(s) metered`} icon="spend" tone="green" testId="kpi-real-spend" />
+        <KpiCard
+          label="Approved spend cap"
+          value={formatInrMinor(capMinor)}
+          note={`Real cap ${isReported(realCap) ? `${formatInt(realCap)} µcredits` : NOT_REPORTED}`}
+          icon="lock"
+          tone="amber"
+          testId="kpi-spend-cap"
+        />
+        <KpiCard
+          label="Remaining budget"
+          value={isReported(remaining) ? formatInt(remaining) : NOT_REPORTED}
+          unit={isReported(remaining) ? "µcredits" : undefined}
+          note="Cap minus real spend"
+          icon="layers"
+          testId="kpi-remaining"
+        />
         <KpiCard label="Denied attempts" value={s.denied_attempts} note="Calls blocked by the gateway" icon="ban" tone="red" />
       </div>
 
       <div className="stack section">
-        <CapPanel capMinor={capMinor} currency={s.currency ?? "INR"} allowed={allowed}>
+        <CapPanel capMinor={capMinor} currency={s.currency} paidUsage={flagText(h.paid_usage)} allowed={allowed}>
           <p data-testid="spend-summary" className="small muted">
-            Real provider cap: {s.real_cap_microcredits ?? 0} microcredits · mock reserved: {s.reserved_microcredits} · mock
+            Real provider cap: {reported(realCap)} microcredits · mock reserved: {s.reserved_microcredits} · mock
             settled: {s.settled_microcredits} · denied attempts: {s.denied_attempts}
           </p>
-          <Notice tone="ok" icon="check">
-            Sandbox status: <strong>zero spend</strong>. Content generation uses the mock AI provider only; it is metered in
-            synthetic microcredits and never bills.
-          </Notice>
+          {allowed === false && realConsumed === 0 ? (
+            <Notice tone="ok" icon="check">
+              Sandbox status: <strong>zero spend</strong> (real cap 0 and no real consumption reported). Content generation uses
+              the mock AI provider only; it is metered in synthetic microcredits and never bills.
+            </Notice>
+          ) : (
+            <Notice tone="warn" icon="alert">
+              <span data-testid="spend-not-zero">
+                Zero spend cannot be confirmed from this response: real cap {reported(realCap)}, real consumption {formatInt(realConsumed)} µcredits.
+                Nothing is assumed.
+              </span>
+            </Notice>
+          )}
         </CapPanel>
 
         <section className="card">

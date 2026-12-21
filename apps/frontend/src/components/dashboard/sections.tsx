@@ -110,7 +110,12 @@ function PlatformCard({
           <span className="cell-sub">Approved scope · {approved} channels</span>
         </div>
         <span className="spacer" />
-        <span className="badge badge-warn">Live OFF</span>
+        {/* derived from the returned records, not assumed */}
+        {live > 0 ? (
+          <span className="badge badge-bad" data-testid={`platform-live-${platform}`}>{live} live (unexpected)</span>
+        ) : (
+          <span className="badge badge-warn" data-testid={`platform-live-${platform}`}>Live OFF</span>
+        )}
       </div>
       <dl className="platform-stats">
         <div className="platform-stat">

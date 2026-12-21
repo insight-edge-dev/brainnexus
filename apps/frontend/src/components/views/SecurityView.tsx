@@ -8,6 +8,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
+import { countText } from "../../lib/reported";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -59,7 +60,7 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
         <dd data-testid="w23-isolation">
           {e.isolation_verdict ? (
             <>
-              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {e.probes_passed ?? 0} / {e.probes_total ?? 0} passed
+              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {countText(e.probes_passed)} / {countText(e.probes_total)} passed
             </>
           ) : (
             "not run"

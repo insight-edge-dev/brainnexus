@@ -17,6 +17,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
@@ -326,7 +327,7 @@ function ConnectedApprovals() {
           <div role="status" data-testid="decision-result">
             <Notice tone={result.decision === "GO" ? "ok" : "warn"}>
               Decision recorded: <strong>{result.decision === "GO" ? "Approved" : "Rejected"}</strong> by {result.approver_id} (
-              {result.approver_kind ?? "SANDBOX_SYNTHETIC"}).{" "}
+              {result.approver_kind ?? `approver kind ${NOT_REPORTED}`}).{" "}
               {result.receipt ? (
                 <>
                   Synthetic receipt issued: <code>{String((result.receipt as Record<string, unknown>).receipt_id ?? "receipt")}</code> —

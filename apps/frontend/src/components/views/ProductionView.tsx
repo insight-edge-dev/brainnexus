@@ -12,6 +12,7 @@ import { useCallback, useId, useState } from "react";
 import type { BrandList, ContextResponse } from "../../contracts/generated";
 import { assetDownloadUrl, assetPreviewUrl, previewKind } from "../../lib/creative-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import {
@@ -101,7 +102,7 @@ function StageMediaList({ s, brand }: { s: StageOut; brand: string }) {
         return (
           <li key={m.sha} className="stack" data-testid="production-media" data-mime={m.mime ?? ""}>
             <span className="small">
-              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? "BLOCKED"}
+              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? NOT_REPORTED}
               {dl ? (
                 <>
                   {" "}
@@ -147,7 +148,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
     <div className="stack" data-testid="production-detail" data-status={run.run_status}>
       <p className="small" style={{ margin: 0 }}>
         {run.workflow_id} · channel {run.channel_id} · requested by {run.requested_by} · updated {formatUtc(run.updated_at)} · published{" "}
-        <strong data-testid="production-published">{run.published === false || run.published === undefined ? "no" : "UNEXPECTED"}</strong>
+        <strong data-testid="production-published">{run.published === false ? "no" : run.published === undefined ? NOT_REPORTED : "UNEXPECTED"}</strong>
       </p>
       {waiting && (
         <Notice tone="warn">

@@ -6,7 +6,8 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
-import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
+import { formatInrMinor, formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
+import { NOT_REPORTED, flagText, reported } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { HealthPanel } from "../dashboard/sections";
@@ -90,10 +91,10 @@ function ConnectedHealth() {
               </div>
             </div>
             <div className="card-body chip-row">
-              <span className="pill bad">Production {h.production}</span>
-              <span className="pill warn">Live publishing {h.live_publishing ? "ON" : "OFF"}</span>
-              <span className="pill warn">Paid usage {h.paid_usage ? "ON" : "OFF"}</span>
-              <span className="pill warn">Spend cap {h.spend_cap_minor} INR</span>
+              <span className="pill bad" data-testid="flag-production">Production {reported(h.production)}</span>
+              <span className="pill warn" data-testid="flag-live-publishing">Live publishing {flagText(h.live_publishing)}</span>
+              <span className="pill warn" data-testid="flag-paid-usage">Paid usage {flagText(h.paid_usage)}</span>
+              <span className="pill warn" data-testid="flag-spend-cap">Spend cap {formatInrMinor(h.spend_cap_minor)}</span>
             </div>
           </section>
         </div>
@@ -120,7 +121,7 @@ function ConnectedHealth() {
                     {platformLabel(x.platform)} · approval {shortId(x.approval_id)} · asset {shortId(x.asset_sha256, 12)}
                   </div>
                 </div>
-                <span className="badge badge-neutral">{x.delivery ?? "SANDBOX_NO_EXTERNAL_CALL"}</span>
+                <span className="badge badge-neutral">{x.delivery ?? `delivery ${NOT_REPORTED}`}</span>
                 <span className="list-sub nowrap">{formatUtc(x.created_at)}</span>
               </li>
             ))}

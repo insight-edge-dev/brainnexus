@@ -10,6 +10,7 @@ import { useId, useState } from "react";
 import type { ProductionRecoveryOut, ProductionRecoveryRequest, ProductionRunActivity, ProductionRunOut } from "../../lib/production-client";
 import { RECOVERY_ACTIONS, RECOVERY_TRIGGERS, productionApi, recoveryBlock } from "../../lib/production-client";
 import { humanize, shortId } from "../../lib/format";
+import { countText } from "../../lib/reported";
 import { Notice } from "../ui/primitives";
 import { errText, newKey } from "../forms/shared";
 
@@ -86,7 +87,7 @@ export function ProductionActivityPanel({ a }: { a: ProductionRunActivity }) {
           {b.run_ceiling_microcredits ?? "not set"} · real spend authorized <strong>{(b.real_spend_authorized as unknown) === true ? "YES (unexpected)" : "no"}</strong> (cap 0; see <Link href="/spend">Spend</Link>)
         </li>
         <li data-testid="production-activity-authority" data-any={String(!!anyAuthority)}>
-          Model authority: approve {String(!!auth.can_approve)}, publish {String(!!auth.can_publish)}, authorize spend {String(!!auth.can_authorize_spend)}, change scope {String(!!auth.can_change_scope)} · guard findings {auth.guard_findings ?? 0}
+          Model authority: approve {String(!!auth.can_approve)}, publish {String(!!auth.can_publish)}, authorize spend {String(!!auth.can_authorize_spend)}, change scope {String(!!auth.can_change_scope)} · guard findings {countText(auth.guard_findings)}
         </li>
         <li data-testid="production-activity-mode">
           AI mode requested {String(mode.requested_mode ?? "not reported")}, effective {String(mode.effective_mode ?? "not reported")} · real-execution gate refusals: {refusals.length ? refusals.join(", ") : "none recorded"}
