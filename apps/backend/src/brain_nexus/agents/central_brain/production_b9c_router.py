@@ -31,6 +31,7 @@ from brain_nexus.agents.central_brain.production_b9c import (
     stage_model,
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 
 def build_production_router(svc: Any) -> APIRouter:
@@ -122,8 +123,6 @@ def build_production_router(svc: Any) -> APIRouter:
         return out
 
     # ---- Mission 37 lane A3/I: OpenAI/Central Brain script -> presenter jobs -> W08/W09 timeline -------------------
-    from brain_nexus.media import presenter_timeline_models as TM
-
     def _gate_chunks(view: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
         """The run's stage-14 presenter gate and its validated chunks, each re-hashed (CHUNK_INTEGRITY on mismatch).
         Chunks come only from the server-side run record (never from the caller)."""

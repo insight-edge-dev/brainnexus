@@ -51,6 +51,7 @@ from brain_nexus.media.render import production  # Batch 8 lane C
 from brain_nexus.media import retention as media_retention  # Batch 9 lane 4
 from brain_nexus.media import templates as media_templates  # Batch 9 lane 4
 from brain_nexus.media.render import ffmpeg_caps, production_b9  # Batch 9 lane 4
+from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -727,8 +728,6 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return {**out, "job": _job_view(b, out["job"])}
 
     # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
-    from brain_nexus.media import presenter_timeline_models as TM
-
     def _timeline_refused(e: Any) -> SandboxError:
         return SandboxError(409, f"TIMELINE_{e.code}", str(e)[:400], details={"errors": e.errors[:16]})
 
