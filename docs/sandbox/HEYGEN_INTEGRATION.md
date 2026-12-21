@@ -193,3 +193,111 @@ $3/min Avatar 6 Turbo figure, $3.00. Only the signed-in price table counts. The 
 
 `alembic downgrade 0021_platform_connectors` drops the three tables (no other table touched), then revert the lane B
 commits. Webhook rows and job rows are sandbox data only.
+
+## 7. Activation readiness with the owner's HeyGen key (home lane B, 2026-12-21; AI-built, not gate evidence)
+
+The owner now has a HeyGen API key. **That does not authorize paid execution.** The AI sessions sent no HeyGen
+request of any kind, including the free catalog and wallet reads, and never read the key. Every real step below is
+run by a named human. The key goes into the root `.env` as `HEYGEN_API_KEY=` (the integrator added the empty field on
+`development/dec21-home`), edited in a text editor and never echoed.
+
+### 7.1 Docs verification (official public docs, read-only, AI-read 2026-12-21)
+
+Pages read: `developers.heygen.com/reference/list-avatar-looks`, `/reference/list-voices`, `/docs/usage-limits`, and
+`help.heygen.com/en/articles/10060327-heygen-api-pricing-explained` (page states "Last Updated: December 15, 2026"). The
+§6.1 pages still apply.
+
+| Item | Docs say (2026-12-21) | Code |
+|---|---|---|
+| Avatar catalog | `GET /v3/avatars/looks`. Filters: `avatar_type` (studio_avatar / digital_twin / photo_avatar), `ownership` (public / private), `group_id`. `limit` is 1–50 (default 20) and pagination uses `token` / `has_more` / `next_token`. A look `id` is the `avatar_id` for `POST /v3/videos`. Item fields: `supported_api_engines`, `default_voice_id`, `preferred_orientation` (portrait / landscape / square) and `status` (private only: processing / completed / failed / pending_consent). | `HeyGenClient.list_avatar_looks` matches. The cache keeps id, name, type, gender, default voice, engines, orientation and status. Preview URLs are dropped because they expire. |
+| Voice catalog | `GET /v3/models/audio/voices`. `type` is private (default) or public. `limit` is 1–100 (a public page returns at most 50). `language`, `locale`, `gender`, `age`, `tags` and `query` filter public voices only. Fields: `voice_id`, `mode` (professional / instant), `name`, `language`, `gender`, `status` (PENDING / ACTIVE / FAILED), `locale`. | `list_voices` matches. `preview_audio_url` is not cached because the docs say it expires. |
+| Engines | `avatar_v`, `avatar_iv`, `avatar_iii`, `heygen-avatar-6`, `heygen-avatar-6-turbo` | `ENGINES` matches. The adapter always sends an explicit engine. |
+| Resolutions | Default 720p for avatar videos. Width and height are 128–4,096 px. Aspect ratios 16:9 (default), 9:16, 4:5, 5:4, 1:1, `auto`. 25 fps for avatar videos. 4k only for Avatar III twins and studio avatars (§6.1). | 4k is refused unless `avatar_iii`. W08 uses 16:9 and W09 uses 9:16. |
+| Durations | Script ≤ 5,000 characters. 30 min per scene. Avatar videos are single-scene, so 30 min is also the whole-video maximum. Audio input ≤ 600 s. | The script cap is 5,000. The sandbox clip ceiling is 300 s (owner may lower). Longer scripts are chunked (§7.4), never truncated. |
+| Pay-As-You-Go limits | 10 concurrent workflows with no burst. Reads 300/min. `POST /v3/videos` 10/s. Status polling 500/min plus 600/min per IP. | Bounded polling. Reconciliation is by id. |
+| Pricing (public) | USD top-up from a $5 minimum. API credits expire 12 months after purchase. "Failed, cancelled or refused requests are not charged; any amount taken is returned automatically." Completed generations are charged for their length. Enterprise starts at $24,000/yr (30,000 credits, 20 concurrent, burst at 1.5×). Free monthly API credits ended in February 2026. | The rate stays PENDING_OWNER, so the gateway refuses `COST_UNKNOWN`. |
+
+**PENDING_OWNER (only visible after sign-in, or not published):**
+- the per-engine price table: `www.heygen.com/api-pricing` redirects to the signed-in `app.heygen.com/developers/api?modal=pricing`, and the help article omits the table;
+- billing granularity (per second or per minute);
+- the caption cost;
+- whether an API key can be scoped (no key-permission granularity is documented; treat the key as full-workspace);
+- the exact download hosts;
+- whether `DELETE` stops or refunds an in-progress render.
+
+### 7.2 Catalog: human-run read, cached locally, served read-only
+
+- `./dev.sh heygen catalog avatars|voices|wallet [--public] [--no-cache]` is **HUMAN ONLY**: an interactive terminal with no AI/CI marker (`human_guard`). These are free, read-only API calls.
+  - Response shapes are validated by `media/presenter_catalog.py`: unknown fields, bad ids, duplicates, control characters and a negative or boolean balance are refused with `CATALOG_SHAPE_INVALID`, and nothing is cached.
+  - Valid responses are written atomically to the git-ignored `.local/heygen_catalog.json` (schema `bn.heygen_catalog.v1`, `synthetic: false`).
+- `./dev.sh heygen catalog-show` is an offline summary (zero network).
+- `GET /sandbox/v1/creative/video/presenter/catalog?brand_id=&source=heygen|mock&use=long_form_intro|short_presenter` serves the cache read-only and never fetches. States:
+  - `CACHED`;
+  - `UNAVAILABLE` (no cache);
+  - `INVALID` (a rejected cache file);
+  - `MOCK` (the labelled synthetic mock catalog: the mock avatar and voice only).
+- Every avatar carries its consent state for that brand and use: IN_FORCE, MISSING, EXPIRED, BRAND_NOT_COVERED, USE_NOT_COVERED or RECORDER_INVALID.
+  - `selectable` is true only when IN_FORCE, and only the consent's approved voices are offered.
+  - Content Studio shows a non-selectable avatar as **blocked** with the reason, and the submit button stays disabled.
+  - The backend re-checks consent on every submission anyway.
+
+### 7.3 Content Studio (`PresenterVideoPanel.tsx`)
+
+- **Format selection:** W08 long-form (16:9, `long_form_intro`) or W09 Shorts (9:16, `short_presenter`).
+- **Provider, avatar and voice:** chosen from the catalog. The mock provider uses the MOCK catalog; HeyGen uses the cached catalog.
+- **Consent state:** blocked selections are visible and cannot be submitted.
+- **"Estimate cost":** calls `POST .../presenter/estimate` before submission. It shows per-clip and per-video cost, the chunk count, the spend-limit state and any blockers. Nothing is sent.
+- **Job status:** progress/state, failure or hold reason, preview, MP4 and SRT download, thumbnail, cancel, and the cost bound.
+- **Connected mode only:** everything shown is backend data, and the offline demo has no panel.
+
+### 7.4 OpenAI script → HeyGen presenter (W08 + W09)
+
+`media/presenter_script.py::presenter_script_gate` decides deterministically whether the script stage's output may
+become a presenter video.
+
+Refusal reasons:
+- `SCRIPT_UNVALIDATED`: no claims report, the report was computed on other text, or the content policy did not run;
+- `SCRIPT_BLOCKED`: a PROHIBITED or CONTRADICTED claim, or a BLOCK policy finding;
+- `SCRIPT_UNREVIEWED`: the review did not hold for human approval;
+- `SCRIPT_TOO_LONG`: more chunks than the clip limit (W09: 1, W08: 3).
+
+Chunks are at most min(5,000, the clip ceiling in characters) = 2,376 characters at the default 300 s ceiling and 60 s
+increment. Chunks split at sentence boundaries. UNVERIFIED and UNSUPPORTED claims do not block a render; they are
+counted, and the run's human approval decides. That is ADR-0061 (PROPOSED).
+
+The production hook (`production_b9c.presenter_segment_b`, stage 14, longform and shorts):
+1. Uses the run's own claims report only if it covers every material sentence of exactly this script. Otherwise it re-runs the deterministic claims pipeline on the script.
+2. Applies the gate.
+3. Submits each chunk as a durable **mock** job.
+4. Records per-clip QA (video, captions, thumbnail, publish BLOCKED, rights UNKNOWN) and the cost estimate.
+
+A production run never selects HeyGen by itself.
+
+Finding (real, from the test run on 2026-12-21):
+- With the default seeded topic, the W08 long-form script contains the section heading "Placing a stop-loss.". The deterministic re-check marks it CONTRADICTED against approved brand knowledge.
+- The run's own step report (15 SUPPORTED) does not cover every material sentence of the full script.
+- The W08 presenter is therefore **REFUSED** before any job exists. W09 Shorts passes and completes.
+- This is reported to the claims and production owners rather than loosened here. It is either a false positive of the semantic contradiction check on a heading, or a coverage gap in the run's claim validation.
+- `test_w08_hook_submits_a_validated_script_as_a_16x9_presenter_job` proves the W08 path with a passing script.
+
+### 7.5 Spending controls and emergency shutdown
+
+- **Cost before submission:** `POST /sandbox/v1/creative/video/presenter/estimate` gives per clip (`bound × rate`), per video (sum of clips) and `usd_per_video_bound`. It also compares against the approved per-request, per-run and daily limits: `BUDGET_REQUEST_EXCEEDED`, `BUDGET_RUN_EXCEEDED`, `BUDGET_DAILY_EXCEEDED`, `NO_APPROVED_SPEND_CAP` or `COST_UNKNOWN`.
+- **Cost in every response:** each submission response carries `cost_estimate` (one call = one clip).
+- **Enforcement:** the gateway (ADR-0017 order) still enforces cap, per-request, per-run (`run_id`), daily, kill switch, activation records and the GO budget.
+- **Emergency shutdown:**
+  - `./dev.sh heygen kill --reason "<reason>"`: tenant staging shutdown; resuming needs an authorizer.
+  - `./dev.sh heygen revoke --what ALL --reason "<reason>"`.
+  - Unset `BN_PROVIDER_REAL_ENABLED`, or set it to 0.
+  - `BN_STAGING_EVAL_SHUTDOWN=1`: process-wide shutdown of every real request.
+  - A `kill_switches` row (`provider`/`heygen`, `enabled=false`) refuses even mock requests for that provider.
+  - Then rotate the key in the HeyGen dashboard and delete `HEYGEN_API_KEY` from `.env`.
+- **Tested in mock:**
+  - `test_kill_switch_refuses_the_presenter_submission_before_anything_runs`: job REFUSED `KILL_SWITCH`, nothing rendered.
+  - `test_staging_shutdown_refuses_a_consented_heygen_request`: REFUSED, no provider request row.
+
+### 7.6 Smoke tests
+
+The minimal HeyGen smoke test, the OpenAI smoke test and the combined end-to-end test are written in
+`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`. They cover environment variables, commands, cost per test and per video,
+permissions, remaining configuration and shutdown. None was executed.

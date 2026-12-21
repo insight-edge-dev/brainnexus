@@ -7,7 +7,11 @@
  * with sample data. Nothing here publishes, approves, or chooses a paid provider by itself.
  */
 import type {
+  CatalogAvatar,
   PresenterCancelResponse,
+  PresenterCatalog,
+  PresenterEstimate,
+  PresenterEstimateBody,
   PresenterJob,
   PresenterJobList,
   PresenterReadiness,
@@ -17,7 +21,7 @@ import type {
 import { assetDownloadUrl, assetPreviewUrl } from "./creative-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
-export type { PresenterJob, PresenterReadiness, PresenterVideoResponse };
+export type { CatalogAvatar, PresenterCatalog, PresenterEstimate, PresenterJob, PresenterReadiness, PresenterVideoResponse };
 
 const q = (brandId: string) => `brand_id=${encodeURIComponent(brandId)}`;
 export const MAX_SCRIPT_CHARS = 5000;
@@ -27,11 +31,21 @@ export const presenterApi = {
   readiness: (brandId: string) => sandboxGet<PresenterReadiness>(`creative/video/presenter/readiness?${q(brandId)}`),
   jobs: (brandId: string) => sandboxGet<PresenterJobList>(`creative/video/presenter/jobs?${q(brandId)}&limit=20`),
   submit: (body: PresenterVideoBody, key: string) => sandboxPost<PresenterVideoResponse>("creative/video/presenter", body, key),
+  catalog: (brandId: string, source: "heygen" | "mock", use: PresenterUse) =>
+    sandboxGet<PresenterCatalog>(`creative/video/presenter/catalog?${q(brandId)}&source=${source}&use=${use}`),
+  estimate: (body: PresenterEstimateBody, key: string) => sandboxPost<PresenterEstimate>("creative/video/presenter/estimate", body, key),
   cancel: (brandId: string, jobId: string, key: string) =>
     sandboxPost<PresenterCancelResponse>(`creative/video/presenter/jobs/${encodeURIComponent(jobId)}/cancel`, { brand_id: brandId }, key),
 };
 
-export type PresenterDraft = { brandId: string; provider: "mock" | "heygen"; script: string; avatarId: string; voiceId: string; aspect: "16:9" | "9:16"; variant: number; retry: boolean };
+export type PresenterUse = "long_form_intro" | "short_presenter";
+export type PresenterWorkflow = "W08" | "W09";
+export type PresenterDraft = { brandId: string; provider: "mock" | "heygen"; workflow: PresenterWorkflow; script: string; avatarId: string; voiceId: string; variant: number; retry: boolean };
+
+/** W08 long-form: 16:9 long_form_intro; W09 Shorts: 9:16 short_presenter (the consent must name that use). */
+export function workflowShape(w: PresenterWorkflow): { aspect: "16:9" | "9:16"; use: PresenterUse } {
+  return w === "W09" ? { aspect: "9:16", use: "short_presenter" } : { aspect: "16:9", use: "long_form_intro" };
+}
 
 /** Client-side checks that mirror the backend contract (the backend still validates everything). */
 export function presenterDraftErrors(d: PresenterDraft): string[] {
@@ -52,8 +66,8 @@ export function presenterBody(d: PresenterDraft, taskId: string): PresenterVideo
     provider_id: d.provider,
     submit: true,
     retry: d.retry,
-    workflow_id: "W08",
-    video: { task_id: taskId, script: d.script, avatar_id: d.avatarId, voice_id: d.voiceId, aspect_ratio: d.aspect, use: "long_form_intro", variant: d.variant },
+    workflow_id: d.workflow,
+    video: { task_id: taskId, script: d.script, avatar_id: d.avatarId, voice_id: d.voiceId, aspect_ratio: workflowShape(d.workflow).aspect, use: workflowShape(d.workflow).use, variant: d.variant },
   } as PresenterVideoBody;
 }
 
@@ -99,4 +113,29 @@ export function jobLinks(brandId: string, job: Pick<PresenterJob, "asset_sha256"
     thumbnail: job.thumbnail_sha256 ? assetPreviewUrl(brandId, job.thumbnail_sha256) : null,
     captions: job.captions_sha256 ? assetDownloadUrl(brandId, job.captions_sha256) : null,
   };
+}
+
+/** Why the chosen avatar/voice cannot be submitted, from the backend catalog view (null = selectable). Selection is
+ * never permission: the backend re-checks consent on every submission path. */
+export function selectionProblem(catalog: PresenterCatalog | null, avatarId: string, voiceId: string): string | null {
+  if (!catalog) return "The avatar catalog is not loaded.";
+  if (catalog.state === "UNAVAILABLE" || catalog.state === "INVALID") return `Catalog ${catalog.state}: ${catalog.note}`;
+  const a = catalog.avatars.find((x) => x.avatar_id === avatarId);
+  if (!a) return "Choose an avatar from the catalog.";
+  if (!a.selectable) return `Blocked: ${a.blocked_reason ?? a.consent.status}`;
+  if (!a.approved_voice_ids.includes(voiceId)) return "Blocked: VOICE_NOT_APPROVED for this avatar's consent.";
+  return null;
+}
+
+export function avatarLabel(a: CatalogAvatar): string {
+  const name = a.name || a.avatar_id;
+  return a.selectable ? `${name} (${a.avatar_id})` : `${name} (${a.avatar_id}) · blocked: ${a.consent.status}`;
+}
+
+/** Estimate wording: per clip and per generated video. Null stays "unknown" (never guessed here). */
+export function estimateText(e: PresenterEstimate): string {
+  const clips = `${e.clips.length} clip${e.clips.length === 1 ? "" : "s"} (≤ ${e.chunk_limit_chars} chars each)`;
+  if (e.per_video_microcredits === null || e.per_video_microcredits === undefined) return `${clips}; cost unknown (${e.cost_note})`;
+  const per = (m: number) => (e.synthetic ? `${m.toLocaleString("en-US")} synthetic microcredits` : `≤ $${(m / 1_000_000).toFixed(2)}`);
+  return `${clips}; per clip ${per(e.per_clip_max_microcredits ?? 0)}; per video ${per(e.per_video_microcredits)}${e.synthetic ? " (mock; no spend)" : " worst case"}`;
 }

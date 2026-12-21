@@ -1,9 +1,11 @@
 "use client";
 
 /**
- * Home lane B (2026-12-21): presenter (avatar) video segment panel for Content Studio (W08 long-form, HeyGen pilot
- * A19 C052). Connected Sandbox Mode only. Everything shown comes from the backend: readiness/consent state, the
- * durable job (state, failure, hold reason), preview/download links for stored hashes, and the cost bound (unknown
+ * Home lane B (2026-12-21): presenter (avatar) video segment panel for Content Studio (W08 long-form 16:9 and W09
+ * Shorts 9:16, HeyGen pilot A19 C052). Connected Sandbox Mode only. Everything shown comes from the backend:
+ * readiness/consent state, the avatar/voice catalog (human-cached HeyGen catalog, or the labelled synthetic mock
+ * catalog for the mock provider) with per-avatar consent state, the cost estimate per clip and per video BEFORE
+ * submission, the durable job (state, failure, hold reason), preview/download links for stored hashes (unknown
  * stays unknown). The mock path produces a SYNTHETIC placeholder clip; HeyGen stays held/refused until consent and
  * every human activation record exist. Nothing here publishes or approves anything.
  */
@@ -12,13 +14,19 @@ import { SandboxApiError } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import {
   MAX_SCRIPT_CHARS,
+  avatarLabel,
   costText,
+  estimateText,
   jobLinks,
   jobView,
   presenterApi,
   presenterBody,
   presenterDraftErrors,
+  selectionProblem,
+  workflowShape,
+  type PresenterCatalog,
   type PresenterDraft,
+  type PresenterEstimate,
   type PresenterJob,
   type PresenterReadiness,
   type PresenterVideoResponse,
@@ -101,12 +109,18 @@ function Readiness({ r }: { r: PresenterReadiness }) {
 }
 
 export function PresenterVideoPanel({ brandId }: { brandId: string }) {
-  const ids = { provider: useId(), script: useId(), avatar: useId(), voice: useId(), aspect: useId(), variant: useId() };
+  const ids = { provider: useId(), script: useId(), avatar: useId(), voice: useId(), workflow: useId(), variant: useId() };
   const readinessLoader = useCallback(() => presenterApi.readiness(brandId), [brandId]);
   const jobsLoader = useCallback(() => presenterApi.jobs(brandId).then((d) => d.items), [brandId]);
   const readiness = useSandbox<PresenterReadiness>("connected-sandbox", readinessLoader);
   const jobs = useSandbox<PresenterJob[]>("connected-sandbox", jobsLoader);
-  const [draft, setDraft] = useState<Omit<PresenterDraft, "brandId">>({ provider: "mock", script: "", avatarId: "mock-avatar", voiceId: "mock-voice", aspect: "16:9", variant: 0, retry: false });
+  const [draft, setDraft] = useState<Omit<PresenterDraft, "brandId">>({ provider: "mock", workflow: "W08", script: "", avatarId: "mock-avatar", voiceId: "mock-voice", variant: 0, retry: false });
+  const use = workflowShape(draft.workflow).use;
+  const source = draft.provider === "mock" ? "mock" : "heygen";
+  const catalogLoader = useCallback(() => presenterApi.catalog(brandId, source, use), [brandId, source, use]);
+  const catalog = useSandbox<PresenterCatalog>("connected-sandbox", catalogLoader);
+  const cat = catalog.state.status === "ok" ? catalog.state.data : null;
+  const [estimate, setEstimate] = useState<PresenterEstimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PresenterVideoResponse | null>(null);
@@ -119,11 +133,28 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
   }, [refreshReadiness, refreshJobs]);
 
   const full: PresenterDraft = { ...draft, brandId };
+  const blocked = selectionProblem(cat, draft.avatarId, draft.voiceId);
   const problems = presenterDraftErrors(full);
+  const avatar = cat?.avatars.find((a) => a.avatar_id === draft.avatarId) ?? null;
+  const voices = (cat?.voices ?? []).filter((v) => avatar?.approved_voice_ids.includes(v.voice_id));
+
+  async function runEstimate() {
+    if (!draft.script.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setEstimate(await presenterApi.estimate({ brand_id: brandId, provider_id: draft.provider, script: draft.script, max_clips: draft.workflow === "W09" ? 1 : 3 }, newKey()));
+    } catch (err) {
+      setEstimate(null);
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (problems.length > 0 || busy) return;
+    if (problems.length > 0 || blocked || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -154,7 +185,7 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
     <section className="card" data-testid="presenter-panel">
       <div className="card-head">
         <div>
-          <h2>Presenter video segment (W08)</h2>
+          <h2>Presenter video segment (W08 long-form · W09 Shorts)</h2>
           <p>
             One avatar presenter clip through the provider gateway. Mock renders a <SyntheticLabel /> placeholder; HeyGen needs recorded consent and every
             human activation record (paid execution is OFF).
@@ -175,27 +206,59 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
           <select id={ids.provider} className="select" value={draft.provider} disabled={busy}
             onChange={(e) => {
               const provider = e.target.value as "mock" | "heygen";
-              setDraft((d) => ({ ...d, provider, ...(provider === "mock" ? { avatarId: "mock-avatar", voiceId: "mock-voice" } : {}) }));
+              setDraft((d) => ({ ...d, provider, ...(provider === "mock" ? { avatarId: "mock-avatar", voiceId: "mock-voice" } : { avatarId: "", voiceId: "" }) }));
+              setEstimate(null);
             }}>
             <option value="mock">Mock (synthetic placeholder, no spend)</option>
             <option value="heygen">HeyGen (gated: consent + activation records)</option>
           </select>
         </div>
         <div className="field">
-          <label htmlFor={ids.aspect}>Aspect ratio</label>
-          <select id={ids.aspect} className="select" value={draft.aspect} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, aspect: e.target.value as "16:9" | "9:16" }))}>
-            <option value="16:9">16:9 (long-form)</option>
-            <option value="9:16">9:16</option>
+          <label htmlFor={ids.workflow}>Format</label>
+          <select id={ids.workflow} className="select" value={draft.workflow} disabled={busy} data-testid="presenter-workflow"
+            onChange={(e) => { setDraft((d) => ({ ...d, workflow: e.target.value as "W08" | "W09" })); setEstimate(null); }}>
+            <option value="W08">W08 long-form · 16:9 · long_form_intro</option>
+            <option value="W09">W09 Shorts · 9:16 · short_presenter</option>
+          </select>
+        </div>
+        <div className="field span-2" data-testid="presenter-catalog" data-state={cat?.state ?? catalog.state.status}>
+          <span className="small">
+            Catalog: {cat ? `${cat.state} (${cat.source})` : catalog.state.status}
+            {cat?.synthetic && <> <SyntheticLabel /></>}
+          </span>
+          {cat && <span className="small muted" data-testid="presenter-catalog-note">{cat.note}</span>}
+          {catalog.state.status === "error" && (
+            <span className="small" role="alert" data-testid="presenter-catalog-error">Catalog unavailable: {catalog.state.error?.error_code}: {catalog.state.error?.message}</span>
+          )}
+        </div>
+        <div className="field">
+          <label htmlFor={ids.avatar}>Avatar</label>
+          <select id={ids.avatar} className="select" value={draft.avatarId} disabled={busy || !cat || cat.avatars.length === 0} data-testid="presenter-avatar"
+            onChange={(e) => {
+              const a = cat?.avatars.find((x) => x.avatar_id === e.target.value);
+              setDraft((d) => ({ ...d, avatarId: e.target.value, voiceId: a?.approved_voice_ids[0] ?? "" }));
+            }}>
+            <option value="">{cat && cat.avatars.length === 0 ? "No avatars in the catalog" : "Choose an avatar"}</option>
+            {(cat?.avatars ?? []).map((a) => (
+              <option key={a.avatar_id} value={a.avatar_id}>{avatarLabel(a)}</option>
+            ))}
           </select>
         </div>
         <div className="field">
-          <label htmlFor={ids.avatar}>Avatar id</label>
-          <input id={ids.avatar} className="input" value={draft.avatarId} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, avatarId: e.target.value.trim() }))} />
+          <label htmlFor={ids.voice}>Voice (approved for this avatar)</label>
+          <select id={ids.voice} className="select" value={draft.voiceId} disabled={busy || voices.length === 0} data-testid="presenter-voice"
+            onChange={(e) => setDraft((d) => ({ ...d, voiceId: e.target.value }))}>
+            <option value="">{voices.length === 0 ? "No approved voice" : "Choose a voice"}</option>
+            {voices.map((v) => (
+              <option key={v.voice_id} value={v.voice_id}>{v.name || v.voice_id}{v.locale ? ` · ${v.locale}` : ""}</option>
+            ))}
+          </select>
         </div>
-        <div className="field">
-          <label htmlFor={ids.voice}>Voice id</label>
-          <input id={ids.voice} className="input" value={draft.voiceId} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, voiceId: e.target.value.trim() }))} />
-        </div>
+        {blocked && (draft.avatarId || draft.provider === "heygen") && (
+          <div className="span-2" data-testid="presenter-blocked">
+            <Notice tone="warn">{blocked}</Notice>
+          </div>
+        )}
         <div className="field span-2">
           <label htmlFor={ids.script}>Presenter script</label>
           <textarea id={ids.script} className="textarea" maxLength={MAX_SCRIPT_CHARS} value={draft.script} disabled={busy} data-testid="presenter-script"
@@ -217,10 +280,27 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
           </ul>
         )}
         <div className="span-2 row">
-          <button type="submit" className="btn btn-primary" disabled={busy || problems.length > 0 || !brandId} data-testid="presenter-submit">
+          <button type="button" className="btn" onClick={runEstimate} disabled={busy || !draft.script.trim()} data-testid="presenter-estimate">
+            Estimate cost
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || problems.length > 0 || Boolean(blocked) || !brandId} data-testid="presenter-submit">
             {busy ? "Working…" : "Create presenter segment"}
           </button>
         </div>
+        {estimate && (
+          <div className="span-2 stack" data-testid="presenter-estimate-result">
+            <span className="small">Cost before submission: {estimateText(estimate)}</span>
+            <span className="small muted">
+              Spend limits {estimate.spend_limits.state}
+              {estimate.within_limits === null || estimate.within_limits === undefined ? "" : estimate.within_limits ? " · within limits" : " · EXCEEDS limits"} · nothing sent
+            </span>
+            {estimate.blockers.length > 0 && (
+              <ul className="small" data-testid="presenter-estimate-blockers">
+                {estimate.blockers.map((b) => <li key={b}>{b}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
       </form>
 
       {error && (
