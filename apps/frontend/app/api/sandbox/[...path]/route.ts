@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
-import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
+import { DEV_PRINCIPAL_COOKIE, sessionOnly, tokenFor } from "../../../../src/lib/dev-principal";
 import { proxyRange } from "../../../../src/lib/http-range";
 
 /**
@@ -56,6 +56,12 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
   const session = req.cookies.get("__Host-bn_session")?.value;
+  if (sessionOnly()) {
+    if (!session) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
+    if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
+      return unavailable("Same-origin request required.", 403, "ORIGIN_REQUIRED");
+    }
+  }
   // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
   // labels fall back to the default token). Each token is pinned to its own scope by the backend.
   const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;

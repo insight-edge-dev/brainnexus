@@ -12,8 +12,15 @@ export const DEV_PRINCIPAL_COOKIE = "bn_dev_principal";
 export const DEFAULT_LABEL = "default";
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
+/** A deployment must never inherit the private sandbox operator, even with stale secrets. */
+export function sessionOnly(env: Record<string, string | undefined> = process.env): boolean {
+  const mode = env.BN_ENV;
+  return mode !== undefined && !["dev", "development", "test"].includes(mode);
+}
+
 export function configuredPrincipals(env: Record<string, string | undefined> = process.env): Map<string, string> {
   const out = new Map<string, string>();
+  if (sessionOnly(env)) return out;
   const base = env.BN_SANDBOX_API_TOKEN;
   if (base) out.set(DEFAULT_LABEL, base);
   const raw = env.BN_SANDBOX_API_PRINCIPALS;
