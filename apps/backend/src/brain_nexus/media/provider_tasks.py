@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -103,6 +105,100 @@ def prepare_voiceover(task: VoiceTask, *, tenant_id: str, brand_id: str, correla
                         request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())
 
 
+# ---- home lane C (2026-12-21): provider image sizes (gap G1) ---------------------------------------------------
+# The documented provider sizes for which the generated per-image ceilings exist (prepare_provider_config.IMAGE_SIZES).
+# A delivery frame (1080x1080, 1080x1920, 1280x720 ...) is never sent: the nearest-aspect provider size is requested and
+# the stored image is cover-fitted into the delivery frame by the composition step (gap G3).
+# TODO(home lane A): unify with the frame->provider-size helper being added to connectors/model_routing.py.
+PROVIDER_IMAGE_SIZES: dict[str, tuple[int, int]] = {"square": (1024, 1024), "portrait": (1024, 1536),
+                                                    "landscape": (1536, 1024)}
+SQUARE_TOLERANCE = 0.05
+
+
+def frame_orientation(width: int, height: int) -> Literal["square", "portrait", "landscape"]:
+    if width <= 0 or height <= 0:
+        raise ValueError("frame dimensions must be positive")
+    r = width / height
+    if abs(r - 1.0) <= SQUARE_TOLERANCE:
+        return "square"
+    return "portrait" if r < 1.0 else "landscape"
+
+
+def provider_image_size(width: int, height: int) -> tuple[int, int]:
+    """The provider size to request for a delivery frame (same orientation; never the frame itself)."""
+    return PROVIDER_IMAGE_SIZES[frame_orientation(width, height)]
+
+
+# ---- home lane C (2026-12-21): speech chunking (gap G2) --------------------------------------------------------
+class ScriptChunk(BaseModel):
+    """One speech request's worth of script: whole segments (or sentence pieces of an oversize one), in order."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    index: int = Field(ge=1)
+    text: str = Field(min_length=1, max_length=MAX_REALTIME_SCRIPT_CHARS)
+    parts: tuple[str, ...] = Field(min_length=1)       # the pieces joined by one space (cue sources)
+    segment_indices: tuple[int, ...] = Field(min_length=1)  # source segment of each part (0-based)
+
+    @property
+    def chars(self) -> int:
+        return len(self.text)
+
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _pieces(text: str, max_chars: int) -> list[str]:
+    """Split one oversize text at sentence ends, then at word boundaries, then hard (never loses a character)."""
+    text = " ".join(text.split())
+    if len(text) <= max_chars:
+        return [text] if text else []
+    out: list[str] = []
+    for sent in _SENTENCE.split(text):
+        while len(sent) > max_chars:
+            cut = sent.rfind(" ", 0, max_chars + 1)
+            cut = cut if cut > 0 else max_chars
+            out.append(sent[:cut].strip())
+            sent = sent[cut:].strip()
+        if sent:
+            out.append(sent)
+    return [p for p in out if p]
+
+
+def chunk_script(texts: Sequence[str], *, max_chars: int = MAX_REALTIME_SCRIPT_CHARS) -> list[ScriptChunk]:
+    """Group script segments, in order, into chunks of at most ``max_chars`` characters (joined by one space).
+
+    Segment boundaries are kept whenever a segment fits; an oversize segment is split at sentence ends (then words).
+    Deterministic; the concatenation of all chunk texts equals the whitespace-normalized script."""
+    if not 1 <= max_chars <= MAX_REALTIME_SCRIPT_CHARS:
+        raise ValueError(f"max_chars must be 1..{MAX_REALTIME_SCRIPT_CHARS}")
+    chunks: list[ScriptChunk] = []
+    parts: list[str] = []
+    idx: list[int] = []
+
+    def flush() -> None:
+        if parts:
+            chunks.append(ScriptChunk(index=len(chunks) + 1, text=" ".join(parts), parts=tuple(parts),
+                                      segment_indices=tuple(idx)))
+            parts.clear()
+            idx.clear()
+
+    for i, t in enumerate(texts):
+        for piece in _pieces(t, max_chars):
+            if parts and len(" ".join(parts)) + 1 + len(piece) > max_chars:
+                flush()
+            parts.append(piece)
+            idx.append(i)
+    flush()
+    return chunks
+
+
+def chunk_task_id(task_id: str, index: int) -> str:
+    """``<task_id>-pNN`` within the 64-character task id pattern."""
+    suffix = f"-p{index:02d}"
+    return task_id[:64 - len(suffix)] + suffix
+
+
 def submit(gateway: Any, principal: Any, prepared: PreparedTask) -> dict[str, Any]:
     """Send a prepared request through the gateway (the only path). Returns a redacted summary."""
     if prepared.request is None:
@@ -116,5 +212,6 @@ def submit(gateway: Any, principal: Any, prepared: PreparedTask) -> dict[str, An
             "synthetic": True if resp is None else resp.synthetic}
 
 
-__all__ = ["APPROVED_VOICES", "ImageTask", "PreparedTask", "VoiceTask", "prepare_image", "prepare_voiceover",
-           "submit"]
+__all__ = ["APPROVED_VOICES", "ImageTask", "MAX_REALTIME_SCRIPT_CHARS", "PROVIDER_IMAGE_SIZES", "PreparedTask",
+           "ScriptChunk", "VoiceTask", "chunk_script", "chunk_task_id", "frame_orientation", "prepare_image",
+           "prepare_voiceover", "provider_image_size", "submit"]
