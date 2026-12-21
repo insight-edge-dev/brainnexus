@@ -2361,6 +2361,32 @@ export interface MetricDefinitionOut {
   "unit": string;
 }
 
+export interface ModalityEvalCreate {
+  "inputs"?: Record<string, Record<string, unknown>> | null;
+  "modalities"?: ("text" | "image" | "embedding" | "speech")[] | null;
+  "mode"?: "mock";
+}
+
+export interface ModalityEvalReport {
+  "approval_effect"?: "NONE";
+  "counts": Record<string, number>;
+  "evidence_effect"?: "NONE";
+  "live_validated"?: false;
+  "network_calls": number;
+  "provider_id"?: "mock";
+  "results": ModalityResultOut[];
+  "synthetic"?: true;
+}
+
+export interface ModalityResultOut {
+  "checks": string[];
+  "modality": "text" | "image" | "embedding" | "speech";
+  "problems": string[];
+  "request": Record<string, unknown>;
+  "status": "PASS" | "FAIL" | "HELD" | "ERROR";
+  "synthetic"?: true;
+}
+
 export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
@@ -4318,6 +4344,7 @@ export interface StagingEvalReportList {
 }
 
 export interface StagingEvalRunCreate {
+  "inputs"?: Record<string, unknown> | null;
   "max_microcredits"?: number | null;
   "mode"?: "mock" | "real";
   "task_kinds"?: string[] | null;
