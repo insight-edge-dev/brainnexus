@@ -7,7 +7,7 @@ No server was bought, no SSH session, cloud API, DNS change or certificate reque
 templates, code and local evidence. Local or synthetic evidence is **not** T13/T19/T22/T24/T26 acceptance evidence.
 Companion documents: `VPS_DEPLOYMENT_PLAN.md` (sizing, providers, prices, decisions D-0..D-12), `DEPLOYMENT.md`
 (procedure, migrations, restore), `CONFIGURATION.md`, `SECURITY_VERIFICATION.md`, `PRODUCTION_ACCESS.md` (Codex
-branch, not merged at the time of writing).
+branch; merge prepared and reviewed in `CODEX_BRANCH_REVIEW_3877fb3.md`, Mission 37 lane K), `DEPLOYMENT_GAP_ANALYSIS_M37.md`.
 
 ---
 
@@ -104,7 +104,7 @@ uid 999), temporal (healthcheck, read_only, cap_drop, non_root: **PENDING D-8**,
 
 | ID | Requirement | Owner (role) | Depends on |
 |---|---|---|---|
-| I-1 | Merge Codex `origin/infra/production-deployment` (3877fb3: frontend `BN_ENV` in compose.yml, deployed-mode access guards, locked production workflow). No file overlap with this lane; the overlays apply on top unchanged. Then move the watchdog healthcheck fix (§1) into compose.yml and drop it from the overlay. | Codex / L01 | human review of 3877fb3 |
+| I-1 | Merge Codex `origin/infra/production-deployment` (3877fb3: frontend `BN_ENV` in compose.yml, deployed-mode access guards, locked production workflow). No file overlap with this lane; the overlays apply on top unchanged. Then move the watchdog healthcheck fix (§1) into compose.yml and drop it from the overlay. | Codex / L01 | human review of 3877fb3 · **M37 lane K: merge prepared (textually clean, deploy check OK, 341 frontend e2e passed); review in `CODEX_BRANCH_REVIEW_3877fb3.md`; watchdog healthcheck → Lane A1** |
 | I-2 | **Dispatch switch** `BN_TEMPORAL_DISPATCH=inprocess\|queue` (default `inprocess`): in `queue` mode `CentralBrain.run` (`agents/central_brain/service.py`) and `SandboxService._run_workflow` (`sandbox/service.py`) start workflows on `proto-core` and wait for the result instead of building an in-process worker. Staging/production default `queue`. Tests: same workflow ids → no double execution (Temporal id reuse policy), worker down → request times out with a retryable error, never a duplicate reservation. | backend (Central Brain lane) | I-1 optional |
 | I-3 | Move media render/transcode/inspect activities onto `proto-media` (one-step ExecutionPlans per ADR-0053 stay in the API; the heavy FFmpeg call becomes the activity). Media worker then needs **write access to a media-only object-store prefix**: add a scoped credential name (e.g. `BN_MEDIA_S3_*`) to an explicit allowlist in the guard (reviewed change; `AWS_*_SECRET*` stays refused). | media lane | D-9, D-11 |
 | I-4 | API Temporal client mTLS: `workflows/worker.connect()` has no TLS; reuse `worker_main.tls_config()` so the API and the workers share one loader. | backend | D-8 |
