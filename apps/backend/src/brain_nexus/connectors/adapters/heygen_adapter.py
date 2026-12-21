@@ -1,0 +1,663 @@
+"""HeyGen provider adapter (2026-12-21, office HeyGen lane, sandbox, pre-T00). Ships DISABLED.
+
+Authority: RC4 procurement row **P06 HeyGen API, SCOPE_AFTER_APPROVAL, owner L04**: "Developer API prepaid usage;
+avatar capacity only if selected/needed ... check API entitlement, consent, reuse, rights, output QA and clip unit
+economics. No consumer subscription substitution." Tool tag "HeyGen pilot" on A19 C052 (YouTube long-form; the C080
+Instagram / C090 Facebook tags are for platforms that are OFF/EXCLUDED). Master spec (batch F1 note): "consented avatar
+only; asynchronous; reconcile a duplicate request before retry; hash the output."
+
+API facts used here (AI-read 2026-12-21 from developers.heygen.com; NOT owner-verified; v1/v2 ended 2026-10-31):
+
+* base ``https://api.heygen.com``; header ``X-Api-Key``; errors ``{"error": {"code", "message", "request_id"}}`` and
+  ``X-HeyGen-Request-Id`` (docs/error-codes).
+* create ``POST /v3/videos`` with ``type: "avatar"``, ``avatar_id``, ``script``, ``voice_id``, ``engine: {"type": <id>}``
+  (``avatar_iii | avatar_iv | avatar_v | heygen-avatar-6 | heygen-avatar-6-turbo``), ``resolution`` (``720p|1080p|4k``;
+  Avatar 6: ``1080p|2k``), ``aspect_ratio`` (``16:9 9:16 4:5 5:4 1:1``), ``service_tier`` (``default``; ``fast`` is
+  billed 2x and is refused here), optional ``title`` / ``callback_id`` / ``voice_settings``. Response
+  ``data.video_id``. Header ``Idempotency-Key`` (1-255 chars ``[A-Za-z0-9_:.-]``): a repeat within 24 h replays the
+  original response; a concurrent repeat gets 409 ``request_in_progress`` (reference/create-video).
+* status ``GET /v3/videos/{id}``: ``status`` in ``pending|processing|completed|failed`` (Avatar 6 also ``cancelled``),
+  ``video_url`` (presigned, limited expiry; re-read for a fresh URL), ``duration`` (seconds), ``failure_code`` /
+  ``failure_message`` (reference/get-video, models/avatar-6).
+* limits: script <= 5,000 characters; 10 concurrent jobs on Pay-As-You-Go; ``POST /v3/videos`` 10/s; 429 carries
+  ``Retry-After`` (docs/usage-limits). Failed, cancelled or refused requests are not charged (help-center pricing
+  article, updated 2026-12-15). No documented cancel endpoint.
+* catalog (free reads): ``GET /v3/avatars/looks`` (``avatar_type``, ``ownership``, ``limit`` <= 50, cursor ``token`` /
+  ``next_token``), ``GET /v3/models/audio/voices`` (``type`` private|public, ``limit`` <= 100), ``GET /v3/users/me``
+  (``billing_type`` + ``wallet.remaining_balance`` / ``wallet.currency``).
+
+Design (reuses the single provider gateway unchanged in structure):
+
+* ``HeyGenAdapter.execute`` is the ONLY charge-bearing call. It submits with ``Idempotency-Key`` = the gateway's
+  idempotency key (so a crash-retry is replayed by HeyGen, never double-billed), polls within the gateway's bounded
+  timeout, downloads the MP4 from an allow-listed https host into the adapter's ``asset_sink`` and returns a
+  ``MediaAssetRef(kind=VIDEO)``. Any uncertainty after submission (timeout, cancel, download failure, a duration
+  above the reserved bound) raises a ``ProviderError`` with ``charge=POSSIBLE|CONFIRMED`` and
+  ``provider_request_ref=<video_id>`` -> the gateway records ``UNCERTAIN`` and never re-sends; ``HeyGenClient`` +
+  ``retrieve_video`` complete the asset later and the billing approver reconciles the cost.
+* ``HeyGenClient`` holds the transport and the key; its read methods never spend. They are still real network calls,
+  so callers gate them (``heygen_tool.py`` refuses unless a human runs it with the catalog flag).
+* Prices are configuration (``RateSnapshot`` unit ``second``) and stay PENDING_OWNER: the per-engine table is only
+  shown on the signed-in dashboard (platform.heygen.com/pricing). Unknown price => the gateway refuses (COST_UNKNOWN).
+
+Security: the key is read once from the env var NAMED in the config and kept only inside the client's header closure;
+it never appears in repr, health, errors or logs. Error messages use fixed text plus sanitised codes. Download URLs
+are never logged (they are bearer-like presigned URLs).
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import math
+import os
+import re
+import socket
+import ssl
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+from urllib.parse import quote, urlencode, urlsplit
+
+from brain_nexus.connectors.adapters.mock_media import MockAssetStore
+from brain_nexus.connectors.provider_types import (
+    CancelToken,
+    ChargeStatus,
+    ErrorKind,
+    MediaAssetRef,
+    Operation,
+    ProviderError,
+    ProviderRequest,
+    ProviderResponse,
+    SecretRef,
+    Usage,
+)
+
+PROVIDER_ID = "heygen"
+API_VERSION = "v3"
+SUPPORTED = frozenset({Operation.VIDEO})
+ENGINES = frozenset({"avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"})
+RESOLUTIONS = frozenset({"720p", "1080p", "2k", "4k"})
+_AVATAR6 = frozenset({"heygen-avatar-6", "heygen-avatar-6-turbo"})
+ASPECT_RATIOS = frozenset({"16:9", "9:16", "4:5", "5:4", "1:1"})
+RUNNING = frozenset({"pending", "processing", "waiting"})  # "waiting" appears in the create-response schema example
+_SAFE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_IDEM = re.compile(r"^[A-Za-z0-9_:.-]{1,255}$")
+_PROVIDER_ID_TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+MAX_RETRY_AFTER_S = 3600.0
+_POLICY_CODES = frozenset({"moderation_rejected", "content_policy_violation", "content_moderation"})
+_QUOTA_CODES = frozenset({"insufficient_credit", "usage_limit_reached", "subscription_required", "quota_exceeded"})
+
+AssetSink = Callable[[bytes, str, dict[str, Any]], MediaAssetRef]
+Sleeper = Callable[[float], None]
+Clock = Callable[[], float]
+
+
+# ---- transport ---------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class HttpResponse:
+    status: int
+    headers: Mapping[str, str]  # lower-case names
+    body: bytes
+
+
+class TransportError(Exception):
+    """``phase`` is ``connect`` (nothing reached the provider) or ``read`` (the request may have been processed)."""
+
+    def __init__(self, phase: str, message: str):
+        super().__init__(message)
+        self.phase = phase
+
+
+class Transport(Protocol):
+    def request(self, method: str, url: str, *, headers: Mapping[str, str], body: bytes | None,
+                connect_timeout_s: float, read_timeout_s: float, max_bytes: int) -> HttpResponse: ...
+
+
+class StdlibTransport:
+    """``http.client`` over TLS with system CAs; https only; never follows redirects; bounded body size."""
+
+    def request(self, method: str, url: str, *, headers: Mapping[str, str], body: bytes | None,
+                connect_timeout_s: float, read_timeout_s: float, max_bytes: int) -> HttpResponse:  # pragma: no cover
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname:
+            raise TransportError("connect", "only https URLs are allowed")
+        path = parts.path or "/"
+        if parts.query:
+            path += "?" + parts.query
+        conn = http.client.HTTPSConnection(parts.hostname, parts.port or 443, timeout=connect_timeout_s,
+                                           context=ssl.create_default_context())
+        try:
+            try:
+                conn.connect()
+            except (OSError, ssl.SSLError) as e:
+                raise TransportError("connect", f"connect failed ({type(e).__name__})") from None
+            if conn.sock is not None:
+                conn.sock.settimeout(read_timeout_s)
+            try:
+                conn.request(method, path, body=body, headers=dict(headers))
+                resp = conn.getresponse()
+                data = resp.read(max_bytes + 1)
+            except (OSError, socket.timeout, http.client.HTTPException) as e:
+                raise TransportError("read", f"request failed after send ({type(e).__name__})") from None
+            if len(data) > max_bytes:
+                raise TransportError("read", "response body above the size bound")
+            return HttpResponse(resp.status, {k.lower(): v for k, v in resp.getheaders()}, data)
+        finally:
+            conn.close()
+
+
+# ---- configuration -----------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class HeyGenAdapterConfig:
+    """Non-secret configuration (``providers.heygen`` section of the git-ignored provider config)."""
+
+    provider_id: str = PROVIDER_ID
+    enabled: bool = False                                # ships disabled; the gateway also gates the real factory
+    api_key_ref: SecretRef = field(default_factory=lambda: SecretRef(env_var="HEYGEN_API_KEY"))
+    base_url: str = "https://api.heygen.com"
+    connect_timeout_s: float = 5.0
+    read_timeout_s: float = 30.0
+    poll_interval_s: float = 10.0
+    # engine id -> pinned output resolution. The owner verifies ONE rate per engine at THIS resolution; an engine not
+    # listed here is refused. Empty by default (PENDING_OWNER).
+    engine_resolutions: Mapping[str, str] = field(default_factory=dict)
+    # Billing granularity for the cost bound (not documented publicly): 60 = assume whole-minute rounding until the
+    # owner confirms otherwise from the dashboard. Used by media/video_tasks.py and by the reported usage units.
+    billing_increment_s: int = 60
+    max_video_bytes: int = 400 * 1024 * 1024
+    # presigned download URLs: https hosts whose name equals or ends with one of these suffixes. AI-INFERRED default,
+    # confirmed at owner verification; a refused host leaves the request UNCERTAIN (asset retrievable later).
+    download_host_suffixes: tuple[str, ...] = ("heygen.ai", "heygen.com")
+    title_prefix: str = "bn-sandbox"
+
+
+def heygen_config_from(data: Mapping[str, Any], *, provider_id: str = PROVIDER_ID) -> HeyGenAdapterConfig:
+    """Build the config from ``providers.<id>`` of the provider config file (no secrets in it). Fails closed."""
+    sec = (data.get("providers") or {}).get(provider_id)
+    if not isinstance(sec, dict):
+        raise ValueError(f"provider config has no section for {provider_id}")
+    allowed = {"enabled", "api_key_env", "base_url", "connect_timeout_s", "read_timeout_s", "poll_interval_s",
+               "engine_resolutions", "billing_increment_s", "max_video_bytes", "download_host_suffixes",
+               "title_prefix", "_comment"}
+    if set(sec) - allowed:
+        raise ValueError("heygen provider section has unknown keys")
+    kw: dict[str, Any] = {}
+    if not isinstance(sec.get("enabled", False), bool):
+        raise ValueError("enabled must be a boolean")
+    kw["enabled"] = sec.get("enabled", False)
+    base = sec.get("base_url") or "https://api.heygen.com"
+    if urlsplit(base).scheme != "https":
+        raise ValueError("base_url must be https")
+    kw["base_url"] = base.rstrip("/")
+    for k, lo, hi in (("connect_timeout_s", 0.5, 60), ("read_timeout_s", 1, 120), ("poll_interval_s", 1, 120)):
+        if sec.get(k) is not None:
+            v = sec[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+                raise ValueError(f"{k} must be within {lo}..{hi}")
+            kw[k] = float(v)
+    er = sec.get("engine_resolutions") or {}
+    if not isinstance(er, dict) or any(e not in ENGINES or r not in RESOLUTIONS for e, r in er.items()):
+        raise ValueError("engine_resolutions maps documented engine ids to documented resolutions")
+    if any(e in _AVATAR6 and r not in ("1080p", "2k") for e, r in er.items()):
+        raise ValueError("Avatar 6 supports only 1080p or 2k")
+    kw["engine_resolutions"] = dict(er)
+    inc = sec.get("billing_increment_s", 60)
+    if isinstance(inc, bool) or not isinstance(inc, int) or not 1 <= inc <= 60:
+        raise ValueError("billing_increment_s must be 1..60")
+    kw["billing_increment_s"] = inc
+    mvb = sec.get("max_video_bytes", 400 * 1024 * 1024)
+    if isinstance(mvb, bool) or not isinstance(mvb, int) or not 1 <= mvb <= 2_000_000_000:
+        raise ValueError("max_video_bytes out of range")
+    kw["max_video_bytes"] = mvb
+    hosts = sec.get("download_host_suffixes")
+    if hosts is not None:
+        if not isinstance(hosts, list) or not all(isinstance(h, str) and re.fullmatch(r"[a-z0-9.-]{3,253}", h)
+                                                  for h in hosts):
+            raise ValueError("download_host_suffixes must be a list of lower-case host names")
+        kw["download_host_suffixes"] = tuple(hosts)
+    if sec.get("title_prefix") is not None:
+        kw["title_prefix"] = str(sec["title_prefix"])[:40]
+    return HeyGenAdapterConfig(provider_id=provider_id,
+                               api_key_ref=SecretRef(env_var=sec.get("api_key_env") or "HEYGEN_API_KEY"), **kw)
+
+
+# ---- helpers -----------------------------------------------------------------------------------------------------
+def _safe(v: Any) -> str | None:
+    s = None if v is None else str(v)
+    return s if s is not None and _SAFE.match(s) else None
+
+
+def parse_retry_after(headers: Mapping[str, str]) -> float | None:
+    raw = headers.get("retry-after")
+    try:
+        v = float(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+    if v is None or math.isnan(v):
+        return None
+    return max(0.0, min(v, MAX_RETRY_AFTER_S)) if math.isfinite(v) else MAX_RETRY_AFTER_S
+
+
+def _json(body: bytes) -> dict[str, Any]:
+    try:
+        obj = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def _error_code(resp: HttpResponse) -> tuple[str | None, str | None]:
+    err = _json(resp.body).get("error")
+    code = _safe(err.get("code")) if isinstance(err, dict) else None
+    ref = _safe(err.get("request_id")) if isinstance(err, dict) else None
+    return code, ref or _safe(resp.headers.get("x-heygen-request-id"))
+
+
+def classify_http(resp: HttpResponse, *, submitted: bool, video_id: str | None = None) -> ProviderError:
+    """Map a non-2xx HeyGen answer to a redacted ``ProviderError``. ``submitted`` = a video may already exist."""
+    status = resp.status
+    code, req_ref = _error_code(resp)
+    ref = video_id or req_ref
+    tag = f"http {status}" + (f" code={code}" if code else "")
+    after = ChargeStatus.POSSIBLE if submitted else ChargeStatus.NONE
+    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref}
+    if status == 429 or status == 402:
+        if code in _QUOTA_CODES or status == 402:
+            return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"heygen balance/quota exhausted ({tag})",
+                                 charge=after, **common)
+        return ProviderError(ErrorKind.RATE_LIMITED, f"heygen rate limited ({tag})", charge=after,
+                             retry_after_s=parse_retry_after(resp.headers), **common)
+    if status in (401, 403):
+        return ProviderError(ErrorKind.AUTHENTICATION, f"heygen authentication/scope refused ({tag})",
+                             charge=after, **common)
+    if status == 409 and code == "request_in_progress":
+        # the same Idempotency-Key is already being processed: the original job may be billed -> never re-send
+        return ProviderError(ErrorKind.READ_TIMEOUT, f"heygen request already in progress ({tag})",
+                             charge=ChargeStatus.POSSIBLE, **common)
+    if code in _POLICY_CODES or status == 451:
+        return ProviderError(ErrorKind.CONTENT_POLICY, f"heygen refused content ({tag})", charge=after, **common)
+    if status >= 500:
+        # 504: upstream timeout, the job may have been created -> ambiguous. Other 5xx on create are safe to retry
+        # ONLY because HeyGen replays an identical Idempotency-Key; still, 502/503/504 after a submit stay POSSIBLE.
+        charge = ChargeStatus.POSSIBLE if (status == 504 or submitted) else ChargeStatus.NONE
+        return ProviderError(ErrorKind.SERVER_ERROR, f"heygen server error ({tag})", charge=charge,
+                             retry_after_s=parse_retry_after(resp.headers), **common)
+    return ProviderError(ErrorKind.INVALID_REQUEST, f"heygen rejected the request ({tag})", charge=after, **common)
+
+
+def billed_seconds(duration_s: float, increment_s: int) -> int:
+    """Upper-bound billable seconds for a measured duration at the configured billing granularity."""
+    secs = max(1, math.ceil(duration_s))
+    return math.ceil(secs / increment_s) * increment_s
+
+
+def host_allowed(url: str, suffixes: tuple[str, ...]) -> bool:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and bool(host) and any(host == s or host.endswith("." + s) for s in suffixes)
+
+
+# ---- typed read results --------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class VideoStatus:
+    video_id: str
+    status: str
+    duration_s: float | None
+    has_video_url: bool
+    failure_code: str | None
+    video_url: str | None = field(default=None, repr=False)  # presigned: never logged / repr'd
+
+
+@dataclass(frozen=True)
+class AvatarLook:
+    avatar_id: str
+    name: str
+    avatar_type: str | None
+    gender: str | None
+    default_voice_id: str | None
+    supported_api_engines: tuple[str, ...]
+    preferred_orientation: str | None
+    status: str | None
+
+
+@dataclass(frozen=True)
+class Voice:
+    voice_id: str
+    name: str
+    language: str | None
+    gender: str | None
+    mode: str | None
+    status: str | None
+    locale: str | None
+
+
+@dataclass(frozen=True)
+class Wallet:
+    billing_type: str | None
+    remaining_balance: float | None
+    currency: str | None
+
+
+# ---- client --------------------------------------------------------------------------------------------------------
+class HeyGenClient:
+    """Low-level v3 client. Read methods never spend money; ``create_video`` is called only by ``HeyGenAdapter``."""
+
+    def __init__(self, config: HeyGenAdapterConfig, *, transport: Transport | None = None,
+                 environ: Mapping[str, str] | None = None):
+        self.config = config
+        self._transport = transport or StdlibTransport()
+        env = os.environ if environ is None else environ
+        key = env.get(config.api_key_ref.env_var or "") if config.api_key_ref.env_var else None
+        self.configured = bool(key)
+        self._headers: Callable[[], dict[str, str]] = (lambda k=key: {"X-Api-Key": k or "",
+                                                                       "Accept": "application/json"})
+
+    def __repr__(self) -> str:
+        return f"HeyGenClient(base_url={self.config.base_url!r}, configured={self.configured})"
+
+    def _call(self, method: str, path: str, *, body: dict[str, Any] | None = None, query: dict[str, Any] | None = None,
+              extra_headers: Mapping[str, str] | None = None, submitted: bool, video_id: str | None = None
+              ) -> dict[str, Any]:
+        if not self.configured:
+            raise ProviderError(ErrorKind.AUTHENTICATION, "heygen API key is not configured")
+        url = self.config.base_url + path
+        if query:
+            url += "?" + urlencode({k: v for k, v in query.items() if v is not None})
+        headers = self._headers()
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        headers.update(extra_headers or {})
+        payload = json.dumps(body, separators=(",", ":")).encode() if body is not None else None
+        try:
+            resp = self._transport.request(method, url, headers=headers, body=payload,
+                                           connect_timeout_s=self.config.connect_timeout_s,
+                                           read_timeout_s=self.config.read_timeout_s, max_bytes=4 * 1024 * 1024)
+        except TransportError as e:
+            if e.phase == "connect":
+                raise ProviderError(ErrorKind.CONNECT_TIMEOUT, "heygen connection failed before sending",
+                                    provider_request_ref=video_id) from None
+            raise ProviderError(ErrorKind.READ_TIMEOUT, "heygen timeout after the request was sent",
+                                charge=ChargeStatus.POSSIBLE if (submitted or method == "POST") else ChargeStatus.NONE,
+                                provider_request_ref=video_id) from None
+        if not 200 <= resp.status < 300:
+            raise classify_http(resp, submitted=submitted, video_id=video_id)
+        obj = _json(resp.body)
+        if not obj:
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "heygen answered with a non-JSON body",
+                                charge=ChargeStatus.POSSIBLE if submitted or method == "POST" else ChargeStatus.NONE,
+                                provider_request_ref=video_id)
+        return obj
+
+    # -- charge-bearing (adapter only) --
+    def create_video(self, body: dict[str, Any], idempotency_key: str) -> str:
+        obj = self._call("POST", "/v3/videos", body=body, extra_headers={"Idempotency-Key": idempotency_key},
+                         submitted=False)
+        data = obj.get("data") if isinstance(obj.get("data"), dict) else {}
+        vid = data.get("video_id") or data.get("id")
+        if not isinstance(vid, str) or not _PROVIDER_ID_TOKEN.match(vid):
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "heygen create response has no video id",
+                                charge=ChargeStatus.POSSIBLE)
+        return vid
+
+    # -- free reads --
+    def get_video(self, video_id: str) -> VideoStatus:
+        if not _PROVIDER_ID_TOKEN.match(video_id):
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "invalid video id")
+        obj = self._call("GET", f"/v3/videos/{quote(video_id, safe='')}", submitted=True, video_id=video_id)
+        d = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        status = str(d.get("status") or "").lower()
+        dur = d.get("duration")
+        url = d.get("video_url")
+        return VideoStatus(video_id=video_id, status=status,
+                           duration_s=float(dur) if isinstance(dur, (int, float)) and not isinstance(dur, bool)
+                           and math.isfinite(dur) and dur >= 0 else None,
+                           has_video_url=isinstance(url, str) and bool(url), failure_code=_safe(d.get("failure_code")),
+                           video_url=url if isinstance(url, str) and url else None)
+
+    def download(self, url: str, *, video_id: str | None = None) -> bytes:
+        if not host_allowed(url, self.config.download_host_suffixes):
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "download host is not allow-listed",
+                                charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
+        try:
+            resp = self._transport.request("GET", url, headers={"Accept": "video/mp4"}, body=None,
+                                           connect_timeout_s=self.config.connect_timeout_s,
+                                           read_timeout_s=max(self.config.read_timeout_s, 60.0),
+                                           max_bytes=self.config.max_video_bytes)
+        except TransportError:
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "video download failed",
+                                charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id) from None
+        if resp.status != 200 or not resp.body:
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, f"video download answered http {resp.status}",
+                                charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
+        return resp.body
+
+    def _paged(self, path: str, query: dict[str, Any], max_pages: int) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        token: str | None = None
+        for _ in range(max_pages):
+            obj = self._call("GET", path, query={**query, "token": token}, submitted=False)
+            data = obj.get("data")
+            if isinstance(data, dict) and isinstance(data.get("data"), list):  # tolerate an enveloped page
+                obj, data = data, data["data"]
+            items.extend(x for x in (data or []) if isinstance(x, dict))
+            nxt = obj.get("next_token")
+            if not obj.get("has_more") or not isinstance(nxt, str) or not nxt:
+                break
+            token = nxt
+        return items
+
+    def list_avatar_looks(self, *, avatar_type: str | None = None, ownership: str | None = None,
+                          max_pages: int = 10) -> list[AvatarLook]:
+        if avatar_type not in (None, "studio_avatar", "digital_twin", "photo_avatar"):
+            raise ValueError("unknown avatar_type")
+        if ownership not in (None, "public", "private"):
+            raise ValueError("unknown ownership")
+        rows = self._paged("/v3/avatars/looks", {"avatar_type": avatar_type, "ownership": ownership, "limit": 50},
+                           max_pages)
+        out = []
+        for r in rows:
+            aid = r.get("id")
+            if isinstance(aid, str) and _PROVIDER_ID_TOKEN.match(aid):
+                eng = r.get("supported_api_engines")
+                out.append(AvatarLook(avatar_id=aid, name=str(r.get("name") or "")[:200],
+                                      avatar_type=_safe(r.get("avatar_type")), gender=_safe(r.get("gender")),
+                                      default_voice_id=_safe(r.get("default_voice_id")),
+                                      supported_api_engines=tuple(e for e in (eng or []) if e in ENGINES),
+                                      preferred_orientation=_safe(r.get("preferred_orientation")),
+                                      status=_safe(r.get("status"))))
+        return out
+
+    def list_voices(self, *, voice_type: str = "private", language: str | None = None,
+                    max_pages: int = 10) -> list[Voice]:
+        if voice_type not in ("private", "public"):
+            raise ValueError("voice_type must be private or public")
+        rows = self._paged("/v3/models/audio/voices", {"type": voice_type, "language": language, "limit": 100},
+                           max_pages)
+        return [Voice(voice_id=r["voice_id"], name=str(r.get("name") or "")[:200], language=_safe(r.get("language")),
+                      gender=_safe(r.get("gender")), mode=_safe(r.get("mode")), status=_safe(r.get("status")),
+                      locale=_safe(r.get("locale")))
+                for r in rows if isinstance(r.get("voice_id"), str) and _PROVIDER_ID_TOKEN.match(r["voice_id"])]
+
+    def wallet(self) -> Wallet:
+        obj = self._call("GET", "/v3/users/me", submitted=False)
+        d = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        w = d.get("wallet") if isinstance(d.get("wallet"), dict) else {}
+        bal = w.get("remaining_balance")
+        return Wallet(billing_type=_safe(d.get("billing_type")),
+                      remaining_balance=float(bal) if isinstance(bal, (int, float)) and not isinstance(bal, bool)
+                      else None, currency=_safe(w.get("currency")))
+
+
+# ---- request body ----------------------------------------------------------------------------------------------------
+def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> dict[str, Any]:
+    """Deterministic ``POST /v3/videos`` body for an avatar VIDEO request. Raises INVALID_REQUEST (charge NONE)."""
+    engine = request.model_id
+    if engine not in ENGINES or engine not in config.engine_resolutions:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "engine is not configured for this adapter (PENDING_OWNER)")
+    o = request.options
+    aspect = o.get("aspect_ratio", "16:9")
+    if aspect not in ASPECT_RATIOS:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "unsupported aspect ratio")
+    if o.get("service_tier", "default") != "default":
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "service_tier fast (billed 2x) is not authorized")
+    for k in ("avatar_id", "voice_id"):
+        if not isinstance(o.get(k), str) or not _PROVIDER_ID_TOKEN.match(o[k]):
+            raise ProviderError(ErrorKind.INVALID_REQUEST, f"{k} missing or invalid")
+    script = request.input_texts[0] if len(request.input_texts) == 1 else ""
+    if not script.strip() or len(script) > 5000:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "script missing or above 5,000 characters")
+    body: dict[str, Any] = {
+        "type": "avatar", "avatar_id": o["avatar_id"], "script": script, "voice_id": o["voice_id"],
+        "engine": {"type": engine}, "resolution": config.engine_resolutions[engine], "aspect_ratio": aspect,
+        "service_tier": "default", "output_format": "mp4",
+        "title": f"{config.title_prefix}-{request.idempotency_key[-24:]}"[:120],
+        "callback_id": request.idempotency_key[:256],
+    }
+    speed = o.get("speed")
+    if speed is not None:
+        if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.5 <= speed <= 1.5:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "speed must be within 0.5..1.5")
+        body["voice_settings"] = {"speed": float(speed)}
+    return body
+
+
+def idempotency_header(key: str) -> str:
+    """HeyGen accepts 1-255 chars of ``[A-Za-z0-9_:.-]``; gateway keys already match. Anything else -> refuse."""
+    if not _IDEM.match(key):
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "idempotency key is not a valid HeyGen Idempotency-Key")
+    return key
+
+
+def _is_mp4(data: bytes) -> bool:
+    return len(data) >= 12 and data[4:8] == b"ftyp"
+
+
+# ---- adapter ---------------------------------------------------------------------------------------------------------
+class HeyGenAdapter:
+    """One logical attempt per ``execute`` (submit + bounded poll + download). Never retries internally."""
+
+    synthetic = False
+    supported_operations = SUPPORTED
+
+    def __init__(self, config: HeyGenAdapterConfig | None = None, *, client: HeyGenClient | None = None,
+                 asset_sink: AssetSink | None = None, sleeper: Sleeper | None = None, clock: Clock | None = None,
+                 environ: Mapping[str, str] | None = None):
+        self.config = config or HeyGenAdapterConfig()
+        self.provider_id = self.config.provider_id
+        self.client = client or HeyGenClient(self.config, environ=environ)
+        self._store = MockAssetStore(synthetic=False, max_bytes=self.config.max_video_bytes) if asset_sink is None \
+            else None
+        self._sink: AssetSink = asset_sink or self._store.sink  # type: ignore[union-attr]
+        self._sleep = sleeper or time.sleep
+        self._clock = clock or time.monotonic
+        self.last_error_kind: str | None = None
+
+    def __repr__(self) -> str:
+        return f"HeyGenAdapter(enabled={self.config.enabled}, configured={self.client.configured})"
+
+    @property
+    def asset_reader(self) -> Callable[[MediaAssetRef], bytes] | None:
+        return self._store.reader if self._store is not None else None
+
+    def health(self) -> dict[str, Any]:
+        return {"configured": self.client.configured, "enabled": self.config.enabled, "api_version": API_VERSION,
+                "engines": sorted(self.config.engine_resolutions), "last_error_kind": self.last_error_kind,
+                "synthetic": False}
+
+    def execute(self, request: ProviderRequest, *, timeout_s: float, cancel: CancelToken) -> ProviderResponse:
+        try:
+            return self._execute(request, timeout_s=timeout_s, cancel=cancel)
+        except ProviderError as e:
+            self.last_error_kind = e.kind.value
+            raise
+
+    def _execute(self, request: ProviderRequest, *, timeout_s: float, cancel: CancelToken) -> ProviderResponse:
+        if not self.config.enabled:
+            raise ProviderError(ErrorKind.PROVIDER_DISABLED, "heygen adapter is disabled")
+        if request.operation is not Operation.VIDEO:
+            raise ProviderError(ErrorKind.UNSUPPORTED, f"heygen does not support {request.operation.value}")
+        if not self.client.configured:
+            raise ProviderError(ErrorKind.AUTHENTICATION, "heygen API key is not configured")
+        bound = request.options.get("max_duration_s")
+        if isinstance(bound, bool) or not isinstance(bound, int) or bound <= 0:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "max_duration_s bound missing")
+        body = build_create_body(request, self.config)
+        key = idempotency_header(request.idempotency_key)
+        if cancel.cancelled:
+            raise ProviderError(ErrorKind.CANCELLED, "cancelled before submission")
+        deadline = self._clock() + max(0.0, timeout_s)
+        t0 = self._clock()
+        video_id = self.client.create_video(body, key)  # from here on every failure is a POSSIBLE charge
+
+        def uncertain(kind: ErrorKind, msg: str, charge: ChargeStatus = ChargeStatus.POSSIBLE) -> ProviderError:
+            return ProviderError(kind, msg, charge=charge, provider_request_ref=video_id)
+
+        st: VideoStatus | None = None
+        while True:
+            if cancel.cancelled:
+                raise uncertain(ErrorKind.CANCELLED, "cancelled after submission; the render may still be billed")
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise uncertain(ErrorKind.READ_TIMEOUT, "render not finished within the bounded wait; retrieve later")
+            self._sleep(min(self.config.poll_interval_s, remaining))
+            try:
+                st = self.client.get_video(video_id)
+            except ProviderError as e:
+                if e.kind in (ErrorKind.RATE_LIMITED, ErrorKind.SERVER_ERROR, ErrorKind.CONNECT_TIMEOUT,
+                              ErrorKind.READ_TIMEOUT):
+                    continue  # status reads are free: keep polling until the deadline
+                raise uncertain(e.kind, f"status read failed ({e.message})")
+            if st.status == "completed":
+                break
+            if st.status == "failed":
+                # documented: failed / refused requests are not charged
+                kind = ErrorKind.CONTENT_POLICY if st.failure_code in _POLICY_CODES else ErrorKind.RESPONSE_INVALID
+                raise ProviderError(kind, f"heygen render failed (code={st.failure_code or 'unknown'})",
+                                    charge=ChargeStatus.NONE, provider_request_ref=video_id)
+            if st.status == "cancelled":
+                raise ProviderError(ErrorKind.CANCELLED, "heygen render was cancelled", charge=ChargeStatus.NONE,
+                                    provider_request_ref=video_id)
+            # pending / processing / waiting / an undocumented interim value: keep polling
+        assert st is not None
+        if st.duration_s is None or not st.video_url:
+            raise uncertain(ErrorKind.RESPONSE_INVALID, "completed render lacks duration or download URL",
+                            ChargeStatus.CONFIRMED)
+        if st.duration_s > bound:
+            raise uncertain(ErrorKind.BUDGET_EXCEEDED, "rendered duration exceeds the reserved bound",
+                            ChargeStatus.CONFIRMED)
+        data = self.client.download(st.video_url, video_id=video_id)
+        if not _is_mp4(data):
+            raise uncertain(ErrorKind.RESPONSE_INVALID, "downloaded file is not an MP4", ChargeStatus.CONFIRMED)
+        asset = self._sink(data, "video/mp4", {"duration_ms": int(round(st.duration_s * 1000)),
+                                               "provider_id": self.provider_id, "model_id": request.model_id,
+                                               "request_id": video_id, "synthetic": False})
+        billed = billed_seconds(st.duration_s, self.config.billing_increment_s)
+        return ProviderResponse(
+            idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
+            operation=Operation.VIDEO, asset=asset,
+            usage=Usage(input_units=0, output_units=billed, cost_status="ESTIMATED"),
+            provider_request_ref=video_id, latency_ms=int((self._clock() - t0) * 1000), synthetic=False)
+
+
+def retrieve_video(client: HeyGenClient, video_id: str, sink: AssetSink, *, model_id: str | None) -> MediaAssetRef:
+    """Complete an UNCERTAIN render later (no spend): read status, download from an allow-listed host, store, hash.
+    The caller reconciles the cost through ``ProviderGateway.reconcile`` (billing approver)."""
+    st = client.get_video(video_id)
+    if st.status != "completed" or not st.video_url or st.duration_s is None:
+        raise ProviderError(ErrorKind.RESPONSE_INVALID, f"video is not retrievable (status={st.status or 'unknown'})",
+                            provider_request_ref=video_id)
+    data = client.download(st.video_url, video_id=video_id)
+    if not _is_mp4(data):
+        raise ProviderError(ErrorKind.RESPONSE_INVALID, "downloaded file is not an MP4", provider_request_ref=video_id)
+    return sink(data, "video/mp4", {"duration_ms": int(round(st.duration_s * 1000)), "provider_id": PROVIDER_ID,
+                                    "model_id": model_id, "request_id": video_id, "synthetic": False})
+
+
+__all__ = [
+    "HeyGenAdapter", "HeyGenAdapterConfig", "HeyGenClient", "heygen_config_from", "build_create_body",
+    "classify_http", "billed_seconds", "host_allowed", "retrieve_video", "HttpResponse", "Transport",
+    "TransportError", "StdlibTransport", "VideoStatus", "AvatarLook", "Voice", "Wallet", "ENGINES", "RESOLUTIONS",
+    "ASPECT_RATIOS", "PROVIDER_ID", "API_VERSION",
+]

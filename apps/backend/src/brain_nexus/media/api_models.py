@@ -152,6 +152,32 @@ class ImageGenerateResponse(_Out):
     synthetic: bool
 
 
+class PresenterVideoResponse(_Out):
+    """2026-12-21 office HeyGen lane: one presenter (avatar) segment through the gateway (mock reference or held)."""
+
+    operation: Literal["video"]
+    task_id: str
+    prepared: str
+    spec_sha256: str | None = None
+    decision: str
+    reason: str | None = None
+    error_kind: str | None = None
+    asset: dict[str, Any] | None = None
+    used_in_render: Literal[False]
+    workflow_id: str | None = None
+    bound_seconds: int | None = None
+    billing_increment_s: int
+    consent_required: bool
+    provider_generated_video: bool
+    presented_as: str
+    asset_is_mock: bool
+    note: str | None = None
+    ingested: dict[str, Any] | None = None
+    publish: Literal["BLOCKED"]
+    approval_effect: Literal["NONE"]
+    synthetic: bool
+
+
 class PublishEligibility(_Out):
     eligible: bool
     status: Literal["BLOCKED", "NEEDS_HUMAN_APPROVAL"]
@@ -215,7 +241,7 @@ class LifecycleExpireResponse(_Out):
     synthetic: Literal[True] = True
 
 
-__all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "LifecycleEvent", "LifecycleExpireResponse",
+__all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "PresenterVideoResponse", "LifecycleEvent", "LifecycleExpireResponse",
             "LifecycleListResponse", "MediaAssetRecord", "PublishEligibility", "SubtitleSyncResponse"]
 
 

@@ -85,6 +85,12 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN: decide the 25 pending sandbox approvals on `bn_sandbox_dev` (incl. "Content portfolio 2026-12-18 (18 items)")
 - [ ] HUMAN (later): authorize removal of `D:/BN-worktrees/*` and of the legacy `bn_proto_test` DB/roles once the single root is accepted
 
+- [x] Office sync + continuation (2026-12-21, checkpoint #35): HeyGen pilot integration (disabled, mock-tested), VPS deployment preparation, content production readiness + 67 eval cases; branch `development/dec21-office` (local only)
+- [ ] HUMAN (OpenAI): `docs/sandbox/OPENAI_ACTIVATION_GUIDE.md` steps 1–5 by named humans (owner-verify, authorize, independent billing-approve, GO), then the controlled smoke (cap ≤ $5)
+- [ ] HUMAN (HeyGen): decide the pilot; buy API Pay-As-You-Go credits (platform.heygen.com, $5 minimum, no web plan); record the rate table after sign-in; key into `.env` as `HEYGEN_API_KEY`; consent registry entries; then `docs/sandbox/HEYGEN_INTEGRATION.md` §4. Accept or reject `heygen` in `staging_usage.ALLOWED_PROVIDERS`
+- [ ] HUMAN (VPS): decisions D-0…D-12 in `docs/operations/VPS_DEPLOYMENT_PLAN.md` (purchase authorization with INR cap, IdP, domain/DNS, region, alert channel B-13, secret manager, backup storage, PITR/DBA, T13 topology, FFmpeg licence, T01 digests, object store, downsizing deviation)
+- [ ] Sandbox follow-ups: content gaps G1–G7 (`CONTENT_PRODUCTION_READINESS.md` §gaps); webhook receiver route for HeyGen; run frontend + connected tests against the added `heygen` provider; split worker entry point and FFmpeg in the production image (VPS plan)
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).
 - [x] Batch 8 final core product completion (checkpoint #32): lanes A–F merged; 61/65 roles, 135/185 capabilities; demo (`./dev.sh demo init|run`), tenant admin + dev IdP, claims pipeline, media completion, OpenAI readiness command

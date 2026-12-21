@@ -37,7 +37,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation
+from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
 from brain_nexus.media.store import MAX_ASSET_BYTES, AssetCorrupted, AssetNotFound, LocalAssetStore, StoredAsset
 from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
@@ -186,6 +186,13 @@ class SubtitleSyncBody(_Body):
 class ImageGenerateBody(_Body):
     image: provider_tasks.ImageTask
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    submit: bool = False
+
+
+class PresenterVideoBody(_Body):  # 2026-12-21 office HeyGen lane
+    video: video_tasks.AvatarVideoTask
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    workflow_id: Literal["W08", "W09"] | None = None
     submit: bool = False
 
 
@@ -540,6 +547,17 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
         return production.generate_image(ctx, body.image, provider_id=body.provider_id)
+
+    @r.post("/video/presenter", response_model=M.PresenterVideoResponse)
+    def presenter_video(body: PresenterVideoBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Presenter/avatar segment (HeyGen pilot, A19 C052) through the gateway only; mock in the sandbox."""
+        from brain_nexus.media.render.presenter_video import generate_presenter_video
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
+        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id)
 
     @r.get("/assets/{sha}/preview", response_class=Response,
            responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",

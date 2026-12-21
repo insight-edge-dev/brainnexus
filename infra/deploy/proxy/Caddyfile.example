@@ -1,0 +1,73 @@
+# BRAIN NEXUS TLS ingress TEMPLATE (Caddy 2). PREPARED, NOT DEPLOYED. Production HOLD (T19 -> T47 -> T50 -> T51).
+# Plan: docs/operations/VPS_DEPLOYMENT_PLAN.md §8.1. Runs on the ingress host (SV01 CORE, or the staging host) as the
+# only public listener (80 for ACME/redirect, 443). Forwards to the frontend published on loopback by
+# infra/deploy/compose.yml (127.0.0.1:${BN_FRONTEND_HOST_PORT:-3000}). The backend is never exposed here.
+#
+# Placeholders come from the environment of the Caddy service (systemd drop-in or container env), never from Git:
+#   BN_PUBLIC_HOST   e.g. console.<owner-domain>     (owner decision D-2; no real hostname in the repository)
+#   BN_ACME_EMAIL    ACME account contact            (owner decision D-2)
+#   BN_FRONTEND_UPSTREAM  default 127.0.0.1:3000
+# Validate on the host before reload:  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Image/package version and digest are part of the T01 image lock (D-10).
+
+{
+	email {$BN_ACME_EMAIL}
+	# Admin API on loopback only (default); never expose it.
+	admin localhost:2019
+	servers {
+		# Slow-client and idle protection; upstream timeouts below are above the app's 30 s.
+		timeouts {
+			read_header 10s
+			read_body 60s
+			write 120s
+			idle 120s
+		}
+	}
+}
+
+{$BN_PUBLIC_HOST} {
+	encode zstd gzip
+
+	header {
+		# HSTS: start short; raise to max-age=31536000 after the domain and certificate are verified (T26).
+		# Add "; preload" ONLY by explicit owner decision (hard to undo).
+		Strict-Transport-Security "max-age=300; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Request size limit (uploads go through the BFF; raise only with a measured need).
+	request_body {
+		max_size 50MB
+	}
+
+	# Reserved webhook ingress for future provider callbacks (e.g. HeyGen). DISABLED: answers 404 until the
+	# connectors lane ships a receiver (signature verification, idempotency, replay window), the provider is
+	# authorized and a T50-scoped approval exists. Do not point this at the backend without that review.
+	handle /webhooks/* {
+		respond "webhook ingress not enabled" 404
+	}
+
+	# Health probes of the backend are internal (watchdog/Prometheus over the private network); not routed here.
+
+	handle {
+		# Caddy sets X-Forwarded-For/-Proto/-Host itself; the frontend trusts only this loopback hop.
+		reverse_proxy {$BN_FRONTEND_UPSTREAM:127.0.0.1:3000} {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
+		}
+	}
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

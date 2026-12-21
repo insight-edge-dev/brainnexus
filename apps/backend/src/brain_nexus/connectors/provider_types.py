@@ -35,6 +35,10 @@ class Operation(str, enum.Enum):
     EMBEDDING = "embedding"          # vector(s) for input text
     IMAGE = "image"                  # image generation -> MediaAssetRef
     SPEECH = "speech"                # text-to-speech -> MediaAssetRef
+    # 2026-12-21 (office, HeyGen lane): asynchronous avatar/presenter video -> MediaAssetRef(kind=VIDEO). Priced per
+    # second of output (RateSnapshot.unit "second"); the request carries the script in ``input_texts`` and a
+    # conservative ``options["max_duration_s"]`` bound computed by ``media/video_tasks.py`` (never caller-trusted).
+    VIDEO = "video"
     # Multimodal *input* (images as context) is expressed with ContentPart(kind="image_ref") on TEXT/STRUCTURED.
 
 

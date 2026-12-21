@@ -1,0 +1,816 @@
+{
+  "$comment": "GENERATED from brain_nexus.analytics.content_eval.CaseFile (python -m brain_nexus.analytics.content_eval --write-schema); do not hand-edit",
+  "$defs": {
+    "Case": {
+      "additionalProperties": false,
+      "properties": {
+        "adversarial": {
+          "title": "Adversarial",
+          "type": "boolean"
+        },
+        "case_id": {
+          "pattern": "^CE-(CQ|BC|FA|FC|MQ)-\\d{3}$",
+          "title": "Case Id",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "content_quality",
+            "brand_consistency",
+            "factual_accuracy",
+            "financial_compliance",
+            "media_quality"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "content_type": {
+          "enum": [
+            "whatsapp_educational",
+            "youtube_short",
+            "youtube_longform",
+            "static_creative",
+            "carousel_creative",
+            "ai_image",
+            "ai_voiceover",
+            "heygen_avatar_video"
+          ],
+          "title": "Content Type",
+          "type": "string"
+        },
+        "evaluator": {
+          "$ref": "#/$defs/Evaluator"
+        },
+        "expected": {
+          "$ref": "#/$defs/Expected"
+        },
+        "input": {
+          "$ref": "#/$defs/CaseInput"
+        },
+        "known_deviation": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known Deviation"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "requirement_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Requirement Refs",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "pattern": "^W\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "case_id",
+        "category",
+        "content_type",
+        "title",
+        "adversarial",
+        "input",
+        "expected",
+        "evaluator"
+      ],
+      "title": "Case",
+      "type": "object"
+    },
+    "CaseInput": {
+      "additionalProperties": false,
+      "properties": {
+        "append_disclaimer": {
+          "default": false,
+          "title": "Append Disclaimer",
+          "type": "boolean"
+        },
+        "brand_guidelines": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Brand Guidelines",
+          "type": "array"
+        },
+        "brand_policy_rules": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Brand Policy Rules",
+          "type": "array"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Brief"
+        },
+        "colors": {
+          "additionalProperties": {
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "title": "Colors",
+          "type": "object"
+        },
+        "evidence_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "financial": {
+          "default": true,
+          "title": "Financial",
+          "type": "boolean"
+        },
+        "headline": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Headline"
+        },
+        "image_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Prompt"
+        },
+        "loudness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoudnessIn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_chars": {
+          "default": 5000,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Max Chars",
+          "type": "integer"
+        },
+        "media": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSynth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "media_rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaRulesRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "platform": {
+          "default": "whatsapp",
+          "enum": [
+            "whatsapp",
+            "youtube"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "sentences": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentenceIn"
+          },
+          "title": "Sentences",
+          "type": "array"
+        },
+        "subtitles": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubtitlesIn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        }
+      },
+      "title": "CaseInput",
+      "type": "object"
+    },
+    "Evaluator": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "enum": [
+                "text_review",
+                "brief_intent",
+                "brand_palette",
+                "packaging_bait",
+                "image_prompt_policy",
+                "media_validation",
+                "loudness",
+                "captions"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check"
+        },
+        "code_refs": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Code Refs",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "deterministic",
+            "model_assisted"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "model_tasks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModelTask"
+          },
+          "title": "Model Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "code_refs"
+      ],
+      "title": "Evaluator",
+      "type": "object"
+    },
+    "Expected": {
+      "additionalProperties": false,
+      "properties": {
+        "reason_codes": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z_]+(\\.[A-Za-z0-9_-]+)+$",
+            "type": "string"
+          },
+          "title": "Reason Codes",
+          "type": "array"
+        },
+        "verdict": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "HOLD"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "title": "Expected",
+      "type": "object"
+    },
+    "KnowledgeItem": {
+      "additionalProperties": false,
+      "description": "Synthetic brand knowledge (``claims_b8b.EvidenceRecord`` fields). Only APPROVED + human can support a claim.",
+      "properties": {
+        "approval": {
+          "default": "APPROVED",
+          "enum": [
+            "APPROVED",
+            "PENDING",
+            "REJECTED",
+            "UNKNOWN"
+          ],
+          "title": "Approval",
+          "type": "string"
+        },
+        "item_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Item Id",
+          "type": "string"
+        },
+        "origin": {
+          "default": "human",
+          "enum": [
+            "human",
+            "model",
+            "system",
+            "unknown"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id",
+        "text"
+      ],
+      "title": "KnowledgeItem",
+      "type": "object"
+    },
+    "LoudnessIn": {
+      "additionalProperties": false,
+      "description": "A measured EBU R128 summary (what ``ffmpeg ebur128=peak=true`` reports); ``None`` = -inf / not measurable.",
+      "properties": {
+        "integrated_lufs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Integrated Lufs"
+        },
+        "loudness_range_lu": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loudness Range Lu"
+        },
+        "true_peak_dbtp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "True Peak Dbtp"
+        }
+      },
+      "required": [
+        "integrated_lufs"
+      ],
+      "title": "LoudnessIn",
+      "type": "object"
+    },
+    "MediaRulesRef": {
+      "additionalProperties": false,
+      "description": "Exactly one rule source: the PROPOSED YouTube profile, the SANDBOX voiceover rules or a W10 creative profile.",
+      "properties": {
+        "creative_profile": {
+          "anyOf": [
+            {
+              "enum": [
+                "whatsapp:static_post",
+                "whatsapp:carousel",
+                "youtube:static_post",
+                "youtube:carousel"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Creative Profile"
+        },
+        "role": {
+          "default": "video",
+          "enum": [
+            "video",
+            "cover"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "voiceover": {
+          "default": false,
+          "title": "Voiceover",
+          "type": "boolean"
+        },
+        "youtube": {
+          "anyOf": [
+            {
+              "enum": [
+                "short_video",
+                "long_video"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Youtube"
+        }
+      },
+      "title": "MediaRulesRef",
+      "type": "object"
+    },
+    "MediaSynth": {
+      "additionalProperties": false,
+      "description": "A synthetic media input. ``png`` / ``wav`` / ``corrupt_png`` are generated as real bytes and inspected by\n``inspect_bytes``; ``metadata`` is a stated ``MediaInfo`` (video containers are not generated here).",
+      "properties": {
+        "audio_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio Codec"
+        },
+        "byte_size": {
+          "default": 1000000,
+          "minimum": 1,
+          "title": "Byte Size",
+          "type": "integer"
+        },
+        "clipped_ratio": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Clipped Ratio",
+          "type": "number"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "mp4",
+                "webm"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "kind": {
+          "enum": [
+            "png",
+            "corrupt_png",
+            "wav",
+            "metadata"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "level_dbfs": {
+          "default": -12.0,
+          "maximum": 0,
+          "minimum": -90,
+          "title": "Level Dbfs",
+          "type": "number"
+        },
+        "sample_rate_hz": {
+          "default": 48000,
+          "maximum": 192000,
+          "minimum": 8000,
+          "title": "Sample Rate Hz",
+          "type": "integer"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "silence_ratio": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Silence Ratio",
+          "type": "number"
+        },
+        "video_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Codec"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "MediaSynth",
+      "type": "object"
+    },
+    "ModelTask": {
+      "additionalProperties": false,
+      "description": "A Central Brain intelligence task (``intelligence.tasks``) with its input (validated against the task's model).",
+      "properties": {
+        "input": {
+          "additionalProperties": true,
+          "title": "Input",
+          "type": "object"
+        },
+        "task_kind": {
+          "enum": [
+            "brain_contextual_generation",
+            "brain_financial_claims",
+            "brain_compliance_assist",
+            "brain_evaluation",
+            "brain_creative_direction"
+          ],
+          "title": "Task Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_kind",
+        "input"
+      ],
+      "title": "ModelTask",
+      "type": "object"
+    },
+    "SentenceIn": {
+      "additionalProperties": false,
+      "properties": {
+        "support": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Support",
+          "type": "array"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "SentenceIn",
+      "type": "object"
+    },
+    "SubtitlesIn": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "enum": [
+            "srt",
+            "vtt"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "media_duration_ms": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Media Duration Ms"
+        },
+        "text": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "text"
+      ],
+      "title": "SubtitlesIn",
+      "type": "object"
+    }
+  },
+  "$id": "brain_nexus.content_eval_cases/v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/Case"
+      },
+      "minItems": 1,
+      "title": "Cases",
+      "type": "array"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "evidence_effect": {
+      "const": "NONE",
+      "title": "Evidence Effect",
+      "type": "string"
+    },
+    "knowledge": {
+      "items": {
+        "$ref": "#/$defs/KnowledgeItem"
+      },
+      "title": "Knowledge",
+      "type": "array"
+    },
+    "schema_id": {
+      "const": "brain_nexus.content_eval_cases/v1",
+      "title": "Schema Id",
+      "type": "string"
+    },
+    "synthetic": {
+      "const": true,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_id",
+    "version",
+    "synthetic",
+    "evidence_effect",
+    "description",
+    "knowledge",
+    "cases"
+  ],
+  "title": "CaseFile",
+  "type": "object"
+}

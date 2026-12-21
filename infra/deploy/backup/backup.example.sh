@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# BRAIN NEXUS nightly backup job TEMPLATE (staging/production). PREPARED, NEVER EXECUTED BY THE PROJECT.
+# Plan: docs/operations/VPS_DEPLOYMENT_PLAN.md §8.2 (T24 / R21-05 / R11-04; Part 19 "Offsite encrypted object
+# storage/backups, restore drill"). Production HOLD.
+#
+# One run:
+#   1. pg_dump -Fc of the application DB and of each Temporal DB, each into its OWN directory with SHA256SUMS, i.e. the
+#      exact layout that `scripts/deploy_db.py migrate --backup-dir DIR` and `scripts/restore_verify.py --backup DIR`
+#      verify (exactly one *.dump + SHA256SUMS per directory);
+#   2. verify the checksums locally;
+#   3. tar + encrypt the run with `age` to the owner-held PUBLIC recipient(s) (the private key stays offline);
+#   4. copy the encrypted archive off-host with `rclone` (remote configured on the host, credentials outside Git) and
+#      verify it (rclone check --one-way);
+#   5. mirror the primary object-store bucket to the off-host backup bucket, keeping deleted/changed objects;
+#   6. write the freshness metric brain_nexus_backup_last_success_timestamp_seconds for node-exporter (alert: 26 h);
+#   7. prune LOCAL run directories older than BN_BACKUP_LOCAL_KEEP_DAYS (only inside BN_BACKUP_ROOT).
+# Off-host retention is enforced by the bucket's lifecycle policy (owner decision D-6), not by this script.
+#
+# Safe defaults: BN_BACKUP_DRY_RUN=1 prints the plan and exits. Nothing here is destructive to any database.
+# Continuous WAL archiving (RPO <= 15 min) is configured separately with the PITR tool chosen under D-7.
+set -euo pipefail
+umask 077
+
+ENV_FILE="${1:-/etc/brain-nexus/backup.env}"
+[ -r "$ENV_FILE" ] || { echo "backup: env file $ENV_FILE not readable (template: infra/deploy/backup/backup.env.example)" >&2; exit 2; }
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+
+: "${BN_DEPLOY_ENV:?staging|production}"
+: "${BN_BACKUP_ROOT:?local staging directory, e.g. /var/backups/brain-nexus}"
+: "${BN_BACKUP_PG_MODE:?bundled|remote}"
+: "${BN_BACKUP_DATABASES:?space-separated DB names, app DB first}"
+: "${BN_BACKUP_AGE_RECIPIENTS_FILE:?file with age PUBLIC recipients}"
+: "${BN_BACKUP_RCLONE_REMOTE:?rclone remote:path for encrypted archives (off-host, provider P2)}"
+: "${BN_NODE_TEXTFILE_DIR:?node-exporter textfile directory}"
+BN_BACKUP_DRY_RUN="${BN_BACKUP_DRY_RUN:-1}"
+BN_BACKUP_LOCAL_KEEP_DAYS="${BN_BACKUP_LOCAL_KEEP_DAYS:-3}"
+
+case "$BN_DEPLOY_ENV" in staging|production) ;; *) echo "backup: BN_DEPLOY_ENV must be staging|production" >&2; exit 2 ;; esac
+case "$BN_BACKUP_ROOT" in /var/backups/*|/srv/backups/*) ;; *) echo "backup: BN_BACKUP_ROOT must live under /var/backups or /srv/backups" >&2; exit 2 ;; esac
+
+ts="$(date -u +%Y%m%dT%H%M%SZ)"
+run="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/$ts"
+
+if [ "$BN_BACKUP_DRY_RUN" != "0" ]; then
+  echo "backup (DRY RUN): would dump [$BN_BACKUP_DATABASES] via $BN_BACKUP_PG_MODE into $run/<db>/{<db>.dump,SHA256SUMS},"
+  echo "  encrypt to $(wc -l 2>/dev/null <"$BN_BACKUP_AGE_RECIPIENTS_FILE" || echo '?') age recipient(s), copy to $BN_BACKUP_RCLONE_REMOTE,"
+  echo "  mirror ${BN_BACKUP_OBJECTSTORE_SOURCE:-<no object store configured>} -> ${BN_BACKUP_OBJECTSTORE_TARGET:-<none>}."
+  echo "  Set BN_BACKUP_DRY_RUN=0 in $ENV_FILE only after the owner approved the backup storage (D-6)."
+  exit 0
+fi
+
+command -v age >/dev/null && command -v rclone >/dev/null && command -v sha256sum >/dev/null \
+  || { echo "backup: age, rclone and sha256sum are required (pinned versions; T01)" >&2; exit 2; }
+
+dump_db() { # db outfile
+  case "$BN_BACKUP_PG_MODE" in
+    bundled)
+      # The bundled-db container of infra/deploy/compose.yml; credentials come from its own environment.
+      docker exec -i "${BN_BACKUP_PG_CONTAINER:?bundled postgres container name}" \
+        sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' _ "$1" >"$2" ;;
+    remote)
+      # Managed/remote PostgreSQL: a dedicated backup role; libpq settings from an env file outside the repo
+      # (PGHOST, PGPORT, PGUSER, PGPASSWORD or PGPASSFILE, PGSSLMODE=verify-full). Client image digest-pinned (T01).
+      docker run --rm -i --network "${BN_BACKUP_PG_NETWORK:-host}" \
+        --env-file "${BN_BACKUP_PG_ENV_FILE:?libpq env file for the backup role}" \
+        "${BN_BACKUP_PG_CLIENT_IMAGE:?digest-pinned postgres:16 client image}" \
+        pg_dump -d "$1" -Fc >"$2" ;;
+    *) echo "backup: BN_BACKUP_PG_MODE must be bundled|remote" >&2; return 2 ;;
+  esac
+}
+
+mkdir -p "$run"
+for db in $BN_BACKUP_DATABASES; do
+  case "$db" in *[!A-Za-z0-9_]*|"") echo "backup: invalid DB name $db" >&2; exit 2 ;; esac
+  d="$run/$db"; mkdir -p "$d"
+  dump_db "$db" "$d/$db.dump"
+  [ -s "$d/$db.dump" ] || { echo "backup: empty dump for $db" >&2; exit 1; }
+  (cd "$d" && sha256sum "$db.dump" >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
+done
+# The application DB directory is directly usable as BN_PREMIGRATE_BACKUP_DIR (deploy_db.py checks age <= 180 min).
+
+archive="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/brain-nexus-$BN_DEPLOY_ENV-$ts.tar.age"
+tar -C "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -cf - "$ts" | age -R "$BN_BACKUP_AGE_RECIPIENTS_FILE" -o "$archive"
+(cd "$(dirname "$archive")" && sha256sum "$(basename "$archive")" >"$(basename "$archive").sha256")
+
+rclone copy "$archive" "$BN_BACKUP_RCLONE_REMOTE/$BN_DEPLOY_ENV/" --immutable
+rclone copy "$archive.sha256" "$BN_BACKUP_RCLONE_REMOTE/$BN_DEPLOY_ENV/" --immutable
+rclone check "$(dirname "$archive")" "$BN_BACKUP_RCLONE_REMOTE/$BN_DEPLOY_ENV/" --one-way \
+  --include "$(basename "$archive")" --include "$(basename "$archive").sha256"
+
+if [ -n "${BN_BACKUP_OBJECTSTORE_SOURCE:-}" ]; then
+  : "${BN_BACKUP_OBJECTSTORE_TARGET:?off-host mirror remote:path}"
+  # Changed/deleted objects are moved aside (never lost) into a dated directory on the target.
+  rclone sync "$BN_BACKUP_OBJECTSTORE_SOURCE" "$BN_BACKUP_OBJECTSTORE_TARGET/current" \
+    --backup-dir "$BN_BACKUP_OBJECTSTORE_TARGET/changed/$ts"
+fi
+
+# Freshness metric for node-exporter (atomic write).
+metric="$BN_NODE_TEXTFILE_DIR/brain_nexus_backup.prom"
+printf '# HELP brain_nexus_backup_last_success_timestamp_seconds Last verified off-host backup (UTC epoch).\n# TYPE brain_nexus_backup_last_success_timestamp_seconds gauge\nbrain_nexus_backup_last_success_timestamp_seconds{deploy_env="%s"} %s\n' \
+  "$BN_DEPLOY_ENV" "$(date -u +%s)" >"$metric.tmp"
+mv "$metric.tmp" "$metric"
+
+# Local pruning: only run directories / archives inside $BN_BACKUP_ROOT/$BN_DEPLOY_ENV, by name pattern and age.
+find "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -mindepth 1 -maxdepth 1 -type d -name '20[0-9][0-9][01][0-9][0-3][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+  -mtime "+$BN_BACKUP_LOCAL_KEEP_DAYS" -exec rm -rf -- {} +
+find "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -mindepth 1 -maxdepth 1 -type f -name "brain-nexus-$BN_DEPLOY_ENV-*.tar.age*" \
+  -mtime "+$BN_BACKUP_LOCAL_KEEP_DAYS" -delete
+
+echo "backup: OK $ts -> $BN_BACKUP_RCLONE_REMOTE/$BN_DEPLOY_ENV/ (restore drill: scripts/restore_verify.py --backup <decrypted>/$ts/<app-db>)"

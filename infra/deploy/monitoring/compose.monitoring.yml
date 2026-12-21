@@ -1,0 +1,222 @@
+# BRAIN NEXUS monitoring overlay TEMPLATE (P11 self-host first: Prometheus, Alertmanager, Grafana, Loki, Alloy).
+# PREPARED, NOT DEPLOYED. Production HOLD. Plan: docs/operations/VPS_DEPLOYMENT_PLAN.md §8.3.
+#
+# Separate compose project next to infra/deploy/compose.yml (same BN_DEPLOY_ENV). Nothing here is published on
+# 0.0.0.0: Grafana on loopback only (reach it via SSH tunnel / WireGuard); metric and log ingestion endpoints bind to
+# the host's PRIVATE address (BN_MESH_BIND_ADDR: WireGuard or provider-VPC IP; also on a single host, because
+# containers cannot reach the host's 127.0.0.1; never 0.0.0.0 or a public IP). Secrets only via env files
+# outside the repository. Images have NO defaults on purpose: digest-pinned values are a T01 image-lock decision (D-10).
+#
+#   every host (agents):   docker compose -f infra/deploy/monitoring/compose.monitoring.yml --env-file /etc/brain-nexus/monitoring.env up -d
+#   monitoring server:     ... --profile server up -d            (SV02 DATA, or the single staging host)
+#   app host probes:       ... --profile app-local up -d         (SV01 CORE / staging host: probes by service name)
+#   + DB metrics:          ... --profile postgres up -d          (host that runs the bundled PostgreSQL)
+#   validate only:         ./dev.sh deploy check
+#
+# Alerting: Alertmanager's receiver is a null sink until B-13 picks a channel -> alerts are NOT delivered yet.
+name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-monitoring
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # ---- agents (every host) -------------------------------------------------------------------------------------
+  node-exporter:
+    <<: *hardened
+    image: ${BN_NODE_EXPORTER_IMAGE:?set a digest-pinned prom/node-exporter image}
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile   # backup freshness metric written by backup.example.sh
+    read_only: true
+    cap_drop: [ALL]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      - ${BN_NODE_TEXTFILE_DIR:?path of the node-exporter textfile directory, e.g. /var/lib/node_exporter/textfile}:/textfile:ro
+    ports: ["${BN_MESH_BIND_ADDR:?private WireGuard/VPC address of this host (never 0.0.0.0 or a public IP)}:9100:9100"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  cadvisor:
+    <<: *hardened
+    image: ${BN_CADVISOR_IMAGE:?set a digest-pinned cAdvisor image}
+    # Security review item: needs read access to the Docker state and /sys (no docker.sock write, no privileged).
+    read_only: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices: ["/dev/kmsg"]
+    ports: ["${BN_MESH_BIND_ADDR}:9101:8080"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  alloy:
+    <<: *hardened
+    image: ${BN_ALLOY_IMAGE:?set a digest-pinned grafana/alloy image}
+    command: ["run", "--storage.path=/var/lib/alloy", "--server.http.listen-addr=127.0.0.1:12345", "/etc/alloy/config.alloy"]
+    environment:
+      BN_LOKI_PUSH_URL: ${BN_LOKI_PUSH_URL:?Loki push URL on the mesh, e.g. http://<monitoring-mesh-addr>:3100/loki/api/v1/push}
+      BN_HOST_ROLE: ${BN_HOST_ROLE:?core|data|media|staging|watchdog}
+      BN_DEPLOY_ENV: ${BN_DEPLOY_ENV}
+    # Security review item: Docker log discovery needs the Docker API socket (read-only mount; root-equivalent
+    # read access). Alternative: a read-only socket proxy, or journald logging + loki.source.journal.
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR:?directory with the reviewed monitoring configs, e.g. /etc/brain-nexus/monitoring}/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  # ---- monitoring server (profile: server) ---------------------------------------------------------------------
+  prometheus:
+    <<: *hardened
+    profiles: [server]
+    image: ${BN_PROMETHEUS_IMAGE:?set a digest-pinned prom/prometheus image}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${BN_PROMETHEUS_RETENTION:-30d}
+      - --web.listen-address=0.0.0.0:9090
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ${BN_MONITORING_CONFIG_DIR}/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus-data:/prometheus
+    networks: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 2g }
+
+  alertmanager:
+    <<: *hardened
+    profiles: [server]
+    image: ${BN_ALERTMANAGER_IMAGE:?set a digest-pinned prom/alertmanager image}
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  blackbox:
+    <<: *hardened
+    profiles: [server]
+    image: ${BN_BLACKBOX_IMAGE:?set a digest-pinned prom/blackbox-exporter image}
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    # External-style probes: the public HTTPS ingress and mesh endpoints of the other hosts.
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+
+  blackbox-app:
+    <<: *hardened
+    profiles: [app-local]
+    image: ${BN_BLACKBOX_IMAGE}
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    # Runs on the host of the application project (SV01 CORE or the staging host): joins its edge network so it
+    # can probe backend:8000/readyz, frontend:3000 and watchdog:8090 by service name. The backend stays unpublished;
+    # only this prober is reachable, on the mesh address, by the monitoring server's Prometheus.
+    networks: [app-edge]
+    ports: ["${BN_MESH_BIND_ADDR}:9115:9115"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+
+  loki:
+    <<: *hardened
+    profiles: [server]
+    image: ${BN_LOKI_IMAGE:?set a digest-pinned grafana/loki image}
+    # The image's single-binary local config (filesystem storage). Retention/limits: review before production.
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes:
+      - loki-data:/loki
+    networks: [monitoring]
+    ports: ["${BN_MESH_BIND_ADDR}:3100:3100"]   # log push from the agents of other hosts (mesh only)
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  grafana:
+    <<: *hardened
+    profiles: [server]
+    image: ${BN_GRAFANA_IMAGE:?set a digest-pinned grafana/grafana image}
+    environment:
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3001/
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_COOKIE_SECURE: "true"
+    env_file:
+      # GF_SECURITY_ADMIN_USER / GF_SECURITY_ADMIN_PASSWORD only; written by the secret manager.
+      - ${BN_GRAFANA_SECRETS_FILE:?path to the Grafana admin credentials env file (outside the repo)}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks: [monitoring]
+    ports: ["127.0.0.1:3001:3000"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  postgres-exporter:
+    <<: *hardened
+    profiles: [postgres]
+    image: ${BN_PG_EXPORTER_IMAGE:?set a digest-pinned prometheuscommunity/postgres-exporter image}
+    read_only: true
+    cap_drop: [ALL]
+    env_file:
+      # DATA_SOURCE_NAME for a dedicated read-only monitoring role (pg_monitor); never the owner/app role.
+      - ${BN_PG_EXPORTER_SECRETS_FILE:?path to the postgres-exporter DSN env file (outside the repo)}
+    # On the host that runs the bundled PostgreSQL (profile bundled-db); for a managed DB put the DSN host there.
+    networks: [app-data, monitoring]
+    ports: ["${BN_MESH_BIND_ADDR}:9187:9187"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+networks:
+  monitoring:
+    name: brain-nexus-${BN_DEPLOY_ENV}-monitoring
+  # Networks created by infra/deploy/compose.yml (start the application project first on that host).
+  app-edge:
+    name: brain-nexus-${BN_DEPLOY_ENV}-edge
+    external: true
+  app-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-data
+    external: true
+
+volumes:
+  prometheus-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-prometheus
+  alertmanager-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-alertmanager
+  loki-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-loki
+  grafana-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-grafana
+  alloy-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-alloy

@@ -1,0 +1,15 @@
+{
+  "_comment": "TEMPLATE. Copy to .local/heygen_avatars.json (git-ignored) and fill in with a NAMED HUMAN. One entry per consented HeyGen avatar look. subject: self | employee | contractor | stock (stock = provider-licensed look). consent_ref points to the signed consent or licence record (non-secret reference). Code never grants consent; an entry recorded by an AI identity is refused.",
+  "avatars": [
+    {
+      "avatar_id": "<look id from ./dev.sh heygen catalog avatars>",
+      "consent_ref": "<dated signed consent reference>",
+      "subject": "stock",
+      "recorded_by": "<full name of the person recording this>",
+      "brands": ["<brand id>"],
+      "voice_ids": ["<voice id from ./dev.sh heygen catalog voices>"],
+      "expires_on": "2027-12-31",
+      "allowed_uses": ["presenter_segment", "long_form_intro"]
+    }
+  ]
+}
