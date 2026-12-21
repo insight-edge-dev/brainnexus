@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../src/lib/bff-origin";
-import { configuredPrincipals, DEV_PRINCIPAL_COOKIE, isValidLabel, tokenFor } from "../../../src/lib/dev-principal";
+import { sessionOnly, configuredPrincipals, DEV_PRINCIPAL_COOKIE, isValidLabel, tokenFor } from "../../../src/lib/dev-principal";
 
 /**
  * Batch 9 lane 5: list / choose the sandbox dev principal LABEL used by the BFF when no identity-provider session
@@ -10,6 +10,7 @@ import { configuredPrincipals, DEV_PRINCIPAL_COOKIE, isValidLabel, tokenFor } fr
 const NO_STORE = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 export async function GET(req: NextRequest) {
+  if (sessionOnly()) return new NextResponse(null, { status: 404, headers: NO_STORE });
   const labels = [...configuredPrincipals().keys()];
   const current = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.label ?? null;
   const session = !!req.cookies.get("__Host-bn_session")?.value;
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (sessionOnly()) return new NextResponse(null, { status: 404, headers: NO_STORE });
   if (!sameOrigin(req)) {
     return NextResponse.json({ error_code: "ORIGIN_REQUIRED", message: "Same-origin request required.", correlation_id: crypto.randomUUID(), retryable: false, details: null }, { status: 403, headers: NO_STORE });
   }
