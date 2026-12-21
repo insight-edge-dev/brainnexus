@@ -202,15 +202,27 @@ def attempts_bound(request: ProviderRequest, rate: RateSnapshot | None, *, max_r
     return None if one is None else one * (1 + max_repairs)
 
 
-def run_with_repair(schema: dict[str, Any], call: Callable[[int, str | None], AttemptResult], *,
-                    max_repairs: int = DEFAULT_MAX_REPAIRS, per_attempt_bound: int | None,
-                    budget_microcredits: int | None, synthetic: bool = True) -> StructuredOutcome:
+AttemptBound = int | None | Callable[[int, str | None], int | None]
+AttemptValidator = Callable[[int, AttemptResult], Validation]
+
+
+def run_with_repair(schema: dict[str, Any] | None, call: Callable[[int, str | None], AttemptResult], *,
+                    max_repairs: int = DEFAULT_MAX_REPAIRS, per_attempt_bound: AttemptBound,
+                    budget_microcredits: int | None, synthetic: bool = True,
+                    validate: AttemptValidator | None = None) -> StructuredOutcome:
     """Bounded ask -> validate -> repair loop. ``call(attempt, repair_text)`` performs exactly one request (through
-    the gateway in production; a fake in tests). ``per_attempt_bound`` is the pre-call cost bound of one attempt;
-    ``budget_microcredits`` the reservation available to this task (None = unknown -> HELD before any call)."""
+    the gateway in production; a fake in tests). ``per_attempt_bound`` is the pre-call cost bound of one attempt, or
+    (Mission 37 lane A1) a callable ``bound(attempt, repair_text)`` giving each attempt's own bound (a repair request is
+    longer than the initial one); ``budget_microcredits`` the reservation available to this task (None = unknown ->
+    HELD before any call). ``validate(attempt, result)`` (Mission 37 lane A1) replaces the JSON-subset validation for
+    callers with their own deterministic validator (``model_tasks``: pydantic schema + provenance + output guard);
+    ``schema`` may then be None. The loop, the bounds and the HELD reasons are the same either way."""
     if not isinstance(max_repairs, int) or isinstance(max_repairs, bool) or not 0 <= max_repairs <= MAX_REPAIRS:
         raise ValueError(f"max_repairs must be an integer 0..{MAX_REPAIRS}")
-    json_subset.check_schema(schema)
+    if validate is None:
+        if schema is None:
+            raise ValueError("schema is required without a validate callable")
+        json_subset.check_schema(schema)
     records: list[AttemptRecord] = []
     reserved = charged = 0
     repair_text: str | None = None
@@ -221,12 +233,14 @@ def run_with_repair(schema: dict[str, Any], call: Callable[[int, str | None], At
                                  synthetic)
 
     for n in range(1 + max_repairs):
-        if per_attempt_bound is None or per_attempt_bound < 0 or budget_microcredits is None:
+        bound = per_attempt_bound(n, repair_text) if callable(per_attempt_bound) else per_attempt_bound
+        if (bound is None or not isinstance(bound, int) or isinstance(bound, bool) or bound < 0
+                or budget_microcredits is None):
             return held("COST_UNKNOWN: no pre-call bound or budget; nothing sent")
-        if reserved + per_attempt_bound > budget_microcredits:
-            return held(f"BUDGET_EXHAUSTED: attempt {n + 1} needs {per_attempt_bound} µcr, "
+        if reserved + bound > budget_microcredits:
+            return held(f"BUDGET_EXHAUSTED: attempt {n + 1} needs {bound} µcr, "
                         f"{budget_microcredits - reserved} left; nothing sent")
-        reserved += per_attempt_bound
+        reserved += bound
         kind: Literal["initial", "repair"] = "initial" if n == 0 else "repair"
         try:
             res = call(n, repair_text)
@@ -234,17 +248,17 @@ def run_with_repair(schema: dict[str, Any], call: Callable[[int, str | None], At
             from brain_nexus.connectors.adapters.openai_errors import disposition_of
 
             disp = disposition_of(e)
-            charged += per_attempt_bound if disp == "UNCERTAIN" else 0
-            records.append(AttemptRecord(n, kind, per_attempt_bound, None, (), e.kind.value))
+            charged += bound if disp == "UNCERTAIN" else 0
+            records.append(AttemptRecord(n, kind, bound, None, (), e.kind.value))
             return held("PROVIDER_UNCERTAIN: outcome unknown after submission; reconcile, never re-sent"
                         if disp == "UNCERTAIN" else f"PROVIDER_FAILED: {e.kind.value} (the gateway owns retries)")
         settled = res.cost_microcredits
         if settled is not None and (not isinstance(settled, int) or isinstance(settled, bool) or settled < 0):
             settled = None
-        charged += per_attempt_bound if settled is None else settled
-        v = validate_output(res.raw, schema)
-        records.append(AttemptRecord(n, kind, per_attempt_bound, settled, v.problems))
-        if settled is not None and settled > per_attempt_bound:
+        charged += bound if settled is None else settled
+        v = validate(n, res) if validate is not None else validate_output(res.raw, schema or {})
+        records.append(AttemptRecord(n, kind, bound, settled, v.problems))
+        if settled is not None and settled > bound:
             last = v.problems
             return held("SETTLED_OVER_BOUND: actual cost exceeded the pre-call bound; human reconciliation")
         if v.ok:
@@ -256,6 +270,6 @@ def run_with_repair(schema: dict[str, Any], call: Callable[[int, str | None], At
     return held(f"OUTPUT_INVALID_AFTER_REPAIRS: {max_repairs} repair(s) used; last problems {classes}")
 
 
-__all__ = ["AttemptRecord", "AttemptResult", "DEFAULT_MAX_REPAIRS", "MAX_REPAIRS", "Problem", "StructuredOutcome",
+__all__ = ["AttemptBound", "AttemptRecord", "AttemptResult", "AttemptValidator", "DEFAULT_MAX_REPAIRS", "MAX_REPAIRS", "Problem", "StructuredOutcome",
            "Validation", "attempts_bound", "normalize_raw", "repair_instructions", "run_with_repair",
            "validate_output"]

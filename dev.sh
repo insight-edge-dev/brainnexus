@@ -172,9 +172,35 @@ with_backend_env() {
 sandbox_db() { local p; p="$(py)"; with_backend_env "$p" scripts/sandbox_db.py "$@"; }
 
 # ---- commands -----------------------------------------------------------------------------------
+# uv discovery (Mission 37 lane A1): `uv` on PATH, then uv.exe in the usual Windows install locations, then the
+# `uv` module of a Python interpreter (`python -m uv`, `py -3.12 -m uv`, ...). Sets the UV array; dies if none works.
+UV=()
+find_uv() {
+  [ ${#UV[@]} -eq 0 ] || return 0
+  if [ -n "${BN_UV:-}" ] && "$BN_UV" --version >/dev/null 2>&1; then UV=("$BN_UV"); return 0; fi
+  if command -v uv >/dev/null 2>&1 && uv --version >/dev/null 2>&1; then UV=(uv); return 0; fi
+  local c d; local -a dirs=()
+  for d in "${USERPROFILE:-}" "${HOME:-}"; do [ -n "$d" ] && dirs+=("$d/.local/bin" "$d/.cargo/bin"); done
+  [ -n "${LOCALAPPDATA:-}" ] && dirs+=("$LOCALAPPDATA/Microsoft/WinGet/Links" "$LOCALAPPDATA/Programs/uv" "$LOCALAPPDATA"/Programs/Python/Python3*/Scripts)
+  [ -n "${APPDATA:-}" ] && dirs+=("$APPDATA"/Python/Python3*/Scripts)
+  [ -n "${ProgramFiles:-}" ] && dirs+=("$ProgramFiles/uv")
+  for d in "${dirs[@]}"; do
+    command -v cygpath >/dev/null 2>&1 && d="$(cygpath -u "$d" 2>/dev/null || echo "$d")"
+    for c in "$d/uv.exe" "$d/uv"; do
+      if [ -f "$c" ] && "$c" --version >/dev/null 2>&1; then UV=("$c"); return 0; fi
+    done
+  done
+  for c in "python3 -m uv" "python -m uv" "py -3.12 -m uv" "py -m uv"; do
+    # shellcheck disable=SC2086
+    if ${c%% *} --version >/dev/null 2>&1 && $c --version >/dev/null 2>&1; then read -r -a UV <<<"$c"; return 0; fi
+  done
+  die "uv not found: tried \$BN_UV, uv on PATH, uv.exe in ~/.local/bin, ~/.cargo/bin, WinGet links and Python Scripts folders, and python3/python/py -m uv. Install uv (https://docs.astral.sh/uv/) or set BN_UV=/path/to/uv"
+}
+
 cmd_setup() {
-  say "backend: uv sync --frozen"
-  (cd "$BACKEND" && { uv sync --frozen --offline 2>/dev/null || uv sync --frozen --system-certs; })
+  find_uv
+  say "backend: uv sync --frozen (uv: ${UV[*]})"
+  (cd "$BACKEND" && { "${UV[@]}" sync --frozen --offline 2>/dev/null || "${UV[@]}" sync --frozen --system-certs; })
   say "frontend: npm ci"
   (cd "$FRONTEND" && NODE_OPTIONS="${NODE_OPTIONS:---use-system-ca}" npm ci --prefer-offline --no-audit --no-fund)
 }
@@ -312,11 +338,16 @@ test_backend() {
   # The suite drops/recreates its disposable DB and resets that DB's app password. It runs only against a
   # throwaway container; bootstrap.assert_disposable_cluster refuses any cluster holding bn_sandbox_dev.
   say "backend tests (throwaway Postgres :$CI_PG_PORT and throwaway Temporal :$CI_TEMPORAL_PORT)"
-  trap 'ci_pg_stop; ci_temporal_stop' EXIT
+  # Mission 37 lane A1: every run gets its own pytest base temp dir. Pytest's default root (<tmp>/pytest-of-<user>)
+  # is shared, and each session prunes the older numbered dirs there, so a concurrent session could delete a running
+  # session's tmp_path. A unique --basetemp is never shared and is removed when this run exits.
+  CI_BASETEMP="$(mktemp -d "${TMPDIR:-/tmp}/bn-pytest-$$-XXXXXX")"
+  local basetemp="$CI_BASETEMP/t"; command -v cygpath >/dev/null 2>&1 && basetemp="$(cygpath -m "$basetemp")"
+  trap 'ci_pg_stop; ci_temporal_stop; rm -rf "${CI_BASETEMP:-}"' EXIT
   ci_pg_start; ci_temporal_start
   (cd "$BACKEND" && env -u BN_SANDBOX_STATE_FILE BN_TEST_PG_DISPOSABLE=1 BN_CONFIG_FILES=0 BN_COMPOSE_ENV_FILE="$CI_ENV_FILE" \
     BN_TEMPORAL_TARGET="127.0.0.1:$CI_TEMPORAL_PORT" BN_TEMPORAL_NAMESPACE=brain-nexus-dev \
-    "$(py)" -m pytest -q -p no:cacheprovider "$@")
+    "$(py)" -m pytest -q -p no:cacheprovider --basetemp="$basetemp" "$@")
 }
 test_contracts() {
   say "contract consistency (OpenAPI + JSON Schemas + generated TS types)"
@@ -326,8 +357,15 @@ test_contracts() {
 test_frontend() {
   # Builds into .next-test so the running server's .next is never touched.
   local dist="${BN_NEXT_DIST_DIR:-.next-test}"
-  say "frontend typecheck, lint, build ($dist), offline Playwright (port ${BN_E2E_PORT:-3102})"
-  (cd "$FRONTEND" && npx tsc --noEmit && npx eslint . && BN_NEXT_DIST_DIR="$dist" npx next build \
+  # Worktrees (Mission 37 lane A1): next.config.ts widens the Turbopack root when node_modules is linked from another
+  # checkout. A link to another drive has no common root, so that case builds with webpack (BN_NEXT_BUNDLER overrides).
+  local bundler="${BN_NEXT_BUNDLER:-}"
+  if [ -z "$bundler" ]; then
+    bundler="$(cd "$FRONTEND" && node -e 'const fs=require("fs"),p=require("path");try{const a=p.parse(fs.realpathSync(".")).root.toLowerCase(),m=p.parse(fs.realpathSync("node_modules")).root.toLowerCase();console.log(a===m?"turbopack":"webpack")}catch{console.log("turbopack")}')"
+  fi
+  local build_flags=(); [ "$bundler" = "webpack" ] && build_flags=(--webpack)
+  say "frontend typecheck, lint, build ($dist, $bundler), offline Playwright (port ${BN_E2E_PORT:-3102})"
+  (cd "$FRONTEND" && npx tsc --noEmit && npx eslint . && BN_NEXT_DIST_DIR="$dist" npx next build ${build_flags[@]+"${build_flags[@]}"} \
     && BN_NEXT_DIST_DIR="$dist" BN_E2E_PORT="${BN_E2E_PORT:-3102}" npx playwright test)
 }
 test_integration() {

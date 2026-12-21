@@ -18,8 +18,17 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { countText, reported } from "../../lib/reported";
 
 type Target = ContextHandoffCreate["target_workflow_id"];
+
+/** W20 passport counts exactly as reported; an absent count reads "not reported", never 0. */
+export function handoffPassportSummary(r: ContextHandoffResult): string {
+  return (
+    `${countText(r.sources)} source(s), ${countText(r.hypotheses)} labelled hypothes(i/e)s, ${countText(r.decisions)} decision(s), ` +
+    `${countText(r.excluded)} excluded, ${countText(r.conflicts)} conflict ticket(s)`
+  );
+}
 const TARGETS: { value: Target; label: string }[] = [
   { value: "W12", label: "W12 · WhatsApp text update" },
   { value: "W09", label: "W09 · YouTube Short (specs only)" },
@@ -162,8 +171,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
           <div role="status" data-testid="handoff-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="layers">
-                Passport ready for {result.receiver_role_id} / {result.receiver_capability_id}: {result.sources ?? 0} source(s), {result.hypotheses ?? 0} labelled
-                hypothes(i/e)s, {result.decisions ?? 0} decision(s), {result.excluded ?? 0} excluded, {result.conflicts ?? 0} conflict ticket(s). Nothing was published.{" "}
+                Passport ready for {reported(result.receiver_role_id)} / {reported(result.receiver_capability_id)}: {handoffPassportSummary(result)}. Nothing was published.{" "}
                 <Link href="/approvals">Accept or reject the handoff in Approvals</Link>.
               </Notice>
             ) : (

@@ -221,6 +221,14 @@ def check_dockerfiles(root: Path = ROOT) -> list[str]:
         if "HEALTHCHECK" not in final:
             v.append(f"D1 {rel}: final stage has no HEALTHCHECK")
         run_lines = " ".join(re.findall(r"^RUN ((?:[^\n]*\\\n)*[^\n]*)", final, re.M))
+        # A distroless runtime base (digest-pinned, checked above) ships no package manager and no shell: there is
+        # nothing to remove (Mission 37 lane A1, frontend on gcr.io/distroless/nodejs24-debian13).
+        args = dict(re.findall(r"^ARG (\w+)=(\S+)$", text, re.M))
+        base = re.match(r"\nFROM (\S+)", final)
+        ref = base.group(1) if base else ""
+        ref = args.get(ref[2:-1], ref) if ref.startswith("${") and ref.endswith("}") else ref
+        if ref.startswith("gcr.io/distroless/") and "@sha256:" in ref:
+            continue
         for pm in removed:
             if f"/usr/local/bin/{pm}" not in run_lines:
                 v.append(f"D1 {rel}: runtime stage does not remove {pm}")
@@ -299,6 +307,18 @@ def run_all() -> dict[str, Any]:
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            if env_name == "staging":
+                # compose.yml alone (single host, no overlays): every service running the backend image other than
+                # the backend must declare its own healthcheck on its own port (watchdog: :8090, Mission 37 lane A1).
+                cfg = compose_config([base], env, profiles)
+                found = []
+                wd = cfg["services"].get("watchdog", {})
+                probe = " ".join(map(str, (wd.get("healthcheck") or {}).get("test") or []))
+                if ":8090" not in probe:
+                    found.append("P5 watchdog healthcheck does not probe its own :8090 status page")
+                report["combinations"].append({"name": "app: compose only, watchdog check (staging)",
+                                               "services": sorted(cfg["services"]), "violations": found})
+                report["violations"] += [f"[compose only (staging)] {x}" for x in found]
         for env_name in ("staging", "production"):
             env = render_env(TOPO / "media-host.env.example", tmp)
             text = env.read_text(encoding="utf-8").replace("BN_DEPLOY_ENV=staging", f"BN_DEPLOY_ENV={env_name}")
