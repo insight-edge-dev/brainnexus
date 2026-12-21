@@ -109,7 +109,7 @@ def prepare_voiceover(task: VoiceTask, *, tenant_id: str, brand_id: str, correla
 # The documented provider sizes for which the generated per-image ceilings exist (prepare_provider_config.IMAGE_SIZES).
 # A delivery frame (1080x1080, 1080x1920, 1280x720 ...) is never sent: the nearest-aspect provider size is requested and
 # the stored image is cover-fitted into the delivery frame by the composition step (gap G3).
-# TODO(home lane A): unify with the frame->provider-size helper being added to connectors/model_routing.py.
+# Standard provider sizes (must equal model_routing standard sizes; provider_image_size delegates to the gateway).
 PROVIDER_IMAGE_SIZES: dict[str, tuple[int, int]] = {"square": (1024, 1024), "portrait": (1024, 1536),
                                                     "landscape": (1536, 1024)}
 SQUARE_TOLERANCE = 0.05
@@ -125,8 +125,16 @@ def frame_orientation(width: int, height: int) -> Literal["square", "portrait", 
 
 
 def provider_image_size(width: int, height: int) -> tuple[int, int]:
-    """The provider size to request for a delivery frame (same orientation; never the frame itself)."""
-    return PROVIDER_IMAGE_SIZES[frame_orientation(width, height)]
+    """The provider size to request for a delivery frame (same orientation; never the frame itself).
+
+    Delegates to the gateway's single mapping (``model_routing.provider_image_size_for_frame``, standard sizes only,
+    because only those carry cost ceilings) so the pipeline and the gateway can never disagree."""
+    from brain_nexus.connectors.model_routing import provider_image_size_for_frame
+
+    choice = provider_image_size_for_frame(width, height)
+    size = (choice.width, choice.height)
+    assert size in PROVIDER_IMAGE_SIZES.values(), size  # the gateway's standard sizes == this module's table
+    return size
 
 
 # ---- home lane C (2026-12-21): speech chunking (gap G2) --------------------------------------------------------
