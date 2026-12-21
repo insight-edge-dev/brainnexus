@@ -50,3 +50,24 @@ groups:
         for: 1h
         labels: { severity: P1 }
         annotations: { summary: "Backup freshness metric absent: backups unverified (T24 'P0 if unverified' once production)" }
+      # Home lane D: weekly sample restore (T24/A10) written by infra/deploy/backup/restore_drill.example.sh.
+      - alert: BrainNexusRestoreDrillStale
+        expr: (time() - brain_nexus_restore_drill_last_success_timestamp_seconds) > 8 * 86400
+        for: 1h
+        labels: { severity: P1 }
+        annotations: { summary: "No verified restore drill for > 8 days (T24 weekly sample restore)" }
+      - alert: BrainNexusRestoreDrillOverRto
+        expr: brain_nexus_restore_drill_duration_seconds > 2 * 3600
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Last restore drill took longer than the PROPOSED 2 h RTO (A10; target only after review)" }
+
+  - name: brain-nexus-workers
+    rules:
+      # Home lane D: role-separated workers (infra/deploy/topology). Probed through blackbox-app on the
+      # temporal-rpc network (job worker-health in prometheus.yml.example).
+      - alert: BrainNexusWorkerDown
+        expr: probe_success{job="worker-health"} == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "Temporal worker {{ $labels.instance }} not polling (worker_main /livez)" }

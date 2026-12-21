@@ -1,0 +1,12 @@
+# BRAIN NEXUS pg_hba.conf TEMPLATE for the bundled PostgreSQL (topology/compose.db-tls.yml). PREPARED, NOT DEPLOYED.
+# Order matters: first match wins.
+# TYPE    DATABASE  USER  ADDRESS     METHOD
+# Unix socket inside the container only (pg_isready healthcheck, backup.example.sh `docker exec pg_dump`): the socket
+# is not reachable from any other container or host.
+local     all       all               trust
+# Every TCP client must use TLS and SCRAM (application, workers, Temporal, exporter, remote backup role).
+hostssl   all       all   0.0.0.0/0   scram-sha-256
+hostssl   all       all   ::/0        scram-sha-256
+# Anything else (plain TCP) is refused.
+host      all       all   0.0.0.0/0   reject
+host      all       all   ::/0        reject

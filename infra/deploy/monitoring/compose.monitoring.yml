@@ -11,6 +11,7 @@
 #   monitoring server:     ... --profile server up -d            (SV02 DATA, or the single staging host)
 #   app host probes:       ... --profile app-local up -d         (SV01 CORE / staging host: probes by service name)
 #   + DB metrics:          ... --profile postgres up -d          (host that runs the bundled PostgreSQL)
+#   + worker probes:       ... --profile workers up -d           (host running infra/deploy/topology/compose.workers.yml)
 #   validate only:         ./dev.sh deploy check
 #
 # Alerting: Alertmanager's receiver is a null sink until B-13 picks a channel -> alerts are NOT delivered yet.
@@ -146,6 +147,24 @@ services:
       resources:
         limits: { cpus: "0.25", memory: 64m }
 
+  blackbox-workers:
+    <<: *hardened
+    profiles: [workers]
+    image: ${BN_BLACKBOX_IMAGE}
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    # Home lane D: probes worker-core:8091 / worker-media:8091 (/livez) on the internal temporal-rpc network created by
+    # infra/deploy/topology/compose.workers.yml (start that project first). Only this prober is reachable, on the mesh.
+    # + `monitoring` (non-internal): Docker publishes no port for a container that is only on internal networks.
+    networks: [app-temporal-rpc, monitoring]
+    ports: ["${BN_MESH_BIND_ADDR}:9116:9115"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+
   loki:
     <<: *hardened
     profiles: [server]
@@ -207,6 +226,9 @@ networks:
     external: true
   app-data:
     name: brain-nexus-${BN_DEPLOY_ENV}-data
+    external: true
+  app-temporal-rpc:
+    name: brain-nexus-${BN_DEPLOY_ENV}-temporal-rpc
     external: true
 
 volumes:

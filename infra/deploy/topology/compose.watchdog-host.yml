@@ -1,0 +1,52 @@
+# BRAIN NEXUS EXTERNAL watchdog host (T22; separate failure domain, provider P2): STANDALONE compose project.
+# PREPARED, NOT DEPLOYED. Production HOLD. Monitoring and detection only: it never restarts or changes anything.
+#
+#   docker compose -f infra/deploy/topology/compose.watchdog-host.yml --env-file /etc/brain-nexus/watchdog-host.env config --quiet
+#
+# Probes core (public HTTPS), data and media (mesh) every 60 s (watchdog.external.json.example; A8 cadence 60,
+# expected services core/data/media). Alerts go to mock sinks until B-13 picks a real channel: T22 acceptance
+# ("prove independent notification receipt") cannot pass before that. The status page binds to loopback only.
+name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-watchdog-external
+
+services:
+  watchdog-external:
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:... (the watchdog has no application imports)}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        python -m brain_nexus.analytics.watchdog register --config /etc/brain-nexus/watchdog.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite
+        && exec python -m brain_nexus.analytics.watchdog run --config /etc/brain-nexus/watchdog.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite --host 0.0.0.0 --port 8090
+    environment:
+      BN_WATCHDOG_PROBE_HOSTS: ${BN_WATCHDOG_PROBE_HOSTS:?comma list of the probed host names (public console + mesh names)}
+      BN_PROVIDER_REAL_ENABLED: "0"
+    volumes:
+      - ${BN_WATCHDOG_CONFIG_FILE:?reviewed copy of infra/deploy/topology/watchdog.external.json.example}:/etc/brain-nexus/watchdog.json:ro
+      - watchdog-external-state:/var/lib/brainnexus/watchdog
+    networks: [probe]
+    ports: ["127.0.0.1:8090:8090"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: local
+      options: { max-size: "10m", max-file: "5" }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+networks:
+  # Needs egress (public HTTPS + the WireGuard mesh); the host firewall limits it to the probed endpoints.
+  probe:
+    name: brain-nexus-${BN_DEPLOY_ENV}-watchdog-probe
+
+volumes:
+  watchdog-external-state:
+    name: brain-nexus-${BN_DEPLOY_ENV}-watchdog-external

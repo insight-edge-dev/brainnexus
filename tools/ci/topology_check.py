@@ -1,0 +1,349 @@
+"""Distributed-topology validator (home lane D, sandbox, pre-T00). Nothing starts, nothing is pulled, no secret is read.
+
+  python -I tools/ci/topology_check.py            # render every topology combination and check the invariants
+  python -I tools/ci/topology_check.py --json     # machine-readable report
+
+Renders, with ``docker compose config --format json`` and placeholder files for every *_FILE / *_DIR path (as
+tools/ci/deploy_check.sh does), the deployment combinations of infra/deploy (application host with the role-separated
+workers, the containerized proxy and the DB TLS overlay; the SV03 media host; the external watchdog host) for the
+staging and production templates, then checks statically:
+
+  P1  only the proxy publishes a non-loopback port; the frontend only loopback (without proxy) or nothing (with);
+      host-role projects publish only on the private mesh address (never 0.0.0.0) or loopback
+  P2  DATA services (postgres, temporal) publish nothing and sit only on internal networks
+  P3  the media worker shares no network with postgres, backend, frontend, proxy or watchdog; all its networks are
+      internal on the application host; no env_file; its environment passes worker_main.guard("media")
+  P4  the core worker shares no network with backend/frontend/proxy (it cannot reach the API's publish routes), holds
+      no migration/admin credentials (env_file list) and passes worker_main.guard("core")
+  P5  every long-running service: healthcheck, cpu+memory limits, no-new-privileges, cap_drop ALL, read-only rootfs,
+      non-root (explicit, reasoned exceptions in EXCEPTIONS only)
+  P6  secrets only by file/reference: no literal value for a secret-like environment name; env_file paths come from
+      variables (templates point outside the repository: /etc/brain-nexus/...)
+  P7  BN_PROVIDER_REAL_ENABLED is "0" wherever the backend image runs; images are digest-pinned
+  P8  no Docker socket mount in an application/worker project
+  P9  production workers on another host (media host) carry Temporal mTLS settings
+  D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
+Exit 0 = every invariant holds; 1 = violations (listed); 2 = docker compose unavailable or a render failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "infra" / "deploy"
+TOPO = DEPLOY / "topology"
+sys.path.insert(0, str(ROOT / "apps" / "backend" / "src"))
+
+from brain_nexus.workflows import worker_main  # noqa: E402  (stdlib-only module; guard is pure)
+
+DATA_SERVICES = {"postgres", "temporal"}
+EDGE_SERVICES = {"backend", "frontend", "proxy", "watchdog"}
+JOBS = {"migrate"}  # one-shot jobs: no healthcheck/limits requirement beyond hardening
+# Reasoned exceptions (service -> {check: reason}). Anything not listed must comply.
+EXCEPTIONS: dict[str, dict[str, str]] = {
+    "postgres": {
+        "read_only": "the official entrypoint writes PGDATA/run files; data volume + checksums instead",
+        "cap_drop": "entrypoint needs CHOWN/SETUID/SETGID/DAC_OVERRIDE/FOWNER to drop to the postgres user (gosu)",
+        "non_root": "entrypoint starts as root and drops to uid 999 (postgres) before the server starts",
+    },
+    "temporal": {
+        "healthcheck": "PENDING D-8/T13: probe command depends on the chosen digest-pinned temporalio/server image",
+        "read_only": "PENDING D-8/T13: writable paths depend on the chosen Temporal image",
+        "cap_drop": "PENDING D-8/T13: verify with the chosen Temporal image",
+        "non_root": "PENDING D-8/T13: verify the image user of the chosen Temporal image",
+    },
+}
+OWN_IMAGES = re.compile(r"^brain-nexus-(backend|frontend)@sha256:")
+SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
+SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _nets(svc: dict[str, Any]) -> set[str]:
+    n = svc.get("networks") or {}
+    return set(n) if isinstance(n, dict) else set(n)
+
+
+def _published(svc: dict[str, Any]) -> list[tuple[str, str]]:
+    out = []
+    for p in svc.get("ports") or []:
+        if isinstance(p, dict):
+            if p.get("published") in (None, ""):
+                continue
+            out.append(((p.get("host_ip") or "0.0.0.0"), str(p.get("published"))))
+        else:
+            out.append(("0.0.0.0", str(p)))
+    return out
+
+
+def _limits(svc: dict[str, Any]) -> dict[str, Any]:
+    return (((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {})
+
+
+def _exc(name: str, check: str) -> bool:
+    return check in EXCEPTIONS.get(name, {})
+
+
+def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
+                  env_name: str = "staging") -> list[str]:
+    """Pure invariant check of one rendered compose project (``docker compose config --format json``).
+
+    ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
+    v: list[str] = []
+    services: dict[str, Any] = cfg.get("services") or {}
+    networks: dict[str, Any] = cfg.get("networks") or {}
+    internal = {k for k, n in networks.items() if (n or {}).get("internal")}
+    has_proxy = "proxy" in services
+
+    for name, s in sorted(services.items()):
+        # P1 published ports
+        for host_ip, port in _published(s):
+            if name == "proxy":
+                continue
+            if kind == "app" and name == "frontend" and not has_proxy and host_ip in LOOPBACK:
+                continue
+            if kind == "media-host" and mesh_addr and host_ip == mesh_addr and host_ip not in ("0.0.0.0", "::"):
+                continue
+            if kind == "watchdog-host" and host_ip in LOOPBACK:
+                continue
+            v.append(f"P1 {name} publishes {host_ip}:{port} (only the proxy may publish; others loopback/mesh only)")
+        # P2 data services
+        if name in DATA_SERVICES:
+            if _published(s):
+                v.append(f"P2 {name} publishes a port")
+            outside = _nets(s) - internal
+            if outside:
+                v.append(f"P2 {name} is on non-internal network(s) {sorted(outside)}")
+        # P5 hardening
+        long_running = name not in JOBS
+        user = str(s.get("user") or "")
+        image = str(s.get("image") or "")
+        # An image HEALTHCHECK (D1) counts only for the service the image was built for: the backend image's check
+        # probes :8000, so every other service running that image (watchdog, workers) must declare its own.
+        own = OWN_IMAGES.match(image)
+        image_check = bool(own) and own.group(1) == name
+        if long_running and not s.get("healthcheck") and not image_check and not _exc(name, "healthcheck"):
+            v.append(f"P5 {name} has no healthcheck (its image's check does not probe this service)")
+        if long_running and s.get("healthcheck", {}).get("disable"):
+            v.append(f"P5 {name} disables its healthcheck")
+        lim = _limits(s)
+        if long_running and not (lim.get("cpus") and lim.get("memory")):
+            v.append(f"P5 {name} has no cpu+memory limits")
+        if "no-new-privileges:true" not in (s.get("security_opt") or []):
+            v.append(f"P5 {name} lacks no-new-privileges")
+        if "ALL" not in (s.get("cap_drop") or []) and not _exc(name, "cap_drop"):
+            v.append(f"P5 {name} does not drop all capabilities")
+        if s.get("cap_add"):
+            v.append(f"P5 {name} adds capabilities {s['cap_add']}")
+        if s.get("privileged"):
+            v.append(f"P5 {name} is privileged")
+        if not s.get("read_only") and not _exc(name, "read_only"):
+            v.append(f"P5 {name} root filesystem is writable")
+        if user in ("0", "root") or user.startswith(("0:", "root:")):
+            v.append(f"P5 {name} runs as root")
+        elif not user and not OWN_IMAGES.match(image) and not _exc(name, "non_root"):
+            v.append(f"P5 {name} sets no non-root user and is not a project image (USER verified by D1)")
+        # P6 secrets by reference only
+        env = s.get("environment") or {}
+        for k, val in env.items():
+            if SECRET_NAME.search(k) and not SECRET_NAME_OK.search(k) and (val or "") != "":
+                v.append(f"P6 {name} sets secret-like {k} inline (use an env_file written by the secret manager)")
+        # P7 provider flag + digests
+        if image.startswith("brain-nexus-backend@") or name.startswith("worker"):
+            if env.get("BN_PROVIDER_REAL_ENABLED") != "0":
+                v.append(f"P7 {name} does not pin BN_PROVIDER_REAL_ENABLED=0")
+        if image and "@sha256:" not in image:
+            v.append(f"P7 {name} image is not digest-pinned")
+        # P8 docker socket
+        for vol in s.get("volumes") or []:
+            src = vol.get("source", "") if isinstance(vol, dict) else str(vol)
+            if src.endswith("docker.sock"):
+                v.append(f"P8 {name} mounts the Docker socket")
+
+    # P3 media worker
+    m = services.get("worker-media")
+    if m is not None:
+        mnets = _nets(m)
+        for other in ("postgres", "backend", "frontend", "proxy", "watchdog", "migrate"):
+            if other in services and mnets & _nets(services[other]):
+                v.append(f"P3 worker-media shares network(s) {sorted(mnets & _nets(services[other]))} with {other}")
+        if kind == "app" and mnets - internal:
+            v.append(f"P3 worker-media is on non-internal network(s) {sorted(mnets - internal)} (egress)")
+        if m.get("env_file"):
+            v.append("P3 worker-media loads an env_file (it must hold no secret)")
+        for g in worker_main.guard("media", {k: str(x) for k, x in (m.get("environment") or {}).items()}):
+            v.append(f"P3 worker-media guard: {g}")
+        # P9 cross-host workers need mTLS in production
+        if kind == "media-host" and env_name == "production":
+            missing = [k for k in worker_main.TLS_FILES if not (m.get("environment") or {}).get(k)]
+            if missing:
+                v.append(f"P9 worker-media (media host, production) lacks {missing}")
+    # P4 core worker
+    c = services.get("worker-core")
+    if c is not None:
+        cnets = _nets(c)
+        for other in ("backend", "frontend", "proxy"):
+            if other in services and cnets & _nets(services[other]):
+                v.append(f"P4 worker-core shares network(s) {sorted(cnets & _nets(services[other]))} with {other}")
+        for f in c.get("env_file") or []:
+            path = f.get("path", "") if isinstance(f, dict) else str(f)
+            if "MIGRATION" in path.upper():
+                v.append("P4 worker-core loads the migration (admin) secrets file")
+        for g in worker_main.guard("core", {k: str(x) for k, x in (c.get("environment") or {}).items()}):
+            v.append(f"P4 worker-core guard: {g}")
+    return v
+
+
+def check_dockerfiles(root: Path = ROOT) -> list[str]:
+    v: list[str] = []
+    for rel, removed in (("apps/backend/Dockerfile", ("pip",)), ("apps/frontend/Dockerfile", ("npm", "corepack", "yarn"))):
+        text = (root / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+        for m in re.finditer(r"^ARG (\w+_IMAGE)=(\S+)$", text, re.M):
+            if "@sha256:" not in m.group(2):
+                v.append(f"D1 {rel}: {m.group(1)} not pinned by digest")
+        for m in re.finditer(r"^FROM (\S+)", text, re.M):
+            ref = m.group(1)
+            if not ref.startswith("${") and "@sha256:" not in ref:
+                v.append(f"D1 {rel}: FROM {ref} not pinned by digest")
+        final = text[text.rfind("\nFROM "):]
+        users = re.findall(r"^USER (\S+)", final, re.M)
+        if not users or users[-1].split(":")[0] in ("root", "0"):
+            v.append(f"D1 {rel}: final stage has no non-root USER")
+        if "HEALTHCHECK" not in final:
+            v.append(f"D1 {rel}: final stage has no HEALTHCHECK")
+        run_lines = " ".join(re.findall(r"^RUN ((?:[^\n]*\\\n)*[^\n]*)", final, re.M))
+        for pm in removed:
+            if f"/usr/local/bin/{pm}" not in run_lines:
+                v.append(f"D1 {rel}: runtime stage does not remove {pm}")
+    return v
+
+
+# ---- rendering ------------------------------------------------------------------------------------------------
+def render_env(template: Path, tmp: Path, extra: list[Path] = ()) -> Path:
+    """Template(s) -> env file with placeholder files/dirs for every *_FILE / *_DIR / file path variable."""
+    out = tmp / (template.name + ".rendered")
+    lines: list[str] = []
+    for tpl in (template, *extra):
+        for line in tpl.read_text(encoding="utf-8").splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            k, _, val = line.partition("=")
+            if k.endswith("_FILE") or k in ("BN_CADDYFILE",):
+                p = tmp / f"{k}.placeholder"
+                p.write_text("", encoding="utf-8")
+                lines.append(f"{k}={p.as_posix()}")
+            elif k.endswith("_DIR"):
+                d = tmp / f"{k}.d"
+                d.mkdir(exist_ok=True)
+                lines.append(f"{k}={d.as_posix()}")
+            else:
+                lines.append(f"{k}={val}")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out
+
+
+def compose_config(files: list[Path], env_file: Path, profiles: list[str]) -> dict[str, Any]:
+    cmd = ["docker", "compose"]
+    for f in files:
+        cmd += ["-f", str(f)]
+    cmd += ["--env-file", str(env_file)]
+    for p in profiles:
+        cmd += ["--profile", p]
+    cmd += ["config", "--format", "json"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"compose render failed for {[f.name for f in files]}: {r.stderr.strip()[:500]}")
+    return json.loads(r.stdout)
+
+
+def template_paths_outside_repo() -> list[str]:
+    v = []
+    for tpl in [DEPLOY / "deploy.env.example", DEPLOY / "deploy.production.env.example",
+                *sorted(TOPO.glob("*.env.example"))]:
+        for line in tpl.read_text(encoding="utf-8").splitlines():
+            k, _, val = line.partition("=")
+            if (k.endswith("_FILE") or k.endswith("_DIR")) and not line.startswith("#"):
+                if not val.startswith(("/etc/", "/var/", "/run/", "/srv/")):
+                    v.append(f"P6 {tpl.name}: {k} must point outside the repository (/etc, /var, /run, /srv)")
+    return v
+
+
+def run_all() -> dict[str, Any]:
+    report: dict[str, Any] = {"combinations": [], "violations": []}
+    if shutil.which("docker") is None:
+        raise RuntimeError("docker is not available")
+    with tempfile.TemporaryDirectory(prefix="bn-topology-") as t:
+        tmp = Path(t)
+        base = DEPLOY / "compose.yml"
+        workers, proxy, dbtls = TOPO / "compose.workers.yml", TOPO / "compose.proxy.yml", TOPO / "compose.db-tls.yml"
+        profiles = ["migrate", "bundled-db", "bundled-temporal"]
+        for env_tpl, env_name in (("deploy.env.example", "staging"), ("deploy.production.env.example", "production")):
+            extra = [TOPO / "topology.env.example"]
+            if env_name == "production":
+                extra.append(TOPO / "topology.production.env.example")
+            env = render_env(DEPLOY / env_tpl, tmp, extra)
+            mtls = [TOPO / "compose.workers-mtls.yml"] if env_name == "production" else []
+            for label, files in (("app: compose + workers", [base, workers, *mtls]),
+                                 ("app: compose + workers + proxy + db-tls", [base, workers, *mtls, proxy, dbtls])):
+                cfg = compose_config(files, env, profiles)
+                found = check_project(cfg, kind="app", env_name=env_name)
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                               "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+        for env_name in ("staging", "production"):
+            env = render_env(TOPO / "media-host.env.example", tmp)
+            text = env.read_text(encoding="utf-8").replace("BN_DEPLOY_ENV=staging", f"BN_DEPLOY_ENV={env_name}")
+            env.write_text(text, encoding="utf-8")
+            mesh = next(x.split("=", 1)[1] for x in text.splitlines() if x.startswith("BN_MESH_BIND_ADDR="))
+            cfg = compose_config([TOPO / "compose.media-host.yml"], env, [])
+            found = check_project(cfg, kind="media-host", mesh_addr=mesh, env_name=env_name)
+            report["combinations"].append({"name": f"media host ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[media host ({env_name})] {x}" for x in found]
+        env = render_env(TOPO / "watchdog-host.env.example", tmp)
+        cfg = compose_config([TOPO / "compose.watchdog-host.yml"], env, [])
+        found = check_project(cfg, kind="watchdog-host")
+        report["combinations"].append({"name": "watchdog host", "services": sorted(cfg["services"]),
+                                       "violations": found})
+        report["violations"] += [f"[watchdog host] {x}" for x in found]
+    for x in check_dockerfiles() + template_paths_outside_repo():
+        report["violations"].append(x)
+    report["dockerfiles_checked"] = ["apps/backend/Dockerfile", "apps/frontend/Dockerfile"]
+    report["exceptions"] = EXCEPTIONS
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        rep = run_all()
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        print(f"topology check: {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps(rep, indent=2))
+    else:
+        for c in rep["combinations"]:
+            status = "OK" if not c["violations"] else f"{len(c['violations'])} violation(s)"
+            print(f"topology: {c['name']}: {len(c['services'])} services, {status}")
+        for x in rep["violations"]:
+            print(f"  VIOLATION {x}")
+        print(f"topology: {'OK' if not rep['violations'] else 'FAILED'} "
+              f"({len(rep['combinations'])} combinations, Dockerfiles checked, "
+              f"{sum(len(x) for x in EXCEPTIONS.values())} documented exceptions)")
+    return 0 if not rep["violations"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
