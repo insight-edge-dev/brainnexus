@@ -41,10 +41,15 @@ done
 # profiles, with the same placeholder treatment; it must refuse a missing private bind address (never 0.0.0.0).
 MON="$ROOT/infra/deploy/monitoring/compose.monitoring.yml"
 env_file="$(render "$ROOT/infra/deploy/monitoring/monitoring.env.example")"
-docker compose -f "$MON" --env-file "$env_file" --profile server --profile app-local --profile postgres config --quiet
+docker compose -f "$MON" --env-file "$env_file" --profile server --profile app-local --profile postgres --profile workers config --quiet
 echo "monitoring overlay: valid with monitoring.env.example (all profiles)"
 grep -v '^BN_MESH_BIND_ADDR=' "$env_file" >"$env_file.neg"
 if docker compose -f "$MON" --env-file "$env_file.neg" config --quiet >/dev/null 2>&1; then
   echo "monitoring overlay: accepted without BN_MESH_BIND_ADDR (expected a refusal)"; exit 1
 fi
 echo "monitoring overlay: refuses monitoring.env.example without BN_MESH_BIND_ADDR"
+
+# Home lane D: role-separated topology (infra/deploy/topology): workers, proxy, DB TLS, SV03 media host, external
+# watchdog host, and the Dockerfiles; static invariants only (tools/ci/topology_check.py; nothing starts).
+PY="$(command -v python3 || command -v python)"
+"$PY" -I "$ROOT/tools/ci/topology_check.py"

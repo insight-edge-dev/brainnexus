@@ -1,0 +1,24 @@
+# BRAIN NEXUS worker -> Temporal mutual TLS: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED.
+# Required in production (worker_main refuses production workers without the three TLS files; T13 "service identity").
+# The Temporal frontend must be configured for mTLS with the same private CA (T13/D-8; server side not templated here
+# because the Temporal server image and its config format are an open decision).
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.workers-mtls.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# Each worker gets its OWN client certificate directory (separate identities; revoking one does not affect the other).
+x-mtls-env: &mtls-env
+  BN_TEMPORAL_TLS_CA_FILE: /run/brain-nexus/temporal-tls/ca.crt
+  BN_TEMPORAL_TLS_CERT_FILE: /run/brain-nexus/temporal-tls/client.crt
+  BN_TEMPORAL_TLS_KEY_FILE: /run/brain-nexus/temporal-tls/client.key
+  BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:?server name in the Temporal frontend certificate}
+
+services:
+  worker-core:
+    environment: *mtls-env
+    volumes:
+      - ${BN_WORKER_CORE_TLS_DIR:?ca.crt, client.crt, client.key of the core worker identity}:/run/brain-nexus/temporal-tls:ro
+  worker-media:
+    environment: *mtls-env
+    volumes:
+      - ${BN_WORKER_MEDIA_TLS_DIR:?ca.crt, client.crt, client.key of the media worker identity}:/run/brain-nexus/temporal-tls:ro

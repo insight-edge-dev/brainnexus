@@ -1,0 +1,62 @@
+# BRAIN NEXUS SV03 MEDIA host: STANDALONE compose project (not an overlay). PREPARED, NOT DEPLOYED. Production HOLD.
+# Three-server topology (VPS_DEPLOYMENT_PLAN.md §4, A6/A7/A14): render work isolated from the control plane.
+#
+#   docker compose -f infra/deploy/topology/compose.media-host.yml --env-file /etc/brain-nexus/media-host.env config --quiet
+#
+# What runs here: the media worker only (task queue proto-media). It reaches the Temporal frontend on SV01 over the
+# private mesh with mutual TLS (worker_main refuses production without the three TLS files). It holds NO database
+# credential, NO audit key, NO provider or publish credential (the role guard refuses them by name), publishes no
+# port except its health endpoint on the PRIVATE mesh address (external watchdog + Prometheus). Egress beyond the
+# Temporal frontend (and later the object-store endpoint) is denied by the host/provider firewall (bootstrap rules,
+# VPS_DEPLOYMENT_PLAN.md §6): Docker cannot filter egress per destination.
+# Render image: until the FFmpeg licence decision (D-9) the backend image is used and renderers report
+# RENDERER_UNAVAILABLE (no FFmpeg in the production image).
+name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-media
+
+services:
+  worker-media:
+    image: ${BN_MEDIA_WORKER_IMAGE:?set a digest-pinned media worker image (backend image until D-9)}
+    command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "media", "--health-host", "0.0.0.0"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=${BN_MEDIA_SCRATCH_SIZE:-4g}"]
+    environment:
+      BN_ENV: ${BN_DEPLOY_ENV}
+      BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?Temporal frontend on the mesh, e.g. <sv01-mesh-name>:7233}
+      BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+      BN_TEMPORAL_TLS_CA_FILE: /run/brain-nexus/temporal-tls/ca.crt
+      BN_TEMPORAL_TLS_CERT_FILE: /run/brain-nexus/temporal-tls/client.crt
+      BN_TEMPORAL_TLS_KEY_FILE: /run/brain-nexus/temporal-tls/client.key
+      BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:?server name in the Temporal frontend certificate}
+      BN_PROVIDER_REAL_ENABLED: "0"
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_MEDIA_MAX_ACTIVITIES:-2}
+      BN_MEDIA_FFMPEG_LICENSE_POLICY: lgpl_only
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    volumes:
+      # client certificate + key issued for the media worker identity only (D-5; never the server key)
+      - ${BN_TEMPORAL_TLS_DIR:?directory with ca.crt, client.crt, client.key for the media worker}:/run/brain-nexus/temporal-tls:ro
+    networks: [media]
+    ports:
+      - "${BN_MESH_BIND_ADDR:?private WireGuard/VPC address of this host (never 0.0.0.0 or a public IP)}:8091:8091"
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/livez', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    deploy:
+      resources:
+        # A7: "2 CPU render workers, each max 4-6 threads; one transcription job" on 16 vCPU / 64 GB. Scale with
+        # a second replica (second service, own health port) only after the load test (R07-06); limits per replica.
+        limits: { cpus: "${BN_WORKER_MEDIA_CPUS:-6.0}", memory: "${BN_WORKER_MEDIA_MEMORY:-16g}", pids: 512 }
+
+networks:
+  media:
+    name: brain-nexus-${BN_DEPLOY_ENV}-media

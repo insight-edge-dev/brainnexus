@@ -1,0 +1,16 @@
+{
+  "note": "T22 EXTERNAL watchdog TEMPLATE (separate failure domain: provider P2; A8/A9). PREPARED, NOT DEPLOYED. 60 s cadence; stale after cadence + grace = 3 missed heartbeats -> SEV1 (P0). core = public HTTPS ingress end to end; data = SV02 host liveness (node-exporter on the mesh; no DATA app service exists yet); media = SV03 media worker /livez (200 only while polling proto-media). Host names are placeholders (owner decision D-2 / mesh plan) and must be listed in BN_WATCHDOG_PROBE_HOSTS. Mock sinks only until B-13; named owners PENDING H0. New definitions need a new state volume.",
+  "tick_s": 5,
+  "sinks": [{"kind": "mock", "name": "local"}],
+  "services": [
+    {"service_id": "core", "target": "https://console.example.invalid/", "cadence_s": 60, "grace_s": 120,
+     "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",
+     "scope": "global", "escalation": ["L01 backup owner (PENDING)", "Founder (PENDING)"], "ack_timeout_s": 300},
+    {"service_id": "data", "target": "http://sv02.mesh.invalid:9100/metrics", "cadence_s": 60, "grace_s": 120,
+     "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",
+     "scope": "global", "escalation": ["L01 backup owner (PENDING)", "Founder (PENDING)"], "ack_timeout_s": 300},
+    {"service_id": "media", "target": "http://sv03.mesh.invalid:8091/livez", "cadence_s": 60, "grace_s": 120,
+     "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",
+     "scope": "global", "escalation": ["L01 backup owner (PENDING)", "Founder (PENDING)"], "ack_timeout_s": 300}
+  ]
+}

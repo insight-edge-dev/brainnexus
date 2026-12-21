@@ -54,6 +54,24 @@ scrape_configs:
       - target_label: __address__
         replacement: 192.0.2.10:9115       # blackbox-app on the application host (mesh address)
 
+  # Home lane D: role-separated Temporal workers (infra/deploy/topology/compose.workers.yml), probed by the
+  # `blackbox-workers` prober (monitoring profile `workers`) on the internal temporal-rpc network.
+  - job_name: worker-health
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    static_configs:
+      - targets:
+          - http://worker-core:8091/livez
+          - http://worker-media:8091/livez
+        labels: { role: core }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 192.0.2.10:9116       # blackbox-workers on the application host (mesh address)
+
   # Public ingress end to end (TLS, certificate expiry), probed from the monitoring server's own blackbox.
   - job_name: public-https
     metrics_path: /probe

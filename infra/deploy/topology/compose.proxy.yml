@@ -1,0 +1,59 @@
+# BRAIN NEXUS containerized TLS ingress: OVERLAY on infra/deploy/compose.yml (same project). PREPARED, NOT DEPLOYED.
+# Alternative to the host-installed Caddy of infra/deploy/proxy/Caddyfile.example (same Caddyfile, unchanged).
+# With this overlay the proxy is the ONLY service that publishes a host port: the frontend's loopback port is
+# removed (`!reset`), and the proxy reaches frontend:3000 over the edge network. The backend is never routed.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.proxy.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# Owner decisions before use: D-2 (domain, ACME contact, CAA), D-10 (Caddy image digest; no default on purpose).
+# Host preparation: BN_CADDY_DATA_DIR / BN_CADDY_CONFIG_DIR / BN_CADDY_LOG_DIR owned by uid:gid 10002:10002, mode 0700
+# (certificates and the ACME account key live in DATA_DIR: back it up with the host, never commit it).
+services:
+  frontend:
+    ports: !reset []
+
+  proxy:
+    image: ${BN_CADDY_IMAGE:?set a digest-pinned caddy image (T01 image lock, D-10)}
+    restart: unless-stopped
+    # Non-root without any capability: the namespaced sysctl lets an unprivileged user bind 80/443 inside the
+    # container (no NET_BIND_SERVICE, compatible with no-new-privileges, which disables file capabilities).
+    user: "10002:10002"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    environment:
+      BN_PUBLIC_HOST: ${BN_PUBLIC_HOST:?public console host name (owner decision D-2)}
+      BN_ACME_EMAIL: ${BN_ACME_EMAIL:?ACME account contact (owner decision D-2)}
+      BN_FRONTEND_UPSTREAM: frontend:3000
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ${BN_CADDYFILE:?path to the reviewed Caddyfile (copy of infra/deploy/proxy/Caddyfile.example)}:/etc/caddy/Caddyfile:ro
+      - ${BN_CADDY_DATA_DIR:?certificate/ACME state directory (uid 10002, 0700)}:/data
+      - ${BN_CADDY_CONFIG_DIR:?caddy autosave config directory (uid 10002, 0700)}:/config
+      - ${BN_CADDY_LOG_DIR:?access log directory (uid 10002)}:/var/log/caddy
+    depends_on:
+      frontend: { condition: service_healthy }
+    networks: [edge]
+    # The only published ports of the whole topology. 80 serves ACME HTTP-01 and the HTTPS redirect only.
+    ports:
+      - "${BN_INGRESS_BIND_ADDR:-0.0.0.0}:80:80"
+      - "${BN_INGRESS_BIND_ADDR:-0.0.0.0}:443:443"
+    healthcheck:
+      # Caddy's admin API answers on loopback inside the container only (Caddyfile: admin localhost:2019).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
