@@ -37,7 +37,8 @@ Client Studio is **not** rebuilt here. It stays a separate product (ADR-0019, PR
 - `src/lib/api.ts`: typed client for the backend prototype (`GET /healthz`, `POST /v501/tasks`). **MOCK mode is the default.** Only `NEXT_PUBLIC_BN_API_MODE=live-local` makes HTTP calls, and only to a loopback base URL. Tests make no network calls.
 - `src/lib/policy.ts`: UI-side guards (approver / signal HOLD / zero spend). The backend remains the authority.
 - `src/mock/data.ts`: all synthetic data.
-- `e2e/console.spec.ts`: browser tests. `e2e/contracts.spec.ts`: Node-only unit tests (validator, API client, guards).
+- `e2e/console.spec.ts`: browser tests. `e2e/contracts.spec.ts`, `e2e/home-e-units.spec.ts`: Node-only unit tests (validator, API client, guards, reported-value helpers).
+- `e2e/connected-*.spec.ts` (project `connected-fixtures`): Connected Sandbox Mode against hermetic `/api/**` fixtures on a second server (`BN_E2E_CONNECTED_PORT`, default `BN_E2E_PORT`+50; BFF base on a closed loopback port). Fails if a connected page renders offline mock data or a default for an unreported field (ADR-0068, PROPOSED).
 
 API types: `npm run gen:api` regenerates `src/contracts/generated.ts` from `../../packages/contracts/openapi.json` (the single authoritative copy, exported by `apps/backend/scripts/export_openapi.py`); `npm run gen:api:check` fails if they drift. From the repo root, `./dev.sh test frontend` and `./dev.sh test integration` wrap the commands below.
 

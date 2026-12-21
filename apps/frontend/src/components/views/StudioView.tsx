@@ -184,6 +184,11 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
         <div className="grid grid-2">
           <div>
             <div className="field-label" style={{ marginBottom: "0.5rem" }}>Workflow execution</div>
+            {req.steps.length === 0 && (
+              <p className="small muted" data-testid="studio-steps-empty">
+                No workflow steps reported for this request.
+              </p>
+            )}
             <ol className="steps" data-testid="studio-steps">
               {req.steps.map((s) => (
                 <li key={s.step} className="step">
@@ -201,6 +206,13 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
             </ol>
             <p className="small muted mt-1">
               Workflow <span className="mono">{shortId(req.workflow_id, 28)}</span>
+            </p>
+            <p className="small muted mt-1" data-testid="studio-cost">
+              {/* as reported in the request's metrics; synthetic mock units, never money */}
+              Cost: {(() => {
+                const u = req.metrics?.units_reserved;
+                return typeof u === "number" ? `${u} synthetic unit(s) reserved (mock provider, not billed)` : `units reserved ${countText(null)}`;
+              })()}
             </p>
             {brain && (
               <p className="small muted mt-1" data-testid="studio-brain-info">

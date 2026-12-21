@@ -209,3 +209,44 @@ test.describe("provider readiness and production progress from the API only", ()
     await expect(page.getByTestId("production-progress")).toHaveAttribute("data-state", "NOT_REPORTED");
   });
 });
+
+test.describe("safety banner: policy values cross-checked against the backend", () => {
+  test("backend agrees → CONFIRMED", async ({ page }) => {
+    await installBackend(page, baseFixtures());
+    await page.goto("/spend");
+    await expect(page.getByTestId("safety-backend-check")).toHaveAttribute("data-state", "CONFIRMED");
+  });
+
+  test("backend reports paid usage ON → MISMATCH, shown as an alert", async ({ page }) => {
+    const f = baseFixtures();
+    await installBackend(page, { ...f, "system/health": { ...(f["system/health"] as Record<string, unknown>), paid_usage: true } });
+    await page.goto("/spend");
+    const pill = page.getByTestId("safety-backend-check");
+    await expect(pill).toHaveAttribute("data-state", "MISMATCH");
+    await expect(pill).toContainText("paid usage ON");
+  });
+
+  test("backend omits flags → PARTIAL, never CONFIRMED", async ({ page }) => {
+    const f = baseFixtures();
+    const health = { ...(f["system/health"] as Record<string, unknown>) };
+    delete health.live_publishing;
+    await installBackend(page, { ...f, "system/health": health });
+    await page.goto("/spend");
+    const pill = page.getByTestId("safety-backend-check");
+    await expect(pill).toHaveAttribute("data-state", "PARTIAL");
+    await expect(pill).toContainText("live publishing not reported");
+  });
+
+  test("backend unreachable → UNVERIFIED", async ({ page }) => {
+    const f = baseFixtures();
+    delete f["system/health"];
+    await installBackend(page, f);
+    await page.goto("/providers");
+    await expect(page.getByTestId("safety-backend-check")).toHaveAttribute("data-state", "UNVERIFIED");
+  });
+
+  test("offline demo → POLICY_ONLY", async ({ page }) => {
+    await page.goto(`http://127.0.0.1:${Number(process.env.BN_E2E_PORT ?? 3100)}/spend`);
+    await expect(page.getByTestId("safety-backend-check")).toHaveAttribute("data-state", "POLICY_ONLY");
+  });
+});
