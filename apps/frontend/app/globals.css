@@ -368,3 +368,14 @@ dialog.modal::backdrop { background: rgba(3, 6, 15, 0.7); backdrop-filter: blur(
   .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topbar { flex-wrap: wrap; }
 }
+
+/* Stage progress (home lane E): segmented bar of reported stage statuses */
+.stage-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--surface-3); gap: 1px; }
+.stage-bar > span { display: block; height: 100%; }
+.seg-pass { background: var(--success); }
+.seg-held, .seg-waiting { background: var(--warning); }
+.seg-blocked, .seg-failed { background: var(--danger); }
+.seg-pending { background: var(--border-strong); }
+.seg-not_applicable { background: var(--neutral-soft); }
+.stage-legend { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.78rem; color: var(--text-2); margin: 4px 0 0; padding: 0; list-style: none; }
+.stage-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }

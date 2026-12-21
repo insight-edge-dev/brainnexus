@@ -13,6 +13,7 @@ import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { runsApi } from "../../lib/runs-client";
 import { formatInt, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -67,7 +68,7 @@ export function RenderResult({ r, brand }: { r: RenderBundle; brand: string }) {
   return (
     <div className="stack" role="status" data-testid="render-result" data-status={r.status}>
       <Notice tone={ok ? (r.status === "RENDERED" ? "ok" : "warn") : "bad"}>
-        <strong>{humanize(r.status)}</strong> ({humanize(r.kind)}): {r.reason}. Bundle publish: <strong data-testid="render-publish">{r.publish ?? "BLOCKED"}</strong>; approval effect{" "}
+        <strong>{humanize(r.status)}</strong> ({humanize(r.kind)}): {r.reason}. Bundle publish: <strong data-testid="render-publish">{r.publish ?? NOT_REPORTED}</strong>; approval effect{" "}
         {r.approval_effect ?? "NONE"}. Rendered locally by the sandbox renderer; no provider generated any image, video or voice.
       </Notice>
       {(r.provider_tasks ?? []).length > 0 && (

@@ -8,6 +8,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { countText, reported } from "../../lib/reported";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -162,9 +163,9 @@ export function FactoryView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <div className="grid grid-kpi">
-          <KpiCard label="Executable roles" value={`${r.counts.executable ?? 0} / ${r.counts.defined ?? r.roles.length}`} note={r.label} icon="cpu" testId="kpi-w22-executable" />
+          <KpiCard label="Executable roles" value={`${countText(r.counts.executable)} / ${r.counts.defined ?? r.roles.length}`} note={r.label} icon="cpu" testId="kpi-w22-executable" />
           <KpiCard label="Proposals pending a human" value={pending} note="Approval activates nothing" icon="clock" tone={pending ? "amber" : ""} />
-          <KpiCard label="Real spend cap" value={String(r.envelope.real_spend_cap ?? 0)} note="Sandbox envelope only" icon="spend" />
+          <KpiCard label="Real spend cap" value={reported(r.envelope.real_spend_cap as number | null | undefined)} note="Sandbox envelope only" icon="spend" />
         </div>
         <Notice tone="info">
           Submitting a capacity review needs measured queue windows (form below). A candidate role is a{" "}

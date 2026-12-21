@@ -12,6 +12,7 @@ import { useCallback, useId, useState } from "react";
 import type { BrandList, ContextResponse } from "../../contracts/generated";
 import { assetDownloadUrl, assetPreviewUrl, previewKind } from "../../lib/creative-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import {
@@ -48,6 +49,7 @@ import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { ProductionActivityPanel, ProductionRecovery } from "./ProductionActivity";
+import { StageProgress, countsFrom } from "../ui/StageProgress";
 
 const LIST_SAMPLE: Optional<ProductionRunList> = { available: true, data: MOCK_PRODUCTION_RUNS };
 
@@ -101,7 +103,7 @@ function StageMediaList({ s, brand }: { s: StageOut; brand: string }) {
         return (
           <li key={m.sha} className="stack" data-testid="production-media" data-mime={m.mime ?? ""}>
             <span className="small">
-              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? "BLOCKED"}
+              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? NOT_REPORTED}
               {dl ? (
                 <>
                   {" "}
@@ -147,7 +149,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
     <div className="stack" data-testid="production-detail" data-status={run.run_status}>
       <p className="small" style={{ margin: 0 }}>
         {run.workflow_id} · channel {run.channel_id} · requested by {run.requested_by} · updated {formatUtc(run.updated_at)} · published{" "}
-        <strong data-testid="production-published">{run.published === false || run.published === undefined ? "no" : "UNEXPECTED"}</strong>
+        <strong data-testid="production-published">{run.published === false ? "no" : run.published === undefined ? NOT_REPORTED : "UNEXPECTED"}</strong>
       </p>
       {waiting && (
         <Notice tone="warn">
@@ -258,11 +260,9 @@ function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSumma
         </button>
       </div>
       <p className="small muted" style={{ margin: 0 }}>
-        {formatUtc(s.created_at)} ·{" "}
-        {Object.entries(s.counts ?? {})
-          .map(([k, v]) => `${humanize(k)} ${v}`)
-          .join(" · ") || "no stage counts"}
+        {formatUtc(s.created_at)}
       </p>
+      <StageProgress counts={countsFrom(run ?? s)} testId="production-progress" />
       {open && error && <Notice tone="bad">{error}</Notice>}
       {open && !run && !error && <p className="small muted">Loading stages…</p>}
       {open && run && <RunDetail run={run} brand={brand} actorId={actorId} offline={offline} onChanged={setRun} />}

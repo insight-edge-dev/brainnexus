@@ -1,9 +1,10 @@
 import { SAFETY } from "../mock/data";
 import { Icon } from "./ui/Icon";
+import { SafetyBackendCheck } from "./SafetyBackendCheck";
 
 /**
  * Global safety posture. Rendered in the layout so it is present on every page.
- * Values are fixed constants, not configurable from the UI.
+ * Values are fixed policy constants, not configurable from the UI; SafetyBackendCheck states whether the backend agrees.
  */
 export function SafetyBanner() {
   return (
@@ -18,6 +19,7 @@ export function SafetyBanner() {
         <li className="safety-pill is-off">Spend cap <strong>₹{SAFETY.spend_cap}</strong></li>
         <li className="safety-pill is-info"><strong>Synthetic</strong> data</li>
         <li className="safety-pill is-info"><strong>Sandbox</strong> prototype</li>
+        <SafetyBackendCheck />
       </ul>
     </section>
   );

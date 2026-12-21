@@ -22,7 +22,8 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { validateScope } from "../../contracts/validate";
 import { APPROVAL_QUEUE, PLATFORM_ROWS, SAFETY } from "../../mock/data";
-import { formatInt, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
+import { formatInrMinor, formatInt, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
+import { NOT_REPORTED, flagText, reported } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
 import { KpiCard, LoadingState, Notice } from "../ui/primitives";
 import {
@@ -133,7 +134,7 @@ function buildActivity(
     });
   }
   for (const r of rc.items) {
-    items.push({ id: `rc-${r.receipt_id}`, at: r.created_at, title: "Sandbox receipt issued", detail: `${r.delivery ?? "SANDBOX_NO_EXTERNAL_CALL"} · ${shortId(r.receipt_id)}`, icon: "receipt", status: "synthetic" });
+    items.push({ id: `rc-${r.receipt_id}`, at: r.created_at, title: "Sandbox receipt issued", detail: `${r.delivery ?? `delivery ${NOT_REPORTED}`} · ${shortId(r.receipt_id)}`, icon: "receipt", status: "synthetic" });
   }
   for (const a of au.items) {
     items.push({ id: `au-${a.chain_index}`, at: a.created_at, title: humanize(a.event_type), detail: `Audit · ${a.actor_id} · #${a.chain_index}`, icon: "shield" });
@@ -224,8 +225,12 @@ function ConnectedDashboard() {
         <KpiCard
           label="Pending approvals"
           value={pendingItems.length}
-          unit={`of ${a.items.length}`}
-          note={<span data-testid="approvals-waiting">{pendingItems.length} pending of {a.items.length} loaded (synthetic sandbox approvals)</span>}
+          unit={`of ${a.items.length}${a.next_cursor ? "+" : ""}`}
+          note={
+            <span data-testid="approvals-waiting">
+              {pendingItems.length} pending of {a.items.length} loaded{a.next_cursor ? " (first page only; more exist)" : ""} (synthetic sandbox approvals)
+            </span>
+          }
           icon="approvals"
           tone="amber"
         />
@@ -240,7 +245,7 @@ function ConnectedDashboard() {
           label="Current spend"
           value={formatInt(realConsumed)}
           unit="real µcredits"
-          note={`Cap ₹${(sp.spend_cap_minor ?? 0) / 100} · ${sp.denied_attempts} denied attempts`}
+          note={`Cap ${formatInrMinor(sp.spend_cap_minor)} · ${sp.denied_attempts} denied attempts`}
           icon="spend"
           tone="green"
         />
@@ -290,9 +295,11 @@ function ConnectedDashboard() {
           <HealthPanel health={h} />
           <ActivityFeed items={activity} now={(ts) => relativeTime(ts, now)} />
           <Notice tone="warn" icon="lock">
-            Safety flags from the backend: production <strong>{h.production}</strong> · live publishing{" "}
-            <strong>{String(h.live_publishing)}</strong> · paid usage <strong>{String(h.paid_usage)}</strong> · spend cap{" "}
-            <strong>{h.spend_cap_minor} INR</strong>. Website / website builder: pending owner decision.
+            <span data-testid="dashboard-safety-flags">
+              Safety flags from the backend: production <strong>{reported(h.production)}</strong> · live publishing{" "}
+              <strong>{flagText(h.live_publishing)}</strong> · paid usage <strong>{flagText(h.paid_usage)}</strong> · spend cap{" "}
+              <strong>{formatInrMinor(h.spend_cap_minor)}</strong>. Website / website builder: pending owner decision.
+            </span>
           </Notice>
         </div>
       </div>
