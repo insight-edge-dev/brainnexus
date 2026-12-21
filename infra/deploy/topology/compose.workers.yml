@@ -102,17 +102,10 @@ services:
   postgres:
     networks: [data, db]
 
-  # Defect fix for compose.yml (not edited here; Codex branch owns it): the watchdog runs the backend image, whose
-  # HEALTHCHECK probes :8000/livez, which the watchdog never serves -> the container would always be "unhealthy".
-  # Its own status page is on :8090. Also pins the provider flag for defence in depth (the watchdog has no
-  # application imports and cannot call a provider).
+  # The watchdog's own :8090 healthcheck now lives in compose.yml (Mission 37 lane A1; it used to be patched here).
+  # This overlay only pins the provider flag for defence in depth (the watchdog has no application imports and
+  # cannot call a provider).
   watchdog:
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/', timeout=3).status == 200 else 1)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
     environment:
       BN_PROVIDER_REAL_ENABLED: "0"
 

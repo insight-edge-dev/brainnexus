@@ -299,6 +299,18 @@ def run_all() -> dict[str, Any]:
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            if env_name == "staging":
+                # compose.yml alone (single host, no overlays): every service running the backend image other than
+                # the backend must declare its own healthcheck on its own port (watchdog: :8090, Mission 37 lane A1).
+                cfg = compose_config([base], env, profiles)
+                found = []
+                wd = cfg["services"].get("watchdog", {})
+                probe = " ".join(map(str, (wd.get("healthcheck") or {}).get("test") or []))
+                if ":8090" not in probe:
+                    found.append("P5 watchdog healthcheck does not probe its own :8090 status page")
+                report["combinations"].append({"name": "app: compose only, watchdog check (staging)",
+                                               "services": sorted(cfg["services"]), "violations": found})
+                report["violations"] += [f"[compose only (staging)] {x}" for x in found]
         for env_name in ("staging", "production"):
             env = render_env(TOPO / "media-host.env.example", tmp)
             text = env.read_text(encoding="utf-8").replace("BN_DEPLOY_ENV=staging", f"BN_DEPLOY_ENV={env_name}")
