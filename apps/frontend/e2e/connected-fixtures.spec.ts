@@ -210,6 +210,58 @@ test.describe("provider readiness and production progress from the API only", ()
   });
 });
 
+test.describe("production run detail: content pipeline fields from the API only", () => {
+  const T = "2026-12-21T00:00:00.000Z";
+  function detail(extra: Record<string, unknown>) {
+    return {
+      run_id: "fx-run-0001", run_status: "COMPLETED_WITH_HOLDS", status: "COMPLETED_WITH_HOLDS", pipeline: "whatsapp",
+      brand_id: "fx-brand-1", channel_id: "fx-channel-1", property_id: null, topic: "Fixture production topic",
+      workflow_id: "W99", requested_by: "fx-user-1", created_at: T, updated_at: T, version: "fx", ai: {},
+      invariants: {}, waiting_for: null, stages: [], published: false, synthetic: true, ...extra,
+    };
+  }
+
+  test("reported pipeline stages, cost bound, package and approval are shown as reported", async ({ page }) => {
+    const f = baseFixtures();
+    f["production/runs/fx-run-0001"] = detail({
+      pipeline_stages: [
+        { index: 1, key: "research", name: "Research", status: "PASS", reason: "fx research ok", duration_ms: 12, errors: [], estimated_upper_bound_units: 0, finished_at: T, started_at: T, outputs: [], package_items: [], provider_requests: 0, real_spent_microcredits: 0, source_stages: [1], synthetic: true },
+        { index: 2, key: "claim_validation", name: "Claim validation", status: "HELD", reason: "fx claim held", duration_ms: null, errors: [{ code: "FX_CLAIM_HELD", message: "fx needs evidence", recovery: "HUMAN_FIX_NEW_RUN" }], estimated_upper_bound_units: 0, finished_at: null, started_at: T, outputs: [], package_items: [], provider_requests: 0, real_spent_microcredits: 0, source_stages: [5], synthetic: true },
+      ],
+      cost_estimate: { provider_requests: 3, mock_requests: 3, real_requests: 0, estimated_upper_bound_units: 777, estimated_upper_bound_microcredits: null, real_rate_status: "UNKNOWN", real_spent_microcredits: 0, reserved_units: 777, per_stage: [], synthetic: true },
+      package: { content_type: "whatsapp", complete: false, missing: ["disclaimer"], failing: [], items: [] },
+      approval: { status: "WAITING", decision: null, approver_kind: null, approval_id: null, asset_hash: null, endpoint: null },
+      assets: [],
+      errors: [{ code: "FX_CLAIM_HELD", stage_key: "claim_validation" }],
+    });
+    await installBackend(page, f);
+    await page.goto("/production");
+    await page.getByTestId("production-run-toggle").first().click();
+    const panel = page.getByTestId("production-pipeline");
+    await expect(panel.getByTestId("production-pipeline-stage")).toHaveCount(2);
+    await expect(panel.getByTestId("production-pipeline-stage-error")).toContainText("FX_CLAIM_HELD: fx needs evidence");
+    await expect(page.getByTestId("production-cost")).toContainText("3 request(s) (3 mock, 0 real)");
+    await expect(page.getByTestId("production-cost-microcredits")).toContainText("money bound UNKNOWN (UNKNOWN)");
+    await expect(page.getByTestId("production-package")).toHaveAttribute("data-complete", "false");
+    await expect(page.getByTestId("production-package")).toContainText("missing disclaimer");
+    await expect(page.getByTestId("production-assets")).toContainText("none stored");
+    await expect(page.getByTestId("production-errors")).toContainText("FX_CLAIM_HELD at claim_validation");
+  });
+
+  test("a backend without the pipeline fields reads 'not reported', never a default", async ({ page }) => {
+    const f = baseFixtures();
+    f["production/runs/fx-run-0001"] = detail({});
+    await installBackend(page, f);
+    await page.goto("/production");
+    await page.getByTestId("production-run-toggle").first().click();
+    await expect(page.getByTestId("production-pipeline-empty")).toContainText("not reported");
+    for (const id of ["production-cost", "production-package", "production-approval", "production-assets"]) {
+      await expect(page.getByTestId(id)).toContainText("not reported");
+    }
+    await expect(page.getByTestId("production-package")).toHaveAttribute("data-complete", "unknown");
+  });
+});
+
 test.describe("safety banner: policy values cross-checked against the backend", () => {
   test("backend agrees → CONFIRMED", async ({ page }) => {
     await installBackend(page, baseFixtures());
