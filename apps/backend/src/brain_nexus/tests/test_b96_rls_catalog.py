@@ -28,8 +28,18 @@ POLICY_EXCEPTIONS = {
     # Session lookup by token digest, restricted to the OWNER role (used only via the SECURITY DEFINER function
     # auth_session_lookup); the app role can never use this policy.
     ("auth_sessions", "auth_sessions_digest_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.session_digest"),
+    # Mission 37 (0023): the plan catalogue is platform-owned and holds no tenant data (no prices: PENDING_OWNER).
+    # Every client may read it; only a platform-admin transaction (``app.platform_admin=on``, set by
+    # core.clients.claim after require_platform_admin) may insert or update it.
+    ("subscription_plans", "subscription_plans_read"): ("SELECT", "{public}", "true"),
+    ("subscription_plans", "subscription_plans_write"): ("INSERT", "{public}", "app.platform_admin"),
+    ("subscription_plans", "subscription_plans_update"): ("UPDATE", "{public}", "app.platform_admin"),
+    # Mission 37 (0023): SELECT-only on tenant metadata rows for a platform-admin transaction (client list and
+    # overview). It never widens any other table; tenant data is still read per tenant under app.tenant_id.
+    ("tenants", "tenants_platform_read"): ("SELECT", "{public}", "app.platform_admin"),
 }
-TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships"}
+TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
+                        "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}
 
 
 def _tables(c) -> dict[str, tuple[bool, bool, str]]:
@@ -68,7 +78,7 @@ def test_every_rls_table_has_tenant_column_and_tenant_predicate_policies(admin_e
         for name, roles, qual, check, cmd in pols.get(t, []):
             exc = POLICY_EXCEPTIONS.get((t, name))
             if exc is not None:
-                if (cmd, roles) != exc[:2] or exc[2] not in (qual or ""):
+                if (cmd, roles) != exc[:2] or exc[2] not in (qual or "") + (check or ""):
                     problems.append(f"{t}.{name}: reviewed exception changed ({cmd}, {roles}, {qual!r})")
                 continue
             # A permissive policy without the tenant predicate would OR-widen visibility across tenants.

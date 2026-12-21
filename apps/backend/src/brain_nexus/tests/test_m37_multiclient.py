@@ -111,7 +111,7 @@ def test_platform_admin_is_narrow(c, onboarded):
     assert c.get("/sandbox/v1/platform/clients", headers=H("m37-alpha:viewer")).status_code == 403
 
 
-def test_platform_overview_and_list_use_real_counts(c, onboarded):
+def test_platform_overview_and_list_use_real_counts(c, onboarded, admin_engine):
     lst = c.get("/sandbox/v1/platform/clients?q=m37-", headers=H("padmin")).json()
     ids = [x["tenant_id"] for x in lst["items"]]
     assert set(CLIENTS) <= set(ids) and OP not in ids and lst["total"] >= 3
@@ -119,7 +119,12 @@ def test_platform_overview_and_list_use_real_counts(c, onboarded):
     assert alpha["counts"]["brands"] == 2 and alpha["status"] == "active"
     ov = c.get("/sandbox/v1/platform/overview", headers=H("padmin")).json()
     assert ov["clients"]["active"] >= 3 and ov["governance"]["paid_execution"] is False
-    assert ov["provider_requests"]["real"] == 0
+    # Ground truth, not an assumed 0: other tests in this throwaway DB record non-mock requests (fake transports).
+    with admin_engine.connect() as conn:
+        real = conn.execute(text(
+            "SELECT count(*) FROM provider_requests r JOIN tenants t USING (tenant_id)"
+            " WHERE t.tenant_id <> :op AND NOT (r.provider_id = 'mock' OR r.synthetic)"), {"op": OP}).scalar_one()
+    assert ov["provider_requests"]["real"] == real
     page = c.get("/sandbox/v1/platform/clients?q=m37-&limit=1&offset=1", headers=H("padmin")).json()
     assert len(page["items"]) == 1 and page["total"] == lst["total"]
 
