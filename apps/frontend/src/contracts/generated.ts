@@ -17,12 +17,77 @@ export interface AccessProbe {
   "target_tenant": string;
 }
 
+export interface AccountCreate {
+  "account_id"?: string | null;
+  "approval_required"?: boolean;
+  "approved_formats"?: string[];
+  "brand_id": string;
+  "budget_microcredits"?: number | null;
+  "content_categories"?: string[];
+  "credential_ref"?: string | null;
+  "display_name": string;
+  "handle": string;
+  "instructions"?: string | null;
+  "language"?: string | null;
+  "owner_actor_id"?: string | null;
+  "platform": string;
+  "posting_frequency"?: Record<string, unknown>;
+  "property_id"?: string | null;
+  "target_audience"?: string | null;
+  "timezone"?: string | null;
+}
+
+export interface AccountList {
+  "items": AccountOut[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface AccountOut {
+  "account_id": string;
+  "authorization_state": string;
+  "brand_id": string;
+  "credential_configured": boolean;
+  "display_name": string;
+  "handle": string;
+  "live_enabled": false;
+  "platform": string;
+  "platform_state": string;
+  "status": string;
+  "tenant_id": string;
+  "version": number;
+}
+
 export interface AccountStatusOut {
   "previous_status": string;
   "revoked_sessions": number;
   "status": string;
   "tenant_id": string;
   "user_id": string;
+}
+
+export interface AccountTransition {
+  "expected_version": number;
+  "reason": string;
+  "status": "draft" | "pending_authorization" | "connected_synthetic" | "disabled" | "archived";
+}
+
+export interface AccountUpdate {
+  "approval_required"?: boolean | null;
+  "approved_formats"?: string[] | null;
+  "budget_microcredits"?: number | null;
+  "content_categories"?: string[] | null;
+  "credential_ref"?: string | null;
+  "display_name"?: string | null;
+  "expected_version": number;
+  "instructions"?: string | null;
+  "language"?: string | null;
+  "owner_actor_id"?: string | null;
+  "posting_frequency"?: Record<string, unknown> | null;
+  "property_id"?: string | null;
+  "target_audience"?: string | null;
+  "timezone"?: string | null;
 }
 
 export interface Ack {
@@ -255,6 +320,10 @@ export interface ApprovalSummary {
   "status": string;
 }
 
+export interface ApproveIn {
+  "note": string;
+}
+
 export interface ArticleCheckOut {
   "capability_id": string;
   "check": string;
@@ -434,6 +503,40 @@ export interface AuthStatus {
   "session_cookie": string;
 }
 
+export interface AutomationCreate {
+  "brand_id": string;
+  "definition"?: Record<string, unknown> | null;
+  "name": string;
+  "settings"?: Record<string, unknown> | null;
+  "template_id": string;
+}
+
+export interface AutomationList {
+  "items": AutomationOut[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface AutomationOut {
+  "approved_version": number | null;
+  "automation_id": string;
+  "brand_id": string;
+  "latest_version": number;
+  "name": string;
+  "production_enabled": false;
+  "status": string;
+  "template_id": string;
+  "tenant_id": string;
+  "version": number;
+}
+
+export interface AutomationVersionIn {
+  "definition": Record<string, unknown>;
+  "expected_latest_version": number;
+  "name"?: string | null;
+}
+
 export interface AvatarVideoTask {
   "aspect_ratio"?: "16:9" | "9:16" | "1:1" | "4:5";
   "avatar_id": string;
@@ -577,6 +680,13 @@ export interface BrainTaskReadinessList {
   "synthetic"?: true;
 }
 
+export interface BrandIn {
+  "brand_id": string;
+  "name": string;
+  "regulated"?: boolean;
+  "settings"?: Record<string, unknown>;
+}
+
 export interface BrandItem {
   "brand_id": string;
   "memory_item_count": number;
@@ -590,6 +700,21 @@ export interface BrandList {
   "items": BrandItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface BrandOut {
+  "brand_id": string;
+  "name": string;
+  "settings": Record<string, unknown>;
+  "status": string;
+  "version": number;
+}
+
+export interface BrandUpdate {
+  "expected_version": number;
+  "name"?: string | null;
+  "settings"?: Record<string, unknown> | null;
+  "status"?: "active" | "paused" | "archived" | null;
 }
 
 export interface CalendarActionResult {
@@ -741,6 +866,10 @@ export interface CanaryPlanIn {
   "targets"?: number;
 }
 
+export interface CancelIn {
+  "reason": string;
+}
+
 export interface CapabilityRun {
   "capability_id": string;
   "error"?: string | null;
@@ -878,6 +1007,95 @@ export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
   "title"?: string;
+}
+
+export interface ClientCounts {
+  "accounts": number;
+  "automations": number;
+  "brands": number;
+  "connected_accounts": number;
+  "failed_runs": number;
+  "members": number;
+  "pending_approvals": number;
+  "running_runs": number;
+}
+
+export interface ClientCreate {
+  "brands"?: BrandIn[];
+  "credit_allocation_microcredits"?: number;
+  "display_name": string;
+  "max_accounts"?: number | null;
+  "max_automations"?: number | null;
+  "max_brands"?: number | null;
+  "max_concurrent_runs"?: number | null;
+  "plan_id"?: string | null;
+  "reason"?: string | null;
+  "settings"?: Record<string, unknown>;
+  "spend_limit_microcredits"?: number;
+  "tenant_id": string;
+}
+
+export interface ClientLimits {
+  "credit_allocation_microcredits"?: number | null;
+  "expected_version": number;
+  "max_accounts"?: number | null;
+  "max_automations"?: number | null;
+  "max_brands"?: number | null;
+  "max_concurrent_runs"?: number | null;
+  "overrides"?: Record<string, unknown> | null;
+  "spend_limit_microcredits"?: number | null;
+}
+
+export interface ClientList {
+  "items": ClientSummary[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface ClientOut {
+  "brands": BrandOut[];
+  "display_name": string | null;
+  "entitlements": EntitlementsOut | null;
+  "name": string;
+  "paid_execution_enabled": false;
+  "plan_id": string | null;
+  "publishing_enabled": false;
+  "settings": Record<string, unknown>;
+  "status": string;
+  "status_reason": string | null;
+  "tenant_id": string;
+  "version": number;
+}
+
+export interface ClientSummary {
+  "counts": ClientCounts;
+  "created_at": string;
+  "display_name": string | null;
+  "name": string;
+  "plan_id": string | null;
+  "status": string;
+  "status_reason": string | null;
+  "tenant_id": string;
+  "updated_at": string;
+  "version": number;
+}
+
+export interface ClientTransition {
+  "expected_version": number;
+  "reason": string;
+  "status": "active" | "suspended" | "archived";
+}
+
+export interface ClientUpdate {
+  "display_name"?: string | null;
+  "expected_version": number;
+  "plan_id"?: string | null;
+  "settings"?: Record<string, unknown> | null;
+}
+
+export interface CloneIn {
+  "name": string;
 }
 
 export interface CockpitActionIn {
@@ -1583,6 +1801,11 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface DefinitionCheck {
+  "brand_id": string;
+  "definition": Record<string, unknown>;
+}
+
 export interface DeletionRequest {
   "legal_hold"?: boolean;
   "record_id": string;
@@ -1629,6 +1852,16 @@ export interface DesignVersion {
   "version_id": string;
 }
 
+export interface DocumentIn {
+  "brand_id": string;
+  "content": string;
+  "domain"?: "general" | "brand" | "audience" | "performance" | "financial";
+  "source_ref": string;
+  "tags"?: string[];
+  "title": string;
+  "topic"?: string | null;
+}
+
 export interface DrillIn {
   "drill_id": string;
   "environment": "sandbox" | "test_account" | "staging" | "production";
@@ -1645,6 +1878,17 @@ export interface EncodingQABody {
   "format": "short_video" | "long_video";
   "manifest_duration_ms"?: number | null;
   "workflow_id": "W08" | "W09";
+}
+
+export interface EntitlementsOut {
+  "credit_allocation_microcredits": number;
+  "max_accounts": number;
+  "max_automations": number;
+  "max_brands": number;
+  "max_concurrent_runs": number;
+  "plan_id": string | null;
+  "spend_limit_microcredits": number;
+  "version": number;
 }
 
 export interface EstimateClip {
@@ -2032,6 +2276,13 @@ export interface ImageTask {
   "width": number;
 }
 
+export interface IngestOut {
+  "approval_state": string;
+  "brand_id": string;
+  "chunk_ids": string[];
+  "duplicates": number;
+}
+
 export interface InheritedDecision {
   "change_record"?: string | null;
   "changed"?: boolean;
@@ -2065,6 +2316,22 @@ export interface Invoice {
 export interface InvoiceChange {
   "invoice_id": string;
   "new_content_sha256": string;
+}
+
+export interface ItemIn {
+  "brand_id": string;
+  "content": string;
+  "kind": "knowledge" | "guideline" | "tone" | "audience";
+  "source_ref": string;
+  "tags"?: string[];
+  "title": string;
+  "topic"?: string | null;
+}
+
+export interface ItemOut {
+  "brand_id": string;
+  "item_id": string;
+  "kind": string;
 }
 
 export interface JourneyRunCreate {
@@ -2104,6 +2371,14 @@ export interface K01Envelope {
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface KnowledgeOut {
+  "brand_id": string;
+  "chunks": (Record<string, unknown>)[];
+  "chunks_total": number;
+  "items": (Record<string, unknown>)[];
+  "pending_review": number;
 }
 
 export interface Lane {
@@ -2182,9 +2457,22 @@ export interface LifecycleEvent_Output {
   "state_after": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING";
 }
 
+export interface LifecycleEventOut {
+  "actor_id": string;
+  "created_at": string;
+  "event_id": string;
+  "from_status": string | null;
+  "reason": string;
+  "to_status": string;
+}
+
 export interface LifecycleExpireResponse {
   "expired": number;
   "synthetic"?: true;
+}
+
+export interface LifecycleList {
+  "items": LifecycleEventOut[];
 }
 
 export interface LifecycleListResponse {
@@ -2730,6 +3018,31 @@ export interface PipelineStepOut {
   "step_id": string;
 }
 
+export interface PlanIn {
+  "active"?: boolean;
+  "description"?: string | null;
+  "entitlements"?: Record<string, unknown>;
+  "expected_version"?: number | null;
+  "limits"?: Record<string, number>;
+  "name": string;
+  "plan_id": string;
+}
+
+export interface PlanList {
+  "items": PlanOut[];
+}
+
+export interface PlanOut {
+  "active": boolean;
+  "description": string | null;
+  "entitlements": Record<string, unknown>;
+  "limits": Record<string, unknown>;
+  "name": string;
+  "plan_id": string;
+  "price_status": "PENDING_OWNER";
+  "version": number;
+}
+
 export interface PlatformBlockerView {
   "code": string;
   "dependency": string;
@@ -2963,6 +3276,17 @@ export interface PlatformOAuthStatusView {
   "exchange_enabled": false;
   "last_attempt_outcome": string | null;
   "token_stored": false;
+}
+
+export interface PlatformOverview {
+  "active_plans": number;
+  "clients": Record<string, number>;
+  "credits": Record<string, number>;
+  "governance": Record<string, unknown>;
+  "infrastructure": Record<string, unknown>;
+  "provider_requests": Record<string, number>;
+  "recent_audit": (Record<string, unknown>)[];
+  "totals": Record<string, number>;
 }
 
 export interface PlatformQuotaBody {
@@ -4245,6 +4569,18 @@ export interface RetentionSweepResponse {
   "synthetic"?: true;
 }
 
+export interface ReviewIn {
+  "brand_id": string;
+  "decision": "APPROVED" | "REJECTED";
+  "note": string;
+}
+
+export interface ReviewOut {
+  "chunk_id": string;
+  "decision": string;
+  "review_id": string;
+}
+
 export interface Revocation {
   "grant_id": string;
   "last_access_at"?: string | null;
@@ -4311,6 +4647,31 @@ export interface RolesUpdate {
   "roles": string[];
 }
 
+export interface RunIn {
+  "account_id"?: string | null;
+  "trigger"?: "manual" | "test";
+}
+
+export interface RunList {
+  "items": RunOut[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface RunOut {
+  "actual_cost_microcredits": number | null;
+  "automation_id": string;
+  "automation_version": number;
+  "error_code": string | null;
+  "estimated_cost_microcredits": number | null;
+  "idempotency_key": string;
+  "run_id": string;
+  "status": string;
+  "synthetic": true;
+  "trigger": string;
+}
+
 export interface Scene {
   "asset_sha256"?: string | null;
   "duration_ms": number;
@@ -4319,6 +4680,14 @@ export interface Scene {
   "scene_id": string;
   "transition"?: "cut" | "crossfade" | "none";
   "visual"?: string;
+}
+
+export interface ScheduleIn {
+  "account_id"?: string | null;
+  "kind": "daily" | "weekly" | "interval";
+  "missed_policy"?: "skip" | "run_once";
+  "spec": Record<string, unknown>;
+  "timezone": string;
 }
 
 export interface ScheduleIntentList {
@@ -4348,6 +4717,18 @@ export interface ScheduleIntentOut {
   "synthetic"?: true;
   "timezone": string;
   "updated_at": UtcTimestamp;
+}
+
+export interface ScheduleOut {
+  "automation_id": string;
+  "kind": string;
+  "next_run_at": string | null;
+  "production_enabled": false;
+  "schedule_id": string;
+  "spec": Record<string, unknown>;
+  "status": string;
+  "timezone": string;
+  "version": number;
 }
 
 export interface SchemaItem {
@@ -4648,6 +5029,11 @@ export interface StagingUsageSummary {
   "variance_microcredits": number;
   "window_end": string;
   "window_start": string;
+}
+
+export interface StatusIn {
+  "expected_version": number;
+  "status": "active" | "paused" | "archived";
 }
 
 export interface StatusUpdate {
@@ -4952,6 +5338,21 @@ export interface ThumbnailComposeBody {
   "variant": "16:9" | "9:16" | "1:1";
 }
 
+export interface TickIn {
+  "execute"?: boolean;
+  "max_execute"?: number | null;
+  "now"?: UtcTimestamp | null;
+}
+
+export interface TickOut {
+  "executed": (Record<string, unknown>)[];
+  "missed": number;
+  "queued": string[];
+  "refused": string | null;
+  "skipped": (Record<string, unknown>)[];
+  "tenant_id": string;
+}
+
 export interface TrackInfo {
   "codec"?: string | null;
   "codec_fourcc"?: string | null;
@@ -5225,6 +5626,14 @@ export interface ValidationError {
   "loc": (string | number)[];
   "msg": string;
   "type": string;
+}
+
+export interface ValidationOut {
+  "estimate": Record<string, unknown> | null;
+  "issues": (Record<string, unknown>)[];
+  "order": string[];
+  "valid": boolean;
+  "warnings"?: (Record<string, unknown>)[];
 }
 
 export interface ValidationReport {

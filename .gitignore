@@ -44,3 +44,6 @@ backups/
 *.log
 logs/
 !docs/**/evidence/**/*.log
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
