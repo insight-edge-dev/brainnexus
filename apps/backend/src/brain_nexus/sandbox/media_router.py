@@ -198,6 +198,13 @@ class PresenterVideoBody(_Body):  # 2026-12-21 office HeyGen lane
     run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
+class PresenterEstimateBody(_Body):  # home lane B: cost before submission (multi-clip videos)
+    script: str = Field(min_length=1, max_length=20_000)
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    speed: float = Field(default=1.0, ge=0.5, le=1.5)
+    max_clips: int = Field(default=3, ge=1, le=8)
+
+
 class LifecycleBody(_Body):
     action: Literal["soft_delete", "restore", "request_purge"]
     reason: str | None = Field(default=None, max_length=500)
@@ -616,6 +623,42 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return {"providers": ["mock", "heygen"], "real_execution_enabled": real, "heygen_registry_decision": decision,
                 "heygen_rate_configured": rate_ok, "consents": entries, "consent_registry": reg,
                 "renderer_available": render_engine.ffmpeg_path() is not None, "blockers": blockers}
+
+    @r.get("/video/presenter/catalog", response_model=PM.PresenterCatalog)
+    def presenter_catalog(brand_id: str | None = Query(default=None),
+                          source: Literal["heygen", "mock"] = Query(default="heygen"),
+                          use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = Query(
+                              default="long_form_intro"),
+                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Avatar/voice selection. ``heygen``: the catalog a HUMAN cached with ``./dev.sh heygen catalog`` (served
+        read-only; the backend never fetches it), each avatar with its consent state for this brand and use.
+        ``mock``: the labelled synthetic mock catalog. No provider call, no key read."""
+        from brain_nexus.media import presenter_catalog as pc
+        from brain_nexus.media.render.presenter_video import _consents
+
+        _p, b = scope(authorization, brand_id)
+        if source == "mock":
+            return pc.mock_catalog(use=use)
+        try:
+            cons = _consents()
+        except (ValueError, OSError):
+            cons = {}  # an invalid consent registry = no consent (fail closed)
+        try:
+            cache = pc.load_cache()
+        except pc.CatalogError as e:
+            return pc.catalog_view(None, cons, brand_id=b, use=use, state="INVALID",
+                                   error=f"cached catalog rejected: {e}"[:200])
+        return pc.catalog_view(cache, cons, brand_id=b, use=use)
+
+    @r.post("/video/presenter/estimate", response_model=PM.PresenterEstimate)
+    def presenter_estimate(body: PresenterEstimateBody, authorization: str | None = Header(default=None)
+                           ) -> dict[str, Any]:
+        """Worst-case cost per clip and per generated video BEFORE submission (no reservation, nothing sent)."""
+        from brain_nexus.media.render.presenter_video import estimate
+
+        p, b = scope(authorization, body.brand_id)
+        return estimate(_gateway(True), p.scope.tenant_id, b, body.provider_id, body.script, speed=body.speed,
+                        max_clips=body.max_clips)
 
     @r.get("/video/presenter/jobs", response_model=PM.PresenterJobList)
     def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),

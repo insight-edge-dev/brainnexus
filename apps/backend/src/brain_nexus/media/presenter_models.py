@@ -112,5 +112,97 @@ class PresenterReadiness(_Out):
     synthetic: Literal[True] = True
 
 
+# ---- catalog + estimate (home lane B, activation readiness) ------------------------------------------------------
+class CatalogConsent(_Out):
+    status: Literal["IN_FORCE", "MISSING", "EXPIRED", "BRAND_NOT_COVERED", "USE_NOT_COVERED", "RECORDER_INVALID",
+                    "NOT_REQUIRED_MOCK"]
+    reason: str | None = None
+    allowed_uses: list[str]
+    voice_ids: list[str]
+    expires_on: str | None = None
+
+
+class CatalogAvatar(_Out):
+    avatar_id: str
+    name: str
+    avatar_type: str | None = None
+    gender: str | None = None
+    default_voice_id: str | None = None
+    supported_api_engines: list[str]
+    preferred_orientation: str | None = None
+    status: str | None = None
+    consent: CatalogConsent
+    selectable: bool
+    approved_voice_ids: list[str]
+    blocked_reason: str | None = None
+
+
+class CatalogVoice(_Out):
+    voice_id: str
+    name: str
+    language: str | None = None
+    gender: str | None = None
+    mode: str | None = None
+    status: str | None = None
+    locale: str | None = None
+
+
+class CatalogWallet(_Out):
+    billing_type: str | None = None
+    remaining_balance: float | None = None
+    currency: str | None = None
+
+
+class PresenterCatalog(_Out):
+    """Avatar/voice selection: the human-cached HeyGen catalog (CACHED), nothing (UNAVAILABLE / INVALID) or the
+    labelled synthetic mock catalog (MOCK). Never fetched by the backend; selectable only with matching consent."""
+
+    source: Literal["heygen", "mock"]
+    state: Literal["CACHED", "UNAVAILABLE", "INVALID", "MOCK"]
+    synthetic: bool
+    use: str
+    avatars: list[CatalogAvatar]
+    voices: list[CatalogVoice]
+    wallet: CatalogWallet | None = None
+    fetched_at: dict[str, str | None] | None = None
+    note: str
+    publish: Literal["BLOCKED"] = "BLOCKED"
+
+
+class EstimateClip(_Out):
+    index: int
+    chars: int
+    bound_seconds: int
+    cost_bound_microcredits: int | None = None
+
+
+class SpendLimitView(_Out):
+    state: Literal["APPROVED", "NONE"]
+    per_request_max_microcredits: int | None = None
+    per_run_max_microcredits: int | None = None
+    daily_max_microcredits: int | None = None
+    max_microcredits: int | None = None
+
+
+class PresenterEstimate(_Out):
+    """Worst-case cost BEFORE submission: per clip and per generated video (sum of its clips). Null = unknown."""
+
+    provider_id: str
+    clips: list[EstimateClip]
+    chunk_limit_chars: int
+    per_clip_max_microcredits: int | None = None
+    per_video_microcredits: int | None = None
+    rate_source: str | None = None
+    cost_note: str
+    usd_per_video_bound: float | None = None
+    spend_limits: SpendLimitView
+    within_limits: bool | None = None
+    blockers: list[str]
+    sent: Literal[False] = False
+    synthetic: bool
+
+
 __all__ = ["PresenterJob", "PresenterJobEvent", "PresenterJobList", "PresenterJobDetail", "PresenterCancelResponse",
-           "PresenterReconcileResponse", "PresenterReadiness", "ConsentEntry", "JobState"]
+           "PresenterReconcileResponse", "PresenterReadiness", "ConsentEntry", "JobState",
+           "PresenterCatalog", "CatalogAvatar", "CatalogVoice", "CatalogConsent", "CatalogWallet",
+           "PresenterEstimate", "EstimateClip", "SpendLimitView"]

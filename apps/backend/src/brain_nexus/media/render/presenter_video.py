@@ -97,6 +97,68 @@ def cost_bound(gateway: Any, tenant_id: str, brand_id: str, provider_id: str, bo
     return {"cost_bound_microcredits": micro, "rate_source": getattr(rate, "source", None), "cost_note": note}
 
 
+def _clip_estimate(cost: dict[str, Any], bound: int | None) -> dict[str, Any]:
+    """``cost_estimate`` of one API call: one clip, so per video == per clip (a multi-clip video: POST .../estimate)."""
+    micro = cost.get("cost_bound_microcredits")
+    return {"clips": 1, "bound_seconds": bound, "per_clip_microcredits": micro, "per_video_microcredits": micro,
+            "basis": cost.get("cost_note")}
+
+
+def estimate(gateway: Any, tenant_id: str, brand_id: str, provider_id: str, script: str, *, speed: float = 1.0,
+             max_clips: int = 3) -> dict[str, Any]:
+    """Worst-case cost BEFORE submission, per clip and per generated video, against the approved spend limits.
+    Read-only: no provider call, no reservation, no job. Unknown stays unknown (never guessed)."""
+    from brain_nexus.media.presenter_script import chunk_limit, chunk_script
+
+    inc = _increment()
+    limit = chunk_limit(max_clip_s=video_tasks.DEFAULT_MAX_CLIP_S, speed=speed, billing_increment_s=inc)
+    chunks = chunk_script(script, limit)
+    clips, note, src = [], "", None
+    for i, c in enumerate(chunks):
+        b = video_tasks.duration_bound_s(c, speed=speed, billing_increment_s=inc)
+        cb = cost_bound(gateway, tenant_id, brand_id, provider_id, b)
+        note, src = cb["cost_note"], cb["rate_source"]
+        clips.append({"index": i, "chars": len(c), "bound_seconds": b,
+                      "cost_bound_microcredits": cb["cost_bound_microcredits"]})
+    known = [c["cost_bound_microcredits"] for c in clips if c["cost_bound_microcredits"] is not None]
+    per_video = sum(known) if clips and len(known) == len(clips) else None
+    per_clip = max(known) if per_video is not None else None
+    mock = provider_id == "mock"
+    lim = None
+    if not mock and gateway is not None:
+        try:
+            lim = gateway.approved_limit(tenant_id, provider_id)
+        except Exception:  # noqa: BLE001 - an unreadable limit is no limit (fail closed below)
+            lim = None
+    view = {"state": "APPROVED" if lim else "NONE"}
+    if lim:
+        view.update({k: (int(lim[k]) if lim.get(k) is not None else None)
+                     for k in ("per_request_max_microcredits", "per_run_max_microcredits", "daily_max_microcredits",
+                               "max_microcredits")})
+    blockers: list[str] = []
+    if not clips:
+        blockers.append("SCRIPT_EMPTY")
+    if len(clips) > max_clips:
+        blockers.append(f"SCRIPT_TOO_LONG: {len(clips)} clip(s) > {max_clips}")
+    if per_video is None:
+        blockers.append("COST_UNKNOWN: no verified per-second rate (PENDING_OWNER)")
+    if not mock and lim is None:
+        blockers.append("NO_APPROVED_SPEND_CAP: no independent billing approval (paid execution OFF)")
+    within: bool | None = None
+    if lim and per_video is not None and per_clip is not None:
+        checks = [(per_clip, view.get("per_request_max_microcredits"), "BUDGET_REQUEST_EXCEEDED"),
+                  (per_video, view.get("per_run_max_microcredits"), "BUDGET_RUN_EXCEEDED"),
+                  (per_video, view.get("daily_max_microcredits"), "BUDGET_DAILY_EXCEEDED")]
+        bad = [code for v, cap, code in checks if cap is not None and v > cap]
+        blockers += bad
+        within = not bad
+    return {"provider_id": provider_id, "clips": clips, "chunk_limit_chars": limit,
+            "per_clip_max_microcredits": per_clip, "per_video_microcredits": per_video, "rate_source": src,
+            "cost_note": note or "no clip", "spend_limits": view, "within_limits": within, "blockers": blockers,
+            "usd_per_video_bound": (round(per_video / 1_000_000, 4) if per_video is not None and not mock else None),
+            "sent": False, "synthetic": mock}
+
+
 # ---- synthetic placeholder (mock path) -------------------------------------------------------------------------
 def _sentences(script: str) -> list[str]:
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", " ".join(script.split())) if p.strip()]
@@ -391,6 +453,7 @@ def generate_presenter_video(ctx: RenderContext, task: video_tasks.AvatarVideoTa
                "asset": None, "bound_seconds": bound, "provider_generated_video": False, "asset_is_mock": False,
                "job": None, "duplicate": False, "synthetic": True,
                **cost_bound(ctx.gateway, ctx.tenant_id, ctx.brand_id, provider_id, bound)}
+        out["cost_estimate"] = _clip_estimate(out, bound)
         if prep.status == "HELD":
             return {**out, "decision": "HOLD", "reason": prep.reason,
                     "presented_as": f"held before any request: {prep.reason}"}
@@ -426,7 +489,8 @@ def generate_presenter_video(ctx: RenderContext, task: video_tasks.AvatarVideoTa
             "provider_generated_video": state == "COMPLETED" and not synthetic,
             "asset_is_mock": synthetic and bool(jo.get("asset_sha256") or gw.get("asset")),
             "presented_as": presented, "job": jo or None, "duplicate": bool(r["duplicate"]),
-            "synthetic": synthetic or state != "COMPLETED", **cost}
+            "synthetic": synthetic or state != "COMPLETED", **cost,
+            "cost_estimate": _clip_estimate(cost, jo.get("bound_seconds"))}
 
 
 # ---- reconciliation plumbing (status reads by id; never a create) ---------------------------------------------------

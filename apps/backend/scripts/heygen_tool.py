@@ -8,6 +8,9 @@
   catalog avatars|voices|wallet [--public]
                             HUMAN ONLY (interactive terminal, no AI/CI marker): free, read-only HeyGen API reads to
                             choose consented avatars/voices and check the prepaid balance. Real network calls.
+                            home lane B: the response shapes are validated and cached (git-ignored
+                            .local/heygen_catalog.json) for Content Studio selection; ``--no-cache`` prints only.
+  catalog-show              offline summary of the cached catalog (zero network).
 
   smoke-plan --brand B --avatar A --voice V [--usd-per-minute X] [--write]
                             home lane B: PREPARE (never execute) the smallest real smoke test: one clip, the shortest
@@ -339,8 +342,45 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
     except ProviderError as e:
         emit({"event": "error", "kind": e.kind.value, "message": e.message})
         return EXIT_MISSING
-    emit({"event": f"heygen-catalog-{args.what}", "count": len(rows), "items": rows,
-          "note": "free read-only API call; choosing an avatar still requires recorded consent"})
+    return finish_catalog(args.what, rows, scope="public" if args.public else "private", cache=not args.no_cache)
+
+
+def finish_catalog(what: str, rows: list[dict[str, Any]], *, scope: str, cache: bool,
+                   path: Path | None = None) -> int:
+    """Validate the response shapes; cache them (git-ignored ``.local/heygen_catalog.json``) unless ``--no-cache``.
+    Runs after a HUMAN-run read only; also used by the tests with fake rows (no network)."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    try:
+        items = pc.validate_rows(what, rows)
+    except pc.CatalogError as e:
+        emit({"event": "refused", "codes": ["CATALOG_SHAPE_INVALID"], "reasons": [str(e)[:200]],
+              "note": "the response did not match the expected shape; nothing was cached"})
+        return EXIT_MISSING
+    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "items": items,
+                           "note": "free read-only API call; choosing an avatar still requires recorded consent"}
+    if cache:
+        out["cache"] = pc.write_cache(what, items, scope=scope, path=path)
+    emit(out)
+    return EXIT_OK
+
+
+def cmd_catalog_show(args: argparse.Namespace) -> int:
+    """Offline: summary of the cached catalog (no network, no key)."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    try:
+        cache = pc.load_cache()
+    except pc.CatalogError as e:
+        emit({"event": "catalog-show", "state": "INVALID", "reason": str(e)[:200], "network_calls": 0})
+        return EXIT_MISSING
+    if cache is None:
+        emit({"event": "catalog-show", "state": "UNAVAILABLE", "network_calls": 0,
+              "next": "a human runs ./dev.sh heygen catalog avatars|voices|wallet"})
+        return EXIT_MISSING
+    emit({"event": "catalog-show", "state": "CACHED", "network_calls": 0,
+          **{k: {"count": len(cache[k]["items"]), "fetched_at": cache[k]["fetched_at"], "scope": cache[k]["scope"]}
+             for k in ("avatars", "voices", "wallet") if k in cache}})
     return EXIT_OK
 
 
@@ -369,6 +409,8 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("catalog")
     c.add_argument("what", choices=["avatars", "voices", "wallet"])
     c.add_argument("--public", action="store_true")
+    c.add_argument("--no-cache", action="store_true", help="print only; do not write .local/heygen_catalog.json")
+    sub.add_parser("catalog-show")
     return ap
 
 
@@ -402,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_prepare_config(args)
     if args.cmd == "smoke-plan":
         return cmd_smoke_plan(args)
+    if args.cmd == "catalog-show":
+        return cmd_catalog_show(args)
     return cmd_catalog(args)
 
 

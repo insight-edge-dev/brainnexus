@@ -564,13 +564,14 @@ cmd_openai_b91() {
 # ---- end Batch 9 lane 1 ----
 # ---- 2026-12-21 office HeyGen lane: HeyGen pilot (P06; ships disabled; never spends from here) ----
 # ./dev.sh heygen readiness [--db] | estimate --chars N [--usd-per-minute X] | prepare-config [--force]
-# ./dev.sh heygen catalog avatars|voices|wallet [--public]   HUMAN ONLY: free read-only API calls
+# ./dev.sh heygen catalog avatars|voices|wallet [--public] [--no-cache]   HUMAN ONLY: free read-only API calls;
+#   validated + cached to .local/heygen_catalog.json (served read-only to Content Studio); catalog-show: offline summary
 # ./dev.sh heygen owner-verify|authorize|billing-approve|go|reconcile ...   HUMAN ONLY (same guarded CLI as openai)
 # ./dev.sh heygen revoke|kill|status ...
 cmd_heygen() {
   local p; p="$(py)"
   case "${1:-readiness}" in
-    readiness|estimate|prepare-config|smoke-plan) with_backend_env "$p" scripts/heygen_tool.py "$@" ;;
+    readiness|estimate|prepare-config|smoke-plan|catalog-show) with_backend_env "$p" scripts/heygen_tool.py "$@" ;;
     catalog|owner-verify|authorize|billing-approve|go|reconcile)
       local script=scripts/openai_activation.py; local pre=(--provider heygen)
       [ "$1" = catalog ] && { script=scripts/heygen_tool.py; pre=(); }
@@ -580,7 +581,7 @@ cmd_heygen() {
         with_backend_env "$p" "$script" "${pre[@]}" "$@"
       fi ;;
     revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py --provider heygen "$@" ;;
-    *) die "usage: ./dev.sh heygen readiness [--db]|estimate|prepare-config|smoke-plan|catalog|owner-verify|authorize|billing-approve|go|reconcile|revoke|kill|status" ;;
+    *) die "usage: ./dev.sh heygen readiness [--db]|estimate|prepare-config|smoke-plan|catalog|catalog-show|owner-verify|authorize|billing-approve|go|reconcile|revoke|kill|status" ;;
   esac
 }
 [ "${1:-}" = heygen ] && { shift; cmd_heygen "$@"; exit $?; }

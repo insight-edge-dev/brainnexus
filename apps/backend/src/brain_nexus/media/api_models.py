@@ -183,6 +183,8 @@ class PresenterVideoResponse(_Out):
     cost_bound_microcredits: int | None = None
     rate_source: str | None = None
     cost_note: str | None = None
+    # home lane B: per clip / per generated video (one call = one clip); multi-clip: POST .../presenter/estimate
+    cost_estimate: dict[str, Any] | None = None
 
 
 class PublishEligibility(_Out):
