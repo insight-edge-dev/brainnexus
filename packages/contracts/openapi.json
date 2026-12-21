@@ -2917,6 +2917,13 @@
             "title": "Use",
             "type": "string"
           },
+          "variant": {
+            "default": 0,
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Variant",
+            "type": "integer"
+          },
           "voice_id": {
             "pattern": "^[A-Za-z0-9_-]{1,128}$",
             "title": "Voice Id",
@@ -7055,6 +7062,56 @@
           "state"
         ],
         "title": "ConnectorCredentialOut",
+        "type": "object"
+      },
+      "ConsentEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_uses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Uses",
+            "type": "array"
+          },
+          "avatar_id": {
+            "title": "Avatar Id",
+            "type": "string"
+          },
+          "covers_brand": {
+            "title": "Covers Brand",
+            "type": "boolean"
+          },
+          "expires_on": {
+            "title": "Expires On",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "voice_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Voice Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "avatar_id",
+          "subject",
+          "voice_ids",
+          "allowed_uses",
+          "expires_on",
+          "in_force",
+          "covers_brand"
+        ],
+        "title": "ConsentEntry",
         "type": "object"
       },
       "ContainmentActionOut": {
@@ -20442,6 +20499,567 @@
         "title": "PreparedRequestView",
         "type": "object"
       },
+      "PresenterCancelResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "billing": {
+            "enum": [
+              "NONE",
+              "RECONCILE"
+            ],
+            "title": "Billing",
+            "type": "string"
+          },
+          "effect": {
+            "enum": [
+              "CANCELLED_NOT_SENT",
+              "CANCEL_REQUESTED_PROVIDER_MAY_STILL_BILL"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PresenterJob"
+          }
+        },
+        "required": [
+          "job",
+          "effect",
+          "billing"
+        ],
+        "title": "PresenterCancelResponse",
+        "type": "object"
+      },
+      "PresenterJob": {
+        "additionalProperties": false,
+        "description": "One durable presenter render (``video_jobs``). Paths exist only for stored hashes (never invented).",
+        "properties": {
+          "asset_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Sha256"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "avatar_id": {
+            "title": "Avatar Id",
+            "type": "string"
+          },
+          "bound_seconds": {
+            "title": "Bound Seconds",
+            "type": "integer"
+          },
+          "cancel_requested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Requested At"
+          },
+          "captions_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Path"
+          },
+          "captions_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Sha256"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "consent_expires_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Expires On"
+          },
+          "cost_bound_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Bound Microcredits"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "download_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Path"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "gateway_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gateway Reason"
+          },
+          "hold_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Reason"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "last_signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Signal"
+          },
+          "preview_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Path"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Video Id"
+          },
+          "publish_status": {
+            "const": "BLOCKED",
+            "title": "Publish Status",
+            "type": "string"
+          },
+          "rights_status": {
+            "const": "UNKNOWN",
+            "title": "Rights Status",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "script_chars": {
+            "title": "Script Chars",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "PREPARED",
+              "SUBMITTED",
+              "PROCESSING",
+              "COMPLETED",
+              "FAILED",
+              "CANCELLED",
+              "UNCERTAIN",
+              "REFUSED",
+              "HELD"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status_reads": {
+            "title": "Status Reads",
+            "type": "integer"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "thumbnail_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Path"
+          },
+          "thumbnail_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Sha256"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "voice_id": {
+            "title": "Voice Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "job_id",
+          "state",
+          "provider_id",
+          "attempt",
+          "task_id",
+          "bound_seconds",
+          "warnings",
+          "rights_status",
+          "publish_status",
+          "status_reads",
+          "synthetic",
+          "created_at",
+          "updated_at",
+          "avatar_id",
+          "voice_id",
+          "script_chars"
+        ],
+        "title": "PresenterJob",
+        "type": "object"
+      },
+      "PresenterJobDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/PresenterJobEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PresenterJob"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "events"
+        ],
+        "title": "PresenterJobDetail",
+        "type": "object"
+      },
+      "PresenterJobEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "to_state": {
+            "title": "To State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "to_state",
+          "cause",
+          "actor_id",
+          "created_at"
+        ],
+        "title": "PresenterJobEvent",
+        "type": "object"
+      },
+      "PresenterJobList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PresenterJob"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PresenterJobList",
+        "type": "object"
+      },
+      "PresenterReadiness": {
+        "additionalProperties": false,
+        "description": "What the Studio panel needs to show readiness honestly (no secret, no key presence, no price guess).",
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "consent_registry": {
+            "enum": [
+              "ABSENT",
+              "LOADED",
+              "INVALID"
+            ],
+            "title": "Consent Registry",
+            "type": "string"
+          },
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/ConsentEntry"
+            },
+            "title": "Consents",
+            "type": "array"
+          },
+          "heygen_rate_configured": {
+            "title": "Heygen Rate Configured",
+            "type": "boolean"
+          },
+          "heygen_registry_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heygen Registry Decision"
+          },
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "real_execution_enabled": {
+            "title": "Real Execution Enabled",
+            "type": "boolean"
+          },
+          "renderer_available": {
+            "title": "Renderer Available",
+            "type": "boolean"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "providers",
+          "real_execution_enabled",
+          "heygen_rate_configured",
+          "consents",
+          "consent_registry",
+          "renderer_available",
+          "blockers"
+        ],
+        "title": "PresenterReadiness",
+        "type": "object"
+      },
+      "PresenterReconcileResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "provider_reads": {
+            "enum": [
+              "DISABLED",
+              "ENABLED"
+            ],
+            "title": "Provider Reads",
+            "type": "string"
+          },
+          "resubmitted": {
+            "const": 0,
+            "title": "Resubmitted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "resubmitted",
+          "provider_reads"
+        ],
+        "title": "PresenterReconcileResponse",
+        "type": "object"
+      },
       "PresenterVideoBody": {
         "additionalProperties": false,
         "properties": {
@@ -20461,6 +21079,23 @@
             "pattern": "^[a-z][a-z0-9_-]{0,63}$",
             "title": "Provider Id",
             "type": "string"
+          },
+          "retry": {
+            "default": false,
+            "title": "Retry",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           },
           "submit": {
             "default": false,
@@ -20536,9 +21171,36 @@
             "title": "Consent Required",
             "type": "boolean"
           },
+          "cost_bound_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Bound Microcredits"
+          },
+          "cost_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Note"
+          },
           "decision": {
             "title": "Decision",
             "type": "string"
+          },
+          "duplicate": {
+            "default": false,
+            "title": "Duplicate",
+            "type": "boolean"
           },
           "error_kind": {
             "anyOf": [
@@ -20562,6 +21224,16 @@
               }
             ],
             "title": "Ingested"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresenterJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "note": {
             "anyOf": [
@@ -20595,6 +21267,17 @@
             "const": "BLOCKED",
             "title": "Publish",
             "type": "string"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
           },
           "reason": {
             "anyOf": [
@@ -32802,6 +33485,48 @@
         "title": "Webhook",
         "type": "object"
       },
+      "WebhookAck": {
+        "additionalProperties": false,
+        "properties": {
+          "acted": {
+            "title": "Acted",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "ACCEPTED",
+              "DUPLICATE",
+              "UNKNOWN_VIDEO",
+              "IGNORED_EVENT"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "publish_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Publish Effect",
+            "type": "string"
+          },
+          "signal_only": {
+            "const": true,
+            "default": true,
+            "title": "Signal Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outcome",
+          "event_id",
+          "acted"
+        ],
+        "title": "WebhookAck",
+        "type": "object"
+      },
       "WorkflowExecutionItem": {
         "additionalProperties": false,
         "properties": {
@@ -39395,6 +40120,336 @@
           }
         },
         "summary": "Presenter Video"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/jobs": {
+      "get": {
+        "operationId": "presenter_jobs_sandbox_v1_creative_video_presenter_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterJobList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Jobs"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/jobs/reconcile": {
+      "post": {
+        "description": "Complete SUBMITTED/PROCESSING/UNCERTAIN jobs by provider video id (free status reads; never a create).\nProvider reads need real execution enabled and a configured heygen section; otherwise jobs are skipped.",
+        "operationId": "presenter_reconcile_sandbox_v1_creative_video_presenter_jobs_reconcile_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterReconcileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Reconcile"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/jobs/{job_id}": {
+      "get": {
+        "operationId": "presenter_job_sandbox_v1_creative_video_presenter_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterJobDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Job"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "presenter_cancel_sandbox_v1_creative_video_presenter_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterCancelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Cancel"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/readiness": {
+      "get": {
+        "description": "Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read.",
+        "operationId": "presenter_readiness_sandbox_v1_creative_video_presenter_readiness_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Readiness"
       }
     },
     "/sandbox/v1/creative/voiceover/prepare": {
@@ -46773,6 +47828,64 @@
           }
         },
         "summary": "State"
+      }
+    },
+    "/sandbox/v1/webhooks/heygen/{tenant_id}": {
+      "post": {
+        "description": "Signed HeyGen delivery -> durable dedup -> reconcile signal for a known video. Never fetches anything.",
+        "operationId": "heygen_webhook_sandbox_v1_webhooks_heygen__tenant_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "event id or body invalid (audited)"
+          },
+          "401": {
+            "description": "signature missing or invalid (audited)"
+          },
+          "404": {
+            "description": "unknown webhook target"
+          },
+          "413": {
+            "description": "body above the size bound (audited)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "webhook secret not configured (fail closed, audited)"
+          }
+        },
+        "summary": "Heygen Webhook",
+        "tags": [
+          "sandbox-webhooks"
+        ]
       }
     },
     "/sandbox/v1/workflows/executions": {
