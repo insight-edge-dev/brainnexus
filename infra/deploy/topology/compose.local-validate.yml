@@ -1,0 +1,115 @@
+# BRAIN NEXUS LOCAL topology validation project (developer machine only; never staging/production). Used by
+# tools/ci/topology_up_check.sh under a UNIQUE throwaway project name (never brain-nexus-dev): no host port is
+# published, no named volume is created (tmpfs only), everything is removed by `down -v` of that project only.
+# Proves at runtime what tools/ci/topology_check.py checks statically: the media worker runs non-root on a read-only
+# root filesystem, polls proto-media over an internal RPC network, serves MediaProbeWorkflow, never core workflows,
+# and has no route to PostgreSQL (other internal network).
+services:
+  temporal:
+    image: ${BN_VALIDATE_TEMPORAL_IMAGE:?digest-pinned temporalio/temporal dev image (dev.sh TEMPORAL_IMAGE)}
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--namespace", "brain-nexus-validate", "--headless"]
+    networks: [temporal-rpc]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  postgres:
+    image: ${BN_VALIDATE_PG_IMAGE:?digest-pinned pgvector image (dev.sh PG_IMAGE)}
+    env_file: [ "${BN_VALIDATE_PG_ENV_FILE:?throwaway env file with a random password}" ]
+    tmpfs: ["/var/lib/postgresql/data:size=256m"]
+    networks: [db]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+
+  worker-media:
+    image: ${BN_VALIDATE_BACKEND_IMAGE:?locally built brain-nexus-backend image}
+    command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "media", "--health-host", "0.0.0.0"]
+    depends_on: { temporal: { condition: service_healthy } }
+    environment:
+      BN_ENV: staging
+      BN_TEMPORAL_TARGET: temporal:7233
+      BN_TEMPORAL_NAMESPACE: brain-nexus-validate
+      BN_PROVIDER_REAL_ENABLED: "0"
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    networks: [temporal-rpc]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/livez', timeout=3).status == 200 else 1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g, pids: 256 }
+
+  # One-shot client on the same RPC network (no DB network): runs the probe workflow on proto-media, a core workflow
+  # on proto-media (must NOT be served) and checks that `postgres` is unreachable from this network.
+  probe:
+    image: ${BN_VALIDATE_BACKEND_IMAGE}
+    profiles: [probe]
+    depends_on: { worker-media: { condition: service_healthy } }
+    environment:
+      BN_ENV: staging
+      BN_TEMPORAL_TARGET: temporal:7233
+      BN_TEMPORAL_NAMESPACE: brain-nexus-validate
+    networks: [temporal-rpc]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import asyncio, json, socket, uuid
+        from datetime import timedelta
+        from temporalio.client import Client, WorkflowFailureError
+        from brain_nexus.workflows.media_worker import MediaProbeInput, MediaProbeResult, MediaProbeWorkflow
+        from brain_nexus.workflows.content_task import ContentTaskWorkflow
+        from brain_nexus.workflows.types import ContentTaskInput
+        async def main():
+            c = await Client.connect("temporal:7233", namespace="brain-nexus-validate")
+            r = await c.execute_workflow(MediaProbeWorkflow.run, MediaProbeInput("validate"), id=f"v-media-{uuid.uuid4()}",
+                                         task_queue="proto-media", result_type=MediaProbeResult)
+            out = {"media_probe": {"role": r.role, "renderer_status": r.renderer_status, "synthetic": r.synthetic,
+                                   "publish": r.publish}}
+            inp = ContentTaskInput(task_id="t", tenant_id="t", brand_id="b", property_id="p", actor_id="a", brief="x",
+                                   idempotency_key=str(uuid.uuid4()))
+            try:
+                await c.execute_workflow(ContentTaskWorkflow.run, inp, id=f"v-core-{uuid.uuid4()}", task_queue="proto-media",
+                                         execution_timeout=timedelta(seconds=6))
+                out["core_on_media_queue"] = "SERVED (VIOLATION)"
+            except WorkflowFailureError:
+                out["core_on_media_queue"] = "NOT_SERVED"
+            try:
+                socket.create_connection(("postgres", 5432), timeout=3).close()
+                out["postgres_from_rpc_network"] = "REACHABLE (VIOLATION)"
+            except OSError:
+                out["postgres_from_rpc_network"] = "UNREACHABLE"
+            print(json.dumps(out, sort_keys=True))
+            ok = (r.role == "media" and out["core_on_media_queue"] == "NOT_SERVED"
+                  and out["postgres_from_rpc_network"] == "UNREACHABLE")
+            raise SystemExit(0 if ok else 1)
+        asyncio.run(main())
+
+networks:
+  temporal-rpc:
+    internal: true
+  db:
+    internal: true
