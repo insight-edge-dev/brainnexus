@@ -1,0 +1,334 @@
+"use client";
+
+/**
+ * Shared pieces for the Mission 37 multi-client pages (Platform, Workspace, Automation Studio). PROPOSED beyond RC4;
+ * sandbox, pre-T00. These pages only ever talk to the backend through the BFF: Offline Demo Mode shows that they need
+ * Connected Sandbox Mode instead of sample data, so nothing here can be mistaken for backend output.
+ */
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ContextResponse } from "../../contracts/generated";
+import type { ApiMode } from "../../lib/mode";
+import { clientsApi, explainError, platformApi, type ClientOut } from "../../lib/multiclient-client";
+import { sandboxApi } from "../../lib/sandbox-client";
+import { useSandbox } from "../../lib/use-sandbox";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/primitives";
+
+export function ConnectedOnly({ what }: { what: string }) {
+  return (
+    <div className="notice warn" data-testid="connected-only" data-state="OFFLINE">
+      <Icon name="ban" size={16} />
+      <div>
+        <strong>{what} needs Connected Sandbox Mode.</strong> Every action on this page calls the local sandbox backend through the
+        same-origin proxy. Offline Demo Mode has no sample data for it, and nothing is shown in its place.
+      </div>
+    </div>
+  );
+}
+
+/** A refused or failed action: the backend code, its message and a plain-language hint. */
+export function ActionError({ error, testId = "action-error" }: { error: unknown; testId?: string }) {
+  const e = explainError(error);
+  return (
+    <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
+      <Icon name="alert" size={16} />
+      <div>
+        <strong>{e.hint ?? "The backend refused the request."}</strong> {e.message} (<code>{e.code}</code>)
+        {e.correlationId ? (
+          <span className="small muted">
+            {" "}· correlation <code>{e.correlationId}</code>
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** One in-flight action at a time per panel: busy flag, last success line, last error. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const run = useCallback(async (fn: () => Promise<string | null | void>): Promise<boolean> => {
+    setBusy(true);
+    setDone(null);
+    setError(null);
+    try {
+      const msg = await fn();
+      if (msg) setDone(msg);
+      return true;
+    } catch (e) {
+      setError(e);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  const reset = useCallback(() => {
+    setDone(null);
+    setError(null);
+  }, []);
+  return { busy, done, error, run, reset };
+}
+
+export function ActionStatus({ a, testId = "action" }: { a: { done: string | null; error: unknown }; testId?: string }) {
+  return (
+    <>
+      {a.done ? (
+        <div role="status" data-testid={`${testId}-done`}>
+          <Notice tone="ok">{a.done}</Notice>
+        </div>
+      ) : null}
+      {a.error ? <ActionError error={a.error} testId={`${testId}-error`} /> : null}
+    </>
+  );
+}
+
+/**
+ * The consistent confirmation dialog for consequential actions (lifecycle, status, cancel, approve). A reason is
+ * required (min 3 characters, the backend minimum) and is sent to the backend with the action.
+ */
+export function ReasonDialog({
+  title,
+  children,
+  confirmLabel,
+  tone = "primary",
+  busy,
+  reasonLabel = "Reason (recorded in the audit trail)",
+  minLength = 3,
+  onConfirm,
+  onCancel,
+  testId = "reason-dialog",
+}: {
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  tone?: "primary" | "success" | "danger";
+  busy?: boolean;
+  reasonLabel?: string;
+  minLength?: number;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+  testId?: string;
+}) {
+  const id = useId();
+  const ref = useRef<HTMLDialogElement>(null);
+  const [reason, setReason] = useState("");
+  const short = reason.trim().length < minLength;
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => {
+      if (d?.open) d.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-labelledby={`${id}-title`}
+      data-testid={testId}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onCancel();
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && !short) onConfirm(reason.trim());
+        }}
+      >
+        <div className="modal-head">
+          <h2 id={`${id}-title`}>{title}</h2>
+        </div>
+        <div className="modal-body stack">
+          {children}
+          <div className="field">
+            <label htmlFor={`${id}-reason`}>{reasonLabel}</label>
+            <textarea
+              id={`${id}-reason`}
+              className="textarea"
+              data-testid={`${testId}-reason`}
+              value={reason}
+              maxLength={500}
+              required
+              autoFocus
+              aria-describedby={`${id}-hint`}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <span id={`${id}-hint`} className="field-hint">
+              Required, {minLength}–500 characters.
+            </span>
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel} disabled={busy} data-testid={`${testId}-cancel`}>
+            Cancel
+          </button>
+          <button type="submit" className={`btn btn-${tone}`} disabled={busy || short} data-testid={`${testId}-submit`}>
+            {busy ? "Working…" : confirmLabel}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+export function Pager({ total, limit, offset, onChange, testId = "pager" }: { total: number; limit: number; offset: number; onChange: (offset: number) => void; testId?: string }) {
+  const from = total === 0 ? 0 : offset + 1;
+  const to = Math.min(offset + limit, total);
+  return (
+    <div className="row" data-testid={testId} style={{ justifyContent: "space-between", gap: "0.5rem" }}>
+      <span className="small muted" data-testid={`${testId}-range`}>
+        {from}–{to} of {total}
+      </span>
+      <span className="btn-row">
+        <button type="button" className="btn btn-sm" disabled={offset <= 0} onClick={() => onChange(Math.max(0, offset - limit))} data-testid={`${testId}-prev`}>
+          Previous
+        </button>
+        <button type="button" className="btn btn-sm" disabled={offset + limit >= total} onClick={() => onChange(offset + limit)} data-testid={`${testId}-next`}>
+          Next
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** A disabled control's role reason (display only; the backend authorizes every request). */
+export function RoleNote({ reason, testId }: { reason: string | null; testId?: string }) {
+  if (!reason) return null;
+  return (
+    <p className="small muted" data-testid={testId ?? "role-note"}>
+      <Icon name="lock" size={13} /> {reason}
+    </p>
+  );
+}
+
+// ---- workspace scope ---------------------------------------------------------------------------------------------
+export interface ScopeOption {
+  tenant_id: string;
+  /** null = tenant-wide membership (all brands of the client). */
+  brand_id: string | null;
+  label: string;
+}
+
+const STORE = "bn_m37_scope";
+
+export function isPlatformAdmin(ctx: ContextResponse | null): boolean {
+  return !!ctx && ctx.roles.includes("platform_admin") && ctx.scopes.some((s) => s.brand_id === null);
+}
+
+/**
+ * The organization/brand switcher state. Options are only the memberships this principal holds (GET /context
+ * scopes); a platform administrator may also address the clients the platform list returns. The selected client's
+ * brands come from GET /clients/{tenant_id}; a brand-scoped membership only ever offers its own brand. The backend
+ * re-checks scope on every request (SCOPE_DENIED), so a stale selection can never widen access.
+ */
+export function useWorkspaceScope(mode: ApiMode) {
+  const ctx = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  const admin = isPlatformAdmin(ctx.state.data);
+  const loadClients = useCallback(() => (admin ? platformApi.clients({ limit: 100 }) : Promise.resolve(null)), [admin]);
+  const adminClients = useSandbox(mode, loadClients);
+  const [chosen, setChosen] = useState<{ tenant_id: string; brand_id: string | null } | null>(null);
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(STORE);
+      if (raw) {
+        const o = JSON.parse(raw) as { tenant_id?: unknown; brand_id?: unknown };
+        if (typeof o.tenant_id === "string") setChosen({ tenant_id: o.tenant_id, brand_id: typeof o.brand_id === "string" ? o.brand_id : null });
+      }
+    } catch {
+      /* ignore unreadable storage */
+    }
+  }, []);
+
+  const options: ScopeOption[] = useMemo(() => {
+    const out: ScopeOption[] = [];
+    const seen = new Set<string>();
+    for (const s of ctx.state.data?.scopes ?? []) {
+      const k = `${s.tenant_id}|${s.brand_id ?? ""}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ tenant_id: s.tenant_id, brand_id: s.brand_id, label: s.brand_id ? `${s.tenant_id} · ${s.brand_id}` : `${s.tenant_id} (all brands)` });
+    }
+    for (const c of adminClients.state.data?.items ?? []) {
+      const k = `${c.tenant_id}|`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ tenant_id: c.tenant_id, brand_id: null, label: `${c.display_name ?? c.name} (platform admin)` });
+    }
+    return out;
+  }, [ctx.state.data, adminClients.state.data]);
+
+  const membership = options.find((o) => o.tenant_id === chosen?.tenant_id) ?? options[0] ?? null;
+  const tenantId = membership?.tenant_id ?? null;
+  const loadClient = useCallback(() => (tenantId ? clientsApi.get(tenantId) : Promise.resolve(null as ClientOut | null)), [tenantId]);
+  const client = useSandbox(mode, loadClient);
+  const allowedBrands = (client.state.data?.brands ?? []).filter((b) => {
+    const pinned = options.filter((o) => o.tenant_id === tenantId).map((o) => o.brand_id);
+    return pinned.includes(null) || pinned.includes(b.brand_id);
+  });
+  const brandId = allowedBrands.find((b) => b.brand_id === chosen?.brand_id)?.brand_id ?? allowedBrands[0]?.brand_id ?? null;
+  /** Only a platform administrator addressing another client names it; everyone else is pinned by the backend. */
+  const tenantParam = admin && tenantId && !(ctx.state.data?.scopes ?? []).some((s) => s.tenant_id === tenantId) ? tenantId : null;
+
+  const select = useCallback((t: string, b: string | null) => {
+    setChosen({ tenant_id: t, brand_id: b });
+    try {
+      window.sessionStorage.setItem(STORE, JSON.stringify({ tenant_id: t, brand_id: b }));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  return { ctx, admin, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+}
+
+export type WorkspaceScope = ReturnType<typeof useWorkspaceScope>;
+
+export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScope; testId?: string }) {
+  const ids = { t: useId(), b: useId() };
+  return (
+    <div className="toolbar" data-testid={testId} role="group" aria-label="Organization and brand">
+      <div className="field">
+        <label htmlFor={ids.t}>Organization</label>
+        <select
+          id={ids.t}
+          className="select"
+          data-testid={`${testId}-tenant`}
+          value={scope.tenantId ?? ""}
+          disabled={scope.options.length < 2}
+          onChange={(e) => scope.select(e.target.value, null)}
+        >
+          {scope.options.length === 0 ? <option value="">No membership</option> : null}
+          {scope.options.map((o) => (
+            <option key={`${o.tenant_id}|${o.brand_id ?? ""}`} value={o.tenant_id}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor={ids.b}>Brand</label>
+        <select
+          id={ids.b}
+          className="select"
+          data-testid={`${testId}-brand`}
+          value={scope.brandId ?? ""}
+          disabled={scope.brands.length < 2}
+          onChange={(e) => scope.tenantId && scope.select(scope.tenantId, e.target.value)}
+        >
+          {scope.brands.length === 0 ? <option value="">No brand</option> : null}
+          {scope.brands.map((b) => (
+            <option key={b.brand_id} value={b.brand_id}>
+              {b.name} ({b.brand_id})
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="small muted" style={{ alignSelf: "end", margin: 0 }}>
+        Only the memberships this principal holds are listed; the backend re-checks scope on every request.
+      </p>
+    </div>
+  );
+}
