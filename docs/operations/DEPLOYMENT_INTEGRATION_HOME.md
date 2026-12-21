@@ -15,7 +15,7 @@ branch; merge prepared and reviewed in `CODEX_BRANCH_REVIEW_3877fb3.md`, Mission
 
 | Area | Before (office, 2a81d1b/f298cf5) | Now | Still open |
 |---|---|---|---|
-| Worker processes (F3) | Temporal workers only inside the API process, one throwaway queue per request | `python -m brain_nexus.workflows.worker_main run --role core\|media`: long-lived workers on **explicit queues `proto-core` / `proto-media`**, deterministic role guard, `/livez`, optional mTLS | API still dispatches in-process (I-2); render activities not yet on the media queue (I-3) |
+| Worker processes (F3) | Temporal workers only inside the API process, one throwaway queue per request | `python -m brain_nexus.workflows.worker_main run --role core\|media`: long-lived workers on **explicit queues `proto-core` / `proto-media`**, deterministic role guard, `/livez`, optional mTLS | **Mission 37 A2:** I-2 implemented (dispatch switch + dedup ids, tested); I-3 *partially* (one real render activity on the media queue; production pipelines still in the API) — see §10 |
 | Media isolation (A14, R07-06) | none | media worker: own container, own limits (cpu/mem/pids), bounded tmpfs scratch, **no DB credential or route, no audit key, no provider/publish credential, no egress** on a single host; SV03 host template | FFmpeg licence + render image (D-9) |
 | Network segmentation | `edge` + internal `data` | + internal `db` (PostgreSQL ↔ core worker only) and internal `temporal-rpc` (workers ↔ Temporal only); the core worker shares **no** network with backend/frontend/proxy | managed DB/Temporal → egress allowlist on the host firewall (I-9) |
 | Ingress | host-installed Caddy template | + optional containerized Caddy overlay: **the only published ports** (frontend loopback port removed), non-root, no capabilities | domain/ACME/CAA (D-2), Caddy digest (D-10) |
@@ -102,11 +102,11 @@ uid 999), temporal (healthcheck, read_only, cap_drop, non_root: **PENDING D-8**,
 
 ## 4. Integration requirements (need code or branches outside this lane)
 
-| ID | Requirement | Owner (role) | Depends on |
-|---|---|---|---|
-| I-1 | Merge Codex `origin/infra/production-deployment` (3877fb3: frontend `BN_ENV` in compose.yml, deployed-mode access guards, locked production workflow). No file overlap with this lane; the overlays apply on top unchanged. Then move the watchdog healthcheck fix (§1) into compose.yml and drop it from the overlay. | Codex / L01 | human review of 3877fb3 · **M37 lane K: merge prepared (textually clean, deploy check OK, 341 frontend e2e passed); review in `CODEX_BRANCH_REVIEW_3877fb3.md`; watchdog healthcheck → Lane A1** |
-| I-2 | **Dispatch switch** `BN_TEMPORAL_DISPATCH=inprocess\|queue` (default `inprocess`): in `queue` mode `CentralBrain.run` (`agents/central_brain/service.py`) and `SandboxService._run_workflow` (`sandbox/service.py`) start workflows on `proto-core` and wait for the result instead of building an in-process worker. Staging/production default `queue`. Tests: same workflow ids → no double execution (Temporal id reuse policy), worker down → request times out with a retryable error, never a duplicate reservation. | backend (Central Brain lane) | I-1 optional |
-| I-3 | Move media render/transcode/inspect activities onto `proto-media` (one-step ExecutionPlans per ADR-0053 stay in the API; the heavy FFmpeg call becomes the activity). Media worker then needs **write access to a media-only object-store prefix**: add a scoped credential name (e.g. `BN_MEDIA_S3_*`) to an explicit allowlist in the guard (reviewed change; `AWS_*_SECRET*` stays refused). | media lane | D-9, D-11 |
+| ID | Requirement | Owner (role) | Depends on | Status |
+|---|---|---|---|---|
+| I-1 | Merge Codex `origin/infra/production-deployment` (3877fb3: frontend `BN_ENV` in compose.yml, deployed-mode access guards, locked production workflow). No file overlap with this lane; the overlays apply on top unchanged. Then move the watchdog healthcheck fix (§1) into compose.yml and drop it from the overlay. | Codex / L01 | **MERGED locally in M37 (`dfb5b69`; textually clean, deploy check OK, 341 frontend e2e passed; review `CODEX_BRANCH_REVIEW_3877fb3.md`); REVIEW_PENDING (named human)** |
+| I-2 | **Dispatch switch** `BN_TEMPORAL_DISPATCH=inprocess\|queue` (default `inprocess`): in `queue` mode `CentralBrain.run` (`agents/central_brain/service.py`) and `SandboxService._run_workflow` (`sandbox/service.py`) start workflows on `proto-core` and wait for the result instead of building an in-process worker. Staging/production default `queue`. Tests: same workflow ids → no double execution (Temporal id reuse policy), worker down → request times out with a retryable error, never a duplicate reservation. | backend (Central Brain lane) | I-1 optional | **IMPLEMENTED + TESTED locally (M37 A2, §10); REVIEW_PENDING** |
+| I-3 | Move media render/transcode/inspect activities onto `proto-media` (one-step ExecutionPlans per ADR-0053 stay in the API; the heavy FFmpeg call becomes the activity). Media worker then needs **write access to a media-only object-store prefix**: add a scoped credential name (e.g. `BN_MEDIA_S3_*`) to an explicit allowlist in the guard (reviewed change; `AWS_*_SECRET*` stays refused). | media lane | D-9, D-11 | **PARTIAL (M37 A2, §10):** queue routing, heartbeat, idempotent retry and the role guard exist and are tested with one real render activity (`media_render_clip`); the W08/W09/presenter pipelines still render in the API; output stays on the media host (no object-store credential, D-11) |
 | I-4 | API Temporal client mTLS: `workflows/worker.connect()` has no TLS; reuse `worker_main.tls_config()` so the API and the workers share one loader. | backend | D-8 |
 | I-5 | Temporal **server** mTLS + image + healthcheck (closes the 4 temporal exceptions in `topology_check.py`). | L01 | D-8, D-10, D-13 |
 | I-6 | API DB TLS: put `PGSSLMODE=verify-full` + `PGSSLROOTCERT` in `backend.config.env` (libpq honours them; no code change expected) and mount the CA into backend/migrate; verify on staging that psycopg negotiates TLS (`pg_stat_ssl`). | L01 | D-13, compose.yml edit (Codex branch) |
@@ -137,7 +137,8 @@ licence + render image · **D-10** T01 image lock (Caddy, Temporal server, monit
 1. Independent human review of this lane and of Codex 3877fb3 (no self-review).
 2. Merge 3877fb3 (I-1); re-run `./dev.sh deploy check` (includes `topology_check.py`). Move the watchdog healthcheck
    fix into compose.yml.
-3. Implement I-2 (dispatch switch, default `inprocess`) with tests; then I-4 (API mTLS loader). Run
+3. ~~Implement I-2 (dispatch switch, default `inprocess`) with tests~~ (done locally, M37 A2, §10; needs human review);
+   then I-4 (API mTLS loader). Run
    `./dev.sh test backend` and `tools/ci/topology_up_check.sh <image>` locally.
 4. Owner decisions D-0, D-2, D-3, D-5, D-10, D-13, D-14 (needed before any staging host exists).
 5. Staging host (configuration (a) of the plan): `bootstrap.example.sh` → secret files from the secret manager →
@@ -198,3 +199,67 @@ Everything is additive. To back out: drop the overlay files from the `docker com
 worker containers (`docker compose … stop worker-core worker-media`); no data, volume or schema is created by this lane
 (the external watchdog host and monitoring overlay create only their own named volumes, never removed by templates).
 The worker module is not imported by the API; deleting it changes no API behaviour.
+
+## 10. Mission 37 lane A2 update: distributed worker execution (I-2 implemented, I-3 partial; sandbox, pre-T00)
+
+Written by an AI agent (Mission 37 lane A2). Local evidence only (throwaway Temporal/Postgres of
+`./dev.sh test backend`); not T13/T19 acceptance evidence. **REVIEW_PENDING** (independent human review required).
+Short operator note: `docs/sandbox/M37_A2_DISTRIBUTED_WORKERS.md`.
+
+**I-2 — implemented.** `workflows/dispatch.py` is the single start path for `SandboxService._run_workflow` and
+`CentralBrain.run`:
+
+- `BN_TEMPORAL_DISPATCH=inprocess|queue` (settings layer `load_worker_config`). Development/test default `inprocess`;
+  staging/production default `queue`, and the API **refuses** `inprocess` there. In `queue` mode the API starts the
+  workflow on `BN_TEMPORAL_CORE_QUEUE` (default `proto-core`) and waits up to `BN_TEMPORAL_DISPATCH_TIMEOUT_S`; no
+  worker is built in the API. A deployment that sets `queue` (or is staging/production) **must** run
+  `worker_main --role core` (`topology/compose.workers.yml`), otherwise every workflow request returns 503 retryable.
+- Deterministic workflow ids: content requests `sandbox-content-<sha256(tenant, op, Idempotency-Key)[:40]>` (was a
+  random UUID; the request id is now derived from it); Central Brain keeps `central-brain-<execution_id>`, already one
+  execution per (tenant, key) by the store's unique constraint.
+- Dedup policy: `id_conflict_policy=USE_EXISTING` (a duplicate while the run is open attaches to it) +
+  `id_reuse_policy=REJECT_DUPLICATE` (after close the id is never reused; a duplicate reads the stored result or failure).
+  The request fingerprint is stored in the workflow memo; attaching with a different fingerprint is a 409
+  `IDEMPOTENCY_CONFLICT`, never a silent wrong result.
+- Worker down: the API answers `503 WORKFLOW_UNAVAILABLE retryable=true`; the run stays open; the retry with the same key
+  attaches to it once a core worker polls (tested: one execution, one spend reservation).
+- In-process mode uses a queue derived from the workflow id (`proto-inprocess-<hash>`), so a retry after an API crash
+  resumes the open run instead of waiting on a queue nobody polls.
+
+**I-3 — partial (honest scope).** New `DistributedRenderWorkflow` (core queue) runs `core_plan_render` (core) →
+`media_render_clip` (**`task_queue` = media queue**, heartbeat every `BN_WORKER_HEARTBEAT_S`, `heartbeat_timeout`
+`BN_WORKER_HEARTBEAT_TIMEOUT_S`, retry ≤ 5) → `core_accept_render` (core). `media_render_clip` is a real FFmpeg render of
+a short synthetic clip (sandbox GPL build, D-9), idempotent per `render_key` (atomic output + manifest under
+`BN_MEDIA_SCRATCH_DIR`; a retry reuses a valid manifest). Not done: moving the W08/W09/presenter/audio pipelines (they
+still render inside the API), an object-store credential for the media worker (D-11), and an API route to start
+`DistributedRenderWorkflow` (needs a contract change; entry point today is `workflows.distributed.start_distributed_render`).
+
+**Worker runtime (`worker_main`).** Registration guard `check_registration`: a core worker refuses any media activity
+or workflow and a media worker refuses any core one (and both refuse unlisted names) → exit 3 before connecting.
+Bounded concurrency (`max_concurrent_activities`, `max_concurrent_workflow_tasks`, thread pool = activity limit),
+identity `<role>:<pid>@<host>` (visible in Temporal history), `/livez`+`/readyz` (unchanged: 200 only while polling),
+new `/status` and optional `--status-file`/`BN_WORKER_STATUS_FILE` (starting → polling → draining → stopped). Graceful
+shutdown on SIGTERM/SIGINT (+ SIGBREAK on Windows): stop polling, give in-flight activities
+`BN_WORKER_GRACEFUL_SHUTDOWN_S` (default 30 s; the compose `stop_grace_period` is 60 s core / 120 s media host), then
+cancel; exit 0.
+
+**Tests** (`src/brain_nexus/tests/test_m37_a2_distributed_workers.py`, 19): settings fail-closed; id determinism;
+registration guard both directions; status endpoint/file; concurrent duplicate dispatch → one execution and one
+reservation, closed-run attach, fingerprint conflict; API in `queue` mode → 503 retryable without a worker, then the
+retry runs on the real core worker factory (history shows the core queue and `core:<pid>` identity), 409 on body change;
+**distributed topology** with the media worker as a separate OS process (history: `media_render_clip` on the media
+queue started by `media:<pid>`, core activities by `core:<pid>`); **crash recovery** (hard-kill the media worker after
+the render is durable, restart another one: the activity resumes after the heartbeat timeout on the new worker, reuses
+the output, exactly one render in the ledger, one workflow execution); **graceful shutdown** (signal during an
+activity: state `draining`, the activity finishes on the same worker, exit 0, state `stopped`).
+
+**Results (2026-12-22, Windows host, AI-run, local only):**
+`BN_CI_PG_PORT=55452 BN_CI_TEMPORAL_PORT=57252 ./dev.sh test backend src/brain_nexus/tests/test_m37_a2_distributed_workers.py`
+→ 19 passed (41.7 s, no skips: the sandbox FFmpeg wheel was available); full
+`BN_CI_PG_PORT=55452 BN_CI_TEMPORAL_PORT=57252 ./dev.sh test backend` → **2858 passed** in 3962.6 s (1:06:02; host shared
+with three other test sessions). The graceful-shutdown test used `CTRL_BREAK_EVENT`; the POSIX `SIGTERM` path is not yet
+exercised on a Linux host.
+
+**Rollback:** set `BN_TEMPORAL_DISPATCH=inprocess` (development) — behaviour equals the previous in-process path except
+the deterministic content workflow id; revert the A2 commits to restore random ids. No schema, migration or contract
+change.

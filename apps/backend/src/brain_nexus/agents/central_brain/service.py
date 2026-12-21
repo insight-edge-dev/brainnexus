@@ -8,7 +8,6 @@ AWAITING_APPROVAL with a pending human approval for the exact payload hash.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import uuid
@@ -1158,23 +1157,26 @@ class CentralBrain:
     # ---- run (API) --------------------------------------------------------------------------------
     def run(self, execution_id: str, tenant_id: str, brand_id: str, correlation_id: str,
             inject: dict | None = None) -> dict[str, Any]:
+        from contextlib import asynccontextmanager
+
         from brain_nexus.workflows.central_brain import BrainRunInput, BrainRunResult, CentralBrainWorkflow
         from brain_nexus.workflows.central_brain import build_brain_worker
-        from brain_nexus.workflows.worker import connect
+        from brain_nexus.workflows.dispatch import run_dispatch
 
         inp = BrainRunInput(execution_id=execution_id, tenant_id=tenant_id, brand_id=brand_id,
                             correlation_id=correlation_id, inject=inject)
 
-        async def _go() -> BrainRunResult:
-            client = await connect()
-            queue = f"proto-central-brain-{uuid.uuid4()}"
+        @asynccontextmanager
+        async def _inprocess(client, queue: str):
             with ThreadPoolExecutor(max_workers=4) as ex:
                 async with build_brain_worker(client, queue, self, ex):
-                    return await client.execute_workflow(CentralBrainWorkflow.run, inp,
-                                                         id=f"central-brain-{execution_id}", task_queue=queue,
-                                                         result_type=BrainRunResult)
+                    yield
 
-        res = asyncio.run(_go())
+        # Mission 37 A2 (I-2): ``central-brain-<execution_id>`` is deterministic per (tenant, idempotency key) because
+        # the store creates one execution per key (unique constraint). Dispatch never starts a second run for that id
+        # (USE_EXISTING while open, REJECT_DUPLICATE once closed); in queue mode the proto-core worker executes it.
+        res: BrainRunResult = run_dispatch(CentralBrainWorkflow.run, inp, workflow_id=f"central-brain-{execution_id}",
+                                           result_type=BrainRunResult, inprocess_worker=_inprocess)
         return {"status": res.status, "approval_id": res.approval_id, "reason": res.reason}
 
     # ---- API view ---------------------------------------------------------------------------------
