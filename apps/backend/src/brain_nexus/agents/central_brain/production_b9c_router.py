@@ -59,6 +59,7 @@ def build_production_router(svc: Any) -> APIRouter:
         if not key or not key.strip() or len(key) > 200:
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
         cid = getattr(request.state, "correlation_id", "missing-correlation-id")
+        svc.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
         created, view = guarded(lambda: coordinator(request).start(p, body, key.strip(), cid))
         out = ProductionRunOut.model_validate(view).model_dump(mode="json")
         return JSONResponse(status_code=202 if created else 200, content=out)

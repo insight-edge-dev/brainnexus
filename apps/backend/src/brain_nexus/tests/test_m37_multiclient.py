@@ -426,6 +426,14 @@ def test_end_to_end_three_clients(c, db, admin_engine, accounts):
                idem=True), json={"trigger": "manual"})
     assert r.status_code == 403 and r.json()["error_code"] == "CLIENT_SUSPENDED"
     assert _acct(c, "m37-beta", "m37-beta-one", "whatsapp", "while-suspended").status_code == 403
+    pr = c.post("/sandbox/v1/production/runs", headers=H("m37-beta-one:bauthor", idem=True),
+                json={"brand_id": "m37-beta-one", "pipeline": "whatsapp", "ai_mode": "mock"})
+    assert pr.status_code == 403 and pr.json()["error_code"] == "CLIENT_SUSPENDED", pr.text
+    cr = c.post("/sandbox/v1/content-requests", headers=H("m37-beta-one:bauthor", idem=True),
+                json={"brand_id": "m37-beta-one", "property_id": "m37-beta-one-main", "platform": "whatsapp",
+                      "channel_id": "m37-beta-one-whatsapp-1", "brief": "refused while suspended",
+                      "format": "text"})
+    assert cr.status_code == 403 and cr.json()["error_code"] == "CLIENT_SUSPENDED", cr.text
     hist = c.get("/sandbox/v1/automations/runs", headers=H("m37-beta:viewer")).json()
     assert hist["total"] >= 1  # history preserved
     g = _tick(c, "m37-gamma", due_at["m37-gamma"] + timedelta(days=1))
@@ -531,3 +539,19 @@ def test_platform_actions_are_audited_in_both_chains(db, onboarded):
         types = [r["event"]["envelope"]["event_type"] for r in rows]
         assert "client.created" in types and "client.active" in types
         assert verify_chain(rows, key)[0]
+
+
+def test_usage_summaries_are_isolated_and_supplier_costs_restricted(c, accounts):
+    """Runs after the end-to-end test (module order): alpha has at least one scheduled run this month."""
+    admin = c.get("/sandbox/v1/clients/m37-alpha/usage", headers=H("m37-alpha:admin")).json()
+    assert admin["supplier_costs_visible"] is True and isinstance(admin["supplier_costs"], list)
+    assert admin["reserved_ceiling_microcredits"] >= 1 and admin["prices"] == "PENDING_OWNER"
+    assert all(x["actual_cost_microcredits"] is None for x in admin["by_brand"])  # mock: not reported, never 0
+    viewer = c.get("/sandbox/v1/clients/m37-alpha/usage", headers=H("m37-alpha:viewer")).json()
+    assert viewer["supplier_costs"] is None and viewer["supplier_costs_visible"] is False
+    assert c.get("/sandbox/v1/clients/m37-beta/usage", headers=H("m37-alpha:admin")).status_code == 403
+    padm = c.get("/sandbox/v1/clients/m37-beta/usage", headers=H("padmin")).json()
+    assert padm["tenant_id"] == "m37-beta" and all(x["key"] != "m37-alpha-one" for x in padm["by_brand"])
+    b2 = c.get("/sandbox/v1/clients/m37-alpha/usage", headers=H("alpha:brand2-author")).json()
+    assert all(x["key"] == "m37-alpha-two" for x in b2["by_brand"])
+    assert c.get("/sandbox/v1/clients/m37-alpha/usage?month=2027-13", headers=H("m37-alpha:admin")).status_code == 422

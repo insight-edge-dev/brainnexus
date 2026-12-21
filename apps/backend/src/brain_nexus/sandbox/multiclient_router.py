@@ -306,6 +306,23 @@ class PlatformOverview(BaseModel):
     governance: dict[str, Any]
 
 
+class UsageOut(_Out):
+    tenant_id: str
+    month: str | None
+    credit_allocation_microcredits: int | None
+    spend_limit_microcredits: int | None
+    reserved_ceiling_microcredits: int
+    by_brand: list[dict[str, Any]]
+    by_account: list[dict[str, Any]]
+    by_automation: list[dict[str, Any]]
+    wallets: list[dict[str, Any]]
+    supplier_costs: list[dict[str, Any]] | None
+    supplier_costs_visible: bool
+    alerts: list[dict[str, Any]]
+    prices: Literal["PENDING_OWNER"]
+    real_spend_authorized: Literal[False]
+
+
 class AccountOut(_Out):
     account_id: str
     tenant_id: str
@@ -489,6 +506,10 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @cl.get("/{tenant_id}/lifecycle", response_model=LifecycleList)
     def lifecycle(tenant_id: str, authorization: str | None = Header(default=None)):
         return {"items": call(clients.lifecycle_events, svc.principal(authorization), tenant_id)}
+
+    @cl.get("/{tenant_id}/usage", response_model=UsageOut)
+    def usage(tenant_id: str, month: str | None = None, authorization: str | None = Header(default=None)):
+        return call(clients.usage, svc.principal(authorization, client_ok=True), tenant_id, month=month)
 
     @cl.post("/{tenant_id}/brands", status_code=201, response_model=BrandOut)
     def add_brand(tenant_id: str, body: BrandIn, authorization: str | None = Header(default=None)):

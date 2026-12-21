@@ -5480,6 +5480,23 @@ export interface UsageInvoiceEntryOut {
   "synthetic": boolean;
 }
 
+export interface UsageOut {
+  "alerts": (Record<string, unknown>)[];
+  "by_account": (Record<string, unknown>)[];
+  "by_automation": (Record<string, unknown>)[];
+  "by_brand": (Record<string, unknown>)[];
+  "credit_allocation_microcredits": number | null;
+  "month": string | null;
+  "prices": "PENDING_OWNER";
+  "real_spend_authorized": false;
+  "reserved_ceiling_microcredits": number;
+  "spend_limit_microcredits": number | null;
+  "supplier_costs": (Record<string, unknown>)[] | null;
+  "supplier_costs_visible": boolean;
+  "tenant_id": string;
+  "wallets": (Record<string, unknown>)[];
+}
+
 export interface UsageRateCardCreate {
   "currency": string;
   "effective_from": string;

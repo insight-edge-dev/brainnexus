@@ -643,6 +643,16 @@ class SandboxService:
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
 
+    def require_client_executable(self, tenant_id: str) -> None:
+        """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
+        from brain_nexus.core.clients import ClientError, ClientStore
+
+        try:
+            with self.db.scoped(tenant_id) as conn:
+                ClientStore.require_executable(conn, tenant_id)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
+
     def create_content_request(self, p: Principal, body: ContentRequestCreate, idem_key: str,
                                correlation_id: str) -> tuple[int, dict[str, Any]]:
         dumped = body.model_dump(mode="json")
@@ -655,6 +665,7 @@ class SandboxService:
             if prior is not None:
                 return prior
             self._require_scope(p, p.scope.tenant_id, body.brand_id, body.property_id)
+            self.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
             with self.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
                 brand = conn.execute(text("SELECT brand_id FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                      {"b": body.brand_id, "t": p.scope.tenant_id}).first()

@@ -504,6 +504,65 @@ class ClientStore:
                              {"p": body["plan_id"]}).mappings().one()
             return row(r)
 
+    # ---- commercial: usage + spending summaries (lane J) -------------------------------------------------------
+    INTERNAL_COST_ROLES = frozenset({"tenant_admin", "billing_approver", "account_owner"})
+
+    def usage(self, p: Principal, tenant_id: str, *, month: str | None = None) -> dict[str, Any]:
+        """Client / brand / account / automation spending summaries for one month (``YYYY-MM``, default current).
+
+        Automation numbers are the **reserved ceilings** of runs (estimates, never prices) and the actual cost the
+        provider gateway recorded (mock runs record none: shown as ``None``, never 0). Supplier (provider) cost is
+        returned only to platform admins and internal cost roles; everyone else gets ``supplier_costs: None``."""
+        tid = target_tenant(p, tenant_id)
+        if month is not None and not re.match(r"^20[0-9]{2}-(0[1-9]|1[0-2])$", month):
+            raise ClientError(422, "VALIDATION_FAILED", "month must be YYYY-MM")
+        internal = is_platform_admin(p) or (bool(p.roles & self.INTERNAL_COST_ROLES) and not is_client(p))
+        b = p.scope.brand_id
+        args = {"t": tid, "m": f"{month}-01" if month else None, "b": b}
+        win = ("created_at >= coalesce(CAST(:m AS date), date_trunc('month', now())::date) AND created_at <"
+               " coalesce(CAST(:m AS date), date_trunc('month', now())::date) + interval '1 month'")
+        bf = "(CAST(:b AS text) IS NULL OR brand_id = :b)"
+        with self.db.scoped(tid, b) as conn:
+            ent = conn.execute(text("SELECT credit_allocation_microcredits, spend_limit_microcredits FROM"
+                                    " client_entitlements WHERE tenant_id=:t"), {"t": tid}).first()
+
+            def grouped(col: str) -> list[dict[str, Any]]:
+                return [row(r) for r in conn.execute(text(
+                    f"SELECT {col} AS key, count(*) AS runs, coalesce(sum(estimated_cost_microcredits), 0) AS"
+                    f" reserved_ceiling_microcredits, CASE WHEN count(actual_cost_microcredits) = 0 THEN NULL ELSE"
+                    f" sum(actual_cost_microcredits) END AS actual_cost_microcredits FROM automation_runs WHERE"
+                    f" tenant_id=:t AND {bf} AND status NOT IN ('cancelled','skipped') AND {win} GROUP BY {col}"
+                    f" ORDER BY {col}"), args).mappings()]
+            by_brand, by_account, by_automation = grouped("brand_id"), grouped("account_id"), grouped(
+                "automation_id")
+            wallets = [row(r) for r in conn.execute(text(
+                f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
+                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
+                args).mappings()]
+            supplier = None
+            if internal:
+                supplier = [row(r) for r in conn.execute(text(
+                    f"SELECT provider_id, operation, count(*) AS requests, sum(CASE WHEN synthetic OR provider_id ="
+                    f" 'mock' THEN 1 ELSE 0 END) AS mock_requests, CASE WHEN count(cost_microcredits) = 0 THEN NULL"
+                    f" ELSE sum(cost_microcredits) END AS cost_microcredits FROM provider_requests WHERE tenant_id=:t"
+                    f" AND {bf} AND {win} GROUP BY provider_id, operation ORDER BY provider_id, operation"),
+                    args).mappings()]
+        reserved = sum(int(x["reserved_ceiling_microcredits"]) for x in by_brand)
+        limit = int(ent[1]) if ent else None
+        alerts = []
+        if limit:
+            pct = reserved * 100 // limit
+            for th in (50, 80, 100):
+                if pct >= th:
+                    alerts.append({"code": f"SPEND_{th}_PCT", "message": f"reserved ceilings reached {th}% of the"
+                                   " monthly spending limit", "percent": pct})
+        return {"tenant_id": tid, "month": month, "brand_scope": b,
+                "credit_allocation_microcredits": int(ent[0]) if ent else None, "spend_limit_microcredits": limit,
+                "reserved_ceiling_microcredits": reserved, "by_brand": by_brand, "by_account": by_account,
+                "by_automation": by_automation, "wallets": wallets, "supplier_costs": supplier,
+                "supplier_costs_visible": internal, "alerts": alerts, "prices": "PENDING_OWNER",
+                "real_spend_authorized": False}
+
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
     def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False) -> None:
