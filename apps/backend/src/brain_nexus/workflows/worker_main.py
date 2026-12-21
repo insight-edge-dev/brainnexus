@@ -2,10 +2,14 @@
 
   python -m brain_nexus.workflows.worker_main check --role core|media     # validate role + environment, no network
   python -m brain_nexus.workflows.worker_main run   --role core|media [--health-host H] [--health-port P]
+                                                    [--status-file PATH]
 
-Roles (explicit task queues; the ``proto-`` prefix stays enforced):
-  core   queue ``proto-core``:  ContentTaskWorkflow + CentralBrainWorkflow (database, provider gateway in mock mode)
-  media  queue ``proto-media``: MediaProbeWorkflow only (no database, no provider, no publish credential)
+Roles (explicit task queues, ``BN_TEMPORAL_CORE_QUEUE`` / ``BN_TEMPORAL_MEDIA_QUEUE``; the ``proto-`` prefix stays
+enforced and the two queues must differ):
+  core   default ``proto-core``:  ContentTaskWorkflow + CentralBrainWorkflow + DistributedRenderWorkflow and their core
+         activities (database, provider gateway in mock mode). Never registers a media activity.
+  media  default ``proto-media``: MediaProbeWorkflow + media activities (``media_render_clip``: FFmpeg, heartbeating).
+         No database, no provider, no publish credential. Never registers a core workflow or core activity.
 
 Deterministic guards (never an LLM) refuse to start a worker whose environment carries anything its role must not
 hold. Names only are reported, never values. Every role refuses BN_PROVIDER_REAL_ENABLED != 0 and live publishing;
@@ -13,9 +17,17 @@ every role refuses publish/provider credentials (only the API's sole delivery ga
 role refuses migration/admin database credentials and, at start, a database role that is superuser or BYPASSRLS
 (forced RLS must apply to it); the media role refuses any database credential or address at all.
 
-Not yet wired: the API still starts an in-process worker on a per-request queue (``proto-sandbox-<uuid>``,
-``proto-central-brain-<uuid>``). Dispatching to ``proto-core`` / ``proto-media`` is an integration step
-(docs/operations/DEPLOYMENT_INTEGRATION_HOME.md §4); until then the standalone core worker is idle by design.
+Registration guard (Mission 37 A2): ``check_registration`` refuses (exit 3) a worker whose workflow/activity set does
+not match its role, so rendering can never be registered on a core worker and core work never on a media worker.
+
+Runtime (A2): bounded concurrency (``BN_WORKER_MAX_ACTIVITIES``, ``BN_WORKER_MAX_WORKFLOW_TASKS``), a stable worker
+identity ``<role>:<pid>@<host>`` (visible in Temporal history), ``/livez`` (200 while the process serves or drains) and
+``/readyz`` (200 only while polling), an optional JSON status file per role (state, pid, identity, queue, limits), and
+graceful shutdown: SIGTERM/SIGINT (and SIGBREAK on Windows) stop polling and give in-flight activities
+``BN_WORKER_GRACEFUL_SHUTDOWN_S`` to finish before they are cancelled (Temporal then retries them elsewhere).
+
+API dispatch (I-2): ``BN_TEMPORAL_DISPATCH=queue`` makes the API start workflows on the core queue and wait for these
+workers (``workflows/dispatch.py``); ``inprocess`` (development/test default) keeps the per-request in-process worker.
 """
 
 from __future__ import annotations
@@ -26,8 +38,10 @@ import json
 import os
 import re
 import signal
+import socket
 import sys
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -46,8 +60,15 @@ class RoleSpec:
 
 
 ROLES: dict[str, RoleSpec] = {
-    "core": RoleSpec("core", "proto-core", True, ("ContentTaskWorkflow", "CentralBrainWorkflow")),
+    "core": RoleSpec("core", "proto-core", True,
+                     ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow")),
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
+}
+# Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
+ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
+    "core": frozenset({"reserve_spend", "generate_draft", "request_approval", "cb_prepare", "cb_execute_step",
+                       "cb_finalize", "core_plan_render", "core_accept_render"}),
+    "media": frozenset({"media_worker_capabilities", "media_render_clip"}),
 }
 
 TRUTHY = frozenset({"1", "true", "on", "yes"})
@@ -98,6 +119,7 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
     out: list[str] = []
     if not spec.queue.startswith(QUEUE_PREFIX):
         out.append(f"task queue must start with {QUEUE_PREFIX!r}")
+    out += _config_violations(env)
     if (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "0":
         out.append("BN_PROVIDER_REAL_ENABLED must be 0 (paid/real provider execution is OFF)")
     if (env.get("BN_LIVE_PUBLISHING") or "").strip().lower() in TRUTHY:
@@ -132,22 +154,127 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
     return out
 
 
+def role_queue(role: str, env: Mapping[str, str]) -> str:
+    """The task queue ``role`` polls: ``BN_TEMPORAL_CORE_QUEUE`` / ``BN_TEMPORAL_MEDIA_QUEUE`` or the role default."""
+    from brain_nexus.config.settings import load_worker_config
+
+    wc = load_worker_config(env.get, for_api=False)
+    return wc.core_queue if role == "core" else wc.media_queue
+
+
+def _config_violations(env: Mapping[str, str]) -> list[str]:
+    from brain_nexus.config.environment import ConfigError
+    from brain_nexus.config.settings import load_worker_config
+
+    try:
+        load_worker_config(env.get, for_api=False)
+    except ConfigError as e:
+        return [str(e)]
+    return []
+
+
+def check_registration(role: str, workflow_names: list[str] | tuple[str, ...],
+                       activity_names: list[str] | tuple[str, ...]) -> list[str]:
+    """Deterministic role/registration guard. Media activities never on a core worker and vice versa."""
+    if role not in ROLES:
+        return [f"unknown role {role!r}"]
+    other = "media" if role == "core" else "core"
+    out: list[str] = []
+    foreign_acts = sorted(a for a in activity_names if a in ROLE_ACTIVITIES[other])
+    if foreign_acts:
+        out.append(f"the {role} worker must not register {other} activities: " + ", ".join(foreign_acts))
+    unknown_acts = sorted(a for a in activity_names if a not in ROLE_ACTIVITIES[role] and a not in foreign_acts)
+    if unknown_acts:
+        out.append(f"activities not allowlisted for the {role} role: " + ", ".join(unknown_acts))
+    foreign_wf = sorted(w for w in workflow_names if w in ROLES[other].workflows)
+    if foreign_wf:
+        out.append(f"the {role} worker must not register {other} workflows: " + ", ".join(foreign_wf))
+    unknown_wf = sorted(w for w in workflow_names if w not in ROLES[role].workflows and w not in foreign_wf)
+    if unknown_wf:
+        out.append(f"workflows not allowlisted for the {role} role: " + ", ".join(unknown_wf))
+    return out
+
+
+def _names(workflows: list[Any], activities: list[Any]) -> tuple[list[str], list[str]]:
+    from temporalio import activity as _a
+    from temporalio import workflow as _w
+
+    return ([_w._Definition.must_from_class(c).name for c in workflows],
+            [_a._Definition.must_from_callable(f).name for f in activities])
+
+
 def describe(role: str, env: Mapping[str, str]) -> dict[str, Any]:
     spec = ROLES.get(role)
     v = guard(role, env)
-    return {"role": role, "queue": spec.queue if spec else None, "workflows": list(spec.workflows) if spec else [],
+    queue = None
+    if spec:
+        from brain_nexus.config.environment import ConfigError
+
+        try:
+            queue = role_queue(role, env)
+        except ConfigError:  # already reported in ``violations``
+            queue = spec.queue
+    return {"role": role, "queue": queue, "workflows": list(spec.workflows) if spec else [],
+            "activities": sorted(ROLE_ACTIVITIES.get(role, ())),
             "needs_db": spec.needs_db if spec else None, "environment": _canonical_env(env.get("BN_ENV")),
             "allowed": not v, "violations": v, "synthetic": True, "publish": "BLOCKED"}
 
 
 # ---- health endpoint (container HEALTHCHECK and the watchdog) ------------------------------------------------
-class _Health:
-    def __init__(self, role: str, queue: str):
-        self.role, self.queue = role, queue
-        self.polling = False
-        self.lock = threading.Lock()
+STATES = ("starting", "polling", "draining", "stopped")
 
-    def body(self) -> tuple[int, dict[str, Any]]:
+
+class _Health:
+    """Worker health. ``/livez`` and ``/readyz``: 200 only while polling (unchanged home-lane-D contract, used by the
+    container HEALTHCHECK); ``/status``: always 200 with the full snapshot (state starting|polling|draining|stopped,
+    pid, identity, queue, limits). Optional JSON status file, atomically replaced on every state change, for the
+    watchdog / operators. Names and numbers only."""
+
+    def __init__(self, role: str, queue: str, *, status_file: str | None = None,
+                 limits: dict[str, Any] | None = None):
+        self.role, self.queue = role, queue
+        self.state = "starting"
+        self.polling = False  # back-compat alias of state == "polling"
+        self.lock = threading.Lock()
+        self.status_file = status_file
+        self.identity = f"{role}:{os.getpid()}@{socket.gethostname()}"
+        self.started_at = time.time()
+        self.limits = dict(limits or {})
+        self.health_port: int | None = None
+        self.write_status()
+
+    def set_state(self, state: str) -> None:
+        assert state in STATES
+        with self.lock:
+            self.state = state
+            self.polling = state == "polling"
+        self.write_status()
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            st = self.state if not (self.polling and self.state == "starting") else "polling"
+        return {"status": "ok" if st == "polling" else st, "state": st, "role": self.role, "queue": self.queue,
+                "pid": os.getpid(), "identity": self.identity, "started_at": round(self.started_at, 3),
+                "updated_at": round(time.time(), 3), "health_port": self.health_port, "limits": self.limits,
+                "synthetic": True, "publish": "BLOCKED"}
+
+    def write_status(self) -> None:
+        if not self.status_file:
+            return
+        from pathlib import Path
+
+        p = Path(self.status_file)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+        try:  # best effort: a status file problem must never stop the worker
+            tmp.write_text(json.dumps(self.snapshot(), sort_keys=True), encoding="utf-8")
+            os.replace(tmp, p)
+        except OSError:
+            pass
+
+    def body(self, path: str = "/livez") -> tuple[int, dict[str, Any]]:
+        if path == "/status":
+            return 200, self.snapshot()
         with self.lock:
             ok = self.polling
         return (200 if ok else 503), {"status": "ok" if ok else "starting", "role": self.role, "queue": self.queue}
@@ -156,11 +283,12 @@ class _Health:
 def _serve_health(health: _Health, host: str, port: int) -> ThreadingHTTPServer:
     class H(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path.split("?")[0] not in ("/livez", "/readyz"):
+            path = self.path.split("?")[0]
+            if path not in ("/livez", "/readyz", "/status"):
                 self.send_response(404)
                 self.end_headers()
                 return
-            code, body = health.body()
+            code, body = health.body(path)
             raw = json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
@@ -172,6 +300,8 @@ def _serve_health(health: _Health, host: str, port: int) -> ThreadingHTTPServer:
             return
 
     srv = ThreadingHTTPServer((host, port), H)
+    health.health_port = srv.server_address[1]  # port 0 = ephemeral (tests); recorded in the status file
+    health.write_status()
     threading.Thread(target=srv.serve_forever, name="worker-health", daemon=True).start()
     return srv
 
@@ -211,16 +341,40 @@ async def _connect(env: Mapping[str, str]):
     return await Client.connect(target, namespace=namespace, tls=tls if tls is not None else False)
 
 
-def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor) -> list[Any]:
+def worker_options(role: str, env: Mapping[str, str]) -> dict[str, Any]:
+    """Bounded concurrency + graceful shutdown + identity, from the settings layer (``load_worker_config``)."""
+    from datetime import timedelta
+
+    from brain_nexus.config.settings import load_worker_config
+
+    wc = load_worker_config(env.get, for_api=False)
+    return {"max_concurrent_activities": wc.max_concurrent_activities,
+            "max_concurrent_workflow_tasks": wc.max_concurrent_workflow_tasks,
+            "graceful_shutdown_timeout": timedelta(seconds=wc.graceful_shutdown_s),
+            "identity": f"{role}:{os.getpid()}@{socket.gethostname()}"}
+
+
+def _make_worker(role: str, client: Any, executor: ThreadPoolExecutor, workflows: list[Any], activities: list[Any],
+                 env: Mapping[str, str]) -> Any:
     from temporalio.worker import Worker
 
-    spec = ROLES[role]
+    v = check_registration(role, *_names(workflows, activities))
+    if v:
+        raise WorkerRefused(v)
+    return Worker(client, task_queue=role_queue(role, env), workflows=workflows, activities=activities,
+                  activity_executor=executor, **worker_options(role, env))
+
+
+def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
+                   env: Mapping[str, str] | None = None) -> list[Any]:
+    env = os.environ if env is None else env
     if role == "media":
+        from brain_nexus.workflows.media_activities import media_render_clip
         from brain_nexus.workflows.media_worker import MediaProbeWorkflow, media_worker_capabilities
 
-        return [Worker(client, task_queue=spec.queue, workflows=[MediaProbeWorkflow],
-                       activities=[media_worker_capabilities], activity_executor=executor)]
-    # core: same factories the API uses (one task queue, both workflows' activities).
+        return [_make_worker(role, client, executor, [MediaProbeWorkflow],
+                             [media_worker_capabilities, media_render_clip], env)]
+    # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
     from brain_nexus.connectors.provider_gateway import ProviderGateway
@@ -228,35 +382,56 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor) -> list
     from brain_nexus.workflows.activities import ContentActivities
     from brain_nexus.workflows.central_brain import BrainActivities, CentralBrainWorkflow
     from brain_nexus.workflows.content_task import ContentTaskWorkflow
+    from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
 
     settings = load_settings()
     db = Database(settings.app_dsn())
     _refuse_privileged_db_role(db)
     acts = ContentActivities(ProviderGateway(db, settings))
     brain = BrainActivities(CentralBrain(db, settings))
-    return [Worker(client, task_queue=spec.queue, workflows=[ContentTaskWorkflow, CentralBrainWorkflow],
-                   activities=[acts.reserve_spend, acts.generate_draft, acts.request_approval,
-                               brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize],
-                   activity_executor=executor)]
+    return [_make_worker(role, client, executor,
+                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow],
+                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
+                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
+                          core_plan_render, core_accept_render], env)]
 
 
-async def _run(role: str, env: Mapping[str, str], health: _Health) -> None:
-    client = await _connect(env)
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
+def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> list[str]:
+    """SIGTERM/SIGINT (+ SIGBREAK on Windows, i.e. CTRL_BREAK_EVENT) -> graceful stop. Returns the names installed."""
+    names = ["SIGTERM", "SIGINT"] + (["SIGBREAK"] if hasattr(signal, "SIGBREAK") else [])
+    done: list[str] = []
+    for n in names:
+        sig = getattr(signal, n)
         try:
             loop.add_signal_handler(sig, stop.set)
-        except (NotImplementedError, RuntimeError):  # Windows dev host
-            signal.signal(sig, lambda *_a: loop.call_soon_threadsafe(stop.set))
-    with ThreadPoolExecutor(max_workers=int(env.get("BN_WORKER_MAX_ACTIVITIES") or "4")) as ex:
-        workers = _build_workers(role, client, ex)
-        async with _all(workers):
-            with health.lock:
-                health.polling = True
-            await stop.wait()
-            with health.lock:
-                health.polling = False
+        except (NotImplementedError, RuntimeError):  # Windows: no loop signal handlers
+            try:
+                signal.signal(sig, lambda *_a: loop.call_soon_threadsafe(stop.set))
+            except (OSError, ValueError):  # not the main thread / unsupported on this host
+                continue
+        done.append(n)
+    return done
+
+
+async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio.Event | None = None) -> None:
+    client = await _connect(env)
+    stop = stop or asyncio.Event()
+    _install_signals(asyncio.get_running_loop(), stop)
+    opts = worker_options(role, env)
+    with ThreadPoolExecutor(max_workers=opts["max_concurrent_activities"],
+                            thread_name_prefix=f"bn-{role}-activity") as ex:
+        workers = _build_workers(role, client, ex, env)
+        runs = [asyncio.create_task(w.run()) for w in workers]
+        health.set_state("polling")
+        stopper = asyncio.create_task(stop.wait())
+        await asyncio.wait([stopper, *runs], return_when=asyncio.FIRST_COMPLETED)
+        # Graceful shutdown: stop polling, let in-flight activities finish within graceful_shutdown_timeout, then
+        # cancel them (Temporal retries an activity whose heartbeat/start-to-close lapses on another worker).
+        health.set_state("draining")
+        await asyncio.gather(*(w.shutdown() for w in workers), return_exceptions=True)
+        await asyncio.gather(*runs, return_exceptions=True)
+        stopper.cancel()
+    health.set_state("stopped")
 
 
 class _all:
@@ -277,7 +452,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("command", choices=["check", "run"])
     ap.add_argument("--role", required=True, choices=sorted(ROLES))
     ap.add_argument("--health-host", default="127.0.0.1")
-    ap.add_argument("--health-port", type=int, default=8091)
+    ap.add_argument("--health-port", type=int, default=8091, help="0 = ephemeral (recorded in the status file)")
+    ap.add_argument("--status-file", default=None, help="JSON status file (default: BN_WORKER_STATUS_FILE)")
     a = ap.parse_args(argv)
     env: Mapping[str, str] = os.environ
     if a.command == "run" and ROLES[a.role].needs_db:
@@ -296,7 +472,11 @@ def main(argv: list[str] | None = None) -> int:
     if not info["allowed"]:
         print(json.dumps(info, indent=2), file=sys.stderr)
         raise WorkerRefused(info["violations"])
-    health = _Health(a.role, ROLES[a.role].queue)
+    opts = worker_options(a.role, env)
+    health = _Health(a.role, role_queue(a.role, env), status_file=a.status_file or env.get("BN_WORKER_STATUS_FILE"),
+                     limits={"max_concurrent_activities": opts["max_concurrent_activities"],
+                             "max_concurrent_workflow_tasks": opts["max_concurrent_workflow_tasks"],
+                             "graceful_shutdown_s": opts["graceful_shutdown_timeout"].total_seconds()})
     srv = _serve_health(health, a.health_host, a.health_port)
     try:
         asyncio.run(_run(a.role, env, health))

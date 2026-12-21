@@ -6,7 +6,6 @@ through ProviderGateway (mock only, synthetic cap). No live side effects.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os
@@ -678,13 +677,21 @@ class SandboxService:
                 created = self._create_via_central_brain(p, body, idem_key, correlation_id, property_risk)
                 self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
                 return 202, created
-            request_id = str(uuid.uuid4())
-            workflow_id = f"sandbox-content-{request_id}"
+            from brain_nexus.workflows.dispatch import DispatchConflict, workflow_id_for
+
+            # Mission 37 A2 (I-2): the workflow id is derived from tenant + operation + idempotency key, so a duplicate
+            # that slips past the process-local idempotency store (restart, second API replica) attaches to the same
+            # Temporal run instead of executing twice; the request id is derived from it for the same reason.
+            workflow_id = workflow_id_for("sandbox-content", p.scope.tenant_id, f"create_content_request:{idem_key}")
+            request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bn-proto:content-request:{workflow_id}"))
             started = utc_now_ms()
             try:
-                result = self._run_workflow(p, body, workflow_id, idem_key)
+                result = self._run_workflow(p, body, workflow_id, idem_key, body_hash)
             except SandboxError:
                 raise
+            except DispatchConflict as e:
+                raise SandboxError(409, "IDEMPOTENCY_CONFLICT",
+                                   "idempotency key reused with a different request") from e
             except Exception as e:  # noqa: BLE001 - Temporal or provider failure -> retryable error
                 raise SandboxError(503, "WORKFLOW_UNAVAILABLE", f"sandbox workflow could not run: {type(e).__name__}",
                                    retryable=True) from e
@@ -883,11 +890,15 @@ class SandboxService:
         return self.brain.view(row)
 
     def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,
-                      idem_key: str) -> dict[str, Any]:
+                      idem_key: str, request_sha256: str | None = None) -> dict[str, Any]:
+        """Dispatch ContentTaskWorkflow (``BN_TEMPORAL_DISPATCH``: in-process worker, or the ``proto-core`` worker)."""
+        from contextlib import asynccontextmanager
+
         from brain_nexus.workflows.activities import ContentActivities
         from brain_nexus.workflows.content_task import ContentTaskWorkflow
+        from brain_nexus.workflows.dispatch import run_dispatch
         from brain_nexus.workflows.types import ContentTaskInput, ContentTaskResult
-        from brain_nexus.workflows.worker import build_worker, connect
+        from brain_nexus.workflows.worker import build_worker
 
         inp = ContentTaskInput(
             task_id=workflow_id, tenant_id=p.scope.tenant_id, brand_id=body.brand_id,
@@ -895,18 +906,16 @@ class SandboxService:
             idempotency_key=f"{idem_key}:{workflow_id}",
         )
 
-        async def _go() -> ContentTaskResult:
-            client = await connect()
-            queue = f"proto-sandbox-{uuid.uuid4()}"
+        @asynccontextmanager
+        async def _inprocess(client, queue: str):
             acts = ContentActivities(ProviderGateway(self.db, self.settings))
             with ThreadPoolExecutor(max_workers=4) as ex:
                 async with build_worker(client, queue, acts, ex):
-                    return await client.execute_workflow(
-                        ContentTaskWorkflow.run, inp, id=workflow_id, task_queue=queue,
-                        result_type=ContentTaskResult,
-                    )
+                    yield
 
-        res = asyncio.run(_go())
+        res: ContentTaskResult = run_dispatch(ContentTaskWorkflow.run, inp, workflow_id=workflow_id,
+                                              result_type=ContentTaskResult, request_sha256=request_sha256,
+                                              inprocess_worker=_inprocess)
         return {
             "status": res.status, "approval_id": res.approval_id, "draft_sha256": res.draft_sha256,
             "draft": res.draft, "draft_attempt": res.draft_attempt,
