@@ -253,6 +253,13 @@ the render is durable, restart another one: the activity resumes after the heart
 the output, exactly one render in the ledger, one workflow execution); **graceful shutdown** (signal during an
 activity: state `draining`, the activity finishes on the same worker, exit 0, state `stopped`).
 
+**Results (2026-12-22, Windows host, AI-run, local only):**
+`BN_CI_PG_PORT=55452 BN_CI_TEMPORAL_PORT=57252 ./dev.sh test backend src/brain_nexus/tests/test_m37_a2_distributed_workers.py`
+→ 19 passed (41.7 s, no skips: the sandbox FFmpeg wheel was available); full
+`BN_CI_PG_PORT=55452 BN_CI_TEMPORAL_PORT=57252 ./dev.sh test backend` → **2858 passed** in 3962.6 s (1:06:02; host shared
+with three other test sessions). The graceful-shutdown test used `CTRL_BREAK_EVENT`; the POSIX `SIGTERM` path is not yet
+exercised on a Linux host.
+
 **Rollback:** set `BN_TEMPORAL_DISPATCH=inprocess` (development) — behaviour equals the previous in-process path except
 the deterministic content workflow id; revert the A2 commits to restore random ids. No schema, migration or contract
 change.
