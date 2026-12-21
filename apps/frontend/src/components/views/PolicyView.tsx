@@ -20,8 +20,18 @@ import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { RegistriesPanel } from "./RegistriesPanel";
+import { countText, lengthText } from "../../lib/reported";
 
 type RuleKind = PolicyRuleIn["rule"];
+
+/** W26 action counts exactly as the backend reported them; an absent list or count reads "not reported", never 0. */
+export function policyActionSummary(r: PolicyChangeResult): string {
+  return (
+    `${lengthText(r.revoked_approval_ids)} approval(s) revoked, ${lengthText(r.held_entry_ids)} entr(y/ies) held, ` +
+    `${lengthText(r.cancelled_intent_ids)} prepared schedule(s) cancelled, ${lengthText(r.retracted_item_ids)} memory item(s) retracted, ` +
+    `${lengthText(r.flagged_approval_ids)} flagged, ${countText(r.kept_count)} kept`
+  );
+}
 type Platform = NonNullable<PolicyRuleIn["platform"]>;
 
 /** What each rule does. ``platform_enabled`` and ``other`` are offered so a request can be recorded, but the
@@ -320,9 +330,7 @@ function ChangeForm({ brandId, onDone }: { brandId: string; onDone: () => void }
           <div role="status" data-testid="policy-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="shield">
-                Policy v{result.version} applied: {result.revoked_approval_ids?.length ?? 0} approval(s) revoked, {result.held_entry_ids?.length ?? 0} entr(y/ies) held,{" "}
-                {result.cancelled_intent_ids?.length ?? 0} prepared schedule(s) cancelled, {result.retracted_item_ids?.length ?? 0} memory item(s) retracted,{" "}
-                {result.flagged_approval_ids?.length ?? 0} flagged, {result.kept_count ?? 0} kept.
+                Policy v{result.version ?? "(version not reported)"} applied: {policyActionSummary(result)}.
                 {result.override_refused ? " The override request was refused." : ""} Nothing was published.{" "}
                 <Link href="/approvals">Confirm or reject the version in Approvals</Link>.
               </Notice>

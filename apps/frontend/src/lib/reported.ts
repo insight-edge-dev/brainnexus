@@ -28,3 +28,13 @@ export function countText(v: number | null | undefined): string {
 export function isReported<T>(v: T | null | undefined): v is T {
   return v !== null && v !== undefined;
 }
+
+/** The length of a reported list; an absent list → not reported (never 0). An empty list is a reported 0. */
+export function lengthText(v: readonly unknown[] | null | undefined): string {
+  return Array.isArray(v) ? String(v.length) : NOT_REPORTED;
+}
+
+/** A 0..1 ratio as a whole percentage; absent → not reported (never 0%). */
+export function percentText(v: number | null | undefined): string {
+  return typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : NOT_REPORTED;
+}

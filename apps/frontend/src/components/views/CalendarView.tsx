@@ -20,6 +20,7 @@ import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { countText } from "../../lib/reported";
 
 /** Labels never suggest that anything was published: the furthest state is a *prepared* schedule. */
 export const ENTRY_STATUS_LABEL: Record<string, string> = {
@@ -75,6 +76,11 @@ function EntryBadge({ status }: { status: string }) {
   return <StatusBadge value={status} label={ENTRY_STATUS_LABEL[status] ?? humanize(status)} />;
 }
 
+/** W13 proposal counts exactly as reported; an absent count reads "not reported", never 0. */
+export function calendarProposalCounts(ex: CalendarExecutionSummary): string {
+  return `excluded ${countText(ex.excluded_count)}, unfilled slots ${countText(ex.unfilled_count)}`;
+}
+
 function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   const tone = ex.status === "HELD" || ex.status === "FAILED" || ex.status === "DENIED" ? "warn" : "info";
   return (
@@ -82,7 +88,7 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
       <span data-testid="calendar-outcome">
         {ex.spec_workflow_id ?? "Central Brain"} · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
         execution <span className="mono">{shortId(ex.execution_id)}</span>
-        {ex.entry_ids && ex.entry_ids.length > 0 && <> · {ex.entry_ids.length} entries proposed (excluded {ex.excluded_count ?? 0}, unfilled slots {ex.unfilled_count ?? 0})</>}
+        {ex.entry_ids && ex.entry_ids.length > 0 && <> · {ex.entry_ids.length} entries proposed ({calendarProposalCounts(ex)})</>}
         {ex.failure_message && <> · {ex.failure_message}</>}
         {ex.approval_id && ex.status === "AWAITING_APPROVAL" && <> · <Link href="/approvals">Decide in Approvals →</Link></>}
       </span>

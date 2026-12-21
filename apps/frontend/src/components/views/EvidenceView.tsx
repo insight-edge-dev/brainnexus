@@ -21,8 +21,18 @@ import { formatInt, formatUtc, humanize, platformLabel, shortId } from "../../li
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { NOT_REPORTED, countText, percentText } from "../../lib/reported";
 
 type EvidencePlatform = "whatsapp" | "youtube";
+
+/** W23 snapshot counts exactly as reported; absent counts (or an absent counts map) read "not reported", never 0. */
+export function evidenceCountsSummary(counts: Record<string, number> | null | undefined): string {
+  if (!counts) return `counts ${NOT_REPORTED}`;
+  return (
+    `${countText(counts.accepted)} accepted, ${countText(counts.missing)} missing (kept missing, never zero), ` +
+    `${countText(counts.stale)} stale, ${countText(counts.rejected)} rejected, ${countText(counts.conflict)} in conflict`
+  );
+}
 type AccessReason = ManualEvidenceCreate["access_reason"];
 type Method = ManualEvidenceCreate["method"];
 type Collector = ManualEvidenceCreate["collector_role"];
@@ -239,7 +249,6 @@ function TicketList({ title, tickets, testId }: { title: string; tickets: Eviden
 function Outcome({ result, defs }: { result: ManualEvidenceResult; defs: Definitions | null }) {
   const o = outcomeOf(result);
   const entries = result.entries ?? [];
-  const counts = result.counts ?? {};
   const refresh = result.refresh_tickets ?? [];
   const conflicts = result.conflict_tickets ?? [];
   return (
@@ -247,8 +256,7 @@ function Outcome({ result, defs }: { result: ManualEvidenceResult; defs: Definit
       {result.status === "AWAITING_APPROVAL" ? (
         <Notice tone="ok" icon="file">
           {o.label}: snapshot <code>{result.snapshot_id}</code> for {result.channel_id}, window {result.window.join(" to ")}. Coverage{" "}
-          {Math.round((result.coverage_ratio ?? 0) * 100)}% of the requested metrics; {counts.accepted ?? 0} accepted, {counts.missing ?? 0} missing (kept missing, never zero),{" "}
-          {counts.stale ?? 0} stale, {counts.rejected ?? 0} rejected, {counts.conflict ?? 0} in conflict. Manual observation: not live API data, not full-market data. AI index:{" "}
+          {percentText(result.coverage_ratio)} of the requested metrics; {evidenceCountsSummary(result.counts)}. Manual observation: not live API data, not full-market data. AI index:{" "}
           {result.ai_index_reason ?? (result.ai_index_eligible ? "eligible" : "not eligible")}. Nothing was fetched, scraped or published.{" "}
           <Link href="/approvals">Approve or reject the snapshot in Approvals</Link>.
         </Notice>
@@ -605,7 +613,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
               <tbody>
                 {items.map((i) => {
                   const o = outcomeOf(i);
-                  const c = i.counts ?? {};
+                  const c = i.counts;
                   return (
                     <tr key={i.execution_id} data-testid="evidence-row" data-status={i.status} data-decision={i.approval_decision ?? ""}>
                       <td><StatusBadge value={o.tone} label={o.label} /></td>
@@ -617,7 +625,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
                       <td className="muted">
                         {i.status === "AWAITING_APPROVAL" ? (
                           <>
-                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {c.accepted ?? 0} accepted · {c.missing ?? 0} missing · {c.stale ?? 0} stale
+                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {countText(c?.accepted)} accepted · {countText(c?.missing)} missing · {countText(c?.stale)} stale
                             {(i.refresh_tickets?.length ?? 0) > 0 ? ` · ${i.refresh_tickets?.length} refresh ticket(s)` : ""}
                           </>
                         ) : (
