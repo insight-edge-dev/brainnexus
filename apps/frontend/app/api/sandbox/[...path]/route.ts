@@ -100,7 +100,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   if (rawUpload) {
     headers["content-type"] = "application/octet-stream";
     body = await req.arrayBuffer();
-  } else if (req.method === "POST" || req.method === "PUT") {
+  } else if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }
@@ -140,4 +140,6 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 export const GET = proxy;
 export const POST = proxy;
 export const PUT = proxy;
+// Mission 37: client, brand and account updates are PATCH with an expected_version (optimistic concurrency).
+export const PATCH = proxy;
 export const dynamic = "force-dynamic";

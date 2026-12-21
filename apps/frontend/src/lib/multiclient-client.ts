@@ -1,0 +1,387 @@
+/**
+ * Mission 37 (PROPOSED beyond RC4; sandbox, pre-T00): typed client for the multi-client SaaS surface through the
+ * same-origin BFF (/api/sandbox/* -> /sandbox/v1/*). Every type is the generated contract type. The backend decides
+ * every authorization, scope, limit, version conflict and approval; nothing here grants or assumes access.
+ *
+ * - /platform/*   platform administration (overview, clients, lifecycle, limits, plans; prices stay PENDING_OWNER)
+ * - /clients/*    client profile, brands, lifecycle history
+ * - /accounts/*   social account registry (credential = vault:// reference only; never a raw token)
+ * - /knowledge/*  per-brand knowledge base (independent human review)
+ * - /automations/* Automation Studio (templates, catalogue, validation, versions, approval, schedules, runs)
+ */
+import type {
+  AccountCreate,
+  AccountList,
+  AccountOut,
+  AccountTransition,
+  AccountUpdate,
+  AutomationCreate,
+  AutomationList,
+  AutomationOut,
+  BrandIn,
+  BrandOut,
+  BrandUpdate,
+  ClientCreate,
+  ClientLimits,
+  ClientList,
+  ClientOut,
+  ClientTransition,
+  ClientUpdate,
+  DocumentIn,
+  IngestOut,
+  ItemIn,
+  ItemOut,
+  KnowledgeOut,
+  LifecycleList,
+  PlanIn,
+  PlanList,
+  PlanOut,
+  PlatformOverview,
+  ReviewIn,
+  ReviewOut,
+  RunList,
+  RunOut,
+  ScheduleIn,
+  ScheduleOut,
+  TickOut,
+  UsageOut,
+  ValidationOut,
+} from "../contracts/generated";
+import { SandboxApiError, sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
+
+export type {
+  AccountOut,
+  AutomationOut,
+  BrandOut,
+  ClientOut,
+  ClientSummary,
+  LifecycleEventOut,
+  PlanOut,
+  PlatformOverview,
+  RunOut,
+  ScheduleOut,
+  ValidationOut,
+} from "../contracts/generated";
+
+const SAFE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** A path segment from an id the backend issued; anything else is refused before a request is made. */
+export function seg(id: string): string {
+  if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
+  return encodeURIComponent(id);
+}
+
+export function qs(params: Record<string, string | number | boolean | null | undefined>): string {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") u.set(k, String(v));
+  const s = u.toString();
+  return s ? `?${s}` : "";
+}
+
+export function intentKey(prefix: string): string {
+  const r = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${r}`;
+}
+
+// ---- Automation Studio wire shapes (the contract types these as open objects) -----------------------------------
+export interface NodeCatalogEntry {
+  type: string;
+  category: string;
+  label: string;
+  operation: string | null;
+  accepts: string[];
+  calls_provider: boolean;
+  mandatory: boolean;
+  config_schema: JsonSchema;
+}
+export interface Catalog {
+  schema_version: string;
+  nodes: NodeCatalogEntry[];
+  mandatory_controls: string[];
+  providers: string[];
+}
+export interface JsonSchema {
+  type?: string;
+  title?: string;
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  enum?: unknown[];
+  const?: unknown;
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  maxItems?: number;
+  items?: JsonSchema;
+  anyOf?: JsonSchema[];
+  additionalProperties?: boolean | JsonSchema;
+  $defs?: Record<string, JsonSchema>;
+}
+export interface DefNode {
+  id: string;
+  type: string;
+  config: Record<string, unknown>;
+  position?: { x: number; y: number } | null;
+}
+export interface DefEdge {
+  from: string;
+  to: string;
+}
+export interface DefSettings {
+  content_format: string;
+  content_categories?: string[];
+  language?: string;
+  audience?: string | null;
+  creative_profile?: string | null;
+  topic_hint?: string | null;
+  budget_microcredits: number;
+  account_ids?: string[];
+}
+export interface Definition {
+  schema_version: string;
+  nodes: DefNode[];
+  edges: DefEdge[];
+  settings: DefSettings;
+}
+export interface Template {
+  template_id: string;
+  label: string;
+  content_format: string;
+  pipeline: string;
+  definition: Definition;
+  estimate: Estimate | null;
+}
+export interface Estimate {
+  basis?: string;
+  lines?: { node: string; type: string; provider: string; ceiling_microcredits: number }[];
+  ceiling_microcredits?: number;
+  mock_cost_microcredits?: number | null;
+  real_execution_authorized?: boolean;
+}
+export interface Issue {
+  code?: string;
+  message?: string;
+  node?: string | null;
+}
+export interface VersionRow {
+  version: number;
+  state: string;
+  definition_sha256?: string;
+  validation?: { valid?: boolean; issues?: Issue[] } | null;
+  estimated_cost_microcredits?: number | null;
+  created_by?: string;
+  created_at?: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
+}
+export type AutomationDetail = AutomationOut & {
+  versions?: VersionRow[];
+  latest_definition?: Definition;
+  schedules?: (ScheduleOut & { missed_policy?: string; account_id?: string | null; last_run_at?: string | null })[];
+  mandatory_controls?: string[];
+  created_by?: string;
+  updated_at?: string;
+};
+export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
+export type RunRow = RunOut & {
+  brand_id?: string;
+  schedule_id?: string | null;
+  account_id?: string | null;
+  attempt?: number;
+  scheduled_for?: string | null;
+  created_at?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_by?: string;
+  detail?: Record<string, unknown>;
+};
+export type AccountRow = AccountOut & {
+  publishing_method?: string;
+  property_id?: string | null;
+  owner_actor_id?: string | null;
+  credential_ref?: string | null;
+  language?: string | null;
+  timezone?: string | null;
+  target_audience?: string | null;
+  content_categories?: string[];
+  approved_formats?: string[];
+  instructions?: string | null;
+  approval_required?: boolean;
+  budget_microcredits?: number | null;
+  status_reason?: string | null;
+  updated_at?: string;
+};
+export interface KnowledgeItem {
+  item_id: string;
+  kind: string;
+  title: string;
+  status?: string;
+  trust?: string;
+  source_ref?: string;
+  created_at?: string;
+}
+export interface KnowledgeChunk {
+  chunk_id: string;
+  chunk_index?: number;
+  preview?: string;
+  source_ref?: string;
+  actor_id?: string;
+  domain?: string;
+  approval_state?: string;
+  trust?: string;
+  created_at?: string;
+  review_decision?: string | null;
+}
+
+const T = (tenantId: string | null | undefined) => (tenantId ? { tenant_id: tenantId } : {});
+
+export const platformApi = {
+  overview: () => sandboxGet<PlatformOverview>("platform/overview"),
+  clients: (p: { q?: string; status?: string; limit?: number; offset?: number }) =>
+    sandboxGet<ClientList>(`platform/clients${qs({ q: p.q?.trim(), status: p.status, limit: p.limit ?? 25, offset: p.offset ?? 0 })}`),
+  createClient: (body: ClientCreate) => sandboxPost<ClientOut>("platform/clients", body, intentKey("client")),
+  transition: (tenantId: string, body: ClientTransition) => sandboxPost<ClientOut>(`platform/clients/${seg(tenantId)}/status`, body, intentKey("client-status")),
+  setLimits: (tenantId: string, body: ClientLimits) => sandboxPut<ClientOut>(`platform/clients/${seg(tenantId)}/limits`, body),
+  plans: () => sandboxGet<PlanList>("platform/plans"),
+  savePlan: (body: PlanIn) => sandboxPut<PlanOut>("platform/plans", body),
+};
+
+export const clientsApi = {
+  get: (tenantId: string) => sandboxGet<ClientOut>(`clients/${seg(tenantId)}`),
+  update: (tenantId: string, body: ClientUpdate) => sandboxPatch<ClientOut>(`clients/${seg(tenantId)}`, body),
+  lifecycle: (tenantId: string) => sandboxGet<LifecycleList>(`clients/${seg(tenantId)}/lifecycle`),
+  addBrand: (tenantId: string, body: BrandIn) => sandboxPost<BrandOut>(`clients/${seg(tenantId)}/brands`, body, intentKey("brand")),
+  brand: (tenantId: string, brandId: string) => sandboxGet<BrandOut>(`clients/${seg(tenantId)}/brands/${seg(brandId)}`),
+  /** Mission 37 commercial usage summary (reserved ceilings, wallets; supplier costs internal-only; prices PENDING_OWNER). */
+  usage: (tenantId: string, month?: string | null) => sandboxGet<UsageOut>(`clients/${seg(tenantId)}/usage${qs({ month })}`),
+  updateBrand: (tenantId: string, brandId: string, body: BrandUpdate) => sandboxPatch<BrandOut>(`clients/${seg(tenantId)}/brands/${seg(brandId)}`, body),
+};
+
+export const accountsApi = {
+  list: (tenantId: string | null, p: { brand_id?: string; platform?: string; status?: string; q?: string; limit?: number; offset?: number }) =>
+    sandboxGet<Omit<AccountList, "items"> & { items: AccountRow[] }>(`accounts${qs({ ...T(tenantId), brand_id: p.brand_id, platform: p.platform, status: p.status, q: p.q?.trim(), limit: p.limit ?? 50, offset: p.offset ?? 0 })}`),
+  create: (tenantId: string | null, body: AccountCreate) => sandboxPost<AccountRow>(`accounts${qs(T(tenantId))}`, body, intentKey("account")),
+  get: (tenantId: string | null, id: string) => sandboxGet<AccountRow>(`accounts/${seg(id)}${qs(T(tenantId))}`),
+  update: (tenantId: string | null, id: string, body: AccountUpdate) => sandboxPatch<AccountRow>(`accounts/${seg(id)}${qs(T(tenantId))}`, body),
+  transition: (tenantId: string | null, id: string, body: AccountTransition) => sandboxPost<AccountRow>(`accounts/${seg(id)}/status${qs(T(tenantId))}`, body, intentKey("account-status")),
+};
+
+export const knowledgeApi = {
+  list: (brandId: string) => sandboxGet<Omit<KnowledgeOut, "items" | "chunks"> & { items: KnowledgeItem[]; chunks: KnowledgeChunk[] }>(`knowledge${qs({ brand_id: brandId })}`),
+  ingest: (body: DocumentIn) => sandboxPost<IngestOut>("knowledge/documents", body, intentKey("kb-doc")),
+  review: (chunkId: string, body: ReviewIn) => sandboxPost<ReviewOut>(`knowledge/chunks/${seg(chunkId)}/review`, body, intentKey("kb-review")),
+  addItem: (body: ItemIn) => sandboxPost<ItemOut>("knowledge/items", body, intentKey("kb-item")),
+};
+
+export const automationsApi = {
+  templates: () => sandboxGet<{ items: Template[] }>("automations/templates"),
+  catalog: () => sandboxGet<Catalog>("automations/catalog"),
+  validateDraft: (tenantId: string | null, brandId: string, definition: Definition) =>
+    sandboxPost<ValidationOut>(`automations/validate${qs(T(tenantId))}`, { brand_id: brandId, definition }, intentKey("validate")),
+  list: (tenantId: string | null, p: { brand_id?: string; status?: string; q?: string; limit?: number; offset?: number }) =>
+    sandboxGet<Omit<AutomationList, "items"> & { items: AutomationRow[] }>(`automations${qs({ ...T(tenantId), brand_id: p.brand_id, status: p.status, q: p.q?.trim(), limit: p.limit ?? 50, offset: p.offset ?? 0 })}`),
+  create: (tenantId: string | null, body: AutomationCreate) => sandboxPost<AutomationDetail>(`automations${qs(T(tenantId))}`, body, intentKey("automation")),
+  get: (tenantId: string | null, id: string) => sandboxGet<AutomationDetail>(`automations/${seg(id)}${qs(T(tenantId))}`),
+  saveVersion: (tenantId: string | null, id: string, body: { expected_latest_version: number; definition: Definition; name?: string }) =>
+    sandboxPost<AutomationDetail>(`automations/${seg(id)}/versions${qs(T(tenantId))}`, body, intentKey("version")),
+  validateVersion: (tenantId: string | null, id: string, v: number) =>
+    sandboxPost<ValidationOut>(`automations/${seg(id)}/versions/${v}/validate${qs(T(tenantId))}`, {}, intentKey("validate-version")),
+  approveVersion: (tenantId: string | null, id: string, v: number, note: string) =>
+    sandboxPost<AutomationDetail>(`automations/${seg(id)}/versions/${v}/approve${qs(T(tenantId))}`, { note }, intentKey("approve")),
+  setStatus: (tenantId: string | null, id: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
+    sandboxPost<AutomationDetail>(`automations/${seg(id)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("automation-status")),
+  clone: (tenantId: string | null, id: string, name: string) => sandboxPost<AutomationDetail>(`automations/${seg(id)}/clone${qs(T(tenantId))}`, { name }, intentKey("clone")),
+  addSchedule: (tenantId: string | null, id: string, body: ScheduleIn) => sandboxPost<ScheduleOut>(`automations/${seg(id)}/schedules${qs(T(tenantId))}`, body, intentKey("schedule")),
+  setScheduleStatus: (tenantId: string | null, scheduleId: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
+    sandboxPost<ScheduleOut>(`automations/schedules/${seg(scheduleId)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("schedule-status")),
+  /** One Idempotency-Key per user intent: the caller keeps the key across a retry of the same click. */
+  startRun: (tenantId: string | null, id: string, trigger: "manual" | "test", idempotencyKey: string, accountId?: string | null) =>
+    sandboxPost<RunRow>(`automations/${seg(id)}/runs${qs(T(tenantId))}`, { trigger, ...(accountId ? { account_id: accountId } : {}) }, idempotencyKey),
+  runs: (tenantId: string | null, p: { brand_id?: string; status?: string; limit?: number; offset?: number }) =>
+    sandboxGet<Omit<RunList, "items"> & { items: RunRow[] }>(`automations/runs${qs({ ...T(tenantId), brand_id: p.brand_id, status: p.status, limit: p.limit ?? 50, offset: p.offset ?? 0 })}`),
+  cancelRun: (tenantId: string | null, runId: string, reason: string) => sandboxPost<RunRow>(`automations/runs/${seg(runId)}/cancel${qs(T(tenantId))}`, { reason }, intentKey("cancel")),
+  retryRun: (tenantId: string | null, runId: string) => sandboxPost<RunRow>(`automations/runs/${seg(runId)}/retry${qs(T(tenantId))}`, {}, intentKey("retry")),
+  tick: (tenantId: string | null) => sandboxPost<TickOut>(`automations/scheduler/tick${qs(T(tenantId))}`, { execute: true }, intentKey("tick")),
+};
+
+/** Plain-language explanation of the backend refusal codes this surface returns (the backend message is shown too). */
+export const ERROR_TEXT: Record<string, string> = {
+  CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",
+  CLIENT_ARCHIVED: "This client is archived: it is read-only.",
+  LIMIT_EXCEEDED: "The client's plan limit is reached. A platform administrator can raise the limit.",
+  VERSION_CONFLICT: "Someone changed this record after you loaded it. Reload, review the latest version and try again.",
+  SELF_APPROVAL: "The author of a version cannot approve it: an independent human approver must decide.",
+  APPROVER_REQUIRED: "Approving needs a human with the sandbox_approver or tenant_admin role.",
+  NOT_VALIDATED: "Only a validated version can be approved or test-run. Validate it first.",
+  APPROVAL_REQUIRED: "Activation and manual runs need an approved version.",
+  BRAND_SCOPED_PRINCIPAL_REQUIRED: "Execution needs a principal scoped to this brand (a tenant-wide principal cannot execute).",
+  ACCOUNT_BUDGET_EXCEEDED: "The account's monthly budget would be exceeded. Nothing was run.",
+  CLIENT_SPEND_LIMIT_EXCEEDED: "The client's monthly spending limit would be exceeded. Nothing was run.",
+  CONCURRENCY_LIMIT: "The client's concurrent-run limit is reached. Wait for a run to finish.",
+  PLATFORM_DISABLED: "This platform is disabled by the client scope; it cannot be connected or published to.",
+  WEBSITE_SCOPE_PENDING: "Website scope is pending an owner decision; it stays held.",
+  SECRET_REFUSED: "That field looks like a credential. Store a vault:// reference only, never a raw token.",
+  CREDENTIAL_REF_INVALID: "The credential must be a vault:// reference.",
+  CREDENTIAL_REF_REQUIRED: "Set a vault:// credential reference before this transition.",
+  MANDATORY_CONTROL_MISSING: "Financial claim validation, quality assurance and independent human approval are mandatory and cannot be removed.",
+  PLATFORM_ADMIN_REQUIRED: "Platform administration needs the platform_admin role.",
+  PLATFORM_SCOPE_REQUIRED: "Platform administration needs a tenant-wide membership in the platform operator tenant.",
+  CLIENT_ADMIN_REQUIRED: "This change needs a human tenant_admin of the client.",
+  ADMIN_SCOPE_REQUIRED: "Client administration needs a tenant-wide membership (no brand).",
+  SCOPE_DENIED: "That client or brand is outside this principal's authenticated scope.",
+  FORBIDDEN: "This principal is not permitted to do that.",
+  RUNNER_REQUIRED: "The scheduler needs the automation_runner role (or a human tenant_admin).",
+  INVALID_TRANSITION: "That status change is not allowed from the current status.",
+  AUTOMATION_ARCHIVED: "An archived automation cannot change.",
+  AUTOMATION_NOT_ACTIVE: "A manual run needs an active automation.",
+  ACCOUNT_NOT_ELIGIBLE: "The account is disabled, archived or not in this brand.",
+  SCHEDULE_INVALID: "The schedule is invalid (times HH:MM, weekdays 0–6, approved intervals, IANA timezone).",
+  RUN_FINISHED: "The run already finished.",
+  NOT_RETRYABLE: "Only failed or held runs can be retried.",
+  RETRY_EXHAUSTED: "The retry limit is reached; escalate to a human.",
+  TEMPLATE_UNKNOWN: "Unknown template.",
+  IDEMPOTENCY_KEY_REQUIRED: "The request needs an Idempotency-Key.",
+  BRAND_NOT_ACTIVE: "The brand is not active.",
+  DEFINITION_TOO_LARGE: "The workflow definition exceeds 200 kB.",
+  UNKNOWN_PLATFORM: "Unknown platform.",
+  BRAND_ARCHIVED: "An archived brand cannot add accounts.",
+  HUMAN_REQUIRED: "This is a human action.",
+  VALIDATION_FAILED: "The backend rejected the input.",
+};
+
+export function explainError(e: unknown): { code: string; message: string; hint: string | null; correlationId: string | null } {
+  if (e instanceof SandboxApiError) return { code: e.errorCode, message: e.message, hint: ERROR_TEXT[e.errorCode] ?? null, correlationId: e.correlationId };
+  return { code: "UNKNOWN", message: e instanceof Error ? e.message : "Unknown error", hint: null, correlationId: null };
+}
+
+/** Microcredits as reported; absent → "not reported" (never 0). These are sandbox credits, not a price. */
+export function microcredits(n: number | null | undefined): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "not reported";
+  return `${String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} µcr`;
+}
+
+export const CLIENT_STATUSES = ["onboarding", "active", "suspended", "archived"] as const;
+/** Mirrors core/clients.py TRANSITIONS (display only; the backend refuses anything else with INVALID_TRANSITION). */
+export const CLIENT_TRANSITIONS: Record<string, readonly ("active" | "suspended" | "archived")[]> = {
+  onboarding: ["active", "suspended", "archived"],
+  active: ["suspended"],
+  suspended: ["active", "archived"],
+  archived: [],
+};
+export const ACCOUNT_STATUSES = ["draft", "pending_authorization", "connected_synthetic", "disabled", "archived"] as const;
+/** Mirrors publishing/accounts.py TRANSITIONS (display only; the backend refuses anything else). */
+export const ACCOUNT_TRANSITIONS: Record<string, readonly string[]> = {
+  draft: ["pending_authorization", "disabled", "archived"],
+  pending_authorization: ["connected_synthetic", "draft", "disabled", "archived"],
+  connected_synthetic: ["disabled", "archived"],
+  disabled: ["draft", "archived"],
+  archived: [],
+};
+export const CONTENT_FORMATS = ["whatsapp_text", "whatsapp_image", "whatsapp_carousel", "youtube_short", "youtube_longform", "static_graphic", "carousel", "presenter_video", "article"] as const;
+export const VAULT_REF = /^vault:\/\/[A-Za-z0-9/_.-]{3,250}$/;
+export const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
+/** Client-side mirror of the backend's credential detector (the backend re-checks; SECRET_REFUSED). */
+export const SECRETISH = /(sk-[A-Za-z0-9]{16,}|ya29\.|EAA[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|-----BEGIN)/;
+export const INTERVALS = [60, 120, 180, 240, 360, 480, 720, 1440] as const;
+export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;

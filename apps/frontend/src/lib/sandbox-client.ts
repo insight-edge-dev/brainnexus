@@ -153,7 +153,11 @@ const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(i
 /** FM-6 pass 2: media capability-run outputs, render manifests/pacing, probes and checks are typed agent/renderer
  * payloads (untyped `object` in the contract, never rendered raw); envelope keys and timestamps are still checked. */
 const CREATIVE_OPAQUE = /\.(runs|capability_runs)\[\d+\]\.output$|^\$\.(manifest|pacing|rendered|probe|checks)$|\.provider_tasks\[\d+\]$/;
+/** Mission 37: the node catalogue's config_schema is a JSON Schema document (keys such as "$defs", "maxLength") and a run's
+ * detail is the production pipeline's payload; neither is a wire envelope. Everything else is still checked. */
+const AUTOMATION_OPAQUE = /\.config_schema$|\.detail$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
   return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
@@ -172,7 +176,12 @@ export async function sandboxPut<T>(path: string, body: unknown, fetchImpl: type
   return sandboxSend<T>("PUT", path, body, null, fetchImpl);
 }
 
-async function sandboxSend<T>(method: "POST" | "PUT", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
+/** Mission 37: PATCH through the BFF proxy (partial update guarded by the body's expected_version). */
+export async function sandboxPatch<T>(path: string, body: unknown, fetchImpl: typeof fetch = fetch): Promise<T> {
+  return sandboxSend<T>("PATCH", path, body, null, fetchImpl);
+}
+
+async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;

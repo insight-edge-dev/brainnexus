@@ -17,6 +17,20 @@ export const ROLE_REQUIREMENTS = {
   platformPublisher: { anyOf: ["publisher"], what: "This platform action (config, OAuth, dispatch, receipt, requeue)" },
   /** sandbox/platforms_router.py: work orders, cancel, imports. */
   platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Creating or cancelling a work order or recording an import" },
+  /** Mission 37 core/clients.py PLATFORM_ADMIN_ROLE (human, operator tenant, tenant-wide). */
+  platformAdmin: { anyOf: ["platform_admin"], what: "Platform administration (clients, lifecycle, limits, plans)" },
+  /** core/clients.py CLIENT_ADMIN_ROLE: client profile and brand changes (platform_admin also allowed). */
+  clientAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Changing the client profile or its brands" },
+  /** publishing/accounts.py ACCOUNT_ROLES. */
+  accountWriter: { anyOf: ["tenant_admin", "publisher", "platform_admin"], what: "Adding or changing a social account" },
+  /** workflows/automation/store.py AUTHOR_ROLES. */
+  automationAuthor: { anyOf: ["tenant_admin", "brand_editor", "publisher"], what: "Creating or editing an automation, its schedules or runs" },
+  /** workflows/automation/store.py APPROVER_ROLES (human, never the author: SELF_APPROVAL). */
+  automationApprover: { anyOf: ["sandbox_approver", "tenant_admin"], what: "Approving an automation version" },
+  /** workflows/automation/store.py RUNNER_ROLE (or a human tenant_admin). */
+  automationRunner: { anyOf: ["automation_runner", "tenant_admin"], what: "Running one scheduler pass" },
+  /** memory/brand_memory.py + intelligence.py: brand_editor adds trusted knowledge and reviews chunks (independent). */
+  knowledgeEditor: { anyOf: ["brand_editor"], what: "Adding trusted knowledge or reviewing a knowledge chunk" },
 } as const;
 
 export type RoleRequirement = { anyOf: readonly string[]; what: string };

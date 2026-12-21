@@ -1,0 +1,753 @@
+"use client";
+
+/**
+ * /automations/[id]: one automation (Mission 37; PROPOSED beyond RC4; sandbox, pre-T00).
+ * GET /automations/{id} (versions, schedules, mandatory controls) ·
+ * POST /automations/{id}/versions/{v}/validate · /versions/{v}/approve (independent human; SELF_APPROVAL refused) ·
+ * POST /automations/{id}/status (active|paused|archived, expected_version) · POST /automations/{id}/clone ·
+ * POST /automations/{id}/schedules · POST /automations/schedules/{sid}/status ·
+ * POST /automations/{id}/runs (Idempotency-Key per intent; trigger manual|test) · GET /automations/runs ·
+ * POST /automations/runs/{rid}/cancel · /retry · POST /automations/scheduler/tick.
+ * Runs execute the existing production-run pipeline in mock mode on the backend; publication is always held.
+ */
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useId, useRef, useState } from "react";
+import type { ScheduleIn } from "../../contracts/generated";
+import type { ApiMode } from "../../lib/mode";
+import {
+  ERROR_TEXT,
+  HHMM,
+  INTERVALS,
+  accountsApi,
+  automationsApi,
+  intentKey,
+  microcredits,
+  type AutomationDetail,
+  type Issue,
+  type RunRow,
+  type ValidationOut,
+} from "../../lib/multiclient-client";
+import { formatUtc, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED, reported } from "../../lib/reported";
+import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { useSandbox } from "../../lib/use-sandbox";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
+import { ResourceGate } from "../ui/resource";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
+
+function Header({ a }: { a?: AutomationDetail }) {
+  return (
+    <PageHeader
+      eyebrow="Automation Studio"
+      title={a ? a.name : "Automation"}
+      subtitle="Versions, approval, schedules and runs. The backend validates every version, requires an independent approver and runs only synthetic (mock) executions; live publishing is OFF."
+      actions={
+        a ? (
+          <Link href={`/automations/${encodeURIComponent(a.automation_id)}/editor`} className="btn btn-primary" data-testid="open-editor">
+            Open workflow editor
+          </Link>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function AutomationDetailView({ mode, automationId }: { mode: ApiMode; automationId: string }) {
+  if (mode === "offline-demo")
+    return (
+      <>
+        <Header />
+        <ConnectedOnly what="Automation Studio" />
+      </>
+    );
+  return <Connected mode={mode} automationId={automationId} />;
+}
+
+function Connected({ mode, automationId }: { mode: ApiMode; automationId: string }) {
+  const scope = useWorkspaceScope(mode);
+  const tp = scope.tenantParam;
+  const ready = scope.ctx.state.status === "ok";
+  const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
+  const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
+  return (
+    <ResourceGate resources={[scope.ctx, auto]} header={<Header />} loadingLabel="Loading the automation…" rows={2}>
+      {() => <Body mode={mode} scope={scope} a={auto.state.data as AutomationDetail} refresh={auto.refresh} />}
+    </ResourceGate>
+  );
+}
+
+function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; refresh: () => void }) {
+  const tp = scope.tenantParam;
+  const roles = scope.roles;
+  const author = roleBlock(roles, ROLE_REQUIREMENTS.automationAuthor);
+  const [confirm, setConfirm] = useState<"active" | "paused" | "archived" | null>(null);
+  const [cloning, setCloning] = useState(false);
+  const st = useAction();
+  const router = useRouter();
+  const runsLoad = useCallback(() => automationsApi.runs(tp, { brand_id: a.brand_id, limit: 100 }), [tp, a.brand_id]);
+  const runs = useSandbox(mode, runsLoad);
+  const accLoad = useCallback(() => accountsApi.list(tp, { brand_id: a.brand_id, limit: 100 }), [tp, a.brand_id]);
+  const accounts = useSandbox(mode, accLoad);
+  const eligible = (accounts.state.data?.items ?? []).filter((x) => x.status !== "disabled" && x.status !== "archived");
+  const refreshAll = () => {
+    refresh();
+    runs.refresh();
+  };
+  const statusActions: ("active" | "paused" | "archived")[] =
+    a.status === "draft" ? ["active", "archived"] : a.status === "active" ? ["paused", "archived"] : a.status === "paused" ? ["active", "archived"] : [];
+  return (
+    <>
+      <Header a={a} />
+      <p className="small">
+        <Link href="/automations">← All automations</Link>
+      </p>
+      <section className="card" aria-labelledby="ad-h" data-testid="auto-detail" data-status={a.status}>
+        <div className="card-head">
+          <h2 id="ad-h">
+            <StatusBadge value={a.status} /> <span className="small muted">{humanize(a.template_id)} · brand {a.brand_id}</span>
+          </h2>
+          <div className="btn-row" data-testid="auto-status-actions">
+            {statusActions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`btn btn-sm ${s === "archived" ? "btn-danger" : s === "active" ? "btn-success" : ""}`}
+                data-testid={`auto-${s}`}
+                disabled={!!author || st.busy || (s === "active" && !a.approved_version)}
+                title={s === "active" && !a.approved_version ? ERROR_TEXT.APPROVAL_REQUIRED : undefined}
+                onClick={() => setConfirm(s)}
+              >
+                {s === "active" ? (a.status === "paused" ? "Resume" : "Activate") : s === "paused" ? "Pause" : "Archive"}
+              </button>
+            ))}
+            <button type="button" className="btn btn-sm" data-testid="auto-clone" disabled={!!author || st.busy} onClick={() => setCloning(true)}>
+              Clone
+            </button>
+          </div>
+        </div>
+        <div className="card-body stack">
+          <dl className="kv">
+            <dt>Latest version</dt>
+            <dd>v{a.latest_version}</dd>
+            <dt>Approved version</dt>
+            <dd data-testid="auto-approved">{a.approved_version ? `v${a.approved_version}` : "none (activation and manual runs need an approved version)"}</dd>
+            <dt>Mandatory controls</dt>
+            <dd>{(a.mandatory_controls ?? []).map(humanize).join(", ") || NOT_REPORTED}</dd>
+            <dt>Production</dt>
+            <dd>{a.production_enabled === false ? "OFF (synthetic execution only)" : NOT_REPORTED}</dd>
+          </dl>
+          {!a.approved_version && statusActions.includes("active") ? <p className="small muted">{ERROR_TEXT.APPROVAL_REQUIRED}</p> : null}
+          <RoleNote reason={author} testId="auto-author-note" />
+          <ActionStatus a={st} testId="auto-status" />
+        </div>
+      </section>
+      {confirm ? (
+        <ConfirmDialog
+          title={`${confirm === "active" ? "Activate" : confirm === "paused" ? "Pause" : "Archive"} ${a.name}?`}
+          confirmLabel={confirm === "active" ? "Activate" : confirm === "paused" ? "Pause" : "Archive"}
+          confirmTone={confirm === "archived" ? "danger" : confirm === "active" ? "success" : "primary"}
+          busy={st.busy}
+          testId="auto-status-dialog"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() =>
+            void st
+              .run(async () => {
+                const r = await automationsApi.setStatus(tp, a.automation_id, confirm, a.version);
+                return `Automation is now ${r.status}.`;
+              })
+              .then(() => {
+                setConfirm(null);
+                refresh();
+              })
+          }
+        >
+          <p>
+            {confirm === "active"
+              ? `Activation runs approved version v${a.approved_version ?? "?"} on its schedules, synthetic only; every output still waits for an independent human approval.`
+              : confirm === "paused"
+                ? "Paused automations keep their schedules but start no runs."
+                : "Archiving is terminal: the automation can no longer change or run."}
+          </p>
+        </ConfirmDialog>
+      ) : null}
+      {cloning ? (
+        <ReasonDialog
+          title={`Clone ${a.name}`}
+          reasonLabel="Name of the copy"
+          confirmLabel="Clone"
+          minLength={1}
+          busy={st.busy}
+          testId="auto-clone-dialog"
+          onCancel={() => setCloning(false)}
+          onConfirm={(name) =>
+            void st.run(async () => {
+              const r = await automationsApi.clone(tp, a.automation_id, name);
+              setCloning(false);
+              router.push(`/automations/${encodeURIComponent(r.automation_id)}`);
+              return `Cloned as ${r.name}.`;
+            })
+          }
+        >
+          <p>The copy starts as a new draft; its versions need their own validation and approval.</p>
+        </ReasonDialog>
+      ) : null}
+      <Versions scope={scope} a={a} onChanged={refresh} />
+      <div className="grid grid-2 mt-2">
+        <Schedules scope={scope} a={a} accounts={eligible} onChanged={refresh} />
+        <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />
+      </div>
+      <Runs scope={scope} a={a} runs={runs.state.data?.items ?? null} runsError={runs.state.error?.message ?? null} onChanged={refreshAll} />
+    </>
+  );
+}
+
+function IssueList({ issues, testId }: { issues: Issue[]; testId: string }) {
+  if (!issues.length) return null;
+  return (
+    <ul className="small" data-testid={testId} style={{ margin: 0, paddingLeft: "1.1rem" }}>
+      {issues.map((i, k) => (
+        <li key={k} data-code={i.code}>
+          <code>{reported(i.code)}</code>
+          {i.node ? (
+            <>
+              {" "}
+              at <code>{i.node}</code>
+            </>
+          ) : null}
+          : {reported(i.message)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; onChanged: () => void }) {
+  const tp = scope.tenantParam;
+  const act = useAction();
+  const [result, setResult] = useState<{ v: number; r: ValidationOut } | null>(null);
+  const [approving, setApproving] = useState<number | null>(null);
+  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const approver = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationApprover);
+  const versions = a.versions ?? [];
+  return (
+    <section className="card mt-2" aria-labelledby="ver-h" data-testid="auto-versions">
+      <div className="card-head">
+        <h2 id="ver-h">Versions</h2>
+      </div>
+      {versions.length === 0 ? (
+        <EmptyState title="No versions reported" testId="ver-empty" />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Version</th>
+                <th scope="col">State</th>
+                <th scope="col">Author</th>
+                <th scope="col">Approval</th>
+                <th scope="col">Ceiling</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {versions.map((v) => {
+                const self = !!scope.actorId && v.created_by === scope.actorId;
+                return (
+                  <tr key={v.version} data-testid="ver-row" data-version={v.version} data-state={v.state}>
+                    <td>
+                      v{v.version}
+                      <div className="cell-sub">
+                        <code>{shortId(v.definition_sha256, 12)}</code>
+                      </div>
+                    </td>
+                    <td>
+                      <StatusBadge value={v.state} />
+                      {v.validation?.issues?.length ? <div className="cell-sub">{v.validation.issues.length} issue(s)</div> : null}
+                    </td>
+                    <td className="small">
+                      {reported(v.created_by)}
+                      <div className="cell-sub">{v.created_at ? formatUtc(v.created_at) : ""}</div>
+                    </td>
+                    <td className="small">{v.approved_by ? `${v.approved_by} · ${formatUtc(v.approved_at)}` : "—"}</td>
+                    <td className="small">{microcredits(v.estimated_cost_microcredits)}</td>
+                    <td>
+                      <div className="btn-row">
+                        {v.state === "DRAFT" || v.state === "VALIDATED" ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            data-testid="ver-validate"
+                            disabled={!!author || act.busy}
+                            onClick={() =>
+                              void act.run(async () => {
+                                const r = await automationsApi.validateVersion(tp, a.automation_id, v.version);
+                                setResult({ v: v.version, r });
+                                onChanged();
+                                return r.valid ? `v${v.version} is valid.` : `v${v.version} has ${r.issues.length} issue(s).`;
+                              })
+                            }
+                          >
+                            Validate
+                          </button>
+                        ) : null}
+                        {v.state === "VALIDATED" ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-success"
+                            data-testid="ver-approve"
+                            disabled={!!approver || self || act.busy}
+                            title={self ? ERROR_TEXT.SELF_APPROVAL : approver ?? undefined}
+                            onClick={() => setApproving(v.version)}
+                          >
+                            Approve
+                          </button>
+                        ) : null}
+                        {v.state === "VALIDATED" && self ? (
+                          <span className="small muted" data-testid="ver-self">
+                            You authored this version: an independent approver must approve it.
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="card-body stack">
+        <RoleNote reason={approver} testId="ver-approver-note" />
+        {result ? (
+          <div data-testid="ver-validation" data-valid={String(result.r.valid)}>
+            <strong>
+              Validation of v{result.v}: {result.r.valid ? "valid" : "invalid"}
+            </strong>
+            <IssueList issues={result.r.issues as Issue[]} testId="ver-issues" />
+            {result.r.warnings?.length ? <IssueList issues={result.r.warnings as Issue[]} testId="ver-warnings" /> : null}
+          </div>
+        ) : null}
+        <ActionStatus a={act} testId="ver" />
+      </div>
+      {approving !== null ? (
+        <ReasonDialog
+          title={`Approve version v${approving}?`}
+          reasonLabel="Approval note (recorded with your identity)"
+          confirmLabel="Approve"
+          tone="success"
+          busy={act.busy}
+          testId="ver-approve-dialog"
+          onCancel={() => setApproving(null)}
+          onConfirm={(note) =>
+            void act
+              .run(async () => {
+                const r = await automationsApi.approveVersion(tp, a.automation_id, approving, note);
+                return `v${approving} approved; approved version is now v${r.approved_version ?? "?"}.`;
+              })
+              .then(() => {
+                setApproving(null);
+                onChanged();
+              })
+          }
+        >
+          <p>Approval lets this version run (synthetic only). Every produced item still needs its own independent human approval before anything is scheduled; publication stays held.</p>
+        </ReasonDialog>
+      ) : null}
+    </section>
+  );
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function scheduleErrors(kind: string, times: string, weekdays: number[], tz: string): string[] {
+  const e: string[] = [];
+  if (!tz.trim()) e.push("Timezone: required (IANA name, e.g. Asia/Kolkata)");
+  if (kind === "daily" || kind === "weekly") {
+    const t = times.split(",").map((x) => x.trim()).filter(Boolean);
+    if (t.length === 0 || t.length > 12) e.push("Times: 1–12 values");
+    if (t.some((x) => !HHMM.test(x))) e.push("Times: HH:MM (24-hour), comma-separated");
+  }
+  if (kind === "weekly" && weekdays.length === 0) e.push("Weekdays: choose at least one");
+  if (kind === "interval" && times.trim() && !HHMM.test(times.trim())) e.push("Anchor: HH:MM");
+  return e;
+}
+
+function Schedules({ scope, a, accounts, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
+  const id = useId();
+  const tp = scope.tenantParam;
+  const [kind, setKind] = useState<"daily" | "weekly" | "interval">("daily");
+  const [times, setTimes] = useState("09:00");
+  const [weekdays, setWeekdays] = useState<number[]>([0]);
+  const [every, setEvery] = useState<number>(240);
+  const [anchor, setAnchor] = useState("06:00");
+  const [tz, setTz] = useState("Asia/Kolkata");
+  const [missed, setMissed] = useState<"skip" | "run_once">("skip");
+  const [account, setAccount] = useState("");
+  const act = useAction();
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const errs = scheduleErrors(kind, kind === "interval" ? anchor : times, weekdays, tz);
+  const schedules = a.schedules ?? [];
+  return (
+    <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-schedules">
+      <div className="card-head">
+        <h2 id={`${id}-h`}>Schedules</h2>
+      </div>
+      <div className="card-body stack">
+        {schedules.length === 0 ? (
+          <p className="muted" data-testid="sched-empty">
+            No schedules.
+          </p>
+        ) : (
+          <ul className="list">
+            {schedules.map((s) => (
+              <li key={s.schedule_id} className="list-row" data-testid="sched-row" data-status={s.status}>
+                <div>
+                  <div className="list-title">
+                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone}
+                  </div>
+                  <div className="list-sub">
+                    {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · missed: {reported(s.missed_policy)}
+                    {s.account_id ? ` · ${s.account_id}` : ""}
+                  </div>
+                </div>
+                {s.status !== "archived" ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid={s.status === "active" ? "sched-pause" : "sched-resume"}
+                    disabled={!!block || act.busy}
+                    onClick={() =>
+                      void act.run(async () => {
+                        const r = await automationsApi.setScheduleStatus(tp, s.schedule_id, s.status === "active" ? "paused" : "active", s.version);
+                        onChanged();
+                        return `Schedule ${r.status}.`;
+                      })
+                    }
+                  >
+                    {s.status === "active" ? "Pause" : "Resume"}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        <form
+          className="stack"
+          data-testid="sched-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (errs.length || block) return;
+            const spec: Record<string, unknown> =
+              kind === "interval"
+                ? { every_minutes: every, anchor }
+                : { times: times.split(",").map((x) => x.trim()).filter(Boolean), ...(kind === "weekly" ? { weekdays } : {}) };
+            const body: ScheduleIn = { kind, spec, timezone: tz.trim(), missed_policy: missed, ...(account ? { account_id: account } : {}) };
+            void act.run(async () => {
+              const r = await automationsApi.addSchedule(tp, a.automation_id, body);
+              onChanged();
+              return `Schedule added; next run ${r.next_run_at ? formatUtc(r.next_run_at) : "not reported"} (synthetic; production OFF).`;
+            });
+          }}
+        >
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`${id}-k`}>Kind</label>
+              <select id={`${id}-k`} className="select" data-testid="sched-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="interval">Interval</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
+              <input id={`${id}-tz`} className="input" data-testid="sched-tz" value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+            </div>
+            {kind !== "interval" ? (
+              <div className="field">
+                <label htmlFor={`${id}-t`}>Times (HH:MM, comma-separated)</label>
+                <input id={`${id}-t`} className="input" data-testid="sched-times" value={times} onChange={(e) => setTimes(e.target.value)} />
+              </div>
+            ) : (
+              <>
+                <div className="field">
+                  <label htmlFor={`${id}-e`}>Every</label>
+                  <select id={`${id}-e`} className="select" data-testid="sched-every" value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+                    {INTERVALS.map((m) => (
+                      <option key={m} value={m}>
+                        {m >= 60 ? `${m / 60} h` : `${m} min`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`${id}-a`}>Anchor (HH:MM)</label>
+                  <input id={`${id}-a`} className="input" data-testid="sched-anchor" value={anchor} onChange={(e) => setAnchor(e.target.value)} />
+                </div>
+              </>
+            )}
+            <div className="field">
+              <label htmlFor={`${id}-m`}>Missed run policy</label>
+              <select id={`${id}-m`} className="select" value={missed} onChange={(e) => setMissed(e.target.value as typeof missed)}>
+                <option value="skip">Skip missed slots</option>
+                <option value="run_once">Run the latest missed slot once</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-acc`}>Account (optional)</label>
+              <select id={`${id}-acc`} className="select" value={account} onChange={(e) => setAccount(e.target.value)}>
+                <option value="">None</option>
+                {accounts.map((x) => (
+                  <option key={x.account_id} value={x.account_id}>
+                    {x.display_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {kind === "weekly" ? (
+              <fieldset className="field span-2" style={{ border: 0, padding: 0 }}>
+                <legend className="field-label">Weekdays</legend>
+                <div className="chip-row">
+                  {WEEKDAYS.map((d, i) => (
+                    <label key={d} className="check-row">
+                      <input type="checkbox" data-testid={`sched-day-${i}`} checked={weekdays.includes(i)} onChange={(e) => setWeekdays(e.target.checked ? [...weekdays, i].sort() : weekdays.filter((x) => x !== i))} /> {d}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+          </div>
+          {errs.length ? (
+            <ul className="muted" data-testid="sched-errors">
+              {errs.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          ) : null}
+          <RoleNote reason={block} />
+          <div>
+            <button type="submit" className="btn btn-primary" data-testid="sched-submit" disabled={act.busy || errs.length > 0 || !!block || a.status === "archived"}>
+              Add schedule
+            </button>
+          </div>
+          <p className="small muted">Daylight-saving gaps run at the first valid instant; overlaps run once. Slots are deduplicated by the backend.</p>
+        </form>
+        <ActionStatus a={act} testId="sched" />
+      </div>
+    </section>
+  );
+}
+
+function describeSpec(kind: string, spec: Record<string, unknown>): string {
+  const times = Array.isArray(spec.times) ? (spec.times as string[]).join(", ") : "";
+  if (kind === "daily") return `at ${times || NOT_REPORTED}`;
+  if (kind === "weekly") {
+    const days = Array.isArray(spec.weekdays) ? (spec.weekdays as number[]).map((d) => WEEKDAYS[d] ?? String(d)).join(", ") : NOT_REPORTED;
+    return `${days} at ${times || NOT_REPORTED}`;
+  }
+  if (kind === "interval") return `every ${typeof spec.every_minutes === "number" ? `${spec.every_minutes} min` : NOT_REPORTED} from ${typeof spec.anchor === "string" ? spec.anchor : NOT_REPORTED}`;
+  return NOT_REPORTED;
+}
+
+function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onStarted: () => void }) {
+  const id = useId();
+  const tp = scope.tenantParam;
+  const [account, setAccount] = useState("");
+  const act = useAction();
+  // One Idempotency-Key per intent: retrying the same click after a network failure reuses it (no duplicate run).
+  const keys = useRef<Record<string, string>>({});
+  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner);
+  const latest = (a.versions ?? []).find((v) => v.version === a.latest_version);
+  const start = (trigger: "manual" | "test") =>
+    void act.run(async () => {
+      const k = (keys.current[`${trigger}|${account}`] ??= intentKey(`run-${trigger}`));
+      const r = await automationsApi.startRun(tp, a.automation_id, trigger, k, account || null);
+      delete keys.current[`${trigger}|${account}`];
+      onStarted();
+      return `${humanize(trigger)} run ${shortId(r.run_id)} recorded with status ${humanize(r.status)} (synthetic; nothing is published).`;
+    });
+  return (
+    <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-run-now">
+      <div className="card-head">
+        <h2 id={`${id}-h`}>Run</h2>
+      </div>
+      <div className="card-body stack">
+        <div className="field">
+          <label htmlFor={`${id}-acc`}>Account (optional)</label>
+          <select id={`${id}-acc`} className="select" value={account} onChange={(e) => setAccount(e.target.value)}>
+            <option value="">None</option>
+            {accounts.map((x) => (
+              <option key={x.account_id} value={x.account_id}>
+                {x.display_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn" data-testid="run-test" disabled={!!author || act.busy || latest?.state === "DRAFT"} title={latest?.state === "DRAFT" ? ERROR_TEXT.NOT_VALIDATED : undefined} onClick={() => start("test")}>
+            Test run (latest validated version)
+          </button>
+          <button type="button" className="btn btn-primary" data-testid="run-manual" disabled={!!author || act.busy || a.status !== "active"} title={a.status !== "active" ? ERROR_TEXT.AUTOMATION_NOT_ACTIVE : undefined} onClick={() => start("manual")}>
+            Manual run (approved version)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="run-tick"
+            disabled={!!runner || act.busy}
+            onClick={() =>
+              void act.run(async () => {
+                const r = await automationsApi.tick(tp);
+                onStarted();
+                return r.refused ? `Scheduler pass refused: ${r.refused}.` : `Scheduler pass: ${r.queued.length} queued, ${r.skipped.length} skipped, ${r.missed} missed, ${r.executed.length} executed.`;
+              })
+            }
+          >
+            Run one scheduler pass
+          </button>
+        </div>
+        <RoleNote reason={author} />
+        <RoleNote reason={runner} testId="runner-note" />
+        <p className="small muted">Runs are executed by the backend through the production-run pipeline in mock mode, with budget, concurrency and spending limits checked first. Every output waits for an independent human approval; publication is held.</p>
+        <ActionStatus a={act} testId="run" />
+      </div>
+    </section>
+  );
+}
+
+function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; runs: RunRow[] | null; runsError: string | null; onChanged: () => void }) {
+  const tp = scope.tenantParam;
+  const act = useAction();
+  const [cancelling, setCancelling] = useState<RunRow | null>(null);
+  const [status, setStatus] = useState("");
+  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const mine = (runs ?? []).filter((r) => r.automation_id === a.automation_id && (!status || r.status === status));
+  return (
+    <section className="card mt-2" aria-labelledby="runs-h" data-testid="auto-runs">
+      <div className="card-head">
+        <h2 id="runs-h">Run history</h2>
+        <select aria-label="Filter runs by status" className="select" data-testid="runs-filter" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {["queued", "running", "awaiting_approval", "held", "succeeded", "failed", "cancelled", "skipped"].map((s) => (
+            <option key={s} value={s}>
+              {humanize(s)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {runs === null ? (
+        <p className="card-body muted" role="status">
+          {runsError ? `Run history could not be loaded: ${runsError}` : "Loading runs…"}
+        </p>
+      ) : mine.length === 0 ? (
+        <EmptyState title="No runs" testId="runs-empty" />
+      ) : (
+        <div className="table-wrap">
+          <table data-testid="runs-table">
+            <thead>
+              <tr>
+                <th scope="col">Run</th>
+                <th scope="col">Status</th>
+                <th scope="col">Cost (µcr, synthetic)</th>
+                <th scope="col">When</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {mine.map((r) => {
+                const failed = r.status === "failed";
+                const detailErr = typeof r.detail?.error === "string" ? (r.detail.error as string) : null;
+                return (
+                  <tr key={r.run_id} data-testid="run-row" data-status={r.status}>
+                    <td>
+                      <code>{shortId(r.run_id)}</code>
+                      <div className="cell-sub">
+                        {humanize(r.trigger)} · v{r.automation_version} · attempt {r.attempt ?? NOT_REPORTED}
+                      </div>
+                    </td>
+                    <td>
+                      <StatusBadge value={r.status} />
+                      {failed || r.error_code ? (
+                        <div className="notice bad small mt-1" data-testid="run-failure" data-code={r.error_code ?? ""}>
+                          <div>
+                            <code>{r.error_code ?? "error not reported"}</code>
+                            {r.error_code && ERROR_TEXT[r.error_code] ? ` — ${ERROR_TEXT[r.error_code]}` : ""}
+                            {detailErr ? <div>{detailErr}</div> : null}
+                          </div>
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="small">
+                      est. {microcredits(r.estimated_cost_microcredits)} · actual {microcredits(r.actual_cost_microcredits)}
+                    </td>
+                    <td className="small">
+                      {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED}
+                      {r.finished_at ? <div className="cell-sub">finished {formatUtc(r.finished_at)}</div> : null}
+                    </td>
+                    <td>
+                      <div className="btn-row">
+                        {r.status === "queued" || r.status === "running" || r.status === "awaiting_approval" || r.status === "held" ? (
+                          <button type="button" className="btn btn-sm btn-danger" data-testid="run-cancel" disabled={!!author || act.busy} onClick={() => setCancelling(r)}>
+                            Cancel
+                          </button>
+                        ) : null}
+                        {r.status === "failed" || r.status === "held" ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            data-testid="run-retry"
+                            disabled={!!author || act.busy}
+                            onClick={() =>
+                              void act.run(async () => {
+                                const x = await automationsApi.retryRun(tp, r.run_id);
+                                onChanged();
+                                return `Retry recorded: ${humanize(x.status)} (attempt ${x.attempt ?? NOT_REPORTED}).`;
+                              })
+                            }
+                          >
+                            Retry
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="card-body">
+        <p className="small muted">Showing this automation&apos;s runs among the brand&apos;s latest 100.</p>
+        <ActionStatus a={act} testId="runs" />
+      </div>
+      {cancelling ? (
+        <ReasonDialog
+          title={`Cancel run ${shortId(cancelling.run_id)}?`}
+          confirmLabel="Cancel run"
+          tone="danger"
+          busy={act.busy}
+          testId="run-cancel-dialog"
+          onCancel={() => setCancelling(null)}
+          onConfirm={(reason) =>
+            void act
+              .run(async () => {
+                const x = await automationsApi.cancelRun(tp, cancelling.run_id, reason);
+                return `Run ${shortId(x.run_id)} ${humanize(x.status)}.`;
+              })
+              .then(() => {
+                setCancelling(null);
+                onChanged();
+              })
+          }
+        />
+      ) : null}
+    </section>
+  );
+}

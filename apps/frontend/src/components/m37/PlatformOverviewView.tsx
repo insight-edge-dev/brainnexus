@@ -1,0 +1,184 @@
+"use client";
+
+/**
+ * /platform: Super Admin dashboard (Mission 37; PROPOSED beyond RC4; sandbox, pre-T00).
+ * Source: GET /sandbox/v1/platform/overview (platform_admin only). Every tile shows the backend value; a field the
+ * backend left out is "not reported", never 0. Governance flags are shown exactly as reported.
+ */
+import Link from "next/link";
+import type { ApiMode } from "../../lib/mode";
+import { platformApi, microcredits, type PlatformOverview } from "../../lib/multiclient-client";
+import { NOT_REPORTED, countText, flagText, reported } from "../../lib/reported";
+import { formatUtc, humanize } from "../../lib/format";
+import { useSandbox } from "../../lib/use-sandbox";
+import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
+import { ResourceGate } from "../ui/resource";
+import { ConnectedOnly } from "./common";
+
+function Header() {
+  return (
+    <PageHeader
+      eyebrow="Platform · Super Admin"
+      title="Platform overview"
+      subtitle="All clients, brands, accounts, automations and runs across the platform, as the backend reports them. Proposed multi-client foundation beyond RC4: synthetic sandbox data only, production HOLD."
+      actions={<PlatformTabs current="/platform" />}
+    />
+  );
+}
+
+export function PlatformTabs({ current }: { current: "/platform" | "/platform/clients" | "/platform/plans" }) {
+  const tabs = [
+    ["/platform", "Overview"],
+    ["/platform/clients", "Clients"],
+    ["/platform/plans", "Plans"],
+  ] as const;
+  return (
+    <nav className="tabs" aria-label="Platform administration">
+      {tabs.map(([href, label]) => (
+        <Link key={href} href={href} className="tab" aria-current={current === href ? "page" : undefined} data-testid={`platform-tab-${label.toLowerCase()}`}>
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function num(o: Record<string, unknown> | null | undefined, k: string): number | null {
+  const v = o?.[k];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+function str(o: Record<string, unknown> | null | undefined, k: string): string {
+  const v = o?.[k];
+  if (typeof v === "boolean") return flagText(v);
+  return typeof v === "string" || typeof v === "number" ? reported(v) : NOT_REPORTED;
+}
+
+export function PlatformOverviewView({ mode }: { mode: ApiMode }) {
+  if (mode === "offline-demo")
+    return (
+      <>
+        <Header />
+        <ConnectedOnly what="The platform overview" />
+      </>
+    );
+  return <Connected mode={mode} />;
+}
+
+function Connected({ mode }: { mode: ApiMode }) {
+  const ov = useSandbox<PlatformOverview>(mode, platformApi.overview);
+  return (
+    <ResourceGate resources={[ov]} header={<Header />} loadingLabel="Loading the platform overview…" kpis={8}>
+      {() => <Body o={ov.state.data as PlatformOverview} />}
+    </ResourceGate>
+  );
+}
+
+function Body({ o }: { o: PlatformOverview }) {
+  const c = o.clients as Record<string, unknown> | undefined;
+  const t = o.totals as Record<string, unknown> | undefined;
+  const pr = o.provider_requests as Record<string, unknown> | undefined;
+  const cr = o.credits as Record<string, unknown> | undefined;
+  const infra = o.infrastructure as Record<string, unknown> | undefined;
+  const gov = o.governance as Record<string, unknown> | undefined;
+  const audit = Array.isArray(o.recent_audit) ? o.recent_audit : [];
+  const realReq = num(pr, "real");
+  return (
+    <>
+      <Header />
+      <section aria-label="Clients" className="grid grid-kpi" data-testid="platform-kpis">
+        <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
+        <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={`${countText(o.active_plans)} active plans`} />
+        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (synthetic)`} />
+        <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={`${countText(num(t, "members"))} members`} />
+        <KpiCard testId="kpi-running" label="Running runs" icon="activity" tone="cyan" value={countText(num(t, "running_runs"))} />
+        <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} />
+        <KpiCard testId="kpi-approvals" label="Pending approvals" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} />
+        <KpiCard
+          testId="kpi-provider"
+          label="Provider requests"
+          icon="plug"
+          tone={realReq ? "red" : "green"}
+          value={countText(num(pr, "mock"))}
+          unit="mock"
+          note={`${countText(realReq)} real · real cost ${microcredits(num(pr, "cost_microcredits_real"))}`}
+        />
+      </section>
+
+      <div className="grid grid-2 mt-2">
+        <section className="card" aria-labelledby="credits-h" data-testid="platform-credits">
+          <div className="card-head">
+            <h2 id="credits-h">Credit allocation</h2>
+          </div>
+          <div className="card-body">
+            <dl className="kv">
+              <dt>Allocated (all clients)</dt>
+              <dd data-testid="credits-allocated">{microcredits(num(cr, "allocated_microcredits"))}</dd>
+              <dt>Monthly spend limits (all clients)</dt>
+              <dd data-testid="credits-limit">{microcredits(num(cr, "spend_limit_microcredits"))}</dd>
+            </dl>
+            <p className="small muted">Sandbox microcredits are internal ceilings, not prices. Real prices are pending the owner.</p>
+          </div>
+        </section>
+        <section className="card" aria-labelledby="gov-h" data-testid="platform-governance">
+          <div className="card-head">
+            <h2 id="gov-h">Governance</h2>
+          </div>
+          <div className="card-body">
+            <dl className="kv">
+              <dt>Production</dt>
+              <dd data-testid="gov-production">{str(gov, "production")}</dd>
+              <dt>Live publishing</dt>
+              <dd data-testid="gov-live">{str(gov, "live_publishing")}</dd>
+              <dt>Paid execution</dt>
+              <dd data-testid="gov-paid">{str(gov, "paid_execution")}</dd>
+              <dt>Commercial activation</dt>
+              <dd data-testid="gov-commercial">{str(gov, "commercial_activation")}</dd>
+            </dl>
+          </div>
+        </section>
+        <section className="card" aria-labelledby="infra-h" data-testid="platform-infra">
+          <div className="card-head">
+            <h2 id="infra-h">Infrastructure and workers</h2>
+          </div>
+          <div className="card-body">
+            <dl className="kv">
+              {(["status", "database", "temporal", "objectstore", "worker_heartbeat"] as const).map((k) => (
+                <div key={k} style={{ display: "contents" }}>
+                  <dt>{humanize(k)}</dt>
+                  <dd data-testid={`infra-${k}`}>{typeof infra?.[k] === "string" ? <StatusBadge value={infra[k] as string} /> : NOT_REPORTED}</dd>
+                </div>
+              ))}
+              <dt>Watchdog last seen</dt>
+              <dd data-testid="infra-watchdog">{typeof infra?.watchdog_last_seen === "string" ? formatUtc(infra.watchdog_last_seen) : NOT_REPORTED}</dd>
+            </dl>
+          </div>
+        </section>
+        <section className="card" aria-labelledby="audit-h" data-testid="platform-audit">
+          <div className="card-head">
+            <h2 id="audit-h">Recent audit events</h2>
+          </div>
+          <div className="card-body">
+            {audit.length === 0 ? (
+              <p className="muted" data-testid="audit-empty">
+                No audit events reported.
+              </p>
+            ) : (
+              <ul className="list">
+                {audit.slice(0, 15).map((a, i) => (
+                  <li key={i} className="list-row" data-testid="audit-row">
+                    <div>
+                      <div className="list-title">{reported(a.event_type as string | undefined)}</div>
+                      <div className="list-sub">
+                        {reported(a.tenant_id as string | undefined)} · {reported(a.actor_id as string | undefined)} · {typeof a.created_at === "string" ? formatUtc(a.created_at) : NOT_REPORTED}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

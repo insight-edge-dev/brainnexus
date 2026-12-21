@@ -379,3 +379,26 @@ dialog.modal::backdrop { background: rgba(3, 6, 15, 0.7); backdrop-filter: blur(
 .seg-not_applicable { background: var(--neutral-soft); }
 .stage-legend { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.78rem; color: var(--text-2); margin: 4px 0 0; padding: 0; list-style: none; }
 .stage-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+
+/* Mission 37: link tabs, multi-step forms and the constrained workflow editor */
+.tab[aria-current="page"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); text-decoration: none; }
+a.tab { text-decoration: none; }
+.stepper { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.stepper li { font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-3); }
+.stepper li[aria-current="step"] { border-color: var(--primary); color: var(--text); background: var(--primary-soft); }
+.editor { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
+@media (max-width: 1100px) { .editor { grid-template-columns: minmax(0, 1fr); } }
+.palette { display: grid; gap: 0.75rem; max-height: 640px; overflow: auto; }
+.palette h3 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); margin: 0 0 0.3rem; }
+.palette button { width: 100%; justify-content: flex-start; }
+.canvas { position: relative; height: 640px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; }
+.canvas-inner { position: relative; }
+.canvas svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.wf-node { position: absolute; width: 180px; padding: 0.5rem 0.6rem; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 0.78rem; cursor: grab; user-select: none; touch-action: none; }
+.wf-node:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.wf-node[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.wf-node[data-issue="true"] { border-color: var(--bad, #f87171); }
+.wf-node[data-mandatory="true"] { border-style: double; border-width: 3px; }
+.wf-node .wf-type { color: var(--text-3); font-size: 0.68rem; }
+.wf-port { margin-top: 0.35rem; display: flex; gap: 0.3rem; }
+.wf-port .btn { padding: 0.1rem 0.4rem; font-size: 0.68rem; }

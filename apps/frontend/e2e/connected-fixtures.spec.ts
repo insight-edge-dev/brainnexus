@@ -30,6 +30,8 @@ const PAGES = [
   "/research", "/recovery", "/continuity", "/lifecycle", "/approvals", "/policy", "/handoffs", "/evidence", "/think-tank", "/prompts",
   "/factory", "/security", "/memory", "/cockpit", "/analytics", "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness",
   "/health", "/session", "/admin",
+  // Mission 37 (their endpoints are absent from the base fixtures: each must show an honest error, never mock data)
+  "/platform", "/platform/clients", "/platform/plans", "/workspace", "/automations",
 ] as const;
 
 /**

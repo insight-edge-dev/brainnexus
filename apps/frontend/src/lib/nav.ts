@@ -29,6 +29,17 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Mission 37 (PROPOSED beyond RC4): multi-client SaaS foundations, synthetic sandbox only.
+    label: "Clients & Automation",
+    items: [
+      { href: "/platform", label: "Platform Admin", icon: "server" },
+      { href: "/platform/clients", label: "Clients", icon: "users" },
+      { href: "/platform/plans", label: "Plans", icon: "receipt" },
+      { href: "/workspace", label: "Client Workspace", icon: "brand" },
+      { href: "/automations", label: "Automation Studio", icon: "zap" },
+    ],
+  },
+  {
     label: "Operations",
     items: [
       { href: "/platforms", label: "Platforms & Channels", icon: "platforms" },
@@ -76,15 +87,17 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** The entry whose href is the longest prefix of the path (so /platform/clients wins over /platform). */
 export function findNav(pathname: string): { group: string; entry: NavEntry } | null {
+  let best: { group: string; entry: NavEntry } | null = null;
   for (const g of NAV_GROUPS) {
     for (const e of g.items) {
       if (e.href && (e.href === "/" ? pathname === "/" : pathname === e.href || pathname.startsWith(`${e.href}/`))) {
-        return { group: g.label, entry: e };
+        if (!best || (best.entry.href ?? "").length < e.href.length) best = { group: g.label, entry: e };
       }
     }
   }
-  return null;
+  return best;
 }
 
 export const PROTOTYPE_VERSION = "0.0.0-prototype";
