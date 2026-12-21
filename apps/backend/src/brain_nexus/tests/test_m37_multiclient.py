@@ -434,6 +434,13 @@ def test_end_to_end_three_clients(c, db, admin_engine, accounts):
                       "channel_id": "m37-beta-one-whatsapp-1", "brief": "refused while suspended",
                       "format": "text"})
     assert cr.status_code == 403 and cr.json()["error_code"] == "CLIENT_SUSPENDED", cr.text
+    import hashlib
+    txt = "refused while suspended"
+    sha = hashlib.sha256(txt.encode("utf-8")).hexdigest()
+    po = c.post("/sandbox/v1/creative/video/presenter/orchestrate", headers=H("m37-beta-one:bauthor"),
+                json={"brand_id": "m37-beta-one", "workflow_id": "W09", "script_sha256": sha,
+                      "chunks": [{"index": 0, "sha256": sha, "chars": len(txt), "text": txt}]})
+    assert po.status_code == 403 and po.json()["error_code"] == "CLIENT_SUSPENDED", po.text
     hist = c.get("/sandbox/v1/automations/runs", headers=H("m37-beta:viewer")).json()
     assert hist["total"] >= 1  # history preserved
     g = _tick(c, "m37-gamma", due_at["m37-gamma"] + timedelta(days=1))

@@ -770,6 +770,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         from brain_nexus.media.render import presenter_video as pv
 
         p, b = scope(authorization, body.brand_id, write=True)
+        if not body.dry_run:
+            svc.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients submit nothing
         ctx = _ctx(p, b, request)
         gw = _gateway(not body.dry_run)
         ctx.gateway, ctx.principal = gw, (p if gw is not None else None)

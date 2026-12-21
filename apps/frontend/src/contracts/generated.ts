@@ -1003,6 +1003,12 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface ChunkView {
+  "chars": number;
+  "index": number;
+  "sha256": string;
+}
+
 export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
@@ -2891,6 +2897,26 @@ export interface OptimizationCandidate {
   "regression_run_by"?: string | null;
 }
 
+export interface OrchestrationSegment {
+  "action": "SUBMITTED" | "REUSED" | "RETRIED" | "RECLAIMED" | "RECONCILE_BY_ID" | "FAILED_RETRY_NOT_REQUESTED" | "NOT_ATTEMPTED" | "STATUS_ONLY";
+  "attempt"?: number | null;
+  "captions_sha256"?: string | null;
+  "chars": number;
+  "chunk_sha256": string;
+  "clip_sha256"?: string | null;
+  "duplicate_reason"?: string | null;
+  "duration_ms"?: number | null;
+  "failure_code"?: string | null;
+  "hold_reason"?: string | null;
+  "index": number;
+  "job_id"?: string | null;
+  "next_step": string;
+  "prior_state"?: string | null;
+  "state": string;
+  "synthetic": boolean;
+  "task_id": string;
+}
+
 export interface PacingRules {
   "hook_max_ms"?: number;
   "max_same_length_run"?: number;
@@ -3624,6 +3650,44 @@ export interface PresenterJobList {
   "publish"?: "BLOCKED";
 }
 
+export interface PresenterOrchestrateBody {
+  "assemble"?: boolean;
+  "avatar_id"?: string;
+  "brand_id"?: string | null;
+  "burn_in"?: boolean;
+  "chunks": ValidatedChunk[];
+  "dry_run"?: boolean;
+  "expected_script_sha256"?: string | null;
+  "provider_id"?: string;
+  "retry_failed"?: boolean;
+  "run_id"?: string | null;
+  "script_sha256": string;
+  "task_prefix"?: string;
+  "voice_id"?: string;
+  "workflow_id"?: "W08" | "W09";
+}
+
+export interface PresenterOrchestrationResult {
+  "approval_effect": "NONE";
+  "chunks": ChunkView[];
+  "completed_segments": number;
+  "dry_run": boolean;
+  "provider_id": string;
+  "publish": "BLOCKED";
+  "reason"?: string | null;
+  "reconciliation"?: Record<string, unknown> | null;
+  "resubmitted_in_flight": 0;
+  "run_id"?: string | null;
+  "script_sha256"?: string | null;
+  "script_source"?: "caller_chunks" | "production_run_gate";
+  "segments": OrchestrationSegment[];
+  "status": "ASSEMBLED" | "INCOMPLETE" | "SEGMENTS_COMPLETE" | "ASSEMBLY_FAILED" | "ASSEMBLY_RENDERER_UNAVAILABLE";
+  "synthetic": boolean;
+  "timeline"?: PresenterTimelineResult | null;
+  "total_segments": number;
+  "workflow_id": string;
+}
+
 export interface PresenterReadiness {
   "blockers": string[];
   "consent_registry": "ABSENT" | "LOADED" | "INVALID";
@@ -3642,6 +3706,31 @@ export interface PresenterReconcileResponse {
   "items": (Record<string, unknown>)[];
   "provider_reads": "DISABLED" | "ENABLED";
   "resubmitted": 0;
+}
+
+export interface PresenterTimelineBody {
+  "brand_id"?: string | null;
+  "burn_in"?: boolean;
+  "chunks": ValidatedChunk[];
+  "run_id"?: string | null;
+  "segments": TimelineSegmentIn[];
+  "workflow_id"?: "W08" | "W09";
+}
+
+export interface PresenterTimelineResult {
+  "approval_effect": "NONE";
+  "assets": Record<string, Record<string, unknown>>;
+  "checks"?: Record<string, unknown> | null;
+  "manifest_sha256"?: string | null;
+  "publish": "BLOCKED";
+  "reason": string;
+  "run_id"?: string | null;
+  "segments": TimelineSegmentOut[];
+  "segments_sha256"?: string | null;
+  "status": "RENDERED" | "FAILED" | "RENDERER_UNAVAILABLE";
+  "synthetic": boolean;
+  "video_sha256"?: string | null;
+  "workflow_id": string;
 }
 
 export interface PresenterVideoBody {
@@ -3803,6 +3892,16 @@ export interface ProductionPipelineStage {
   "started_at": string | null;
   "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
   "synthetic"?: true;
+}
+
+export interface ProductionPresenterVideoBody {
+  "assemble"?: boolean;
+  "avatar_id"?: string;
+  "burn_in"?: boolean;
+  "expected_script_sha256"?: string | null;
+  "provider_id"?: string;
+  "retry_failed"?: boolean;
+  "voice_id"?: string;
 }
 
 export interface ProductionRecoveryOut {
@@ -5353,6 +5452,32 @@ export interface TickOut {
   "tenant_id": string;
 }
 
+export interface TimelineSegmentIn {
+  "chunk_sha256": string;
+  "index": number;
+  "job_id": string;
+}
+
+export interface TimelineSegmentOut {
+  "caption_source": "provider" | "mock_captions" | "derived_from_script" | "none";
+  "captions_sha256"?: string | null;
+  "chunk_chars": number;
+  "chunk_sha256": string;
+  "clip_duration_ms": number;
+  "clip_sha256": string;
+  "cues": number;
+  "duration_ms": number;
+  "fps"?: number | null;
+  "height": number;
+  "index": number;
+  "job_id": string;
+  "offset_ms": number;
+  "provider_id": string;
+  "provider_video_id"?: string | null;
+  "synthetic": boolean;
+  "width": number;
+}
+
 export interface TrackInfo {
   "codec"?: string | null;
   "codec_fourcc"?: string | null;
@@ -5635,6 +5760,13 @@ export interface UsageShareOut {
   "brand_id": string;
   "share_inr": string;
   "weight": string;
+}
+
+export interface ValidatedChunk {
+  "chars": number;
+  "index": number;
+  "sha256": string;
+  "text"?: string | null;
 }
 
 export interface ValidationError {

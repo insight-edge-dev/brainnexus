@@ -6531,6 +6531,30 @@
         "title": "ChannelList",
         "type": "object"
       },
+      "ChunkView": {
+        "additionalProperties": false,
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "sha256",
+          "chars"
+        ],
+        "title": "ChunkView",
+        "type": "object"
+      },
       "ClearanceItem": {
         "additionalProperties": false,
         "properties": {
@@ -19093,6 +19117,164 @@
         "title": "OptimizationCandidate",
         "type": "object"
       },
+      "OrchestrationSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "SUBMITTED",
+              "REUSED",
+              "RETRIED",
+              "RECLAIMED",
+              "RECONCILE_BY_ID",
+              "FAILED_RETRY_NOT_REQUESTED",
+              "NOT_ATTEMPTED",
+              "STATUS_ONLY"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "captions_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Sha256"
+          },
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "chunk_sha256": {
+            "title": "Chunk Sha256",
+            "type": "string"
+          },
+          "clip_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Sha256"
+          },
+          "duplicate_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Reason"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "hold_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Reason"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "prior_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior State"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "chunk_sha256",
+          "chars",
+          "task_id",
+          "action",
+          "state",
+          "synthetic",
+          "next_step"
+        ],
+        "title": "OrchestrationSegment",
+        "type": "object"
+      },
       "PacingRules": {
         "additionalProperties": false,
         "properties": {
@@ -23692,6 +23874,268 @@
         "title": "PresenterJobList",
         "type": "object"
       },
+      "PresenterOrchestrateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "assemble": {
+            "default": true,
+            "title": "Assemble",
+            "type": "boolean"
+          },
+          "avatar_id": {
+            "default": "mock-avatar",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "title": "Avatar Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "burn_in": {
+            "default": false,
+            "title": "Burn In",
+            "type": "boolean"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/ValidatedChunk"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Chunks",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_script_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Script Sha256"
+          },
+          "provider_id": {
+            "default": "mock",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "retry_failed": {
+            "default": false,
+            "title": "Retry Failed",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "script_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Script Sha256",
+            "type": "string"
+          },
+          "task_prefix": {
+            "default": "orch",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,40}$",
+            "title": "Task Prefix",
+            "type": "string"
+          },
+          "voice_id": {
+            "default": "mock-voice",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "title": "Voice Id",
+            "type": "string"
+          },
+          "workflow_id": {
+            "default": "W08",
+            "enum": [
+              "W08",
+              "W09"
+            ],
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "script_sha256",
+          "chunks"
+        ],
+        "title": "PresenterOrchestrateBody",
+        "type": "object"
+      },
+      "PresenterOrchestrationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/ChunkView"
+            },
+            "title": "Chunks",
+            "type": "array"
+          },
+          "completed_segments": {
+            "title": "Completed Segments",
+            "type": "integer"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reconciliation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation"
+          },
+          "resubmitted_in_flight": {
+            "const": 0,
+            "title": "Resubmitted In Flight",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "script_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Sha256"
+          },
+          "script_source": {
+            "default": "caller_chunks",
+            "enum": [
+              "caller_chunks",
+              "production_run_gate"
+            ],
+            "title": "Script Source",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/OrchestrationSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ASSEMBLED",
+              "INCOMPLETE",
+              "SEGMENTS_COMPLETE",
+              "ASSEMBLY_FAILED",
+              "ASSEMBLY_RENDERER_UNAVAILABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresenterTimelineResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_segments": {
+            "title": "Total Segments",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "provider_id",
+          "chunks",
+          "status",
+          "segments",
+          "completed_segments",
+          "total_segments",
+          "dry_run",
+          "resubmitted_in_flight",
+          "synthetic",
+          "publish",
+          "approval_effect"
+        ],
+        "title": "PresenterOrchestrationResult",
+        "type": "object"
+      },
       "PresenterReadiness": {
         "additionalProperties": false,
         "description": "What the Studio panel needs to show readiness honestly (no secret, no key presence, no price guess).",
@@ -23810,6 +24254,192 @@
           "provider_reads"
         ],
         "title": "PresenterReconcileResponse",
+        "type": "object"
+      },
+      "PresenterTimelineBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "burn_in": {
+            "default": false,
+            "title": "Burn In",
+            "type": "boolean"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/ValidatedChunk"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Chunks",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineSegmentIn"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "workflow_id": {
+            "default": "W08",
+            "enum": [
+              "W08",
+              "W09"
+            ],
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunks",
+          "segments"
+        ],
+        "title": "PresenterTimelineBody",
+        "type": "object"
+      },
+      "PresenterTimelineResult": {
+        "additionalProperties": false,
+        "description": "One assembled presenter timeline (or why not). ``assets`` (video, srt, vtt, manifest) exist only when\nRENDERED: an output that fails validation is never stored.",
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "assets": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Assets",
+            "type": "object"
+          },
+          "checks": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          },
+          "manifest_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifest Sha256"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineSegmentOut"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "segments_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments Sha256"
+          },
+          "status": {
+            "enum": [
+              "RENDERED",
+              "FAILED",
+              "RENDERER_UNAVAILABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "video_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Sha256"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "status",
+          "reason",
+          "segments",
+          "assets",
+          "synthetic",
+          "publish",
+          "approval_effect"
+        ],
+        "title": "PresenterTimelineResult",
         "type": "object"
       },
       "PresenterVideoBody": {
@@ -24849,6 +25479,59 @@
           "real_spent_microcredits"
         ],
         "title": "ProductionPipelineStage",
+        "type": "object"
+      },
+      "ProductionPresenterVideoBody": {
+        "additionalProperties": false,
+        "description": "``POST /sandbox/v1/production/runs/{run_id}/presenter-video``: the chunks come from the run record only.",
+        "properties": {
+          "assemble": {
+            "default": true,
+            "title": "Assemble",
+            "type": "boolean"
+          },
+          "avatar_id": {
+            "default": "mock-avatar",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "title": "Avatar Id",
+            "type": "string"
+          },
+          "burn_in": {
+            "default": false,
+            "title": "Burn In",
+            "type": "boolean"
+          },
+          "expected_script_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Script Sha256"
+          },
+          "provider_id": {
+            "default": "mock",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "retry_failed": {
+            "default": false,
+            "title": "Retry Failed",
+            "type": "boolean"
+          },
+          "voice_id": {
+            "default": "mock-voice",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "title": "Voice Id",
+            "type": "string"
+          }
+        },
+        "title": "ProductionPresenterVideoBody",
         "type": "object"
       },
       "ProductionRecoveryOut": {
@@ -34854,6 +35537,153 @@
         "title": "TickOut",
         "type": "object"
       },
+      "TimelineSegmentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "chunk_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Chunk Sha256",
+            "type": "string"
+          },
+          "index": {
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "job_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "chunk_sha256",
+          "job_id"
+        ],
+        "title": "TimelineSegmentIn",
+        "type": "object"
+      },
+      "TimelineSegmentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "caption_source": {
+            "enum": [
+              "provider",
+              "mock_captions",
+              "derived_from_script",
+              "none"
+            ],
+            "title": "Caption Source",
+            "type": "string"
+          },
+          "captions_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Sha256"
+          },
+          "chunk_chars": {
+            "title": "Chunk Chars",
+            "type": "integer"
+          },
+          "chunk_sha256": {
+            "title": "Chunk Sha256",
+            "type": "string"
+          },
+          "clip_duration_ms": {
+            "title": "Clip Duration Ms",
+            "type": "integer"
+          },
+          "clip_sha256": {
+            "title": "Clip Sha256",
+            "type": "string"
+          },
+          "cues": {
+            "title": "Cues",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "offset_ms": {
+            "title": "Offset Ms",
+            "type": "integer"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Video Id"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "job_id",
+          "provider_id",
+          "chunk_sha256",
+          "chunk_chars",
+          "clip_sha256",
+          "caption_source",
+          "cues",
+          "offset_ms",
+          "duration_ms",
+          "clip_duration_ms",
+          "width",
+          "height",
+          "synthetic"
+        ],
+        "title": "TimelineSegmentOut",
+        "type": "object"
+      },
       "TrackInfo": {
         "additionalProperties": false,
         "properties": {
@@ -36749,6 +37579,48 @@
           "weight"
         ],
         "title": "UsageShareOut",
+        "type": "object"
+      },
+      "ValidatedChunk": {
+        "additionalProperties": false,
+        "properties": {
+          "chars": {
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Chars",
+            "type": "integer"
+          },
+          "index": {
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "index",
+          "sha256",
+          "chars"
+        ],
+        "title": "ValidatedChunk",
         "type": "object"
       },
       "ValidationError": {
@@ -46897,6 +47769,63 @@
         "summary": "Presenter Cancel"
       }
     },
+    "/sandbox/v1/creative/video/presenter/orchestrate": {
+      "post": {
+        "description": "Hash-checked chunks -> one durable presenter job per chunk through the single gateway (idempotent by the\nbillable key; consent pre-flight + per-submission) -> reconciliation by id of in-flight segments (never a\nre-submission) -> timeline assembly when every segment is COMPLETED. ``dry_run`` only reports.",
+        "operationId": "presenter_orchestrate_sandbox_v1_creative_video_presenter_orchestrate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenterOrchestrateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterOrchestrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Orchestrate"
+      }
+    },
     "/sandbox/v1/creative/video/presenter/readiness": {
       "get": {
         "description": "Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read.",
@@ -46958,6 +47887,63 @@
           }
         },
         "summary": "Presenter Readiness"
+      }
+    },
+    "/sandbox/v1/creative/video/presenter/timeline": {
+      "post": {
+        "description": "Assemble COMPLETED presenter clips into one W08/W09 timeline in validated chunk order. Refuses missing,\nduplicated, out-of-order, hash-mismatched or incomplete segments (409 ``TIMELINE_<code>``). Local FFmpeg only:\nno provider call, nothing published.",
+        "operationId": "presenter_timeline_sandbox_v1_creative_video_presenter_timeline_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenterTimelineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterTimelineResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Timeline"
       }
     },
     "/sandbox/v1/creative/voiceover/prepare": {
@@ -51868,6 +52854,156 @@
           }
         },
         "summary": "Presenter Script"
+      }
+    },
+    "/sandbox/v1/production/runs/{run_id}/presenter-video": {
+      "get": {
+        "description": "Read-only per-segment state of the run's presenter timeline (no submission, no reconciliation, no render).",
+        "operationId": "presenter_video_status_sandbox_v1_production_runs__run_id__presenter_video_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider_id",
+            "required": false,
+            "schema": {
+              "default": "mock",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "avatar_id",
+            "required": false,
+            "schema": {
+              "default": "mock-avatar",
+              "title": "Avatar Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "voice_id",
+            "required": false,
+            "schema": {
+              "default": "mock-voice",
+              "title": "Voice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterOrchestrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Video Status"
+      },
+      "post": {
+        "description": "Mission 37: submit the run's gate-validated, hash-checked script chunks as presenter jobs through the single\ngateway (mock in the sandbox; a real provider stays held by consent, readiness, approval and GO), complete\nin-flight segments by id, and assemble the W08/W09 timeline when every segment is COMPLETED. Idempotent:\nre-invocation never duplicates a job (billable key), and a stage-14 mock clip of the same chunk is reused.",
+        "operationId": "presenter_video_sandbox_v1_production_runs__run_id__presenter_video_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionPresenterVideoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenterOrchestrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presenter Video"
       }
     },
     "/sandbox/v1/production/runs/{run_id}/recovery": {
