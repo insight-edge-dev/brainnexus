@@ -1,0 +1,52 @@
+# Prometheus alert rules TEMPLATE. PREPARED, NOT DEPLOYED. Thresholds from the RC4 baseline:
+# T28 / Master Specification SV01 "alert RAM >80% sustained, disk >75%"; T22/R21-03 severities; T24 backup freshness;
+# T26 certificate expiry. Tune only after a measured baseline (T28 "measure actual baseline before tuning").
+groups:
+  - name: brain-nexus-capacity
+    rules:
+      - alert: HostMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.80
+        for: 15m
+        labels: { severity: P1 }
+        annotations: { summary: "RAM > 80% for 15 min on {{ $labels.instance }} (T28)" }
+      - alert: HostDiskHigh
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}) > 0.75
+        for: 10m
+        labels: { severity: P1 }
+        annotations: { summary: "Disk > 75% on {{ $labels.instance }} {{ $labels.mountpoint }} (T28)" }
+      - alert: TargetDown
+        expr: up == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "{{ $labels.job }} target {{ $labels.instance }} down" }
+
+  - name: brain-nexus-availability
+    rules:
+      - alert: AppNotReady
+        expr: probe_success{job="app-readiness"} == 0
+        for: 3m          # 60 s heartbeat, 3 missed -> P0 (R21-03) approximated with 30 s scrapes
+        labels: { severity: P0 }
+        annotations: { summary: "{{ $labels.instance }} not ready (readiness probe failing)" }
+      - alert: PublicIngressDown
+        expr: probe_success{job="public-https"} == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "Public HTTPS ingress failing (T26)" }
+      - alert: CertificateExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="public-https"} - time()) < 14 * 86400
+        for: 1h
+        labels: { severity: P1 }
+        annotations: { summary: "TLS certificate expires in < 14 days (T26)" }
+
+  - name: brain-nexus-backup
+    rules:
+      - alert: BackupStale
+        expr: (time() - brain_nexus_backup_last_success_timestamp_seconds) > 26 * 3600
+        for: 10m
+        labels: { severity: P1 }
+        annotations: { summary: "No successful off-host backup for > 26 h (T24)" }
+      - alert: BackupMetricMissing
+        expr: absent(brain_nexus_backup_last_success_timestamp_seconds)
+        for: 1h
+        labels: { severity: P1 }
+        annotations: { summary: "Backup freshness metric absent: backups unverified (T24 'P0 if unverified' once production)" }

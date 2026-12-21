@@ -16,6 +16,8 @@ Status: sandbox, pre-T00. **Production is on HOLD**: T19 staging → T47 indepen
 | `tools/ci/image_scan.sh` | Offline Trivy scan of local images (digest-pinned scanner, public DB only; no login, no upload) |
 | `infra/watchdog/deploy.json` | Watchdog targets on the private network (`backend`, `frontend`) |
 | `scripts/deploy_db.py` | Non-destructive `status`, `provision` and `migrate` for staging/production. Refuses development and test. |
+| `docs/operations/VPS_DEPLOYMENT_PLAN.md` | Server sizing (T13 SV01–SV03 + external watchdog), staging/pilot vs production configurations, prices, purchase checklist, human decisions (nothing purchased) |
+| `infra/deploy/proxy/Caddyfile.example`, `infra/deploy/monitoring/`, `infra/deploy/host/bootstrap.example.sh`, `infra/deploy/backup/` | TLS ingress, self-hosted monitoring overlay (validated by `./dev.sh deploy check`), host hardening and encrypted off-host backup templates. Not executed. |
 
 **Template properties (enforced by `test_config_environment.py`):**
 - **Exposure:** only the frontend is published, on `127.0.0.1` behind the reverse proxy. The `data` network (Postgres, Temporal) is `internal`.

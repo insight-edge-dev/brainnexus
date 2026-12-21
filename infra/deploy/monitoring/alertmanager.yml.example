@@ -1,0 +1,23 @@
+# Alertmanager TEMPLATE. PREPARED, NOT DEPLOYED.
+# B-13 (communication channel) is PENDING: the only receiver is a null sink, so alerts are visible in the
+# Alertmanager/Grafana UI but NOT delivered. Production requires a verified delivery channel and named on-call owner
+# + backup (T22/R21-03: ack P0 5 min, P1 15 min). Channel credentials go in the secret manager, never in this file.
+route:
+  receiver: "null-pending-b13"
+  group_by: ["alertname", "deploy_env", "role"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="P0"']
+      receiver: "null-pending-b13"
+      repeat_interval: 15m
+
+inhibit_rules:
+  # A host that is down suppresses the per-service alerts on it (cascade suppression).
+  - source_matchers: ['alertname="TargetDown"']
+    target_matchers: ['severity=~"P1|P2"']
+    equal: ["role"]
+
+receivers:
+  - name: "null-pending-b13"
