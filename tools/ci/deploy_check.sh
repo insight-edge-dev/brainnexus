@@ -53,3 +53,25 @@ echo "monitoring overlay: refuses monitoring.env.example without BN_MESH_BIND_AD
 # watchdog host, and the Dockerfiles; static invariants only (tools/ci/topology_check.py; nothing starts).
 PY="$(command -v python3 || command -v python)"
 "$PY" -I "$ROOT/tools/ci/topology_check.py"
+
+# Mission 37 lane K: application rollback template (infra/deploy/release). Dry-run only (no docker call): the example
+# ledger must be accepted; a tag reference, an unknown release, an unapproved release and a production rollback
+# without a named approval reference must be refused (exit 2).
+RB="$ROOT/infra/deploy/release/rollback.example.sh"
+bash -n "$RB"
+stg="$(render "$ROOT/infra/deploy/deploy.env.example")"; prd="$(render "$ROOT/infra/deploy/deploy.production.env.example")"
+LEDGER="$ROOT/infra/deploy/release/releases.tsv.example"
+BN_ROLLBACK_DRY_RUN=1 bash "$RB" "$stg" "$LEDGER" example-0001 >/dev/null
+sed 's#brain-nexus-backend@sha256:0*#brain-nexus-backend:latest#' "$LEDGER" >"$tmp/tag.tsv"
+awk 'BEGIN{OFS=FS="\t"} /^#/ {print; next} {$5=""; print}' "$LEDGER" >"$tmp/unapproved.tsv"
+expect_refusal() { # description, command...
+  local d="$1"; shift
+  if "$@" >/dev/null 2>&1; then echo "rollback template: accepted $d (expected a refusal)"; exit 1; fi
+}
+expect_refusal "a tag reference" env BN_ROLLBACK_DRY_RUN=1 bash "$RB" "$stg" "$tmp/tag.tsv" example-0001
+expect_refusal "an unknown release" env BN_ROLLBACK_DRY_RUN=1 bash "$RB" "$stg" "$LEDGER" no-such-release
+expect_refusal "an unapproved release" env BN_ROLLBACK_DRY_RUN=1 bash "$RB" "$stg" "$tmp/unapproved.tsv" example-0001
+expect_refusal "production without BN_ROLLBACK_APPROVAL_REF" env -u BN_ROLLBACK_APPROVAL_REF BN_ROLLBACK_DRY_RUN=1 bash "$RB" "$prd" "$LEDGER" example-0001
+expect_refusal "an unapproved overlay" env BN_ROLLBACK_DRY_RUN=1 BN_ROLLBACK_COMPOSE_OVERLAYS=topology/compose.media-host.yml bash "$RB" "$stg" "$LEDGER" example-0001
+expect_refusal "live mode without the confirmation phrase" env -u BN_ROLLBACK_CONFIRM BN_ROLLBACK_DRY_RUN=0 bash "$RB" "$stg" "$LEDGER" example-0001
+echo "rollback template: dry run valid; refuses tag refs, unknown/unapproved releases, unapproved overlays, unconfirmed live runs and production without an approval reference"

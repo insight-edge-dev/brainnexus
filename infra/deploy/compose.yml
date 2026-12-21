@@ -90,6 +90,7 @@ services:
     # read-only root filesystem: Next.js writes its runtime cache to a tmpfs (uid 1000 = image user `node`)
     tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=128m,uid=1000,gid=1000"]
     environment:
+      BN_ENV: ${BN_DEPLOY_ENV}
       BN_API_MODE: connected-sandbox
       BN_SANDBOX_API_BASE: http://backend:8000
       BN_SANDBOX_API_ALLOWED_HOSTS: backend
