@@ -408,7 +408,7 @@ function Canvas({
               className="wf-node"
               role="button"
               tabIndex={0}
-              aria-selected={selected === n.id}
+              aria-pressed={selected === n.id}
               aria-label={`${s?.label ?? n.type} node ${n.id}${mandatory ? ", mandatory control" : ""}${issues.length ? `, ${issues.length} issue(s)` : ""}`}
               data-testid="editor-node"
               data-node={n.id}

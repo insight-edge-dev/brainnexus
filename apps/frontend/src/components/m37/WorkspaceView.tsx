@@ -9,10 +9,13 @@
  * - Accounts        GET/POST /accounts, PATCH /accounts/{id}, POST /accounts/{id}/status; GET /platforms/connectors
  * - Knowledge base  GET /knowledge?brand_id, POST /knowledge/documents, /knowledge/chunks/{id}/review, /knowledge/items
  * - Activity        GET /clients/{tenant_id}/lifecycle, GET /automations/runs?brand_id
+ * - Billing & Credits GET /clients/{tenant_id}/usage?month (reserved ceilings, wallets, alerts; supplier costs only when
+ *                   the backend marks them visible; prices PENDING_OWNER: no price is ever shown)
  * Credentials are vault:// references only: the console never asks for or shows a raw token.
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
+import type { UsageOut } from "../../contracts/generated";
 import type { AccountCreate, AccountTransition, AccountUpdate, BrandOut, ClientOut, LifecycleList, PlatformConnectorList, PlatformConnectorView } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
@@ -66,6 +69,7 @@ const TABS = [
   ["accounts", "Connected accounts"],
   ["knowledge", "Knowledge base"],
   ["activity", "Activity"],
+  ["billing", "Billing & Credits"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -107,6 +111,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
+              {tab === "billing" && <Billing mode={mode} tenantId={scope.tenantId as string} />}
             </div>
           </>
         );
@@ -986,5 +991,191 @@ function Activity({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
         </div>
       </section>
     </div>
+  );
+}
+
+// ---- billing & credits ----------------------------------------------------------------------------------------
+type Row = Record<string, unknown>;
+const n = (r: Row | null | undefined, k: string): number | null => (typeof r?.[k] === "number" && Number.isFinite(r[k] as number) ? (r[k] as number) : null);
+const t = (r: Row, k: string): string => (typeof r[k] === "string" || typeof r[k] === "number" ? String(r[k]) : "not reported");
+
+export function monthOk(m: string): boolean {
+  return m === "" || /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+}
+
+function Billing({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
+  const id = useId();
+  const [month, setMonth] = useState("");
+  const [applied, setApplied] = useState("");
+  const load = useCallback(() => clientsApi.usage(tenantId, applied || null).then((data) => ({ available: true as const, data })), [tenantId, applied]);
+  const u = useSandbox(mode, load);
+  return (
+    <div className="stack" data-testid="ws-billing">
+      <form
+        className="toolbar card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (monthOk(month)) setApplied(month);
+        }}
+      >
+        <div className="field">
+          <label htmlFor={`${id}-m`}>Month (YYYY-MM, blank = current)</label>
+          <input id={`${id}-m`} className="input" data-testid="billing-month" value={month} maxLength={7} placeholder="2026-12" aria-invalid={!monthOk(month)} onChange={(e) => setMonth(e.target.value.trim())} />
+        </div>
+        <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={!monthOk(month)} data-testid="billing-apply">
+          Show
+        </button>
+        {!monthOk(month) ? <span className="small muted">Use YYYY-MM.</span> : null}
+      </form>
+      <SectionState state={u.state} retry={u.retry} what="Billing and credits" contract="GET /sandbox/v1/clients/{tenant_id}/usage?month" testId="billing-state">
+        {(d: UsageOut) => <BillingBody d={d} />}
+      </SectionState>
+    </div>
+  );
+}
+
+function Breakdown({ title, rows, testId }: { title: string; rows: Row[]; testId: string }) {
+  return (
+    <section className="card" aria-label={title} data-testid={testId}>
+      <div className="card-head">
+        <h2>{title}</h2>
+      </div>
+      {rows.length === 0 ? (
+        <p className="card-body muted">No usage reported.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Key</th>
+                <th scope="col" className="num">Runs</th>
+                <th scope="col" className="num">Reserved ceiling</th>
+                <th scope="col" className="num">Actual cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} data-testid={`${testId}-row`}>
+                  <td>
+                    <code>{t(r, "key")}</code>
+                  </td>
+                  <td className="num">{countText(n(r, "runs"))}</td>
+                  <td className="num">{microcredits(n(r, "reserved_ceiling_microcredits"))}</td>
+                  <td className="num" data-testid={`${testId}-actual`}>{microcredits(n(r, "actual_cost_microcredits"))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BillingBody({ d }: { d: UsageOut }) {
+  const alerts = (d.alerts ?? []) as Row[];
+  const wallets = (d.wallets ?? []) as Row[];
+  return (
+    <>
+      <section className="grid grid-kpi">
+        <KpiCard testId="billing-allocation" label="Credit allocation" icon="spend" value={microcredits(d.credit_allocation_microcredits)} />
+        <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={microcredits(d.spend_limit_microcredits)} />
+        <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
+        <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={`real spend ${d.real_spend_authorized === false ? "not authorized" : "not reported"}`} />
+      </section>
+      <p className="small muted">Microcredits are sandbox ceilings and synthetic costs, not prices or invoices. No price is shown until the owner sets one.</p>
+      {alerts.length ? (
+        <div className="stack" data-testid="billing-alerts">
+          {alerts.map((a, i) => (
+            <div key={i} className="notice warn" data-testid="billing-alert" data-code={t(a, "code")}>
+              <div>
+                <code>{t(a, "code")}</code> {t(a, "message")}
+                {n(a, "percent") !== null ? ` (${n(a, "percent")}%)` : ""}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="grid grid-2">
+        <Breakdown title="By brand" rows={(d.by_brand ?? []) as Row[]} testId="billing-brand" />
+        <Breakdown title="By account" rows={(d.by_account ?? []) as Row[]} testId="billing-account" />
+        <Breakdown title="By automation" rows={(d.by_automation ?? []) as Row[]} testId="billing-automation" />
+        <section className="card" aria-label="Credit wallets" data-testid="billing-wallets">
+          <div className="card-head">
+            <h2>Credit wallets</h2>
+          </div>
+          {wallets.length === 0 ? (
+            <p className="card-body muted">No wallets reported.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Brand</th>
+                    <th scope="col" className="num">Granted</th>
+                    <th scope="col" className="num">Available</th>
+                    <th scope="col" className="num">Reserved</th>
+                    <th scope="col" className="num">Consumed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wallets.map((w, i) => (
+                    <tr key={i} data-testid="billing-wallet-row">
+                      <td>
+                        <code>{t(w, "brand_id")}</code>
+                      </td>
+                      {["granted_microcredits", "available_microcredits", "reserved_microcredits", "consumed_microcredits"].map((k) => (
+                        <td key={k} className="num">
+                          {microcredits(n(w, k))}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+      {d.supplier_costs_visible === true && Array.isArray(d.supplier_costs) ? (
+        <section className="card" aria-label="Supplier costs (internal)" data-testid="billing-supplier">
+          <div className="card-head">
+            <h2>Supplier costs (internal only)</h2>
+          </div>
+          {d.supplier_costs.length === 0 ? (
+            <p className="card-body muted">No provider requests reported.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Provider</th>
+                    <th scope="col">Operation</th>
+                    <th scope="col" className="num">Requests</th>
+                    <th scope="col" className="num">Mock</th>
+                    <th scope="col" className="num">Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(d.supplier_costs as Row[]).map((r, i) => (
+                    <tr key={i} data-testid="billing-supplier-row">
+                      <td>{t(r, "provider_id")}</td>
+                      <td>{t(r, "operation")}</td>
+                      <td className="num">{countText(n(r, "requests"))}</td>
+                      <td className="num">{countText(n(r, "mock_requests"))}</td>
+                      <td className="num" data-testid="billing-supplier-cost">{microcredits(n(r, "cost_microcredits"))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <p className="small muted" data-testid="billing-supplier-hidden">
+          Supplier costs are internal and not shown to this principal.
+        </p>
+      )}
+    </>
   );
 }

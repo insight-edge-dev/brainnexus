@@ -230,18 +230,18 @@ export function useWorkspaceScope(mode: ApiMode) {
   const admin = isPlatformAdmin(ctx.state.data);
   const loadClients = useCallback(() => (admin ? platformApi.clients({ limit: 100 }) : Promise.resolve(null)), [admin]);
   const adminClients = useSandbox(mode, loadClients);
-  const [chosen, setChosen] = useState<{ tenant_id: string; brand_id: string | null } | null>(null);
-  useEffect(() => {
+  // Read once on mount (client only); nothing renders from it before the context has loaded, so SSR output matches.
+  const [chosen, setChosen] = useState<{ tenant_id: string; brand_id: string | null } | null>(() => {
+    if (typeof window === "undefined") return null;
     try {
       const raw = window.sessionStorage.getItem(STORE);
-      if (raw) {
-        const o = JSON.parse(raw) as { tenant_id?: unknown; brand_id?: unknown };
-        if (typeof o.tenant_id === "string") setChosen({ tenant_id: o.tenant_id, brand_id: typeof o.brand_id === "string" ? o.brand_id : null });
-      }
+      if (!raw) return null;
+      const o = JSON.parse(raw) as { tenant_id?: unknown; brand_id?: unknown };
+      return typeof o.tenant_id === "string" ? { tenant_id: o.tenant_id, brand_id: typeof o.brand_id === "string" ? o.brand_id : null } : null;
     } catch {
-      /* ignore unreadable storage */
+      return null;
     }
-  }, []);
+  });
 
   const options: ScopeOption[] = useMemo(() => {
     const out: ScopeOption[] = [];

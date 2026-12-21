@@ -44,6 +44,7 @@ import type {
   ScheduleIn,
   ScheduleOut,
   TickOut,
+  UsageOut,
   ValidationOut,
 } from "../contracts/generated";
 import { SandboxApiError, sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
@@ -252,6 +253,8 @@ export const clientsApi = {
   lifecycle: (tenantId: string) => sandboxGet<LifecycleList>(`clients/${seg(tenantId)}/lifecycle`),
   addBrand: (tenantId: string, body: BrandIn) => sandboxPost<BrandOut>(`clients/${seg(tenantId)}/brands`, body, intentKey("brand")),
   brand: (tenantId: string, brandId: string) => sandboxGet<BrandOut>(`clients/${seg(tenantId)}/brands/${seg(brandId)}`),
+  /** Mission 37 commercial usage summary (reserved ceilings, wallets; supplier costs internal-only; prices PENDING_OWNER). */
+  usage: (tenantId: string, month?: string | null) => sandboxGet<UsageOut>(`clients/${seg(tenantId)}/usage${qs({ month })}`),
   updateBrand: (tenantId: string, brandId: string, body: BrandUpdate) => sandboxPatch<BrandOut>(`clients/${seg(tenantId)}/brands/${seg(brandId)}`, body),
 };
 

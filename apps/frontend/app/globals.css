@@ -396,7 +396,7 @@ a.tab { text-decoration: none; }
 .canvas svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .wf-node { position: absolute; width: 180px; padding: 0.5rem 0.6rem; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 0.78rem; cursor: grab; user-select: none; touch-action: none; }
 .wf-node:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.wf-node[aria-selected="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.wf-node[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
 .wf-node[data-issue="true"] { border-color: var(--bad, #f87171); }
 .wf-node[data-mandatory="true"] { border-style: double; border-width: 3px; }
 .wf-node .wf-type { color: var(--text-3); font-size: 0.68rem; }
