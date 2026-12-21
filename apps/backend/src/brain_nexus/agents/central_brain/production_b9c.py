@@ -1173,6 +1173,9 @@ class _Ctx:
                                   "mime_type": f.get("mime_type"), "file": f.get("file"), "synthetic": True,
                                   "publish": b.get("publish")}
                                  for b in rec.evidence.get("bundles") or [] for f in b.get("files") or []]
+        if self.spec.key == "longform":  # home lane B: W08 presenter segment (mock path; see presenter_segment_b)
+            presenter_segment_b(self.api, self.who, self.runner.brand_id, self.runner.run_tag, self._steps(),
+                                rec.evidence, self.st)
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
                 "note": "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
 
@@ -1297,6 +1300,38 @@ class _Ctx:
             out[name] = {"passed": chk.passed, "detail": _trim(chk.detail)}
         return out
 
+
+
+# ---- home lane B (2026-12-21): W08 presenter segment hook ------------------------------------------------------------
+# Self-contained: called once from stage 14 for the longform (W08) pipeline only. It submits ONE presenter segment
+# through the Content Studio endpoint (durable, idempotent video job) with the MOCK provider: a production run never
+# selects a paid provider by itself (HeyGen needs consent + every activation record + a human's explicit request).
+# A problem here is recorded as evidence and never fails, holds or changes the stage verdict.
+def presenter_segment_b(api: Any, who: Any, brand_id: str, run_tag: str, steps: dict[str, Any],
+                        evidence: dict[str, Any], st: dict[str, Any]) -> None:
+    sb = (steps.get("C022") or {}).get("output") or {}
+    lines = [ln for shot in (sb.get("shots") or []) for ln in (shot.get("on_screen_lines") or []) if ln]
+    script = " ".join(" ".join(lines).split())[:600] or "This segment introduces the topic. Educational content only."
+    body = {"brand_id": brand_id, "provider_id": "mock", "submit": True, "workflow_id": "W08",
+            "run_id": f"prod-{run_tag}", "video": {"task_id": f"prod-{run_tag}-presenter", "script": script,
+                                                    "avatar_id": "mock-avatar", "voice_id": "mock-voice",
+                                                    "aspect_ratio": "16:9", "use": "long_form_intro"}}
+    try:
+        code, r = api.post("/sandbox/v1/creative/video/presenter", who, body)
+    except Exception as e:  # noqa: BLE001 - evidence only
+        evidence["presenter_segment"] = {"status": "ERROR", "reason": f"{type(e).__name__}"[:120], "synthetic": True}
+        return
+    job = (r or {}).get("job") or {}
+    evidence["presenter_segment"] = {
+        "status": job.get("state") or (r or {}).get("decision") or f"HTTP_{code}", "http_status": code,
+        "job_id": job.get("job_id"), "provider_id": "mock", "asset_sha256": job.get("asset_sha256"),
+        "thumbnail_sha256": job.get("thumbnail_sha256"), "captions_sha256": job.get("captions_sha256"),
+        "duplicate": (r or {}).get("duplicate"), "presented_as": (r or {}).get("presented_as"),
+        "publish": "BLOCKED", "synthetic": True, "used_in_render": False,
+        "note": "synthetic placeholder segment (no avatar, no AI video); composited manually in the sandbox"}
+    if job.get("state") == "COMPLETED" and job.get("asset_sha256"):
+        st.setdefault("_media", []).append({"asset_sha256": job["asset_sha256"], "mime_type": "video/mp4",
+                                            "role": "presenter_segment", "synthetic": True, "publish": "BLOCKED"})
 
 # Stage method names are derived from the stage keys.
 for _i, _k, _n in STAGES:

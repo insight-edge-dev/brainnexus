@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.agents.central_brain.youtube_profiles import ProposedYouTubeCreativeProfile
+from brain_nexus.media.presenter_models import PresenterJob  # home lane B
 from brain_nexus.media.render.pipelines import RenderBundle
 from brain_nexus.media.rights import RightsDecision
 from brain_nexus.media.store import StoredAsset
@@ -176,6 +177,12 @@ class PresenterVideoResponse(_Out):
     publish: Literal["BLOCKED"]
     approval_effect: Literal["NONE"]
     synthetic: bool
+    # home lane B: durable job (None when only prepared), duplicate replay flag, estimated worst-case cost bound
+    job: PresenterJob | None = None
+    duplicate: bool = False
+    cost_bound_microcredits: int | None = None
+    rate_source: str | None = None
+    cost_note: str | None = None
 
 
 class PublishEligibility(_Out):
