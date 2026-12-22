@@ -89,6 +89,8 @@ export class Gateway {
   private readonly accounts = new Map<string, Account>();
   private readonly outbox: AuditEvent[] = [];
   private seq = 0;
+  /** Distinguishes outbox sequences across restarts (the backend dedups on boot_id:seq). */
+  readonly bootId = randomUUID();
   private readonly o: Required<Omit<GatewayOptions, "factories" | "sessions" | "state">> & GatewayOptions;
 
   constructor(opts: GatewayOptions) {
@@ -108,8 +110,9 @@ export class Gateway {
     if (this.outbox.length > 10_000) this.outbox.splice(0, this.outbox.length - 10_000);
   }
 
-  auditAfter(after: number, limit = 500): { events: AuditEvent[]; last_seq: number } {
-    return { events: this.outbox.filter((e) => e.seq > after).slice(0, Math.min(limit, 1000)), last_seq: this.seq };
+  auditAfter(after: number, limit = 500): { boot_id: string; events: AuditEvent[]; last_seq: number } {
+    return { boot_id: this.bootId, events: this.outbox.filter((e) => e.seq > after).slice(0, Math.min(limit, 1000)),
+             last_seq: this.seq };
   }
 
   // ---- helpers -----------------------------------------------------------------------------------------------

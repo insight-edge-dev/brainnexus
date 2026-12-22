@@ -311,3 +311,10 @@ test("input validation: ids, idempotency key, text bounds", async () => {
   await rejects(r.gw.send(textReq({ text: " " })), "VALIDATION_FAILED");
   await rejects(r.gw.send(textReq({ text: "x".repeat(5000) })), "VALIDATION_FAILED");
 });
+
+test("the backend's capability_matrix.json copy equals the gateway matrix (drift check)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const url = new URL("../../backend/src/brain_nexus/publishing/whatsapp/capability_matrix.json", import.meta.url);
+  const copy = JSON.parse(readFileSync(url, "utf8")) as { items: unknown[] };
+  assert.deepEqual(copy.items, [...MATRIX.baileys, ...MATRIX.wwebjs]);
+});
