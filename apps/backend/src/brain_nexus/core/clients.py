@@ -442,6 +442,10 @@ class ClientStore:
             if to == "archived":
                 conn.execute(text("UPDATE automation_schedules SET status='archived', version=version+1,"
                                   " updated_at=now() WHERE tenant_id=:t AND status <> 'archived'"), {"t": tenant_id})
+            # Mission 38 lane E: every schedule of the client is re-synced to Temporal after commit (suspension,
+            # reactivation and archive change what may fire; fire-time guards enforce it regardless).
+            sync_ids = [str(r[0]) for r in conn.execute(text(
+                "SELECT schedule_id FROM automation_schedules WHERE tenant_id=:t"), {"t": tenant_id})]
             conn.execute(text("UPDATE tenants SET status=:s, status_reason=:r, version=version+1, updated_at=now()"
                               " WHERE tenant_id=:t"), {"s": to, "r": reason[:500], "t": tenant_id})
             self._event(conn, tenant_id, cur["status"], to, reason, p.actor_id, detail)
@@ -459,6 +463,9 @@ class ClientStore:
                      f" flight for reconciliation") if detail else ""
             notify(conn, tenant_id, kind, sev, title, f"{cur['status']} -> {to}: {reason[:300]}{extra}", "client",
                    tenant_id)
+        from brain_nexus.core.schedule_sync import sync_after_cascade
+
+        sync_after_cascade(self.db, self.settings, tenant_id, sync_ids)
         out = self.get(p, tenant_id)
         out["reconciliation"] = detail
         return out
@@ -527,11 +534,17 @@ class ClientStore:
                               " updated_at=now() WHERE brand_id=:b AND tenant_id=:t"),
                          {"n": body.get("name") or cur["name"], "s": status or cur["status"], "st": _json(settings),
                           "b": brand_id, "t": tid})
+            paused: list[str] = []
             if status in ("paused", "archived"):
-                conn.execute(text("UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
-                                  " WHERE tenant_id=:t AND brand_id=:b AND status='active'"), {"t": tid, "b": brand_id})
+                paused = [str(r[0]) for r in conn.execute(text(
+                    "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
+                    " WHERE tenant_id=:t AND brand_id=:b AND status='active' RETURNING schedule_id"),
+                    {"t": tid, "b": brand_id})]
             self._audit_both(conn, p, tid, "client.brand_updated",
                              {"brand_id": brand_id, "status": status or cur["status"]}, brand=brand_id)
+        from brain_nexus.core.schedule_sync import sync_after_cascade  # Mission 38: after commit, never blocks
+
+        sync_after_cascade(self.db, self.settings, tid, paused)
         return self.brand(p, tid, brand_id)
 
     # ---- plans -----------------------------------------------------------------------------------------------

@@ -188,6 +188,8 @@ Write rules: human tenant-wide `tenant_admin` of the client, or a platform admin
 
 `core.notifications.notify(conn, tenant, kind, severity, title, detail="", subject_type=None, subject_id=None, brand_id=None, *, dedup_key=None) -> str | None`. The transaction must already carry the same tenant claim, otherwise `NotificationError` is raised (fail closed). Title and detail are redacted for credential-like text. Emitters: client suspended / reactivated / activated / archived (`ClientStore.transition`), every account status change (`AccountStore.transition`), run failed / held and budget thresholds (DB trigger). Lane A calls `notify()` for schedule escalations. Read state is per client organization, not per user.
 
+Lane A integration: `core.notifications.escalation_hook(conn, tenant_id, brand_id, schedule_id, detail)` matches lane A's `ESCALATION_HOOKS` call (`hook(conn, tid, brand_id, schedule_id, detail)`) and writes one critical `schedule.escalated` notification per escalation (deduplicated by schedule + last run). `register_escalation_hook()` appends it once, and is called when the API routers are built. The scheduler worker process must call it too (central, at merge). Cascades that change schedules outside the automation store call `core.schedule_sync.sync_after_cascade` **after commit**: account suspend/disable/archive, brand pause/archive, and every client transition (all of the client's schedules). It calls lane A's `AutomationStore._sync` when present, skips when absent, and logs a failure without ever raising. Fire-time guards and `reconcile` repair any drift.
+
 ### API (all under `/sandbox/v1/clients/{tenant_id}`; human principals; brand-scoped principals see only their brand plus client-wide rows)
 
 | Route | Who |

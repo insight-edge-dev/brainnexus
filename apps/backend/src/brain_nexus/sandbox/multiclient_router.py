@@ -543,6 +543,9 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     accounts = AccountStore(svc.db, svc.settings)
     autos = AutomationStore(svc.db, svc.settings)
     team = TeamStore(svc.db, svc.settings)
+    from brain_nexus.core.notifications import register_escalation_hook
+
+    register_escalation_hook()  # no-op until lane A's ESCALATION_HOOKS exists on this base
     insights = ClientInsights(svc.db, svc.settings)
 
     def call(fn, *a, **kw):

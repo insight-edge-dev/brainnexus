@@ -575,3 +575,41 @@ def test_db_pins_and_nothing_real(c, executed, admin_engine, db):
         assert conn.execute(text("SELECT count(*) FROM provider_requests WHERE NOT synthetic"
                                  " OR provider_id <> 'mock'")).scalar_one() == executed["before"]["real"]
         assert conn.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == executed["before"]["pub"]
+
+
+# ---- lane A integration hooks ----------------------------------------------------------------------------------
+def test_cascade_sync_never_blocks(monkeypatch):
+    from brain_nexus.core.schedule_sync import sync_after_cascade
+    from brain_nexus.workflows.automation.store import AutomationStore
+
+    assert sync_after_cascade(None, None, "t", []) == "skipped"
+    calls = []
+    monkeypatch.setattr(AutomationStore, "_sync", lambda self, t, ids: calls.append((t, ids)), raising=False)
+    assert sync_after_cascade(None, None, "t", ["s1"]) == "synced" and calls == [("t", ["s1"])]
+
+    def down(self, t, ids):
+        raise ConnectionError("temporal unreachable")
+
+    monkeypatch.setattr(AutomationStore, "_sync", down, raising=False)
+    assert sync_after_cascade(None, None, "t", ["s1"]) == "failed"  # logged, never raised
+
+
+def test_escalation_hook_writes_one_notification(c, executed, db, monkeypatch):
+    from brain_nexus.core import notifications as N
+    from brain_nexus.workflows.automation import store
+
+    monkeypatch.setattr(store, "ESCALATION_HOOKS", [], raising=False)
+    assert N.register_escalation_hook() and N.register_escalation_hook()
+    assert store.ESCALATION_HOOKS == [N.escalation_hook]  # idempotent
+    sid = str(uuid.uuid4())
+    detail = {"consecutive_failures": 3, "last_error_code": "EXECUTION_ERROR", "last_run_id": "r-1"}
+    for _ in range(2):
+        with db.scoped("m38-gamma") as conn:
+            N.escalation_hook(conn, "m38-gamma", "m38-gamma-one", sid, detail)
+    with pytest.raises(N.NotificationError):
+        with db.scoped("m38-gamma") as conn:
+            N.notify(conn, "m38-alpha", "schedule.escalated", "critical", "x")  # wrong tenant claim: refused
+    notes = [n for n in c.get(U("m38-gamma", "/notifications?limit=200"), headers=H("m38-gamma:admin")).json()["items"]
+             if n["subject_id"] == sid]
+    assert len(notes) == 1 and notes[0]["severity"] == "critical" and notes[0]["kind"] == "schedule.escalated"
+    assert notes[0]["subject_type"] == "automation_schedule" and "EXECUTION_ERROR" in notes[0]["detail"]

@@ -280,12 +280,13 @@ class AccountStore:
             conn.execute(text("UPDATE social_accounts SET status=:s, authorization_state=:au, version=version+1,"
                               " updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
                          {"s": to, "au": auth, "t": tid, "a": account_id})
-            paused = 0
+            paused_ids: list[str] = []
             if to in INELIGIBLE_STATUSES:
-                paused = len(conn.execute(text(
+                paused_ids = [str(r[0]) for r in conn.execute(text(
                     "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
                     " WHERE tenant_id=:t AND account_id=:a AND status='active' RETURNING schedule_id"),
-                    {"t": tid, "a": account_id}).all())
+                    {"t": tid, "a": account_id}).all()]
+            paused = len(paused_ids)
             self._audit(conn, tid, cur["brand_id"], p.actor_id, f"account.{to}", account_id,
                         {"from": cur["status"], "reason": reason[:500], "synthetic": True, "paused_schedules": paused})
             from brain_nexus.core.notifications import notify  # Mission 38 lane E: in-app record only
@@ -295,7 +296,11 @@ class AccountStore:
                    f"{cur['platform']}: {cur['status']} -> {to}"
                    + (f"; {paused} schedule(s) paused" if paused else ""), "social_account", account_id,
                    cur["brand_id"])
-            return self._get(conn, tid, account_id)
+            out = self._get(conn, tid, account_id)
+        from brain_nexus.core.schedule_sync import sync_after_cascade  # after commit; never blocks the change
+
+        sync_after_cascade(self.db, self.settings, tid, paused_ids)
+        return out
 
 
 class ClientStoreGuard:
