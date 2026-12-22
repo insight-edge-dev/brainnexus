@@ -6381,6 +6381,39 @@ export interface WebhookAck {
   "signal_only"?: true;
 }
 
+export interface WhatsAppKillBody {
+  "account_id"?: string | null;
+  "engaged": boolean;
+  "reason": string;
+  "scope": "tenant" | "account";
+}
+
+export interface WhatsAppManualReceiptBody {
+  "asset_sha256": string;
+  "note"?: string | null;
+  "observed_at": UtcTimestamp;
+  "placement_url": string;
+  "synthetic": boolean;
+}
+
+export interface WhatsAppReasonBody {
+  "reason": string;
+}
+
+export interface WhatsAppSettingsBody {
+  "destination_id"?: string | null;
+  "destination_type"?: "channel" | "group" | "community" | null;
+  "engine"?: "baileys" | "wwebjs" | null;
+  "mode": "manual" | "experimental";
+  "reason": string;
+  "test_account"?: boolean;
+}
+
+export interface WhatsAppSwitchBody {
+  "engine": "baileys" | "wwebjs";
+  "reason": string;
+}
+
 export interface WorkflowExecutionItem {
   "attempt": number;
   "closed_at"?: UtcTimestamp | null;
