@@ -77,3 +77,24 @@ def test_metrics_agent_is_unpublished_and_matches_alert_jobs():
     assert 'job_name          = "bn-backend"' in alloy and 'bearer_token_file = "/run/secrets/bn-metrics-token"' in alloy
     assert 'job_name        = "bn-workers"' in alloy and 'up{job="bn-workers"}' in rules
     assert "BN_METRICS_TOKEN=\n" in (DEPLOY / "secrets/app.env.example").read_text(encoding="utf-8")  # name only
+
+
+def test_backend_image_owns_every_named_volume_mount_point():
+    """A named volume mounted where the image has no directory is created root-owned; the non-root (uid 10001)
+    service then cannot write it (found by the M39 image smoke test for the watchdog state volume). Docker seeds a
+    NEW named volume from the image directory, ownership included, so each mount point must exist in the image."""
+    c = yaml.safe_load((DEPLOY / "compose.yml").read_text(encoding="utf-8"))
+    named = set(c.get("volumes") or {})
+    targets = set()
+    for svc in c["services"].values():
+        if "BN_BACKEND_IMAGE" not in str(svc.get("image")):
+            continue
+        for v in svc.get("volumes") or []:
+            src, _, rest = str(v).partition(":")
+            if src in named and not rest.endswith(":ro"):
+                targets.add(rest.split(":")[0])
+    assert targets >= {"/var/lib/brainnexus/watchdog", "/var/lib/brainnexus/tombstones"}
+    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-distroless.Dockerfile"):
+        text = df.read_text(encoding="utf-8")
+        for t in targets:
+            assert t in text, f"{df.name} does not create {t} for the image user"
