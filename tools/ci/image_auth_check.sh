@@ -35,12 +35,12 @@ echo "frontend standalone: ready; dev principal, demo files and token fallback a
 # 3) backend image: a runtime BN_ENV override cannot switch the stamped image into development/test
 for e in dev development test ""; do
   set +e; out="$(docker run --rm -e "BN_ENV=$e" --entrypoint python "$BE" -I -c \
-    'from brain_nexus.config import environment as m; m.bootstrap_environment()' 2>&1)"; rc=$?; set -e
+    'import sys; sys.path.insert(0, "/app/src"); from brain_nexus.config import environment as m; m.bootstrap_environment()' 2>&1)"; rc=$?; set -e
   [ "$rc" != 0 ] || fail "backend image accepted BN_ENV=${e:-<empty>}"
   case "$out" in *"production image"*) ;; *) fail "backend refused BN_ENV=${e:-<empty>} for another reason";; esac
   echo "backend refused BN_ENV=${e:-<empty>}"
 done
 docker run --rm -e BN_ENV=production --entrypoint python "$BE" -I -c \
-  'from brain_nexus.config import environment as m; assert m.image_profile() == "production"; m.bootstrap_environment()' \
+  'import sys; sys.path.insert(0, "/app/src"); from brain_nexus.config import environment as m; assert m.image_profile() == "production"; m.bootstrap_environment()' \
   || fail "backend image rejected BN_ENV=production"
 echo "image auth check: OK"
