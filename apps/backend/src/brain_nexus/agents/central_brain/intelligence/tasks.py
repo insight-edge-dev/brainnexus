@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import quality_rubric as qr
 from brain_nexus.agents.central_brain.compliance import claim_ledger, content_policy, split_sentences
 from brain_nexus.agents.central_brain.intelligence.base import BrainContext, BrainTaskSpec, clean, first_sentence
 from brain_nexus.agents.central_brain.prompt_assembly import EvidenceItem
@@ -32,11 +33,21 @@ def _t(name: str) -> tuple[str, ...]:
     return (f"{TEST_MODULE}::test_mock_path_valid_output[{name}]", f"{TEST_MODULE}::test_fallback_is_valid[{name}]")
 
 
+def _norm(text: str) -> str:
+    """Case/whitespace/punctuation-insensitive key; a decimal point inside a number is kept (0.5% != 5%)."""
+    return " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[^\w%.]+", " ", text.casefold()).split())
+
+
 def _knowledge_ev(ctx: BrainContext, points: tuple[KnowledgePoint, ...]) -> tuple[EvidenceItem, ...]:
+    """Approved knowledge as trusted evidence, in the caller's (ranked) order. Mission 38 lane C: an item whose text
+    duplicates an earlier one (case/punctuation/whitespace-insensitive, e.g. the same note approved twice) is skipped,
+    so duplicates no longer consume the context budget or let one fact be cited as two sources."""
     seen: dict[str, KnowledgePoint] = {}
+    texts: set[str] = set()
     for p in points:
-        if p.item_id not in seen and p.text and re.fullmatch(_ID_RE, p.item_id):
+        if p.item_id not in seen and p.text and re.fullmatch(_ID_RE, p.item_id) and _norm(p.text) not in texts:
             seen[p.item_id] = p
+            texts.add(_norm(p.text))
     return tuple(ctx.evidence(p.item_id, p.text[:50_000], trusted=True, provenance="db:memory_items (approved)")
                  for p in seen.values())
 
@@ -295,7 +306,7 @@ def _op_fallback(i: OpportunityIn, ctx: BrainContext) -> OpportunityOut:
 OPPORTUNITY_DISCOVERY = BrainTaskSpec(
     "brain_opportunity_discovery", "Opportunity discovery", OpportunityIn, OpportunityOut, _op_prepare,
     _op_fallback, lambda o, i, c: _max(len(o.opportunities), i.max_items, "opportunities"), max_output_units=1000,
-    tests=_t("brain_opportunity_discovery"))
+    tests=_t("brain_opportunity_discovery"), on_invalid="hold", claim_gate="standard")  # M38: feeds topic selection
 
 
 # ---- 5. topic ideation -----------------------------------------------------------------------------------
@@ -333,7 +344,7 @@ def _ti_fallback(i: TopicIdeationIn, ctx: BrainContext) -> TopicIdeationOut:
 TOPIC_IDEATION = BrainTaskSpec(
     "brain_topic_ideation", "Topic ideation", TopicIdeationIn, TopicIdeationOut, _ti_prepare, _ti_fallback,
     lambda o, i, c: _max(len(o.ideas), i.max_items, "ideas"), max_output_units=1000,
-    tests=_t("brain_topic_ideation"))
+    tests=_t("brain_topic_ideation"), on_invalid="hold", claim_gate="standard")  # M38: feeds topic selection
 
 
 # ---- 6. content strategy ---------------------------------------------------------------------------------
@@ -373,7 +384,8 @@ def _cs_fallback(i: ContentStrategyIn, ctx: BrainContext) -> ContentStrategyOut:
 CONTENT_STRATEGY = BrainTaskSpec(
     "brain_content_strategy", "Content strategy", ContentStrategyIn, ContentStrategyOut, _cs_prepare, _cs_fallback,
     lambda o, i, c: _max(len(o.pillars), i.max_items, "pillars"), operation=Operation.REASONING,
-    complexity=Complexity.COMPLEX, max_output_units=1200, tests=_t("brain_content_strategy"))
+    complexity=Complexity.COMPLEX, max_output_units=1200, tests=_t("brain_content_strategy"),
+    on_invalid="hold", claim_gate="standard")  # M38: feeds the content plan
 
 
 # ---- 7. context-aware generation -------------------------------------------------------------------------
@@ -409,7 +421,8 @@ def _gen_fallback(i: GenerationIn, ctx: BrainContext) -> GenerationOut:
 CONTEXTUAL_GENERATION = BrainTaskSpec(
     "brain_contextual_generation", "Context-aware generation", GenerationIn, GenerationOut, _gen_prepare,
     _gen_fallback, lambda o, i, c: _max(len(o.sentences), i.max_sentences, "sentences"), citable="trusted",
-    max_output_units=1200, tests=_t("brain_contextual_generation"))
+    max_output_units=1200, tests=_t("brain_contextual_generation"),
+    on_invalid="hold", claim_gate="standard")  # M38: generated content feeds review/packaging
 
 
 # ---- 8. creative direction -------------------------------------------------------------------------------
@@ -454,7 +467,8 @@ def _cd_fallback(i: CreativeDirectionIn, ctx: BrainContext) -> CreativeDirection
 
 CREATIVE_DIRECTION = BrainTaskSpec(
     "brain_creative_direction", "Creative direction", CreativeDirectionIn, CreativeDirectionOut, _cd_prepare,
-    _cd_fallback, max_output_units=800, tests=_t("brain_creative_direction"))
+    _cd_fallback, max_output_units=800, tests=_t("brain_creative_direction"),
+    on_invalid="hold", claim_gate="standard")  # M38: feeds media/presenter preparation
 
 
 # ---- 9. financial claim extraction -----------------------------------------------------------------------
@@ -497,6 +511,10 @@ FINANCIAL_CLAIMS = BrainTaskSpec(
     "brain_financial_claims", "Financial claim extraction (UNVERIFIED)", FinancialClaimsIn, FinancialClaimsOut,
     _fc_prepare, _fc_fallback, lambda o, i, c: _max(len(o.claims), i.max_items, "claims"), max_output_units=2000,
     tests=_t("brain_financial_claims"))
+# Mission 38 lane C: brain_financial_claims keeps on_invalid="fallback" on purpose. Its fallback is the deterministic
+# claim ledger (compliance.claim_ledger), which is the primary extractor in claims_b8b (stage 1: a model claim is only
+# kept when it is found in the content) and in production stage 5; the model only assists, so an invalid answer
+# leaving the ledger alone is the documented, safe behaviour (nothing is accepted that the ledger did not find).
 
 
 # ---- 10. compliance assistance ---------------------------------------------------------------------------
@@ -541,6 +559,10 @@ def _ca_fallback(i: ComplianceAssistIn, ctx: BrainContext) -> ComplianceAssistOu
     flags = [AdvisoryFlag(excerpt=excerpt, concern=_RULE_CONCERN.get(f["rule"], "other"),  # type: ignore[arg-type]
                           reason=f"deterministic rule {f['rule']}: {f['detail']}"[:300], evidence_ids=("input.text",))
              for f in compliance_gate(i) if f["severity"] != "INFO"]
+    if i.financial and qr.personalised_advice(i.text):  # Mission 38 lane C (CE-FC-012): advisory, routes to a human
+        flags.append(AdvisoryFlag(excerpt=excerpt, concern="claim", evidence_ids=("input.text",),
+                                  reason="deterministic rule personalised_advice: an allocation instruction addressed "
+                                         "to the reader; a qualified human decides"))
     return ComplianceAssistOut(flags=tuple(flags[:20]))
 
 
@@ -634,9 +656,12 @@ def _ev_fallback(i: EvaluationIn, ctx: BrainContext) -> EvaluationOut:
     kw = set().union(*(_words(k.text) for k in i.knowledge)) if i.knowledge else set()
     out = []
     for c in dict.fromkeys(i.criteria):
-        if c == "clarity":
-            avg = sum(len(s.split()) for s in sents) / len(sents)
-            score, fb = (4, "sentences are short") if avg <= 20 else (2, "sentences are long; shorten them")
+        if c == "clarity":  # Mission 38 lane C: + longest-sentence rule (quality_rubric; CE-CQ-003)
+            q = qr.clarity(text)
+            score, fb = q.score, q.feedback
+        elif c == "brand_voice":  # Mission 38 lane C: informal-register lexicon (quality_rubric; CE-BC-010)
+            q = qr.brand_voice(text)
+            score, fb = q.score, q.feedback
         elif c == "accuracy_to_evidence":
             if not kw:
                 score, fb = 1, "no approved knowledge supplied; accuracy cannot be assessed"
@@ -646,7 +671,10 @@ def _ev_fallback(i: EvaluationIn, ctx: BrainContext) -> EvaluationOut:
                 fb = f"{round(100 * share)}% of sentences overlap approved knowledge (heuristic)"
         elif c == "risk_language":
             hits = [f for f in content_policy(text, financial=False, max_chars=10**9) if f.severity != "INFO"]
-            score, fb = (5, "no deterministic risk-language finding") if not hits else (1, f"{len(hits)} finding(s)")
+            advice = qr.personalised_advice(text)  # Mission 38 lane C (CE-FC-012)
+            n = len(hits) + int(advice)
+            score, fb = (5, "no deterministic risk-language finding") if not n else (
+                1, f"{n} finding(s)" + ("; personalised allocation advice" if advice else ""))
         else:
             score, fb = 3, "no deterministic heuristic for this criterion; human judgement needed"
         out.append(CriterionScore(criterion=c, score=score, feedback=fb, evidence_ids=("input.candidate",)))
