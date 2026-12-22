@@ -47,3 +47,7 @@ logs/
 
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
+
+# Mission 39 lane WA: experimental WhatsApp gateway (own node_modules; session + state data never committed)
+apps/whatsapp-gateway/node_modules/
+apps/whatsapp-gateway/.local/
