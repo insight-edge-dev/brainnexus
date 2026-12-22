@@ -3826,6 +3826,54 @@ export interface PresenterOrchestrationResult {
   "workflow_id": string;
 }
 
+export interface PresenterPipelineOut {
+  "applicable": boolean;
+  "approval_effect"?: "NONE";
+  "ceiling"?: Record<string, unknown> | null;
+  "code"?: string | null;
+  "passes"?: number;
+  "pipeline": string;
+  "polls"?: number;
+  "provenance"?: Record<string, unknown> | null;
+  "provider_id"?: string | null;
+  "publish"?: "BLOCKED";
+  "qc"?: Record<string, unknown> | null;
+  "reason"?: string;
+  "reservations"?: (Record<string, unknown>)[];
+  "run_id": string;
+  "segments"?: PresenterPipelineSegmentOut[];
+  "stages"?: PresenterPipelineStageOut[];
+  "status": "NOT_APPLICABLE" | "PENDING" | "WAITING" | "HELD" | "READY_FOR_APPROVAL";
+  "synthetic"?: boolean;
+  "timeline"?: Record<string, unknown> | null;
+  "updated_at"?: string | null;
+  "workflow_id"?: string | null;
+}
+
+export interface PresenterPipelineSegmentOut {
+  "attempt"?: number | null;
+  "bound_seconds"?: number | null;
+  "captions_sha256"?: string | null;
+  "chars": number;
+  "chunk_sha256": string;
+  "clip_sha256"?: string | null;
+  "duration_ms"?: number | null;
+  "failure_code"?: string | null;
+  "index": number;
+  "job_id"?: string | null;
+  "next_step"?: string | null;
+  "state"?: string | null;
+}
+
+export interface PresenterPipelineStageOut {
+  "finished_at"?: string | null;
+  "key": string;
+  "name": string;
+  "reason": string;
+  "started_at"?: string | null;
+  "status": "PENDING" | "RUNNING" | "PASS" | "HELD" | "WAITING" | "NOT_APPLICABLE";
+}
+
 export interface PresenterReadiness {
   "blockers": string[];
   "consent_registry": "ABSENT" | "LOADED" | "INVALID";
@@ -4584,6 +4632,10 @@ export interface RegistryReviewView {
   "decision": "APPROVED" | "REJECTED";
   "reviewed_at": string;
   "reviewer_id": string;
+}
+
+export interface ReleaseIn {
+  "expected_fence": number;
 }
 
 export interface RenderBundle {
@@ -5454,6 +5506,25 @@ export interface SubtitlesResponse {
 export interface TagRequest {
   "cta_id": string;
   "params": string[];
+}
+
+export interface TakeoverIn {
+  "reason": string;
+}
+
+export interface TakeoverOut {
+  "active": boolean;
+  "approvals_revoked"?: string[] | null;
+  "brand_id": string;
+  "fence": number;
+  "reason"?: string | null;
+  "released_at"?: string | null;
+  "released_by"?: string | null;
+  "runs_held"?: string[] | null;
+  "taken_at"?: string | null;
+  "taken_by"?: string | null;
+  "tenant_id": string;
+  "version": number;
 }
 
 export interface TaskBody {
