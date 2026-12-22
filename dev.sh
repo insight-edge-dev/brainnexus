@@ -286,7 +286,27 @@ cmd_backend() {
   record_listener backend "$BACKEND_PORT"
 }
 
-cmd_build() { (cd "$FRONTEND" && BN_NEXT_DIST_DIR=.next npx next build); }
+# Mission 38 closure: the production build served by `up` is tied to the frontend sources it was built from. Before,
+# `up` built only when .next/BUILD_ID was missing, so a checkout that moved on kept serving an old build (and connected
+# integration tests ran against it). The revision = committed tree of apps/frontend + packages, plus a digest of any
+# uncommitted change there (tracked diff and untracked file names, ignored files such as node_modules/.next excluded).
+frontend_source_rev() {
+  local tree dirty
+  tree="$(git -C "$ROOT" rev-parse HEAD:apps/frontend HEAD:packages 2>/dev/null | tr '\n' ' ')" || return 1
+  dirty="$( { git -C "$ROOT" diff HEAD -- apps/frontend packages; git -C "$ROOT" ls-files --others --exclude-standard -- apps/frontend packages; } \
+    2>/dev/null | sha256sum | cut -c1-16)"
+  printf '%s%s\n' "$tree" "$dirty"
+}
+FRONTEND_REV_FILE=".next/BN_SOURCE_REV"
+frontend_build_current() { # 0 when .next was built from the current sources
+  [ -f "$FRONTEND/.next/BUILD_ID" ] && [ -f "$FRONTEND/$FRONTEND_REV_FILE" ] || return 1
+  [ "$(cat "$FRONTEND/$FRONTEND_REV_FILE")" = "$(frontend_source_rev)" ]
+}
+cmd_build() {
+  local rev; rev="$(frontend_source_rev)"
+  (cd "$FRONTEND" && BN_NEXT_DIST_DIR=.next npx next build) || return 1
+  printf '%s\n' "$rev" >"$FRONTEND/$FRONTEND_REV_FILE"
+}
 
 # Batch 9: server-only label -> token map for the console's development principal switch (labels only reach the browser).
 frontend_principals_json() {
@@ -296,7 +316,10 @@ frontend_principals_json() {
 cmd_frontend() {
   port_busy "$FRONTEND_PORT" && die "port $FRONTEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   load_sandbox_env
-  [ -f "$FRONTEND/.next/BUILD_ID" ] || cmd_build
+  if ! frontend_build_current; then
+    say "frontend build missing or older than the sources: building (.next)"
+    cmd_build || die "frontend build failed; see the output above"
+  fi
   BN_ENV=dev BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
     BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"

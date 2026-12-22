@@ -928,6 +928,24 @@ test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 st
   expect(external).toEqual([]);
 });
 
+// Mission 38 closure: platform pages against the real backend. The default connected principal is not a platform
+// admin, so the backend must refuse (PLATFORM_ADMIN_REQUIRED) and the page must say "not permitted"; it must never
+// show tenant data, a connection error, or a sample in its place.
+for (const path of ["/platform", "/platform/clients", "/platform/plans"]) {
+  test(`mission 38: ${path} for a non-platform-admin principal is refused by the backend and shown as not permitted`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const external = await loopbackOnly(page);
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main h1").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+    const denied = page.getByTestId("access-denied");
+    await expect(denied).toBeVisible();
+    await expect(denied).toContainText("PLATFORM_ADMIN_REQUIRED");
+    expect(external).toEqual([]);
+  });
+}
+
 test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ request }) => {
   const r = await request.get("/api/dev-principal");
   expect(r.ok()).toBe(true);
@@ -943,7 +961,10 @@ test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ 
 const ALL_PAGES = ["/", "/studio", "/calendar", "/production", "/media", "/demo", "/platforms", "/workflows", "/runs",
   "/onboarding", "/pipeline", "/articles", "/research", "/recovery", "/continuity", "/lifecycle", "/approvals", "/policy",
   "/handoffs", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/memory", "/cockpit", "/analytics",
-  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin"];
+  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin",
+  // Mission 38 closure: the Mission 37/38 Studio and multi-client pages were only covered against fixture backends;
+  // the connected run had been served a stale build without them. Same checks against the real backend.
+  "/automations", "/workspace"];
 for (const path of ALL_PAGES) {
   test(`final mission: ${path} loads its panels from the backend with no connection or wire-contract error`, async ({ page }) => {
     test.setTimeout(60_000);

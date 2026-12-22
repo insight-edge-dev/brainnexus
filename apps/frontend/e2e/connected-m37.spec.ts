@@ -49,8 +49,12 @@ test.describe("Super Admin dashboard", () => {
   test("/platform refused for a non-admin principal shows the backend code", async ({ page }) => {
     await installM37(page, m37Gets(CTX_EDITOR), (c) => (c.path === "platform/overview" ? err(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required") : undefined));
     await page.goto("/platform");
-    await expect(page.getByTestId("connection-error")).toContainText("platform_admin");
-    await expect(page.getByTestId("connection-error")).toContainText("PLATFORM_ADMIN_REQUIRED");
+    // Mission 38 closure: a 403 is an authorization decision, shown as "not permitted" (not a connection error).
+    await expect(page.getByTestId("access-denied")).toContainText("platform_admin");
+    await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED");
+    await expect(page.getByTestId("access-denied")).toContainText("Not permitted");
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+    await expect(page.getByTestId("retry-button")).toHaveCount(0);
   });
 });
 
