@@ -61,13 +61,15 @@ class RoleSpec:
 
 ROLES: dict[str, RoleSpec] = {
     "core": RoleSpec("core", "proto-core", True,
-                     ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow")),
+                     ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow",
+                      "AutomationScheduleWorkflow")),  # Mission 38 lane A: Temporal-Schedule-fired automation runs
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
 ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
     "core": frozenset({"reserve_spend", "generate_draft", "request_approval", "cb_prepare", "cb_execute_step",
-                       "cb_finalize", "core_plan_render", "core_accept_render"}),
+                       "cb_finalize", "core_plan_render", "core_accept_render",
+                       "automation_fire_schedule"}),  # Mission 38 lane A
     "media": frozenset({"media_worker_capabilities", "media_render_clip"}),
 }
 
@@ -383,17 +385,21 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.central_brain import BrainActivities, CentralBrainWorkflow
     from brain_nexus.workflows.content_task import ContentTaskWorkflow
     from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
+    from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
+                                                                     AutomationSchedulerActivities)
 
     settings = load_settings()
     db = Database(settings.app_dsn())
     _refuse_privileged_db_role(db)
     acts = ContentActivities(ProviderGateway(db, settings))
     brain = BrainActivities(CentralBrain(db, settings))
+    sched = AutomationSchedulerActivities()  # builds its in-process app lazily (no bearer token is ever accepted)
     return [_make_worker(role, client, executor,
-                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow],
+                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
+                          AutomationScheduleWorkflow],
                          [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                           brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
-                          core_plan_render, core_accept_render], env)]
+                          core_plan_render, core_accept_render, sched.fire], env)]
 
 
 def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> list[str]:

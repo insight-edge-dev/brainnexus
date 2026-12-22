@@ -1,0 +1,142 @@
+"""Mission 38 lane A: durable automation scheduler + Automation Studio run detail API (sandbox, pre-T00; PROPOSED).
+
+Mounted next to ``multiclient_router`` under the same prefix ``/sandbox/v1/automations``:
+
+| Method + path | What | Who |
+|---|---|---|
+| ``GET /runs/{run_id}`` | run + stage-level production progress, failure explanation, retry/cancel controls | brand scope (client viewers: stage status only) |
+| ``GET /schedules/{schedule_id}`` | DB state + Temporal state (present/paused/absent, next action times, recent actions) + recent fires | brand scope |
+| ``PATCH /schedules/{schedule_id}`` | versioned update (``expected_version``), re-synced to Temporal | human author |
+| ``GET /schedules/{schedule_id}/fires`` | fire history: slot, source, outcome, reason, run | brand scope |
+| ``POST /schedules/{schedule_id}/trigger`` | run now (manual run path; ``Idempotency-Key``) | human author, brand-scoped |
+| ``POST /scheduler/reconcile`` | repair DB <-> Temporal drift for the caller's client | human tenant_admin or the runner |
+
+Nothing here publishes, spends or calls a real provider. The scheduler's own executions run in the core worker under
+the in-process ``automation_runner`` workload identity, which no HTTP request can obtain (``runner_identity``).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.core.clients import ClientError
+from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.workflows.automation.store import AutomationStore
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Out(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class SchedulePatch(_In):
+    expected_version: int = Field(ge=0)
+    kind: Literal["daily", "weekly", "interval", "sandbox_interval"] | None = None
+    spec: dict[str, Any] | None = None
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    account_id: str | None = Field(default=None, max_length=64)
+    missed_policy: Literal["skip", "run_once"] | None = None
+    overlap_policy: Literal["skip", "buffer_one", "cancel_other"] | None = None
+
+
+class RunDetailOut(_Out):
+    run: dict[str, Any]
+    progress: dict[str, Any]
+    failure: dict[str, Any] | None
+    controls: dict[str, Any]
+    fire: dict[str, Any] | None
+    synthetic: Literal[True]
+    published: Literal[False]
+
+
+class ScheduleStateOut(_Out):
+    schedule: dict[str, Any]
+    temporal: dict[str, Any]
+    fires: list[dict[str, Any]]
+    in_sync: bool
+    synthetic: Literal[True]
+
+
+class FireList(BaseModel):
+    items: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
+
+
+class ReconcileOut(_Out):
+    tenant_id: str
+    created: int
+    updated: int
+    deleted: int
+    absent: int
+    errors: list[dict[str, Any]]
+    items: list[dict[str, Any]]
+
+
+def build_automation_router(svc: Any) -> APIRouter:
+    autos = AutomationStore(svc.db, svc.settings)
+    r = APIRouter(prefix="/sandbox/v1/automations", tags=["automation-studio"])
+
+    def call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
+    def executor_for(request: Request):
+        from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+        from brain_nexus.workflows.automation.execution import make_production_executor
+
+        return make_production_executor(svc, request.app, forwarded_headers(request.headers),
+                                        getattr(request.state, "correlation_id", None))
+
+    @r.get("/runs/{run_id}", response_model=RunDetailOut)
+    def run_detail(run_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        return call(autos.run_detail, svc.principal(authorization, client_ok=True), tenant_id, run_id)
+
+    @r.get("/schedules/{schedule_id}", response_model=ScheduleStateOut)
+    def schedule_state(schedule_id: str, tenant_id: str | None = None,
+                       authorization: str | None = Header(default=None)):
+        return call(autos.schedule_state, svc.principal(authorization, client_ok=True), tenant_id, schedule_id)
+
+    @r.patch("/schedules/{schedule_id}")
+    def patch_schedule(schedule_id: str, body: SchedulePatch, tenant_id: str | None = None,
+                       authorization: str | None = Header(default=None)):
+        return call(autos.patch_schedule, svc.principal(authorization), tenant_id, schedule_id,
+                    body.model_dump(exclude_none=True) | {"expected_version": body.expected_version})
+
+    @r.get("/schedules/{schedule_id}/fires", response_model=FireList)
+    def fires(schedule_id: str, tenant_id: str | None = None, limit: int = 50, offset: int = 0,
+              authorization: str | None = Header(default=None)):
+        return call(autos.fires, svc.principal(authorization, client_ok=True), tenant_id, schedule_id, limit=limit,
+                    offset=offset)
+
+    @r.post("/schedules/{schedule_id}/trigger", status_code=202)
+    def trigger(schedule_id: str, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)):
+        key = request.headers.get("Idempotency-Key")
+        if not key or not key.strip() or len(key) > 150:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        run, created = call(autos.trigger_schedule, svc.principal(authorization), tenant_id, schedule_id,
+                            key.strip(), executor_for(request))
+        from brain_nexus.sandbox.multiclient_router import RunOut
+
+        return JSONResponse(status_code=202 if created else 200,
+                            content=RunOut.model_validate(run).model_dump(mode="json"))
+
+    @r.post("/scheduler/reconcile", response_model=ReconcileOut)
+    def reconcile(tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        return call(autos.reconcile, svc.principal(authorization), tenant_id)
+
+    return r
+
+
+__all__ = ["build_automation_router"]
