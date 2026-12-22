@@ -516,16 +516,23 @@ def test_approval_kill_switch_regulated_and_quota(env, admin_engine, kill_switch
 
 @pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_DISABLED"),
                                            ("x", "PLATFORM_DISABLED"), ("telegram", "PLATFORM_DISABLED"),
-                                           ("website", "WEBSITE_SCOPE_PENDING"), ("whatsapp", "NO_ADAPTER")])
+                                           ("website", "WEBSITE_SCOPE_PENDING")])
 def test_disabled_platforms_provably_deny(env, admin_engine, platform, code):
     c = env["client"]
-    aid = _account(admin_engine, f"m39yt-{platform}", platform=platform,
-                   status="disabled" if platform != "whatsapp" else "draft")
+    aid = _account(admin_engine, f"m39yt-{platform}", platform=platform, status="disabled")
     r = _submit(c, aid)
     assert r.status_code == 403 and r.json()["error_code"] == code
-    if platform != "whatsapp":
-        r2 = c.post(f"/sandbox/v1/youtube/accounts/{aid}/oauth/start", headers=H, json={})
-        assert r2.status_code == 403 and r2.json()["error_code"] == code
+    r2 = c.post(f"/sandbox/v1/youtube/accounts/{aid}/oauth/start", headers=H, json={})
+    assert r2.status_code == 403 and r2.json()["error_code"] == code
+
+
+def test_whatsapp_account_refuses_youtube_content(env, admin_engine):
+    # Lane WA (M39) registered a WhatsApp adapter (manual work order by default), so the former
+    # ("whatsapp", "NO_ADAPTER") case no longer applies: YouTube content on a WhatsApp account is still refused.
+    c = env["client"]
+    aid = _account(admin_engine, "m39yt-whatsapp", platform="whatsapp", status="draft")
+    r = _submit(c, aid)
+    assert r.status_code == 422 and r.json()["error_code"] == "FORMAT_NOT_SUPPORTED", r.text
 
 
 def test_validation_policy_schedule_and_scope(env, admin_engine):
