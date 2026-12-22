@@ -916,3 +916,42 @@ Shown by the AI-run acceptance test with mock providers only. This is not gate e
 BN_CI_PG_PORT=55472 BN_CI_TEMPORAL_PORT=57272 ./dev.sh test backend
 ./dev.sh test frontend && ./dev.sh test integration
 ```
+
+### Checkpoint #38 closure addendum (2026-12-22, same session; AI-run, not gate evidence)
+
+Full record: `docs/sandbox/M38_CLOSURE.md`. HEAD is the closure commit after `a435ef0`; not pushed, not merged.
+
+**Agents and processes:**
+- All 9 Mission 38 lanes (A–I) and 5 Mission 37 worktrees are merged into HEAD and clean.
+- Lane F is fully integrated. Its "waiting" state came from a never-ending wait loop it had started (`grep 'passed'`
+  on a `-q` log, plus `pgrep`, which Git Bash lacks). The loop was stopped.
+- An orphan test media worker, polling a removed throwaway Temporal, was stopped.
+
+**Corrections:**
+- **Integration 95/0 was against a stale build.** The earlier figure ran against a pre-Mission-37 frontend build,
+  because `dev.sh up` rebuilt only a missing build. Now:
+  - `up` rebuilds on any source change (`.next/BN_SOURCE_REV`);
+  - integration is **100/0** on a fresh build, adding `/automations`, `/workspace` and the live `PLATFORM_ADMIN_REQUIRED`
+    refusal on `/platform*`.
+- **403 rendering.** A 403 is shown as "Not permitted" (backend code kept), not as a connection error. Frontend
+  **441/0**.
+- **`node_modules` damage.** `git worktree remove` deleted files through a `node_modules` junction into the main
+  checkout. They were restored with `npm ci` from the unchanged lockfile, and the leftover directory was removed safely
+  (its 481 files were identical to the merged branch). A rule was added to `CLAUDE.md`.
+
+**Images from the integrated tree (`eee6fef`):**
+- **Auth check:** OK.
+- **Trivy:** backend 211 findings, **51 HIGH, 0 fixable**; frontend 0 HIGH/CRITICAL.
+- **Distroless candidate:** `docs/operations/evaluations/backend-distroless.Dockerfile` reaches **10 HIGH**
+  (sqlite 6, libuuid 4). It passes the compatibility smoke checks but is **not adopted**: the watchdog `sh -c`
+  entrypoints need a reviewed launcher change first.
+
+**Verification re-run on the final code:** `test_m38_e2e_three_clients` + `test_m38_media_workers` +
+`test_m38_scheduler_db`: **30/30 passed**. Backend full suite 3204/0 stands; code after `ca05d9f` changed only docs,
+tools, `dev.sh` and the frontend.
+
+**Persistent DB:** 0031; audit valid (12,022 rows); 475 provider requests all synthetic/charge NONE; 0 publications.
+
+**Status:** Mission 38 is closed technically and ready for Mission 39 when the owner instructs. Human reviews and
+decisions are listed in `TASK_QUEUE.md`.
+

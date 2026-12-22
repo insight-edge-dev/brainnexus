@@ -117,6 +117,16 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
   - observability and supply chain: `/metrics`, worker JSON logs, SBOM;
   - Temporal: mTLS for the API-side client, periodic schedule reconcile.
 - [ ] Dependencies: `orjson` (no fix; transitive) and `pillow` CVE-2026-137940 (no fix): upgrade once a fix exists (reviewed PR)
+- [ ] Backend image hardening (PROPOSED, `docs/operations/SECURITY_VERIFICATION.md` "Base-image evaluation"):
+  - add a `watchdog serve` launcher (register then run) and switch both `sh -c` watchdog entrypoints;
+  - then adopt the distroless candidate `docs/operations/evaluations/backend-distroless.Dockerfile` (51 → 10 HIGH);
+  - run the full suite, deploy check, topology up-check and auth check against it;
+  - get review.
+- [ ] Remaining backend OS findings: 10 (libsqlite3 6, libuuid 4) even with distroless, 51 today; none has a Debian fix. Rescan on Debian updates.
+- [ ] Connected Studio edit/save end-to-end against the real backend (today: pages load live; edit flows fixture-tested only)
+- [ ] Frontend: render a 404 `NOT_FOUND` (e.g. unknown automation id) as "not found" rather than a connection error, as 403 now is
+- [ ] Agent worktrees `.claude/worktrees/agent-*` (14, all merged and clean): remove after review, unlinking the two `node_modules` junctions first (lanes H and D)
+- [ ] HUMAN: Mission 38 closure corrections to review: the earlier "integration 95/0" ran against a stale pre-Mission-37 frontend build (now 100/0 on a fresh build); main `node_modules` was damaged by `git worktree remove` and restored with `npm ci` (`docs/sandbox/M38_CLOSURE.md` §4)
 - [ ] HUMAN: OpenAI/HeyGen owner records before any smoke (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no billable request without them
 - [ ] Push/merge `development/dec21-home`, only on owner instruction
 

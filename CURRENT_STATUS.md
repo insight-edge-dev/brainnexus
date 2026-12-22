@@ -15,7 +15,11 @@
     - infra/devex;
     - manual takeover fence (0031).
   - **Automatic execution:** yes, in the sandbox. Three synthetic clients' schedules fire through Temporal, run on the core worker plus a separate media worker, and reach the approval queue. Suspension blocks only the suspended client. Shown by `test_m38_e2e_three_clients.py`, mock providers only.
-  - **Tests:** backend **3204/0**, frontend **441/0**, integration **95/0**. Contracts ok, migrations ok, secret scan 0, deploy check ok.
+  - **Tests:** backend **3204/0**, frontend **441/0**, integration **100/0** (on a fresh build), three-client/media/scheduler re-run **30/30**. Contracts ok, migrations ok, secret scan 0, deploy check ok.
+  - **Closure (`docs/sandbox/M38_CLOSURE.md`):**
+    - all 9 lanes are integrated and clean; stale processes are stopped;
+    - the earlier "integration 95/0" had run against a stale pre-M37 frontend build; this is fixed in `dev.sh`;
+    - images from the integrated tree: backend 51 HIGH (0 fixable), frontend 0 HIGH. A distroless candidate reaches 10 HIGH and is not adopted yet.
   - **RC4:** 270 implemented+tested, 151 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked, 0 missing.
 
 - **Mission 37 (2026-12-22, laptop, checkpoint #37; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0023_multi_client`**; audit valid; **0 non-mock provider requests, 0 real spend, 0 publications**. Standing directive added to `AGENTS.md`/`CLAUDE.md`.

@@ -153,3 +153,72 @@ lock change); meanwhile no `ImageMath` use may be added on untrusted images. Not
   `BN_SANDBOX_API_TOKEN` must stay empty (the K-S1 image refuses it).
 - Resource limits: `migrate` `{cpus 1.0, memory 1g, pids 256}`; `pids` 512 backend, 256 frontend, 128 watchdog.
 - Structured JSON logs with redaction (`config/logs.py`; tests in `test_m38_h_infra_devex.py`).
+
+## Mission 38 closure: images from the integrated tree (2026-12-22; AI-run on the laptop, not gate evidence)
+
+Built with `./dev.sh deploy check --build` from the clean integrated tree `eee6fef` (`git status` empty at build time),
+not from a lane tree:
+
+| Image | Size | Standalone auth check | Trivy 0.77.0 (`tools/ci/image_scan.sh`) |
+|---|---|---|---|
+| `brain-nexus-frontend:eee6fef` | 272 MB | OK. 8 refusals: `BN_ENV=dev`/`development`/empty, sandbox token, principals, dev tokens. The ready image serves no dev principal. | Debian 13.8: 41 (0 CRITICAL, 0 HIGH, 29 MEDIUM, 12 LOW), 0 fixable. Node 0. |
+| `brain-nexus-backend:eee6fef` | 526 MB | OK. `BN_ENV=dev`/`development`/`test`/empty refused. | Debian 13.8: 211 (0 CRITICAL, **51 HIGH**, 73 MEDIUM, 68 LOW, 19 UNKNOWN), **0 fixable**. Python 0. temporalio Cargo 0. |
+
+The `image_auth_check.sh` arguments are `<frontend-image> <backend-image>`. Swapping them gives a misleading FAIL.
+JSON reports are kept locally in `.local/scans/eee6fef/` (git-ignored).
+
+### The 51 backend HIGH findings
+
+There are about 15 unique CVEs. None has a Debian fix (status `affected` / `fix_deferred`).
+
+| Source | CVEs | Entries | Reachable by the application? |
+|---|---|---|---|
+| util-linux | 4 | 36 | Only `libuuid1` (Python's `uuid`). The rest is userland the app never runs: `util-linux`, `mount`, `login`, `bsdutils`, `libblkid1`, `libmount1`, `libsmartcols1`, `liblastlog2-2`. |
+| sqlite3 (`libsqlite3-0`) | 6 | 6 | **Yes**: `sqlite3` is used by the watchdog incident store and the recovery pipeline. |
+| ncurses | 1 | 4 | Only via Python's `readline`/`curses` modules, which the server does not use. |
+| systemd (`libsystemd0`, `libudev1`) | 1 | 2 | No. |
+| dpkg, acl, perl-base | 3 | 3 | No (base-OS tools). |
+
+### Base-image evaluation (not adopted)
+
+The candidate is `docs/operations/evaluations/backend-distroless.Dockerfile`, evaluation only; no build, CI job or
+deploy template uses it.
+
+**What it is:**
+- `gcr.io/distroless/cc-debian13:nonroot@sha256:14722696…2bdd`;
+- the same CPython 3.12 build and the same locked venv as `apps/backend/Dockerfile`;
+- the interpreter's and venv's shared-library closure copied in, with every copied library's Debian package
+  registered in `/var/lib/dpkg/status.d` so scanners still see it. Without that registration Trivy reported 0 HIGH,
+  which was false: the libraries were present but invisible to it;
+- no shell, no package manager, no `uv`, no `readline`/`curses` modules;
+- uid 10001; root-owned 0444 image-profile stamp; same HEALTHCHECK.
+
+**Result:** 439 MB (526 today); Trivy **10 HIGH** (6 sqlite + 4 util-linux in `libuuid1` only), 0 CRITICAL, 0 fixable.
+
+**Verified on the candidate:**
+- no shell;
+- every native module imports (ssl/OpenSSL 3.5.10, sqlite3 3.46.1 read/write in the state directory, zlib, bz2, lzma,
+  ctypes, uuid, dbm, psycopg, cryptography, Pillow, pydantic-core, temporalio bridge, orjson);
+- the `safe_parse` isolated subprocess parse works;
+- `worker_main check --role media` passes;
+- `alembic` and the watchdog CLI start;
+- production startup fails closed at the same point as the current image (`IDP_DECISION_PENDING`);
+- `tools/ci/image_auth_check.sh` OK.
+
+**Why not adopted now (compatibility):**
+1. `infra/deploy/compose.yml` (`watchdog`) and `infra/deploy/topology/compose.watchdog-host.yml`
+   (`watchdog-external`) start with `entrypoint: ["sh", "-c"]` (register && run). A shell-less image breaks both
+   services. They first need a Python launcher, e.g. a `watchdog serve` subcommand that registers then runs. That is a
+   deploy-template change, so it needs review.
+2. No full regression has been run inside the image, and no topology up-check has been run with it.
+3. No shell means no in-container debugging. Operations would need a debug-sidecar procedure.
+
+Proposed next step (TASK_QUEUE): add the watchdog launcher, switch both entrypoints, rebuild with the candidate
+runtime, then run the full backend suite, `./dev.sh deploy check`, the local topology up-check and the auth check.
+Adopt only after review.
+
+**Mitigations available today:**
+- OS findings are not reachable from the network surface. The app runs as non-root with `cap_drop: [ALL]`,
+  `no-new-privileges` and a read-only root filesystem in the deploy templates; with no shell use, util-linux, login,
+  perl and dpkg are not invoked.
+- Rescan when Debian publishes fixes; `image_scan.sh` fails CI on any fixable HIGH/CRITICAL.
