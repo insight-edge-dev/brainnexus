@@ -61,7 +61,7 @@ def test_tombstone_ledger_volume_and_image_directory():
         assert "tombstones:/var/lib/brainnexus/tombstones" in c["services"][svc]["volumes"]
     assert "tombstones" in c["volumes"]
     assert "tombstones" not in str(c["services"]["postgres"].get("volumes"))  # not in the DB data/backup set
-    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-distroless.Dockerfile"):
+    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-slim-trixie.Dockerfile"):
         assert "/var/lib/brainnexus/tombstones" in df.read_text(encoding="utf-8")
 
 
@@ -94,7 +94,7 @@ def test_backend_image_owns_every_named_volume_mount_point():
             if src in named and not rest.endswith(":ro"):
                 targets.add(rest.split(":")[0])
     assert targets >= {"/var/lib/brainnexus/watchdog", "/var/lib/brainnexus/tombstones"}
-    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-distroless.Dockerfile"):
+    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-slim-trixie.Dockerfile"):
         text = df.read_text(encoding="utf-8")
         for t in targets:
             assert t in text, f"{df.name} does not create {t} for the image user"

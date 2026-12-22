@@ -138,3 +138,18 @@ The dev Temporal image has no TLS frontend, so a full server round trip is **man
    - Use `BN_ENV=production` without the files: worker exit 3 (`worker_refused`).
 5. Start the API with the backend identity in staging mode against that server. `/readyz` must reach Temporal.
 6. Record the results as a human-run receipt (`synthetic: false` only for a real run, with a named operator). Destroy the CA key afterwards.
+
+## 7. Debugging the shell-less backend image (distroless runtime, Mission 39 lane I)
+
+The backend image has no shell, no package manager and no coreutils, so `docker exec … sh` fails by design. Use these instead.
+
+1. **Python is the tool.** For example, `docker exec <container> python -c "import os; print(os.getuid())"`. You can also run the application's own CLIs:
+   - `python -m brain_nexus.workflows.worker_main check --role media`
+   - `python -m brain_nexus.analytics.watchdog status …`
+   - `python scripts/deploy_db.py status`
+2. **Files.** Copy them out with `docker cp <container>:/path ./local-copy`. Nothing needs to be installed in the container.
+3. **Debug sidecar.** Only with the incident lead's approval, and only for a bounded time. It shares the namespaces of the target container without changing it:
+   `docker run --rm -it --pid container:<c> --network container:<c> --cap-drop ALL --read-only <digest-pinned debug image> sh`.
+   - The sidecar sees the processes and the network of the target. It does **not** get the target's env files: never mount the secrets files into it.
+   - Record the session in the incident log.
+4. **Rollback image.** `docs/operations/evaluations/backend-slim-trixie.Dockerfile` (Debian slim, with a shell) builds the previous image. It is a rollback and diagnosis path only. Its Trivy baseline is higher (51 HIGH vs 10).

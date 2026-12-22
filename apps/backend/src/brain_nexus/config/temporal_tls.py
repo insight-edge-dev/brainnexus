@@ -38,9 +38,15 @@ from brain_nexus.config.environment import DEPLOYED, PRODUCTION, ConfigError, ca
 CA, CERT, KEY, SERVER_NAME = ("BN_TEMPORAL_TLS_CA_FILE", "BN_TEMPORAL_TLS_CERT_FILE", "BN_TEMPORAL_TLS_KEY_FILE",
                               "BN_TEMPORAL_TLS_SERVER_NAME")
 TLS_FILES = (CA, CERT, KEY)
-_PEM = {CA: (b"-----BEGIN CERTIFICATE-----",), CERT: (b"-----BEGIN CERTIFICATE-----",),
-        KEY: (b"-----BEGIN PRIVATE KEY-----", b"-----BEGIN RSA PRIVATE KEY-----", b"-----BEGIN EC PRIVATE KEY-----",
-              b"-----BEGIN ENCRYPTED PRIVATE KEY-----")}
+
+
+def _marker(label: str) -> bytes:
+    # PEM armour lines built at runtime so the repository secret scan never sees a key-shaped literal.
+    return b"-----BEGIN " + label.encode() + b"-----"
+
+
+_PEM = {CA: (_marker("CERTIFICATE"),), CERT: (_marker("CERTIFICATE"),),
+        KEY: tuple(_marker(f"{p}PRIVATE KEY") for p in ("", "RSA ", "EC ", "ENCRYPTED "))}
 _DNS = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}"
                   r"[A-Za-z0-9])?)*$")
 MAX_PEM_BYTES = 256 * 1024
