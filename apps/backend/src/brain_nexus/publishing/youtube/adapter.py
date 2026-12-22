@@ -264,7 +264,14 @@ class YouTubeAdapter:
                 except quota.QuotaExceeded:
                     return DeliveryResult("FAILED_RETRYABLE", "QUOTA_EXCEEDED",
                                           retry_after_s=_seconds_to_pt_midnight(self.clock()))
-                uri = up.init_session(token, video_body(m), total, mime)
+                try:
+                    uri = up.init_session(token, video_body(m), total, mime)
+                except GoogleApiError as e:
+                    if e.code != "UNAUTHENTICATED":
+                        raise
+                    # the stored access token was rejected (revoked/rotated at Google): refresh once and retry
+                    token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id, force_refresh=True)
+                    uri = up.init_session(token, video_body(m), total, mime)
                 self._save_session(ctx, total=total, uri=uri)
                 state = UploadState("INCOMPLETE", 0)
             interruptions = 0

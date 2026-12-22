@@ -465,6 +465,8 @@ class PublishingEngine:
                 extra = {"next_attempt_at": self.clock() + timedelta(seconds=delay)}
             else:
                 state, code, event = "FAILED_TERMINAL", res.code, "failed"
+        elif res.code.startswith("ACCOUNT_"):  # authorization lost (revoked / needs re-auth): held until reconnect
+            state, code, event = "HELD", res.code, "held"
         else:
             state, code, event = "FAILED_TERMINAL", res.code, "failed"
         with self.db.scoped(tenant, job["brand_id"]) as conn:
