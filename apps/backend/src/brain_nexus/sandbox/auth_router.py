@@ -412,11 +412,12 @@ def session_principal(svc: Any, authorization: str | None):
     # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
     # without MFA never carries them, whatever was stored).
     privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
-    if not rec.mfa and rec.principal.roles & privileged:
-        from dataclasses import replace
+    from dataclasses import replace
 
-        return replace(rec.principal, roles=rec.principal.roles - privileged)
-    return rec.principal
+    sid = rec.session_id if isinstance(rec.session_id, str) and len(rec.session_id) <= 64 else None
+    if not rec.mfa and rec.principal.roles & privileged:
+        return replace(rec.principal, roles=rec.principal.roles - privileged, session_id=sid)
+    return replace(rec.principal, session_id=sid)  # Mission 39 lane J: sign-offs record the session handle
 
 
 __all__ = ["build_auth_router", "build_default_auth_router", "LoginStartRequest", "LoginStartResponse",

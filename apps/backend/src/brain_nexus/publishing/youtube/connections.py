@@ -35,7 +35,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.platforms import oauth as prepared
@@ -124,6 +124,8 @@ class YouTubeConnectionStore:
                          {"t": tenant, "a": account_id}).mappings().first()
         if r is None or (p is not None and p.scope.brand_id not in (None, r["brand_id"])):
             raise YouTubeError(404, "ACCOUNT_NOT_FOUND", "account not found")
+        if p is not None and not account_in_scope(p, account_id):  # Mission 39 lane J: account-scoped members
+            raise YouTubeError(403, "ACCOUNT_SCOPE_DENIED", "account is outside the member's account scope")
         try:
             require_enabled(r["platform"])
         except PlatformDenied as e:
@@ -347,6 +349,12 @@ class YouTubeConnectionStore:
                 self._audit(conn, tenant, brand, p.actor_id, "youtube.connection.connected", account_id,
                             {"connection_id": str(cid), "channel_id": ch["id"], "scopes": sorted(granted),
                              "purpose": row["purpose"], "synthetic": self.transport.synthetic})
+                # Mission 39 lane J: schedules paused by a revocation of THIS channel resume once every guard clears
+                from brain_nexus.core.schedule_resume import resume_cleared
+
+                resumed = resume_cleared(
+                    conn, tenant, actor=p.actor_id, account_id=account_id,
+                    audit_fn=lambda c, b, ev, ref, d: self._audit(c, tenant, b, p.actor_id, ev, ref, d))
                 out = conn.execute(text(f"SELECT {CONN_COLS} FROM youtube_connections WHERE connection_id=:i"),
                                    {"i": cid}).mappings().one()
         except _Mismatch:
@@ -357,6 +365,13 @@ class YouTubeConnectionStore:
             self._abandon(api, tokens)
             raise fail("CHANNEL_ALREADY_CONNECTED", 409, "CHANNEL_ALREADY_CONNECTED",
                        "this YouTube channel is already connected (one publisher per physical account)") from None
+        if resumed:
+            try:
+                from brain_nexus.core.schedule_sync import sync_after_cascade
+
+                sync_after_cascade(self.db, self.settings, tenant, resumed)
+            except Exception:  # noqa: BLE001 - best effort after commit; reconcile repairs drift
+                pass
         return conn_view(out)
 
     # ---- 3. tokens / health -----------------------------------------------------------------------------
@@ -464,7 +479,8 @@ class YouTubeConnectionStore:
             q += " AND brand_id=:b"
         with self.db.scoped(tenant, b) as conn:
             return [conn_view(r) for r in conn.execute(text(q + " ORDER BY connected_at DESC LIMIT 500"),
-                                                       {"t": tenant, "b": b}).mappings()]
+                                                       {"t": tenant, "b": b}).mappings()
+                    if account_in_scope(p, r["account_id"])]  # Mission 39 lane J
 
     # ---- 4. revoke ------------------------------------------------------------------------------------------
     def revoke(self, p: Principal, account_id: str, reason: str) -> dict[str, Any]:
@@ -502,9 +518,9 @@ class YouTubeConnectionStore:
                               " version=version+1, updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
                          {"t": tenant, "a": account_id})
             paused = [str(r[0]) for r in conn.execute(text(
-                "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
-                " WHERE tenant_id=:t AND account_id=:a AND status='active' RETURNING schedule_id"),
-                {"t": tenant, "a": account_id}).all()]
+                "UPDATE automation_schedules SET status='paused', status_reason=:cause, version=version+1,"
+                " updated_at=now() WHERE tenant_id=:t AND account_id=:a AND status='active' RETURNING schedule_id"),
+                {"t": tenant, "a": account_id, "cause": "CASCADE:YOUTUBE_REVOKED"}).all()]  # Mission 39 lane J
             self._audit(conn, tenant, acct["brand_id"], p.actor_id, "youtube.connection.revoked", account_id,
                         {"connection_id": str(c["connection_id"]), "provider_revocation": remote,
                          "reason": reason[:500], "paused_schedules": len(paused)})

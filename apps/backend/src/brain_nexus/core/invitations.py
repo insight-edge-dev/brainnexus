@@ -6,12 +6,17 @@ Flow (deterministic; never an agent):
    team allowlist (``core.team.check_roles``: admin/approver separation, ``client_viewer`` alone), optional brand and
    social-account scope, an expiry (1 h .. 30 days, default 72 h) and the invitee named by e-mail and/or expected IdP
    subject. A 256-bit token is generated and returned ONCE; only its SHA-256 digest is stored. A roster row
-   ``invited`` is created in the same transaction. Creation has no Idempotency-Key replay on purpose (a replay must
-   never re-reveal a token); a second pending invitation for the same actor is refused (``INVITATION_EXISTS``).
+   ``invited`` is created in the same transaction. Mission 39 lane J (migration 0036): an optional Idempotency-Key
+   makes creation replay-safe: the same key with the same request returns the stored invitation with ``token: null``
+   (a replay never re-reveals a token); the same key with a different request is refused (``IDEMPOTENCY_CONFLICT``).
+   Without a key, a second pending invitation for the same actor is refused (``INVITATION_EXISTS``).
 2. **Accept** (``accept``): the invitee signs in at the configured IdP (authorization code + PKCE); the validated
    claims and the token are presented together. Rules, in order:
    * rate limit: at most ``MAX_REFUSALS_PER_WINDOW`` refused attempts per (client, IdP subject) per
-     ``RATE_WINDOW`` -> ``INVITE_RATE_LIMITED`` (429);
+     ``RATE_WINDOW`` -> ``INVITE_RATE_LIMITED`` (429). No client-wide refusal limit on purpose: anyone could then
+     lock a client's legitimate invitees out (tokens are 256-bit, so per-client brute force is not the risk);
+   * (accept/start) at most ``client_start_limit()`` login starts per client per ``RATE_WINDOW`` ->
+     ``INVITE_START_RATE_LIMITED`` (429). Starts are recorded as ``started`` attempts (no subject, no token);
    * token -> invitation by digest under the client's RLS scope; unknown -> ``INVITATION_INVALID``;
    * ``accepted`` -> ``INVITATION_ALREADY_USED`` (single use: replay refused), ``revoked`` / ``expired`` / ``locked``
      -> ``INVITATION_REVOKED`` / ``INVITATION_EXPIRED`` / ``INVITATION_LOCKED``; past ``expires_at`` the
@@ -58,6 +63,7 @@ MIN_TTL_H, MAX_TTL_H = 1, 720
 MAX_FAILED_ATTEMPTS = 5
 MAX_REFUSALS_PER_WINDOW = 10
 RATE_WINDOW = timedelta(minutes=15)
+DEFAULT_CLIENT_STARTS_PER_WINDOW = 60
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}$")
 _COLS = ("invitation_id, tenant_id, email_normalized, subject_binding, actor_id, display_name, roles, kind, brand_id,"
          " account_ids, status, expires_at, failed_attempts, created_by, created_at, accepted_at, revoked_at,"
@@ -66,6 +72,33 @@ STATUS_CODES = {"accepted": (409, "INVITATION_ALREADY_USED", "this invitation wa
                 "revoked": (410, "INVITATION_REVOKED", "this invitation was revoked"),
                 "expired": (410, "INVITATION_EXPIRED", "this invitation expired"),
                 "locked": (423, "INVITATION_LOCKED", "this invitation is locked after repeated identity mismatches")}
+
+
+def _bounded_env(name: str, default: int, lo: int, hi: int) -> int:
+    import os
+
+    try:
+        v = int((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        v = default
+    return max(lo, min(hi, v))
+
+
+def client_start_limit() -> int:
+    """``BN_INVITE_CLIENT_STARTS_PER_WINDOW`` (5..1000, default 60) accept/start calls per client per window."""
+    return _bounded_env("BN_INVITE_CLIENT_STARTS_PER_WINDOW", DEFAULT_CLIENT_STARTS_PER_WINDOW, 5, 1000)
+
+
+def request_digest(body: dict[str, Any]) -> str:
+    import json
+
+    keys = ("actor_id", "display_name", "roles", "brand_id", "account_ids", "email", "subject", "expires_in_hours")
+    material = {k: body.get(k) for k in keys}
+    if isinstance(material.get("roles"), list):
+        material["roles"] = sorted(material["roles"])
+    if isinstance(material.get("account_ids"), list):
+        material["account_ids"] = sorted(material["account_ids"])
+    return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def normalize_email(raw: str | None) -> str | None:
@@ -127,9 +160,31 @@ class InvitationStore:
         audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
     # ---- create / list / revoke ------------------------------------------------------------------------------
-    def create(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _replay(self, conn: Connection, tid: str, key: str, digest: str) -> dict[str, Any] | None:
+        r = conn.execute(text(f"SELECT {_COLS}, request_sha256 FROM client_invitations WHERE tenant_id=:t AND"
+                              " idempotency_key=:k"), {"t": tid, "k": key}).mappings().first()
+        if r is None:
+            return None
+        if r["request_sha256"] != digest:
+            raise ClientError(409, "IDEMPOTENCY_CONFLICT", "idempotency key reused with a different request")
+        out = _view({k: v for k, v in dict(r).items() if k != "request_sha256"})
+        if out["status"] == "pending" and r["expires_at"] <= conn.execute(text("SELECT now()")).scalar_one():
+            out["status"] = "expired"
+        # Never re-reveal the token: it existed only in the first response.
+        return {**out, "token": None, "replayed": True,
+                "accept": {"start": "/sandbox/v1/invitations/accept/start",
+                           "complete": "/sandbox/v1/invitations/accept/complete"}}
+
+    def create(self, p: Principal, tenant_id: str, body: dict[str, Any], *,
+               idempotency_key: str | None = None) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
         require_client_admin(p, tid)
+        digest = request_digest(body) if idempotency_key else None
+        if idempotency_key:  # Mission 39 lane J: replay before any other check (a replay is read-only)
+            with self.db.scoped(tid) as conn:
+                prior = self._replay(conn, tid, idempotency_key, digest or "")
+            if prior is not None:
+                return prior
         brand = body.get("brand_id")
         roles = check_roles(body["roles"], brand)
         email = normalize_email(body.get("email"))
@@ -151,6 +206,10 @@ class InvitationStore:
             if st in ("suspended", "archived"):
                 raise ClientError(403, f"CLIENT_{st.upper()}", f"a {st} client cannot invite members")
             TeamStore._lock(conn, tid)
+            if idempotency_key:  # under the client's team lock: a concurrent duplicate sees the first insert
+                prior = self._replay(conn, tid, idempotency_key, digest or "")
+                if prior is not None:
+                    return prior
             TeamStore._brand_ok(conn, tid, brand)
             accts = check_accounts(conn, tid, brand, body.get("account_ids"))
             if conn.execute(text("SELECT 1 FROM client_team_members WHERE tenant_id=:t AND actor_id=:a"),
@@ -166,11 +225,12 @@ class InvitationStore:
                     conn.execute(text(
                         "INSERT INTO client_invitations (invitation_id, tenant_id, token_sha256, email_normalized,"
                         " subject_binding, actor_id, display_name, roles, kind, brand_id, account_ids, expires_at,"
-                        " created_by, created_at) VALUES (:i, :t, :d, :e, :s, :a, :n, :r, :k, :b, :acc, :x, :by,"
-                        " :now)"),
+                        " created_by, created_at, idempotency_key, request_sha256) VALUES (:i, :t, :d, :e, :s, :a, :n,"
+                        " :r, :k, :b, :acc, :x, :by, :now, :ik, :rs)"),
                         {"i": iid, "t": tid, "d": token_digest(token), "e": email, "s": subject,
                          "a": body["actor_id"], "n": body["display_name"], "r": roles, "k": kind, "b": brand,
-                         "acc": accts, "x": now + timedelta(hours=ttl), "by": p.actor_id, "now": now})
+                         "acc": accts, "x": now + timedelta(hours=ttl), "by": p.actor_id, "now": now,
+                         "ik": idempotency_key, "rs": digest})
                     conn.execute(text(
                         "INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, brand_id,"
                         " account_ids, status, created_by, updated_by) VALUES (:t, :a, :n, :r, :b, :acc, 'invited',"
@@ -188,7 +248,8 @@ class InvitationStore:
             out = _view(conn.execute(text(f"SELECT {_COLS} FROM client_invitations WHERE invitation_id=:i"),
                                      {"i": iid}).mappings().one())
         # The raw token is returned exactly once, here. It is never stored, logged or audited.
-        return {**out, "token": token, "accept": {"start": "/sandbox/v1/invitations/accept/start",
+        return {**out, "token": token, "replayed": False,
+                "accept": {"start": "/sandbox/v1/invitations/accept/start",
                                                   "complete": "/sandbox/v1/invitations/accept/complete"}}
 
     def list(self, p: Principal, tenant_id: str, *, status: str | None = None) -> dict[str, Any]:
@@ -245,6 +306,33 @@ class InvitationStore:
         conn.execute(text("INSERT INTO client_invitation_attempts (tenant_id, invitation_id, subject_hash, outcome,"
                           " reason) VALUES (:t, :i, :s, :o, :r)"),
                      {"t": tid, "i": iid, "s": sh, "o": outcome, "r": reason})
+
+    def _client_count(self, conn: Connection, tid: str, outcome: str) -> int:
+        return int(conn.execute(text(
+            "SELECT count(*) FROM client_invitation_attempts WHERE tenant_id=:t AND outcome=:o AND"
+            " created_at > clock_timestamp() - make_interval(secs => :w)"),
+            {"t": tid, "o": outcome, "w": RATE_WINDOW.total_seconds()}).scalar_one())
+
+    def record_start(self, tenant_id: str) -> None:
+        """Mission 39 lane J: client-wide limit on invitation login starts (``accept/start`` needs no account, so it
+        is the cheapest call to flood). A start for an unknown client records nothing (no chain for invented
+        tenants) and is not refused here: the later ``complete`` refuses it (``INVITATION_INVALID``)."""
+        if not isinstance(tenant_id, str) or not 1 <= len(tenant_id) <= 128:
+            return
+        refused = False
+        with self.db.scoped(tenant_id) as conn:
+            if conn.execute(text("SELECT 1 FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).first() is None:
+                return
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('invite-start:' || :t))"), {"t": tenant_id})
+            # A refused start records nothing: start floods must never consume the client's acceptance-refusal
+            # budget (that would let anyone lock legitimate invitees out).
+            if self._client_count(conn, tenant_id, "started") >= client_start_limit():
+                refused = True
+            else:
+                self._attempt(conn, tenant_id, None, None, "started", "ACCEPT_STARTED")
+        if refused:
+            raise ClientError(429, "INVITE_START_RATE_LIMITED",
+                              "too many invitation sign-in starts for this client; try again later")
 
     def accept(self, *, tenant_id: str, token: str, claims: dict[str, Any], issuer: str,
                idp_roles: frozenset[str]) -> Accepted:
@@ -359,4 +447,4 @@ class InvitationStore:
 
 
 __all__ = ["InvitationStore", "Accepted", "normalize_email", "token_digest", "TOKEN_PREFIX", "MAX_FAILED_ATTEMPTS",
-           "MAX_REFUSALS_PER_WINDOW"]
+           "MAX_REFUSALS_PER_WINDOW", "client_start_limit", "request_digest"]
