@@ -37,6 +37,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, row, target_tenant
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import schedule as S
 
@@ -45,7 +46,7 @@ APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
 RUNNER_ROLE = "automation_runner"
 TERMINAL = ("succeeded", "failed", "cancelled", "skipped")
 MAX_ATTEMPTS = 3
-INELIGIBLE_ACCOUNT = ("disabled", "archived", "suspended")  # "suspended": future account state (lane E), refused too
+INELIGIBLE_ACCOUNT = INELIGIBLE_STATUSES  # one definition (publishing.accounts): suspended, disabled, archived
 EXECUTED_OK = ("awaiting_approval", "held", "succeeded")
 SCHEDULE_FIELDS = ("kind", "spec", "timezone", "missed_policy", "overlap_policy", "account_id")
 # Mission 38: plain-language explanation of failure / skip codes for the run detail and fire history views.
@@ -149,7 +150,7 @@ class AutomationStore:
         lim = self._limits(conn, tenant)
         allowed = set((lim.get("overrides") or {}).get("allowed_providers") or D.PROVIDERS)
         accounts = self._accounts(conn, tenant, brand)
-        eligible = {k for k, v in accounts.items() if v["status"] not in INELIGIBLE_ACCOUNT}
+        eligible = {k for k, v in accounts.items() if v["status"] not in INELIGIBLE_STATUSES}
         ceiling = lim["spend_limit_microcredits"] or None
         res = D.validate(defn, ceiling_microcredits=ceiling, allowed_providers=allowed, known_accounts=eligible)
         warnings = []
@@ -388,7 +389,7 @@ class AutomationStore:
             acc = body.get("account_id")
             if acc is not None:
                 accounts = self._accounts(conn, tid, a["brand_id"])
-                if acc not in accounts or accounts[acc]["status"] in INELIGIBLE_ACCOUNT:
+                if acc not in accounts or accounts[acc]["status"] in INELIGIBLE_STATUSES:
                     raise ClientError(422, "ACCOUNT_NOT_ELIGIBLE", "account is not an eligible account of the brand")
             sid = uuid.uuid4()
             nxt = S.next_slot(body["kind"], spec, body["timezone"], _now())
@@ -721,7 +722,7 @@ class AutomationStore:
         ceiling = res["estimate"]["ceiling_microcredits"]
         if account_id is not None:
             acc = self._accounts(conn, tid, a["brand_id"]).get(account_id)
-            if acc is None or acc["status"] in INELIGIBLE_ACCOUNT:
+            if acc is None or acc["status"] in INELIGIBLE_STATUSES:
                 raise ClientError(409, "ACCOUNT_NOT_ELIGIBLE", "account is disabled, archived or not in the brand")
             if acc["budget_microcredits"] is not None:
                 used = conn.execute(text(
