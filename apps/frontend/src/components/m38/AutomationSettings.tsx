@@ -1,0 +1,378 @@
+"use client";
+
+/**
+ * Mission 38 (PROPOSED beyond RC4; sandbox, pre-T00): the Automation Studio settings fields, shared by the workflow
+ * editor's settings panel and the automation detail page's settings card. Settings live in the versioned definition:
+ * changing them always creates a new draft version (POST /automations/{id}/versions), which needs validation, an
+ * independent approval and activation before it can run. Provider preferences are recorded, but while paid execution
+ * is OFF every step runs on the mock provider, and the form says so.
+ */
+import { useCallback, useId, useState } from "react";
+import type { ApiMode } from "../../lib/mode";
+import { accountIneligible, cleanSettings, prefersReal, settingsErrors } from "../../lib/automation-settings";
+import {
+  APPROVAL_STAGES,
+  CONTENT_FORMATS,
+  MANDATORY_APPROVAL_STAGE,
+  accountsApi,
+  automationsApi,
+  microcredits,
+  type AccountRow,
+  type AutomationDetail,
+  type DefSettings,
+  type Definition,
+} from "../../lib/multiclient-client";
+import { humanize } from "../../lib/format";
+import { NOT_REPORTED, reported } from "../../lib/reported";
+import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { useSandbox } from "../../lib/use-sandbox";
+import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+
+/** The brand's accounts for the picker (GET /accounts?brand_id); eligibility is decided per row. */
+export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string) {
+  const load = useCallback(() => accountsApi.list(tp, { brand_id: brandId, limit: 100 }), [tp, brandId]);
+  return useSandbox(mode, load);
+}
+
+function intOrUndef(v: string): number | undefined {
+  if (v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+export function AccountPicker({
+  accounts,
+  brandId,
+  format,
+  value,
+  onChange,
+  disabled,
+  testId = "acct-picker",
+}: {
+  accounts: AccountRow[] | null;
+  brandId: string;
+  format: string;
+  value: string[];
+  onChange: (ids: string[]) => void;
+  disabled?: boolean;
+  testId?: string;
+}) {
+  if (accounts === null)
+    return (
+      <p className="small muted" role="status" data-testid={`${testId}-loading`}>
+        <span className="spinner" aria-hidden="true" /> Loading the brand&apos;s accounts…
+      </p>
+    );
+  if (accounts.length === 0)
+    return (
+      <p className="small muted" data-testid={`${testId}-empty`}>
+        This brand has no accounts yet. Add one in the client workspace (Connected accounts).
+      </p>
+    );
+  return (
+    <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-testid={testId}>
+      <legend className="field-label">Target accounts</legend>
+      <ul className="list" style={{ border: "1px solid var(--border)", borderRadius: 8 }}>
+        {accounts.map((a) => {
+          const why = accountIneligible(a, brandId, format);
+          const checked = value.includes(a.account_id);
+          return (
+            <li key={a.account_id} className="list-row" data-testid={`${testId}-row`} data-account={a.account_id} data-eligible={why ? "false" : "true"}>
+              <label className="check-row grow">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={disabled || (!!why && !checked)}
+                  onChange={(e) => onChange(e.target.checked ? [...value, a.account_id] : value.filter((x) => x !== a.account_id))}
+                />{" "}
+                <span>
+                  {a.display_name} <span className="muted small">· {a.platform} · {a.handle}</span>
+                  {why ? (
+                    <span className="small muted" data-testid={`${testId}-why`}>
+                      {" "}
+                      — not eligible: {why}
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <span className="field-hint">Only active, planning-enabled accounts of this brand whose platform carries this content format can be chosen.</span>
+    </fieldset>
+  );
+}
+
+/** The settings form fields. Pure UI: `onChange` receives the next settings object. */
+export function SettingsFields({
+  s,
+  onChange,
+  readOnly,
+  accounts,
+  brandId,
+  testIdPrefix = "set",
+}: {
+  s: DefSettings;
+  onChange: (next: DefSettings) => void;
+  readOnly: boolean;
+  accounts: AccountRow[] | null;
+  brandId: string;
+  testIdPrefix?: string;
+}) {
+  const id = useId();
+  const p = testIdPrefix;
+  const pp = s.provider_preferences ?? {};
+  const ar = s.approval_requirements ?? {};
+  const stages = ar.stages ?? [MANDATORY_APPROVAL_STAGE];
+  const set = (patch: Partial<DefSettings>) => onChange({ ...s, ...patch });
+  return (
+    <div className="stack" data-testid={`${p}-fields`}>
+      <div className="field">
+        <label htmlFor={`${id}-f`}>Content format</label>
+        <select id={`${id}-f`} className="select" data-testid={`${p}-format`} disabled={readOnly} value={s.content_format} onChange={(e) => set({ content_format: e.target.value })}>
+          {CONTENT_FORMATS.filter((f) => f !== "article").map((f) => (
+            <option key={f} value={f}>
+              {humanize(f)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-ci`}>Content instructions</label>
+        <textarea
+          id={`${id}-ci`}
+          className="textarea"
+          data-testid={`${p}-instructions`}
+          disabled={readOnly}
+          maxLength={2000}
+          rows={4}
+          value={s.content_instructions ?? ""}
+          aria-describedby={`${id}-ci-h`}
+          onChange={(e) => set({ content_instructions: e.target.value || undefined })}
+        />
+        <span id={`${id}-ci-h`} className="field-hint">
+          {(s.content_instructions ?? "").length}/2000 · guidance for the writer; financial claims are still validated and every item needs human approval.
+        </span>
+      </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-l`}>Language</label>
+          <input id={`${id}-l`} className="input" data-testid={`${p}-language`} disabled={readOnly} maxLength={16} value={s.language ?? ""} placeholder="en" onChange={(e) => set({ language: e.target.value.trim() || undefined })} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-cp`}>Creative profile</label>
+          <input id={`${id}-cp`} className="input" data-testid={`${p}-creative`} disabled={readOnly} maxLength={120} value={s.creative_profile_id ?? ""} placeholder="profile id" onChange={(e) => set({ creative_profile_id: e.target.value.trim() || undefined })} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-a`}>Audience</label>
+        <input id={`${id}-a`} className="input" data-testid={`${p}-audience`} disabled={readOnly} maxLength={500} value={s.audience ?? ""} onChange={(e) => set({ audience: e.target.value || undefined })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-t`}>Topic hint</label>
+        <input id={`${id}-t`} className="input" data-testid={`${p}-topic`} disabled={readOnly} maxLength={200} value={s.topic_hint ?? ""} onChange={(e) => set({ topic_hint: e.target.value || null })} />
+      </div>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-testid={`${p}-providers`}>
+        <legend className="field-label">Provider preferences</legend>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor={`${id}-ps`}>Script</label>
+            <select id={`${id}-ps`} className="select" data-testid={`${p}-provider-script`} disabled={readOnly} value={pp.script ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, script: e.target.value as "mock" | "openai" } })}>
+              <option value="mock">Mock</option>
+              <option value="openai">OpenAI (held)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-pr`}>Presenter</label>
+            <select id={`${id}-pr`} className="select" data-testid={`${p}-provider-presenter`} disabled={readOnly} value={pp.presenter ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, presenter: e.target.value as "mock" | "heygen" } })}>
+              <option value="mock">Mock</option>
+              <option value="heygen">HeyGen (held)</option>
+            </select>
+          </div>
+        </div>
+        <p className="small" data-testid={`${p}-provider-effective`} data-real={prefersReal(pp) ? "true" : "false"}>
+          <span className="badge badge-hold">runs on mock: paid execution OFF</span>{" "}
+          {prefersReal(pp) ? "A real provider is preferred; it stays held until the activation gates pass, so the run uses the mock provider." : "Every step uses the mock provider."}
+        </p>
+      </fieldset>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-b`}>Per-run budget (µcr ceiling, not a price)</label>
+          <input
+            id={`${id}-b`}
+            className="input"
+            inputMode="numeric"
+            data-testid={`${p}-budget`}
+            disabled={readOnly}
+            value={Number.isFinite(s.budget_microcredits) ? String(s.budget_microcredits) : ""}
+            onChange={(e) => set({ budget_microcredits: intOrUndef(e.target.value) ?? NaN })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-mb`}>Monthly budget (µcr, optional)</label>
+          <input
+            id={`${id}-mb`}
+            className="input"
+            inputMode="numeric"
+            data-testid={`${p}-monthly`}
+            disabled={readOnly}
+            value={s.monthly_budget_microcredits === undefined || s.monthly_budget_microcredits === null ? "" : String(s.monthly_budget_microcredits)}
+            onChange={(e) => set({ monthly_budget_microcredits: intOrUndef(e.target.value) })}
+          />
+        </div>
+      </div>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-testid={`${p}-approval`}>
+        <legend className="field-label">Approval requirements</legend>
+        <div className="chip-row">
+          {APPROVAL_STAGES.map((st) => {
+            const mandatory = st === MANDATORY_APPROVAL_STAGE;
+            return (
+              <label key={st} className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid={`${p}-stage-${st}`}
+                  checked={mandatory || stages.includes(st)}
+                  disabled={readOnly || mandatory}
+                  aria-describedby={mandatory ? `${id}-mand` : undefined}
+                  onChange={(e) => set({ approval_requirements: { ...ar, stages: e.target.checked ? [...new Set([...stages, st])] : stages.filter((x) => x !== st) } })}
+                />{" "}
+                {humanize(st)}
+                {mandatory ? <span className="badge badge-hold"> required</span> : null}
+              </label>
+            );
+          })}
+        </div>
+        <div className="field" style={{ maxWidth: 240 }}>
+          <label htmlFor={`${id}-ma`}>Independent approvers</label>
+          <select id={`${id}-ma`} className="select" data-testid={`${p}-approvers`} disabled={readOnly} value={String(ar.min_approvers ?? 1)} onChange={(e) => set({ approval_requirements: { ...ar, stages, min_approvers: Number(e.target.value) } })}>
+            {[1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span id={`${id}-mand`} className="field-hint">
+          Financial claim validation, quality assurance and one independent human approval are mandatory: requirements can be raised, never lowered.
+        </span>
+      </fieldset>
+      <AccountPicker accounts={accounts} brandId={brandId} format={s.content_format} value={s.account_ids ?? []} onChange={(ids) => set({ account_ids: ids })} disabled={readOnly} testId={`${p}-accounts`} />
+    </div>
+  );
+}
+
+/** Read-only summary of an automation's current settings (latest version). */
+export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
+  if (!s) return <p className="muted">Settings not reported.</p>;
+  const pp = s.provider_preferences;
+  const ar = s.approval_requirements;
+  return (
+    <dl className="kv" data-testid="settings-summary">
+      <dt>Format</dt>
+      <dd>{humanize(s.content_format)}</dd>
+      <dt>Instructions</dt>
+      <dd data-testid="settings-summary-instructions">{s.content_instructions ? s.content_instructions : NOT_REPORTED}</dd>
+      <dt>Language · audience</dt>
+      <dd>
+        {reported(s.language)} · {reported(s.audience)}
+      </dd>
+      <dt>Creative profile</dt>
+      <dd>{reported(s.creative_profile_id ?? s.creative_profile)}</dd>
+      <dt>Providers</dt>
+      <dd data-testid="settings-providers">
+        script {pp?.script ?? "mock"} · presenter {pp?.presenter ?? "mock"} <span className="badge badge-hold">runs on mock: paid execution OFF</span>
+      </dd>
+      <dt>Budget</dt>
+      <dd data-testid="settings-budget">
+        per run {microcredits(s.budget_microcredits)} · monthly {microcredits(s.monthly_budget_microcredits)}
+      </dd>
+      <dt>Approval</dt>
+      <dd data-testid="settings-approval">
+        {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent approver(s)
+      </dd>
+      <dt>Accounts</dt>
+      <dd>{s.account_ids?.length ? s.account_ids.join(", ") : "none selected"}</dd>
+    </dl>
+  );
+}
+
+/** Detail page card: view the settings, edit them and save them as a new draft version. */
+export function SettingsCard({ mode, scope, a, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; onSaved: () => void }) {
+  const tp = scope.tenantParam;
+  const def = a.latest_definition as Definition | undefined;
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(a.name);
+  const [s, setS] = useState<DefSettings | null>(def?.settings ?? null);
+  const act = useAction();
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id);
+  const errs = s ? settingsErrors(s, { spendLimit: scope.client.state.data?.entitlements?.spend_limit_microcredits ?? null }) : [];
+  if (!name.trim()) errs.unshift("Name: required");
+  return (
+    <section className="card mt-2" aria-labelledby="set-h" data-testid="auto-settings">
+      <div className="card-head">
+        <h2 id="set-h">Settings (v{a.latest_version})</h2>
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="settings-edit"
+          aria-expanded={editing}
+          disabled={!!block || !def || a.status === "archived"}
+          onClick={() => {
+            setEditing((v) => !v);
+            setS(def?.settings ?? null);
+            setName(a.name);
+            act.reset();
+          }}
+        >
+          {editing ? "Close" : "Edit settings"}
+        </button>
+      </div>
+      <div className="card-body stack">
+        {!editing || !s ? (
+          <SettingsSummary s={def?.settings} />
+        ) : (
+          <form
+            className="stack"
+            data-testid="settings-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (errs.length || !def) return;
+              void act.run(async () => {
+                const r = await automationsApi.saveVersion(tp, a.automation_id, {
+                  expected_latest_version: a.latest_version,
+                  definition: { ...def, settings: cleanSettings(s) },
+                  ...(name.trim() !== a.name ? { name: name.trim() } : {}),
+                });
+                setEditing(false);
+                onSaved();
+                return `Saved as draft v${r.latest_version}. Validate it and get an independent approval before it can run.`;
+              });
+            }}
+          >
+            <div className="field">
+              <label htmlFor="set-name">Name</label>
+              <input id="set-name" className="input" data-testid="settings-name" maxLength={160} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <SettingsFields s={s} onChange={setS} readOnly={false} accounts={accounts.state.data?.items ?? null} brandId={a.brand_id} testIdPrefix="settings" />
+            {errs.length ? (
+              <ul className="muted small" data-testid="settings-errors">
+                {errs.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            ) : null}
+            <div>
+              <button type="submit" className="btn btn-primary" data-testid="settings-save" disabled={act.busy || errs.length > 0}>
+                {act.busy ? "Saving…" : "Save as new draft version"}
+              </button>
+            </div>
+          </form>
+        )}
+        <RoleNote reason={block} testId="settings-role-note" />
+        <ActionStatus a={act} testId="settings" />
+      </div>
+    </section>
+  );
+}

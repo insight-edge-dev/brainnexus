@@ -31,6 +31,8 @@ export const ROLE_REQUIREMENTS = {
   automationRunner: { anyOf: ["automation_runner", "tenant_admin"], what: "Running one scheduler pass" },
   /** memory/brand_memory.py + intelligence.py: brand_editor adds trusted knowledge and reviews chunks (independent). */
   knowledgeEditor: { anyOf: ["brand_editor"], what: "Adding trusted knowledge or reviewing a knowledge chunk" },
+  /** Mission 38 lane E (assumed): client team management is a human tenant_admin action (platform_admin also allowed). */
+  teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
 } as const;
 
 export type RoleRequirement = { anyOf: readonly string[]; what: string };

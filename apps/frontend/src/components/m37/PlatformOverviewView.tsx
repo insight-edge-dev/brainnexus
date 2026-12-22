@@ -4,16 +4,19 @@
  * /platform: Super Admin dashboard (Mission 37; PROPOSED beyond RC4; sandbox, pre-T00).
  * Source: GET /sandbox/v1/platform/overview (platform_admin only). Every tile shows the backend value; a field the
  * backend left out is "not reported", never 0. Governance flags are shown exactly as reported.
+ * Mission 38: the KPIs are followed by the client list (GET /platform/clients?limit=10), rendered defensively so a
+ * narrower admin-only response (fewer fields) still works: an absent field is "not reported".
  */
 import Link from "next/link";
+import { useCallback } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { platformApi, microcredits, type PlatformOverview } from "../../lib/multiclient-client";
 import { NOT_REPORTED, countText, flagText, reported } from "../../lib/reported";
 import { formatUtc, humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
-import { ResourceGate } from "../ui/resource";
-import { ConnectedOnly } from "./common";
+import { ResourceGate, SectionState } from "../ui/resource";
+import { ConnectedOnly, clientLabel } from "./common";
 
 function Header() {
   return (
@@ -68,7 +71,12 @@ function Connected({ mode }: { mode: ApiMode }) {
   const ov = useSandbox<PlatformOverview>(mode, platformApi.overview);
   return (
     <ResourceGate resources={[ov]} header={<Header />} loadingLabel="Loading the platform overview…" kpis={8}>
-      {() => <Body o={ov.state.data as PlatformOverview} />}
+      {() => (
+        <>
+          <Body o={ov.state.data as PlatformOverview} />
+          <ClientsPreview mode={mode} />
+        </>
+      )}
     </ResourceGate>
   );
 }
@@ -180,5 +188,73 @@ function Body({ o }: { o: PlatformOverview }) {
         </section>
       </div>
     </>
+  );
+}
+
+function ClientsPreview({ mode }: { mode: ApiMode }) {
+  const load = useCallback(() => platformApi.clients({ limit: 10 }).then((data) => ({ available: true as const, data })), []);
+  const list = useSandbox(mode, load);
+  return (
+    <section className="card mt-2" aria-labelledby="ov-clients-h" data-testid="platform-clients-preview">
+      <div className="card-head">
+        <h2 id="ov-clients-h">Clients</h2>
+        <Link href="/platform/clients" className="btn btn-sm" data-testid="ov-clients-all">
+          All clients and onboarding
+        </Link>
+      </div>
+      <div className="card-body">
+        <SectionState state={list.state} retry={list.retry} what="Client list" contract="GET /sandbox/v1/platform/clients" testId="ov-clients-state">
+          {(l) => {
+            const items = Array.isArray(l.items) ? l.items : [];
+            return items.length === 0 ? (
+              <p className="muted" data-testid="ov-clients-empty">
+                No clients reported.
+              </p>
+            ) : (
+              <div className="table-wrap">
+                <table data-testid="ov-clients-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Client</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Plan</th>
+                      <th scope="col" className="num">Brands</th>
+                      <th scope="col" className="num">Failed runs</th>
+                      <th scope="col">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((c) => {
+                      const r = c as unknown as Record<string, unknown>;
+                      const counts = (r.counts && typeof r.counts === "object" ? r.counts : null) as Record<string, unknown> | null;
+                      return (
+                        <tr key={c.tenant_id} data-testid="ov-client-row" data-tenant={c.tenant_id}>
+                          <td>
+                            <Link href={`/platform/clients/${encodeURIComponent(c.tenant_id)}`} className="cell-title">
+                              {clientLabel(c)}
+                            </Link>
+                            <div className="cell-sub">
+                              <code>{c.tenant_id}</code>
+                            </div>
+                          </td>
+                          <td>{typeof c.status === "string" ? <StatusBadge value={c.status} /> : NOT_REPORTED}</td>
+                          <td data-testid="ov-client-plan">{"plan_id" in r ? (c.plan_id ?? "no plan") : NOT_REPORTED}</td>
+                          <td className="num" data-testid="ov-client-brands">
+                            {countText(num(counts, "brands"))}
+                          </td>
+                          <td className="num">{countText(num(counts, "failed_runs"))}</td>
+                          <td className="small">{typeof c.updated_at === "string" ? formatUtc(c.updated_at) : NOT_REPORTED}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          }}
+        </SectionState>
+        <p className="small muted">This list shows administration fields only; open a client for its lifecycle, limits and brands.</p>
+      </div>
+    </section>
   );
 }

@@ -9,6 +9,11 @@
  * Plain React + SVG, no dependency. Connections are only made when the target's `accepts` lists the source type;
  * mandatory controls cannot be deleted (blocked here and rejected by the backend: MANDATORY_CONTROL_MISSING).
  * The editor never executes anything: execution is validate → independent approval → activate → run on the backend.
+ * Mission 38: connections can be removed on the canvas (a labelled control at each connection's midpoint); keyboard:
+ * arrows move, Delete removes the focused node (never a mandatory control), C starts a connection from the focused
+ * node, Enter on another node completes it, Escape cancels; the settings panel edits the Mission 38 settings
+ * (instructions, language, audience, creative profile, provider preferences, budgets, approval requirements,
+ * accounts from GET /accounts); every validation issue is listed and links to its node.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -22,6 +27,7 @@ import {
   connect,
   connectError,
   disconnect,
+  edgeMidpoint,
   fieldError,
   groupByCategory,
   isMandatory,
@@ -34,12 +40,14 @@ import {
   spec,
   type ConfigField,
 } from "../../lib/automation-graph";
-import { CONTENT_FORMATS, automationsApi, microcredits, type AutomationDetail, type Catalog, type Definition, type Estimate, type Issue, type ValidationOut } from "../../lib/multiclient-client";
+import { settingsErrors } from "../../lib/automation-settings";
+import { automationsApi, microcredits, type AutomationDetail, type Catalog, type Definition, type Estimate, type Issue, type ValidationOut } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SettingsFields, useBrandAccounts } from "../m38/AutomationSettings";
 import { ActionError, ActionStatus, ConnectedOnly, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
@@ -85,7 +93,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
           <>
             <Header a={a} />
             {a.latest_definition ? (
-              <Editor key={`${a.automation_id}-${a.latest_version}`} scope={scope} a={a} catalog={catalog.state.data as Catalog} onSaved={auto.refresh} />
+              <Editor key={`${a.automation_id}-${a.latest_version}`} mode={mode} scope={scope} a={a} catalog={catalog.state.data as Catalog} onSaved={auto.refresh} />
             ) : (
               <Notice tone="warn">The backend did not report the latest definition of this automation; nothing can be edited.</Notice>
             )}
@@ -98,7 +106,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
 
 type Validation = { state: "idle" | "checking" | "ok" | "error"; result: ValidationOut | null; error: unknown };
 
-function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: AutomationDetail; catalog: Catalog; onSaved: () => void }) {
+function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; catalog: Catalog; onSaved: () => void }) {
   const tp = scope.tenantParam;
   const [d, setD] = useState<Definition>(() => layout(a.latest_definition as Definition));
   const [selected, setSelected] = useState<string | null>(null);
@@ -109,6 +117,8 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
   const save = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const readOnly = a.status === "archived";
+  const accounts = useBrandAccounts(mode, tp, a.brand_id);
+  const settingsIssues = settingsErrors(d.settings, { spendLimit: scope.client.state.data?.entitlements?.spend_limit_microcredits ?? null });
 
   const update = (next: Definition) => {
     setD(next);
@@ -132,7 +142,6 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
   }, [d, tp, a.brand_id]);
 
   const byNode = useMemo(() => issuesByNode(val.result?.issues as Issue[] | undefined), [val.result]);
-  const graphIssues = byNode.get(null) ?? [];
 
   const tryConnect = (to: string) => {
     if (!linkFrom) return;
@@ -143,6 +152,11 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
       setMessage({ tone: "ok", text: `Connected ${linkFrom} → ${to}.` });
     }
     setLinkFrom(null);
+  };
+
+  const removeEdge = (from: string, to: string) => {
+    update(disconnect(d, from, to));
+    setMessage({ tone: "ok", text: `Removed the connection ${from} → ${to}.` });
   };
 
   const tryRemove = (id: string) => {
@@ -175,7 +189,7 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
           type="button"
           className="btn btn-primary"
           data-testid="editor-save"
-          disabled={!!block || readOnly || save.busy || !dirty}
+          disabled={!!block || readOnly || save.busy || !dirty || settingsIssues.length > 0}
           onClick={() =>
             void save.run(async () => {
               const r = await automationsApi.saveVersion(tp, a.automation_id, { expected_latest_version: a.latest_version, definition: d });
@@ -229,6 +243,9 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
             setMessage(null);
           }}
           onLink={tryConnect}
+          onCancelLink={() => setLinkFrom(null)}
+          onRemoveEdge={removeEdge}
+          onRemoveNode={tryRemove}
         />
         <aside className="card card-pad stack" aria-label="Node configuration" data-testid="editor-panel">
           {sel ? (
@@ -241,23 +258,28 @@ function Editor({ scope, a, catalog, onSaved }: { scope: WorkspaceScope; a: Auto
               readOnly={readOnly}
               onConfig={(cfg) => update(setConfig(d, sel.id, cfg))}
               onRemove={() => tryRemove(sel.id)}
-              onDisconnect={(from, to) => update(disconnect(d, from, to))}
+              onDisconnect={removeEdge}
             />
           ) : (
-            <SettingsPanel d={d} readOnly={readOnly} onChange={(s) => update({ ...d, settings: s })} />
-          )}
-          {graphIssues.length ? (
-            <div data-testid="editor-graph-issues">
-              <strong className="small">Workflow issues</strong>
-              <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-                {graphIssues.map((i, k) => (
-                  <li key={k} data-code={i.code}>
-                    <code>{i.code}</code>: {i.message}
-                  </li>
-                ))}
-              </ul>
+            <div className="stack" data-testid="settings-panel">
+              <h2 style={{ margin: 0 }}>Workflow settings</h2>
+              <p className="small muted">Select a node on the canvas to configure it.</p>
+              <SettingsFields s={d.settings} onChange={(s) => update({ ...d, settings: s })} readOnly={readOnly} accounts={accounts.state.data?.items ?? null} brandId={a.brand_id} testIdPrefix="set" />
+              {settingsIssues.length ? (
+                <ul className="small muted" data-testid="set-errors">
+                  {settingsIssues.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
+          )}
+          {sel ? (
+            <button type="button" className="btn btn-sm btn-ghost" data-testid="editor-show-settings" onClick={() => setSelected(null)}>
+              Workflow settings
+            </button>
           ) : null}
+          <IssueList issues={(val.result?.issues as Issue[] | undefined) ?? null} onSelect={(id) => setSelected(id)} known={new Set(d.nodes.map((n) => n.id))} />
           {est?.lines?.length ? (
             <div data-testid="editor-estimate">
               <strong className="small">Configured ceiling by node (not a price)</strong>
@@ -333,6 +355,9 @@ function Canvas({
   onMove,
   onStartLink,
   onLink,
+  onCancelLink,
+  onRemoveEdge,
+  onRemoveNode,
 }: {
   catalog: Catalog;
   d: Definition;
@@ -344,6 +369,9 @@ function Canvas({
   onMove: (id: string, x: number, y: number) => void;
   onStartLink: (id: string) => void;
   onLink: (to: string) => void;
+  onCancelLink: () => void;
+  onRemoveEdge: (from: string, to: string) => void;
+  onRemoveNode: (id: string) => void;
 }) {
   const drag = useRef<{ id: string; dx: number; dy: number; moved: boolean } | null>(null);
   const pos = (id: string) => d.nodes.find((n) => n.id === id)?.position ?? { x: 0, y: 0 };
@@ -365,7 +393,7 @@ function Canvas({
     drag.current = null;
   };
   return (
-    <div className="canvas" data-testid="editor-canvas" role="application" aria-label="Workflow canvas. Select a node, move it with the arrow keys, connect it with its Connect buttons.">
+    <div className="canvas" data-testid="editor-canvas" role="application" aria-label="Workflow canvas. Tab to a node; arrow keys move it, Delete removes it, C starts a connection and Enter on another node completes it, Escape cancels. Each connection has a remove button.">
       <div className="canvas-inner" style={{ width, height }}>
         <svg width={width} height={height} aria-hidden="true" data-testid="editor-edges">
           <defs>
@@ -397,6 +425,26 @@ function Canvas({
             );
           })}
         </svg>
+        {!readOnly
+          ? d.edges.map((e) => {
+              const m = edgeMidpoint(pos(e.from), pos(e.to));
+              return (
+                <button
+                  key={`del-${e.from}->${e.to}`}
+                  type="button"
+                  className="wf-edge-del"
+                  style={{ left: m.x - 11, top: m.y - 11 }}
+                  data-testid="edge-delete"
+                  data-edge={`${e.from}->${e.to}`}
+                  aria-label={`Remove the connection ${e.from} to ${e.to}`}
+                  title={`Remove ${e.from} → ${e.to}`}
+                  onClick={() => onRemoveEdge(e.from, e.to)}
+                >
+                  ×
+                </button>
+              );
+            })
+          : null}
         {d.nodes.map((n) => {
           const s = spec(catalog, n.type);
           const p = n.position ?? { x: 0, y: 0 };
@@ -423,9 +471,22 @@ function Canvas({
               onKeyDown={(e) => {
                 const step = e.shiftKey ? 60 : 20;
                 const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+                if (e.target !== e.currentTarget) return; // keys inside the node's own buttons keep their meaning
                 if (dir[e.key] && !readOnly) {
                   e.preventDefault();
                   onMove(n.id, p.x + dir[e.key][0], p.y + dir[e.key][1]);
+                } else if ((e.key === "Delete" || e.key === "Backspace") && !readOnly) {
+                  e.preventDefault();
+                  onRemoveNode(n.id);
+                } else if ((e.key === "c" || e.key === "C") && !readOnly && !linkFrom) {
+                  e.preventDefault();
+                  onStartLink(n.id);
+                } else if (e.key === "Escape" && linkFrom) {
+                  e.preventDefault();
+                  onCancelLink();
+                } else if ((e.key === "Enter" || e.key === " ") && linkFrom && linkFrom !== n.id) {
+                  e.preventDefault();
+                  onLink(n.id);
                 } else if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   onSelect(n.id);
@@ -607,46 +668,37 @@ function NodePanel({
   );
 }
 
-function SettingsPanel({ d, readOnly, onChange }: { d: Definition; readOnly: boolean; onChange: (s: Definition["settings"]) => void }) {
-  const id = useId();
-  const s = d.settings;
+function IssueList({ issues, onSelect, known }: { issues: Issue[] | null; onSelect: (id: string) => void; known: Set<string> }) {
+  if (!issues || issues.length === 0) return null;
   return (
-    <div className="stack" data-testid="settings-panel">
-      <h2 style={{ margin: 0 }}>Workflow settings</h2>
-      <p className="small muted">Select a node on the canvas to configure it.</p>
-      <div className="field">
-        <label htmlFor={`${id}-f`}>Content format</label>
-        <select id={`${id}-f`} className="select" data-testid="set-format" disabled={readOnly} value={s.content_format} onChange={(e) => onChange({ ...s, content_format: e.target.value })}>
-          {CONTENT_FORMATS.filter((f) => f !== "article").map((f) => (
-            <option key={f} value={f}>
-              {humanize(f)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-b`}>Budget (µcr ceiling, not a price)</label>
-        <input
-          id={`${id}-b`}
-          className="input"
-          inputMode="numeric"
-          data-testid="set-budget"
-          disabled={readOnly}
-          value={String(s.budget_microcredits)}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            if (Number.isInteger(n) && n >= 0) onChange({ ...s, budget_microcredits: n });
-          }}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-t`}>Topic hint</label>
-        <input id={`${id}-t`} className="input" disabled={readOnly} maxLength={200} value={s.topic_hint ?? ""} onChange={(e) => onChange({ ...s, topic_hint: e.target.value || null })} />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-l`}>Language</label>
-        <input id={`${id}-l`} className="input" disabled={readOnly} maxLength={16} value={s.language ?? ""} placeholder="en" onChange={(e) => onChange({ ...s, language: e.target.value || undefined })} />
-      </div>
+    <div data-testid="editor-issues">
+      <strong className="small">
+        Validation issues ({issues.length})
+      </strong>
+      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        {issues.map((i, k) => (
+          <li key={k} data-testid="editor-issue" data-code={i.code} data-node={i.node ?? ""}>
+            <code>{i.code ?? "not reported"}</code>
+            {typeof i.node === "string" && known.has(i.node) ? (
+              <>
+                {" "}
+                at{" "}
+                <button type="button" className="btn btn-sm btn-ghost" data-testid="editor-issue-node" onClick={() => onSelect(i.node as string)}>
+                  {i.node}
+                </button>
+              </>
+            ) : i.node ? (
+              <>
+                {" "}
+                at <code>{i.node}</code>
+              </>
+            ) : (
+              " (workflow)"
+            )}
+            : {i.message ?? "not reported"}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

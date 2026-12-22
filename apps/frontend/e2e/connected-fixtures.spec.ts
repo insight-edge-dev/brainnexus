@@ -32,6 +32,9 @@ const PAGES = [
   "/health", "/session", "/admin",
   // Mission 37 (their endpoints are absent from the base fixtures: each must show an honest error, never mock data)
   "/platform", "/platform/clients", "/platform/plans", "/workspace", "/automations",
+  // Mission 38 lane D: new routes and addressable workspace tabs (same rule: an honest error, never mock data)
+  "/automations/fx-auto-1/runs/fx-run-1", "/workspace?tab=team", "/workspace?tab=media", "/workspace?tab=notifications",
+  "/workspace?tab=audit", "/workspace?tab=analytics",
 ] as const;
 
 /**
