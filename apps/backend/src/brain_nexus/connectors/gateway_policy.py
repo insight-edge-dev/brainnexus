@@ -394,7 +394,19 @@ def video_request_problem(r: ProviderRequest) -> str | None:
         return f"video script exceeds {MAX_VIDEO_SCRIPT_CHARS} characters"
     if r.messages:
         return "video requests carry the script in input_texts only"
-    for k in ("avatar_id", "voice_id"):
+    # Mission 39 lane E: an externally generated narration (``audio_asset_id``, HeyGen v3 "Mutually exclusive with
+    # script") replaces the HeyGen voice; the script still travels as the transcript (bounds, captions, audit).
+    # ``audio_sha256`` = brand-store narration the adapter uploads itself (inside the gateway call).
+    audio = r.options.get("audio_asset_id")
+    if audio is not None and (not isinstance(audio, str) or not _VIDEO_ID.match(audio)):
+        return "options.audio_asset_id must be a provider id token"
+    sha = r.options.get("audio_sha256")
+    if sha is not None and (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha)):
+        return "options.audio_sha256 must be a sha256 hex digest"
+    if audio is not None and sha is not None:
+        return "give audio_asset_id or audio_sha256, not both"
+    audio = audio if audio is not None else sha
+    for k in ("avatar_id",) if audio is not None else ("avatar_id", "voice_id"):
         v = r.options.get(k)
         if not isinstance(v, str) or not _VIDEO_ID.match(v):
             return f"options.{k} is required and must be a provider id token"

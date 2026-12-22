@@ -94,6 +94,10 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     if not segments:
         return RenderBundle(kind="voiceover", workflow_id=workflow_id, status="INPUT_INVALID",
                             reason="no script segments")
+    if provider_id == "elevenlabs":  # Mission 39 lane E: consented ElevenLabs narration (cache + segmentation); stays in
+        # the API process (the sole gateway + the adapter's reader live here), like any non-synthetic provider voice
+        return _elevenlabs_voiceover(ctx, segments=segments, workflow_id=workflow_id, task_id=task_id,
+                                     voice_id=voice_id, language=language)
     from brain_nexus.media.render import remote
 
     if remote.should_dispatch(ctx):  # Mission 38 lane B: queue mode -> media worker
@@ -138,6 +142,62 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     return _placeholder_voiceover(ctx, segments=segments, cues=cues, duration=duration, script=script,
                                   workflow_id=workflow_id, task_id=task_id, voice_id=voice_id, provider_id=provider_id,
                                   language=language, reqs=[req], extra_checks={"chunked": False})
+
+
+def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
+                          task_id: str, voice_id: str | None, language: str) -> RenderBundle:
+    """Mission 39 lane E. Voice = explicit > automation/brand override (``provider_pipeline``) > language default;
+    consent checked per segment; segments <= the documented/configured character limit; an identical narration is
+    reused from the cache (no request); every new segment goes through the gateway (budget reserved before the call).
+    Non-synthetic audio is ingested exactly like any provider voice (FFmpeg decode, measured duration, re-timed cues);
+    anything else keeps the labelled placeholder."""
+    from datetime import date as _date
+
+    from brain_nexus.media import provider_pipeline, voice_tasks
+
+    cfg = voice_tasks._config()
+    sel, _prob = provider_pipeline.resolve_safe(ctx.brand_id, getattr(ctx, "automation_id", None))
+    consents = voice_tasks.load_consents_safe()
+    as_of = _date.fromisoformat(ctx.as_of[:10]) if ctx.as_of else None
+    limit = (cfg.char_limit() if cfg is not None else None) or provider_tasks.MAX_REALTIME_SCRIPT_CHARS
+    chunks = provider_tasks.chunk_script([s.text for s in segments], max_chars=limit,
+                                         ceiling=provider_tasks.MAX_SEGMENT_CHARS)
+    cache = voice_tasks.VoiceCache()
+    reqs: list[dict[str, Any]] = []
+    for c in chunks:
+        tid = task_id if len(chunks) == 1 else provider_tasks.chunk_task_id(task_id, c.index)
+        preps = voice_tasks.prepare_narration(
+            voice_tasks.NarrationTask(task_id=tid, script=c.text, language=language, voice_id=voice_id),
+            tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, correlation_id=ctx.correlation_id, config=cfg,
+            consents=consents, brand_voices=sel.voices, as_of=as_of)
+        prep = preps[0]  # chunk text <= the segment limit: exactly one request (or one HELD task)
+        if ctx.gateway is None or ctx.principal is None:
+            reqs.append({"operation": "speech", "task_id": prep.task_id, "prepared": prep.status,
+                         "decision": "NOT_SENT" if prep.request is not None else "HOLD",
+                         "reason": prep.reason if prep.request is None else "no gateway bound to this render",
+                         "asset": None, "synthetic": True, "used_in_render": False})
+            continue
+        reqs.append(voice_tasks.run_narration(ctx.gateway, ctx.principal, prep, store=ctx.store,
+                                              tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, cache=cache,
+                                              consents=consents, as_of=as_of))
+    chunk_info = [{"index": c.index, "chars": c.chars, "task_id": r.get("task_id"), "decision": r.get("decision"),
+                   "cached": bool(r.get("cached")), "synthetic": bool(r.get("synthetic", True))}
+                  for c, r in zip(chunks, reqs, strict=True)]
+    if reqs and all(not r.get("synthetic", True) and r.get("asset") for r in reqs):
+        fallback = ctx.asset_reader or voice_tasks.gateway_reader(ctx.gateway)
+        ctx.asset_reader = voice_tasks.store_reader(ctx.store, ctx.tenant_id, ctx.brand_id, fallback)
+        real = _chunked_voice(ctx, chunks, reqs, workflow_id=workflow_id, language=language)
+        if real is not None:
+            return real.model_copy(update={"checks": {**real.checks, "speech_chunks": chunk_info,
+                                                      "narration_provider": "elevenlabs"}})
+    cues = subtitles.cues_from_script(segments)
+    duration = max(max(c.end_ms for c in cues), max((s.end_ms or 0) for s in segments))
+    script = " ".join(s.text for s in segments)[:provider_tasks.MAX_VOICE_CHARS]
+    return _placeholder_voiceover(ctx, segments=segments, cues=cues, duration=duration, script=script,
+                                  workflow_id=workflow_id, task_id=task_id, voice_id=voice_id,
+                                  provider_id="elevenlabs", language=language, reqs=reqs,
+                                  extra_checks={"chunked": len(chunks) > 1, "speech_chunks": chunk_info,
+                                                "narration_provider": "elevenlabs"})
 
 
 def _api_side_speech(ctx: RenderContext, segments: list[subtitles.ScriptSegment], *, task_id: str,

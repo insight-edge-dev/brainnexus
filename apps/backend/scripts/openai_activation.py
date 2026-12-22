@@ -299,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tenant", default="tenant-sandbox")
     # 2026-12-21 office HeyGen lane: the same human-only records for the HeyGen pilot (P06). Default unchanged.
-    ap.add_argument("--provider", default="openai", choices=["openai", "heygen"])
+    ap.add_argument("--provider", default="openai", choices=["openai", "heygen", "elevenlabs"])  # M39 lane E: elevenlabs (P07)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def human(sp: argparse.ArgumentParser) -> None:

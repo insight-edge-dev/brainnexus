@@ -44,7 +44,9 @@ SHUTDOWN_ENV = "BN_STAGING_EVAL_SHUTDOWN"
 # Providers a staging evaluation may ever target (code allow-list; the DB authorization narrows it to models).
 # 2026-12-21 office HeyGen lane: heygen (P06 SCOPE_AFTER_APPROVAL) added so a named human CAN authorize a bounded
 # HeyGen staging evaluation; nothing is authorized by this line (DB authorization + activation records still required).
-ALLOWED_PROVIDERS = frozenset({"openai", "heygen"})
+# Mission 39 lane E: elevenlabs (P07 SCOPE_AFTER_APPROVAL) on the same terms: allow-listed for a named-human
+# authorization only; nothing is authorized by this line.
+ALLOWED_PROVIDERS = frozenset({"openai", "heygen", "elevenlabs"})
 # PROPOSED (owner decision pending): who may write a staging-evaluation authorization or resume after shutdown.
 AUTHORIZER_ROLES = frozenset({"account_owner"})
 # PROPOSAL ONLY, never read by any gate: the initial staging cap the owner may approve. The approved cap is 0.

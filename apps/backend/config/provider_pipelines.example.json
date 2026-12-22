@@ -1,0 +1,12 @@
+{
+  "_comment": "TEMPLATE (PROPOSED beyond RC4). Copy to .local/provider_pipelines.json (git-ignored). Selects which provider does each production step per brand and automation (automation > brand > default). It authorizes nothing: every request still passes every provider-gateway gate, and mock-mode runs always use the mock provider. narration: elevenlabs | openai | mock | none. presenter: heygen | mock | none. presenter_audio: provider_tts | external_audio_lipsync (HeyGen v3 audio_asset_id, needs elevenlabs narration) | assembly (narration + FFmpeg over visuals; no lip-sync). voices: language -> voice id overrides (each voice needs a recorded consent).",
+  "default": {"text": "openai", "narration": "openai", "presenter": "heygen", "presenter_audio": "provider_tts"},
+  "brands": {
+    "<brand id>": {"narration": "elevenlabs", "presenter_audio": "assembly", "voices": {}}
+  },
+  "automations": {
+    "<brand id>": {
+      "<automation id>": {"narration": "elevenlabs", "presenter": "heygen", "presenter_audio": "external_audio_lipsync"}
+    }
+  }
+}

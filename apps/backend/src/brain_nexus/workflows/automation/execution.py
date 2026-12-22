@@ -27,6 +27,9 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         body = ProductionRunCreate(brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
                                    pipeline=plan["pipeline"], ai_mode="mock",
                                    max_microcredits=max(1, int(plan.get("budget_microcredits") or 1)),
+                                   # Mission 39 lane E: the automation's provider pipeline selection
+                                   automation_id=str(run_row["automation_id"]) if run_row.get("automation_id")
+                                   else None,
                                    **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
         coord = ProductionCoordinator(svc, app, forward)
         try:

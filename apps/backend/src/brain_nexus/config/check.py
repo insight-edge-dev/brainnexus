@@ -26,6 +26,8 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_BACKUP_DIR": False, "BN_SANDBOX_STATE_FILE": False,
     "BN_PROVIDER_REAL_ENABLED": False, "BN_PROVIDER_CONFIG": False, "BN_PROVIDER_GATEWAY_CONFIG": False,
     "OPENAI_API_KEY": True, "HEYGEN_API_KEY": True, "HEYGEN_WEBHOOK_SECRET": True,
+    "ELEVENLABS_API_KEY": True, "ELEVENLABS_VOICE_ID_EN": False, "ELEVENLABS_VOICE_ID_HI": False,
+    "ELEVENLABS_MODEL_ID": False,
     "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
 }
 
@@ -63,7 +65,7 @@ def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
         pid: {"credential_env": var, "credential": "present" if env.get(var) else "absent",
               "credential_source": sources.source(var)}
         for pid, var in (("openai", "OPENAI_API_KEY"), ("heygen", "HEYGEN_API_KEY"),
-                         ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"))
+                         ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"), ("elevenlabs", "ELEVENLABS_API_KEY"))
     }
     return result, code
 

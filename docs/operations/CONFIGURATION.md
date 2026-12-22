@@ -103,6 +103,10 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
 | `HEYGEN_API_KEY` | S | when approved | HeyGen API key (P06 SCOPE_AFTER_APPROVAL). Read only by the HeyGen adapter by reference (`SecretRef`), after every gateway gate passes; the human-only free catalog reads also use it. Never sent to the frontend. |
 | `HEYGEN_WEBHOOK_SECRET` | S | when a public HTTPS ingress exists | HeyGen webhook signing secret (HMAC-SHA256 of the raw body). Read only by the webhook verifier. |
+| `ELEVENLABS_API_KEY` | S | when approved | ElevenLabs API key (P07 SCOPE_AFTER_APPROVAL). Read only by the ElevenLabs adapter by reference (`SecretRef`), after every gateway gate passes. Its presence never enables paid execution. See `docs/sandbox/ELEVENLABS_INTEGRATION.md`. |
+| `ELEVENLABS_VOICE_ID_EN` | N | optional | English narration voice id (non-secret). Default `cBTYF7NiJbR8Bvmdeuse` (owner-provided). Every voice still needs a recorded voice consent. |
+| `ELEVENLABS_VOICE_ID_HI` | N | optional | Hindi narration voice id (non-secret). Default `CN3wrf4wja2qO5yPhs0E` (owner-provided). |
+| `ELEVENLABS_MODEL_ID` | N | optional | TTS model id. Default `eleven_multilingual_v2` (10,000-character documented request limit; `en` and `hi` listed). |
 | `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else. Changing it alone never spends. |
 | `BN_PROVIDER_CONFIG` | | | Model routes and owner-verified rates, non-secret JSON (default `.local/providers.json`; template `apps/backend/config/providers.example.json`) |
 | `BN_PROVIDER_GATEWAY_CONFIG` | | | Gateway policy and registry-decision overrides, non-secret JSON (default `.local/provider_gateway.json`) |
