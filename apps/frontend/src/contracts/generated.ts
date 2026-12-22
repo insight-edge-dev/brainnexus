@@ -70,7 +70,7 @@ export interface AccountStatusOut {
 export interface AccountTransition {
   "expected_version": number;
   "reason": string;
-  "status": "draft" | "pending_authorization" | "connected_synthetic" | "disabled" | "archived";
+  "status": "draft" | "pending_authorization" | "connected_synthetic" | "suspended" | "disabled" | "archived";
 }
 
 export interface AccountUpdate {
@@ -219,6 +219,13 @@ export interface AnalyticsAttributionCreate {
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
   "window_end_at": string;
   "window_start_at": string;
+}
+
+export interface AnalyticsFigures {
+  "approvals_pending": number | null;
+  "content_packages": number | null;
+  "provider_requests": ProviderCounts;
+  "runs": RunCounts;
 }
 
 export interface AnalyticsMetricsCreate {
@@ -475,21 +482,15 @@ export interface AudioQABody {
   "workflow_id": "W08" | "W09";
 }
 
-export interface AuditItem {
-  "actor_id": string;
-  "brand_id": string | null;
-  "chain_index": number;
-  "correlation_id": string;
-  "created_at": UtcTimestamp;
-  "event_type": string;
-  "key_id": string;
-  "record_hash": string;
+export interface AuditList {
+  "items": brain_nexus__sandbox__multiclient_router__AuditItem[];
+  "total": number;
 }
 
 export interface AuditResponse {
   "chain_reason": string;
   "chain_valid": boolean;
-  "items": AuditItem[];
+  "items": brain_nexus__sandbox__models__AuditItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
 }
@@ -680,6 +681,14 @@ export interface BrainTaskReadinessList {
   "synthetic"?: true;
 }
 
+export interface BrandAnalytics {
+  "approvals_pending": number | null;
+  "brand_id": string;
+  "content_packages": number | null;
+  "provider_requests": ProviderCounts;
+  "runs": RunCounts;
+}
+
 export interface BrandIn {
   "brand_id": string;
   "name": string;
@@ -708,6 +717,16 @@ export interface BrandOut {
   "settings": Record<string, unknown>;
   "status": string;
   "version": number;
+}
+
+export interface BrandPolicies {
+  "approval_policy": string;
+  "brand_id": string;
+  "brand_version": number;
+  "language": string;
+  "source": Record<string, string>;
+  "timezone": string;
+  "tone": string | null;
 }
 
 export interface BrandUpdate {
@@ -866,6 +885,10 @@ export interface CanaryPlanIn {
   "targets"?: number;
 }
 
+export interface CancelBody {
+  "brand_id"?: string | null;
+}
+
 export interface CancelIn {
   "reason": string;
 }
@@ -1013,6 +1036,12 @@ export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
   "title"?: string;
+}
+
+export interface ClientAnalytics {
+  "brands": BrandAnalytics[];
+  "month": string;
+  "totals": AnalyticsFigures;
 }
 
 export interface ClientCounts {
@@ -2105,6 +2134,13 @@ export interface FactoryTargetCreate {
   "value": number;
 }
 
+export interface FireList {
+  "items": (Record<string, unknown>)[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
 export interface FunnelEvent {
   "count": number | null;
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
@@ -2645,6 +2681,66 @@ export interface MediaInfo {
   "width"?: number | null;
 }
 
+export interface MediaItem {
+  "brand_id": string;
+  "bytes": number;
+  "created_at": string | null;
+  "kind": "image" | "video" | "audio" | "subtitle" | "document";
+  "mime": string | null;
+  "run_id": string | null;
+  "sha256": string;
+  "source": "render" | "provider" | "upload";
+  "synthetic": boolean;
+}
+
+export interface MediaJobList {
+  "items": MediaJobOut[];
+  "synthetic"?: true;
+}
+
+export interface MediaJobLive {
+  "activity"?: Record<string, unknown> | null;
+  "workflow_status"?: string | null;
+}
+
+export interface MediaJobOut {
+  "activity_attempts": number;
+  "attempt": number;
+  "brand_id": string;
+  "cancel_requested_at": string | null;
+  "correlation_id": string;
+  "created_at": string;
+  "created_by": string;
+  "error_code": string | null;
+  "error_detail": string | null;
+  "events"?: (Record<string, unknown>)[] | null;
+  "finished_at": string | null;
+  "job_id": string;
+  "job_type": string;
+  "live": MediaJobLive | null;
+  "outcome"?: "created" | "existing" | "requeued" | null;
+  "output": Record<string, unknown> | null;
+  "output_assets": string[];
+  "output_sha256": string | null;
+  "progress_pct": number;
+  "publish": "BLOCKED";
+  "request_sha256": string;
+  "reused_output": boolean;
+  "stage": string;
+  "started_at": string | null;
+  "state": "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+  "synthetic": true;
+  "terminal": boolean;
+  "updated_at": string;
+  "worker_identity": string | null;
+  "workflow_id": string;
+}
+
+export interface MediaList {
+  "items": MediaItem[];
+  "total": number;
+}
+
 export interface MediaMetadata {
   "asset_id": string;
   "brand_id": string;
@@ -2655,6 +2751,17 @@ export interface MediaMetadata {
   "storage_key": string;
   "synthetic"?: true;
   "tenant_id": string;
+}
+
+export interface MediaWorkersOut {
+  "core_pollers": number | null;
+  "core_queue": string;
+  "dispatch": string;
+  "limits": Record<string, unknown>;
+  "media_pollers": number | null;
+  "media_queue": string;
+  "note": string;
+  "synthetic"?: true;
 }
 
 export interface MembershipCreate {
@@ -2751,6 +2858,24 @@ export interface MonitoringRunCreate {
 
 export interface NewPageRequest {
   "cluster_key": string;
+  "title": string;
+}
+
+export interface NotificationList {
+  "items": NotificationOut[];
+  "total": number;
+}
+
+export interface NotificationOut {
+  "brand_id": string | null;
+  "created_at": string;
+  "detail": string;
+  "kind": string;
+  "notification_id": string;
+  "read_at": string | null;
+  "severity": "info" | "warning" | "critical";
+  "subject_id": string | null;
+  "subject_type": string | null;
   "title": string;
 }
 
@@ -3042,6 +3167,19 @@ export interface PipelineStepOut {
   "role_id": string;
   "status": string;
   "step_id": string;
+}
+
+export interface PlanCatalogue {
+  "items": PlanCatalogueOut[];
+}
+
+export interface PlanCatalogueOut {
+  "description": string | null;
+  "entitlements": Record<string, unknown>;
+  "limits": Record<string, unknown>;
+  "name": string;
+  "plan_id": string;
+  "price_status": "PENDING_OWNER";
 }
 
 export interface PlanIn {
@@ -4201,6 +4339,11 @@ export interface Provenance_Output {
   "uses"?: string[];
 }
 
+export interface ProviderCounts {
+  "mock": number | null;
+  "real": number | null;
+}
+
 export interface ProviderHealthItem {
   "approved_cap_microcredits": number;
   "circuit_state": "CLOSED" | "OPEN" | "HALF_OPEN";
@@ -4295,6 +4438,16 @@ export interface ReceiptList {
   "items": ReceiptItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface ReconcileOut {
+  "absent": number;
+  "created": number;
+  "deleted": number;
+  "errors": (Record<string, unknown>)[];
+  "items": (Record<string, unknown>)[];
+  "tenant_id": string;
+  "updated": number;
 }
 
 export interface RecoveryControlsOut {
@@ -4746,6 +4899,26 @@ export interface RolesUpdate {
   "roles": string[];
 }
 
+export interface RunCounts {
+  "failed": number | null;
+  "held": number | null;
+  "succeeded": number | null;
+  "total": number | null;
+}
+
+export interface RunDetailOut {
+  "controls": Record<string, unknown>;
+  "failure": Record<string, unknown> | null;
+  "fire": Record<string, unknown> | null;
+  "production_run_id": string | null;
+  "progress": Record<string, unknown>;
+  "published": false;
+  "run": Record<string, unknown>;
+  "stages": (Record<string, unknown>)[];
+  "status": string;
+  "synthetic": true;
+}
+
 export interface RunIn {
   "account_id"?: string | null;
   "trigger"?: "manual" | "test";
@@ -4783,8 +4956,9 @@ export interface Scene {
 
 export interface ScheduleIn {
   "account_id"?: string | null;
-  "kind": "daily" | "weekly" | "interval";
+  "kind": "daily" | "weekly" | "interval" | "sandbox_interval";
   "missed_policy"?: "skip" | "run_once";
+  "overlap_policy"?: "skip" | "buffer_one" | "cancel_other";
   "spec": Record<string, unknown>;
   "timezone": string;
 }
@@ -4828,6 +5002,24 @@ export interface ScheduleOut {
   "status": string;
   "timezone": string;
   "version": number;
+}
+
+export interface SchedulePatch {
+  "account_id"?: string | null;
+  "expected_version": number;
+  "kind"?: "daily" | "weekly" | "interval" | "sandbox_interval" | null;
+  "missed_policy"?: "skip" | "run_once" | null;
+  "overlap_policy"?: "skip" | "buffer_one" | "cancel_other" | null;
+  "spec"?: Record<string, unknown> | null;
+  "timezone"?: string | null;
+}
+
+export interface ScheduleStateOut {
+  "fires": (Record<string, unknown>)[];
+  "in_sync": boolean;
+  "schedule": Record<string, unknown>;
+  "synthetic": true;
+  "temporal": Record<string, unknown>;
 }
 
 export interface SchemaItem {
@@ -5181,6 +5373,13 @@ export interface StoryboardOutput {
   "third_party_media": string[];
 }
 
+export interface SubmitBody {
+  "brand_id"?: string | null;
+  "job_type": "video_render" | "audio_voiceover" | "subtitles" | "image_static" | "carousel" | "presenter_timeline" | "presenter_clip" | "media_validation" | "content_package";
+  "params"?: Record<string, unknown>;
+  "retry"?: boolean;
+}
+
 export interface Subscription {
   "expires_at": string;
   "grace_approval_ref"?: string | null;
@@ -5284,6 +5483,36 @@ export interface TaskRouteOut {
   "purpose": string;
   "refused": string | null;
   "task_kind": string;
+}
+
+export interface TeamList {
+  "items": TeamMember[];
+  "total": number;
+}
+
+export interface TeamMember {
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "display_name": string;
+  "roles": string[];
+  "status": "active" | "disabled";
+  "updated_at": string;
+  "version": number;
+}
+
+export interface TeamMemberIn {
+  "actor_id": string;
+  "brand_id"?: string | null;
+  "display_name": string;
+  "roles": string[];
+}
+
+export interface TeamMemberPatch {
+  "brand_id"?: string | null;
+  "expected_version": number;
+  "roles"?: string[] | null;
+  "status"?: "active" | "disabled" | null;
 }
 
 export interface TemplatesResponse {
@@ -5941,4 +6170,25 @@ export interface brain_nexus__media__rights__Provenance {
   "synthetic"?: boolean;
   "territories"?: string[];
   "uses"?: string[];
+}
+
+export interface brain_nexus__sandbox__models__AuditItem {
+  "actor_id": string;
+  "brand_id": string | null;
+  "chain_index": number;
+  "correlation_id": string;
+  "created_at": UtcTimestamp;
+  "event_type": string;
+  "key_id": string;
+  "record_hash": string;
+}
+
+export interface brain_nexus__sandbox__multiclient_router__AuditItem {
+  "action": string;
+  "actor_id": string | null;
+  "brand_id": string | null;
+  "created_at": string;
+  "seq": number;
+  "subject_id": string | null;
+  "subject_type": string | null;
 }
