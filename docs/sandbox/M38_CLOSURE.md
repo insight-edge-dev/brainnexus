@@ -179,3 +179,9 @@ frontend) and the two dev workers on :8091 and :8092.
 - **Corrections:** recorded in §4 and fixed.
 - **Mission 38 is closed technically.** The remaining items are recorded gaps in `TASK_QUEUE.md` and human decisions
   and reviews; none of them is unintegrated work.
+
+**Images at the final commit.**
+- Frontend: after `a435ef0` (the `ConnectionError` change), the frontend image was rebuilt as
+  `brain-nexus-frontend:1ce0e7f`. Auth check OK; Trivy 41 findings (0 HIGH/CRITICAL), 0 fixable; same as `eee6fef`.
+- Backend: `apps/backend`, `infra` and `packages` are unchanged since `eee6fef`, so `brain-nexus-backend:eee6fef` is
+  the final backend image.
