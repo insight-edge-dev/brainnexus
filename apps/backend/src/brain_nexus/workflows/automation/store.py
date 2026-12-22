@@ -813,6 +813,14 @@ class AutomationStore:
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
         plan = D.compile_plan(v["definition"], res)
+        if plan.get("narration"):  # Mission 39 lane J: voice consent recorded per run (re-checked before any request)
+            nar = plan["narration"]
+            if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
+                from brain_nexus.media import voice_tasks
+
+                why = voice_tasks.consent_problem(nar["voice_id"], brand_id=a["brand_id"], language=nar["language"],
+                                                  use="narration", consents=voice_tasks.load_consents_safe())
+                nar["consent"] = "IN_FORCE" if why is None else why.split(":", 1)[0]
         if plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
             n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                                   " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()

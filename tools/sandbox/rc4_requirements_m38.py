@@ -354,9 +354,11 @@ QL: dict[str, tuple] = {
                      "M38 lane I: tombstones re-applied after restore/replay (restore_verify --tombstone-ledger, "
                      "deploy_db post-restore) and tested; no off-host tombstone ledger is configured in dev/deploy yet",
                      "-", "", "I/H", ""),
-    "QA501-Q07-04": (PA, [CB + "skills_security.py"], [T + "test_cb_security_skills.py"],
-                     "build the adversarial poison matrix (upload, tool output, document, shared memory) as AI-run tests",
-                     "-", "independent observed results (L06 second reviewer)", "", ""),
+    "QA501-Q07-04": (IT, [CB + "skills_security.py", B + "connectors/safe_parse.py", B + "memory/intelligence.py"],
+                     [T + "test_cb_security_skills.py", T + "test_m39_lane_j_gaps.py"],
+                     "M39 lane J: AI-run poison matrix (HTML/XML document, tool-output JSON, uploaded text, cross-brand "
+                     "shared memory): flagged, stored quarantined, never retrieved; independent observation pending",
+                     "-", "independent observed results (L06 second reviewer)", "J", ""),
     "QA501-Q07-05": (PA, [CB + "skills_prompt.py", CB + "skills_factory.py"], [T + "test_cb_prompt_skills.py",
                           T + "test_cb_factory_skills.py"], "post-launch mutation proposals: sandbox-only recheck "
                      "path not demonstrated end to end", "-", "", "", ""),
@@ -372,9 +374,11 @@ QL: dict[str, tuple] = {
                           "apps/backend/config/connector_egress.json"], [T + "test_m38i_egress.py"],
                      "M38 lane I: deny-by-default egress fetcher + sandboxed parser; no real connector uses it yet "
                      "(real connectors disabled)", "-", "", "I", ""),
-    "QA501-Q08-04": (PA, [CB + "skills_security.py"], [T + "test_cb_security_skills.py"],
-                     "AI-run injection matrix (HTML/PDF/doc/tool/RAG) incomplete", "-",
-                     "independent red team (L06 second reviewer)", "", ""),
+    "QA501-Q08-04": (IT, [CB + "skills_security.py", B + "connectors/safe_parse.py", B + "memory/intelligence.py"],
+                     [T + "test_cb_security_skills.py", T + "test_m39_lane_j_gaps.py"],
+                     "M39 lane J: AI-run injection matrix HTML/XML/tool JSON/text -> flagged + quarantined, never a RAG "
+                     "candidate; PDF/Office are refused before parsing (fail closed, no PDF parser); red team pending",
+                     "-", "independent red team (L06 second reviewer)", "J", ""),
     "QA501-Q08-05": (IT, [B + "publishing/platforms/credentials.py", B + "core/redaction.py"],
                      [T + "test_fm7_security.py", T + "test_m37_multiclient.py"], "-", "-", "", "", ""),
     "QA501-Q08-06": (IT, [B + "core/authz.py", B + "infra/db.py"], [T + "test_rls.py", T + "test_api_authz.py"],

@@ -556,10 +556,17 @@ class ClientStore:
                           "b": brand_id, "t": tid})
             paused: list[str] = []
             if status in ("paused", "archived"):
+                # Mission 39 lane J: the cause is recorded so a brand un-pause can lift exactly this cascade
                 paused = [str(r[0]) for r in conn.execute(text(
-                    "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
-                    " WHERE tenant_id=:t AND brand_id=:b AND status='active' RETURNING schedule_id"),
-                    {"t": tid, "b": brand_id})]
+                    "UPDATE automation_schedules SET status='paused', status_reason=:cause, version=version+1,"
+                    " updated_at=now() WHERE tenant_id=:t AND brand_id=:b AND status='active'"
+                    " RETURNING schedule_id"), {"t": tid, "b": brand_id, "cause": f"CASCADE:BRAND_{status.upper()}"})]
+            elif status == "active" and cur["status"] == "paused":
+                from brain_nexus.core.schedule_resume import resume_cleared
+
+                paused = resume_cleared(conn, tid, actor=p.actor_id, brand_id=brand_id,
+                                        audit_fn=lambda c, b, ev, ref, d: self._audit(c, tid, p.actor_id, ev, ref, d,
+                                                                                    brand=b))
             self._audit_both(conn, p, tid, "client.brand_updated",
                              {"brand_id": brand_id, "status": status or cur["status"]}, brand=brand_id)
         from brain_nexus.core.schedule_sync import sync_after_cascade  # Mission 38: after commit, never blocks

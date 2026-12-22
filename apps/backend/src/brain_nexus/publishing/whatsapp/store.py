@@ -25,7 +25,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.whatsapp.config import WhatsAppGatewayConfig
@@ -112,6 +112,8 @@ class WhatsAppGatewayStore:
                          {"t": tenant, "a": account_id}).mappings().first()
         if r is None or r["platform"] != "whatsapp" or (p is not None and p.scope.brand_id not in (None, r["brand_id"])):
             raise WhatsAppError(404, "ACCOUNT_NOT_FOUND", "WhatsApp account not found")
+        if p is not None and not account_in_scope(p, account_id):  # Mission 39 lane J: account-scoped members
+            raise WhatsAppError(403, "ACCOUNT_SCOPE_DENIED", "account is outside the member's account scope")
         return dict(r)
 
     def ensure(self, conn: Connection, tenant: str, account_id: str, actor: str) -> dict[str, Any]:
@@ -157,6 +159,8 @@ class WhatsAppGatewayStore:
                 + (" AND brand_id=:b" if brand else "") + " ORDER BY account_id"), {"t": p.scope.tenant_id, "b": brand})]
             out = []
             for aid in ids:
+                if not account_in_scope(p, aid):  # Mission 39 lane J: account-scoped members see only their own
+                    continue
                 self.ensure(conn, p.scope.tenant_id, aid, "system:whatsapp-bridge")
                 out.append(self.view(conn, p.scope.tenant_id, aid))
             return out
@@ -230,6 +234,9 @@ class WhatsAppGatewayStore:
             else:
                 if p.scope.brand_id is not None:
                     raise WhatsAppError(403, "SCOPE_DENIED", "a tenant-wide switch needs a tenant-scoped principal")
+                if p.accounts is not None and not engaged:  # Mission 39 lane J: engaging is always allowed (safety)
+                    raise WhatsAppError(403, "ACCOUNT_SCOPE_DENIED", "an account-scoped member cannot release a"
+                                        " tenant-wide kill switch")
                 self.manager(p, "")
                 brand, key = None, tenant
             conn.execute(text(

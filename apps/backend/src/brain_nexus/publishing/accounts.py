@@ -42,7 +42,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "pending_authorization": frozenset({"connected_synthetic", "draft", "disabled", "archived"}),
     "connected_synthetic": frozenset({"suspended", "disabled", "archived"}),
     # Mission 38 lane E: temporary suspension keeps the synthetic authorization; resuming needs a live client and an
-    # enabled platform again. Schedules of a suspended account are paused and are not resumed automatically.
+    # enabled platform again. Schedules of a suspended account are paused (cause ``CASCADE:ACCOUNT_SUSPENDED``);
+    # Mission 39 lane J: they resume automatically once every cascade cause has cleared (core.schedule_resume).
     "suspended": frozenset({"connected_synthetic", "disabled", "archived"}),
     "disabled": frozenset({"draft", "archived"}),
     "archived": frozenset(),
@@ -287,11 +288,19 @@ class AccountStore:
                          {"s": to, "au": auth, "t": tid, "a": account_id})
             paused_ids: list[str] = []
             if to in INELIGIBLE_STATUSES:
+                # Mission 39 lane J: the cause is recorded so the pause can be lifted when it clears
                 paused_ids = [str(r[0]) for r in conn.execute(text(
-                    "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
-                    " WHERE tenant_id=:t AND account_id=:a AND status='active' RETURNING schedule_id"),
-                    {"t": tid, "a": account_id}).all()]
-            paused = len(paused_ids)
+                    "UPDATE automation_schedules SET status='paused', status_reason=:cause, version=version+1,"
+                    " updated_at=now() WHERE tenant_id=:t AND account_id=:a AND status='active'"
+                    " RETURNING schedule_id"), {"t": tid, "a": account_id, "cause": f"CASCADE:ACCOUNT_{to.upper()}"}
+                ).all()]
+            elif cur["status"] in INELIGIBLE_STATUSES:  # eligible again: resume what this cascade paused
+                from brain_nexus.core.schedule_resume import resume_cleared
+
+                paused_ids = resume_cleared(
+                    conn, tid, actor=p.actor_id, account_id=account_id,
+                    audit_fn=lambda c, b, ev, ref, d: self._audit(c, tid, b, p.actor_id, ev, ref, d))
+            paused = len(paused_ids) if to in INELIGIBLE_STATUSES else 0
             self._audit(conn, tid, cur["brand_id"], p.actor_id, f"account.{to}", account_id,
                         {"from": cur["status"], "reason": reason[:500], "synthetic": True, "paused_schedules": paused})
             from brain_nexus.core.notifications import notify  # Mission 38 lane E: in-app record only

@@ -44,6 +44,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_self_decision
 
 POLICY_SIGNERS = {"single_independent": 1, "dual_independent": 2}
@@ -217,7 +218,7 @@ class State:
         return {**self.requirement.view(), "collected": len(self.signers),
                 "financial_collected": any(s["capacity"] == "financial" for s in self.signers),
                 "signers": [{"approver_id": s["approver_actor_id"], "capacity": s["capacity"],
-                             "signed_at": s["created_at"].isoformat().replace("+00:00", "Z")
+                             "signed_at": format_utc(s["created_at"])  # Mission 39 lane J: ms-Z UTC
                              if isinstance(s.get("created_at"), datetime) else s.get("created_at")}
                             for s in self.signers],
                 "satisfied": self.satisfied, "missing": self.missing, "legacy_single_record": self.legacy}
@@ -339,9 +340,11 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
         "INSERT INTO approval_signoffs (signoff_id, tenant_id, brand_id, approval_id, approver_actor_id,"
         " approver_user_id, human_key, session_id, approver_human, roles, capacity, decision, asset_sha256,"
         " content_version, policy, note, synthetic, created_at, expires_at) VALUES (:s, :t, :b, :a, :ap, :u, :hk,"
-        " NULL, :h, :r, :c, :d, :sha, :v, :pol, :n, true, :now, :exp)"),
+        " :sid, :h, :r, :c, :d, :sha, :v, :pol, :n, true, :now, :exp)"),
         {"s": sid, "t": tid, "b": row.get("brand_id"), "a": uuid.UUID(aid), "ap": p.actor_id,
-         "u": getattr(p, "user_id", None), "hk": me, "h": p.human, "r": sorted(p.roles), "c": capacity,
+         "u": getattr(p, "user_id", None), "hk": me,
+         # Mission 39 lane J: the cookie session's opaque handle (None for bearer/dev tokens); never the token
+         "sid": (getattr(p, "session_id", None) or None), "h": p.human, "r": sorted(p.roles), "c": capacity,
          "d": decision, "sha": asset_hash, "v": version, "pol": req.policy, "n": (note or None) and note[:1000],
          "now": now, "exp": expires})
     if decision == "reject":

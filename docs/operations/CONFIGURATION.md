@@ -156,6 +156,16 @@ The gateway also requires all of the following. None of them is configuration:
 - the W29 staged-usage mode;
 - a named human GO.
 
+### RC4 gap closure (Mission 39 lane J; sandbox, pre-T00)
+
+Details: `docs/sandbox/RC4_GAPS_M39.md`.
+
+| Variable | Secret | Required | Meaning |
+|---|---|---|---|
+| `BN_INVITE_CLIENT_STARTS_PER_WINDOW` | | | Client-wide limit on invitation accept/start calls per 15-minute window, 5-1000 (default 60). Over the limit the start is refused with 429 `INVITE_START_RATE_LIMITED`; refused starts are not recorded. |
+| `BN_SCHEDULE_RECONCILE_TENANTS` | | | Comma list of client ids that every Temporal Schedule drift reconcile pass covers, in addition to the clients discovered from `bn-auto-*` schedule ids (default empty). Invalid ids are ignored. |
+| `BN_PLATFORM_OPERATOR_TENANT` | | | The operator tenant whose human `platform_admin` members may use the audited cross-client publishing reads and safety actions (default `platform-operator`; existing variable, also used by client administration). |
+
 ### WhatsApp experimental gateway (Mission 39 lane WA; EXPERIMENTAL / PROPOSED)
 
 Unofficial WhatsApp clients violate WhatsApp's Terms. The default and fallback path is the RC4 manual admin work

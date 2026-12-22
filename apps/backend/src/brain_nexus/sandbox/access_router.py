@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.clients import ClientError
-from brain_nexus.core.contracts import Scope
+from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.core.invitations import InvitationStore
 from brain_nexus.core.sessions import SESSION_COOKIE
 from brain_nexus.core.team import TeamStore
@@ -74,7 +74,10 @@ class InvitationOut(_Out):
 
 
 class InvitationCreated(InvitationOut):
-    token: str  # returned exactly once; only its SHA-256 digest is stored
+    # Returned exactly once (the creating response); only its SHA-256 digest is stored. Mission 39 lane J: an
+    # Idempotency-Key replay returns the stored invitation with ``token: null`` and ``replayed: true``.
+    token: str | None
+    replayed: bool = False
 
 
 class InvitationList(_Out):
@@ -112,6 +115,112 @@ class RevisionIn(_In):
     reason: str = Field(min_length=1, max_length=500)
 
 
+# ---- Mission 39 lane J: typed responses (were untyped ``{}`` in the contract) ---------------------------------
+class MemberEffects(_Out):
+    revoked_sessions: int
+    revoked_memberships: int
+    revoked_invitations: int
+
+
+class MemberLifecycleOut(_Out):
+    actor_id: str
+    display_name: str
+    roles: list[str]
+    brand_id: str | None
+    account_ids: list[str] | None = None
+    status: Literal["invited", "active", "suspended", "removed", "disabled"]
+    status_reason: str | None = None
+    version: int
+    created_at: str
+    updated_at: str
+    effects: MemberEffects
+
+
+class MemberEventOut(_Out):
+    event_id: str | int
+    actor_id: str
+    from_status: str | None
+    to_status: str
+    member_version: int
+    changed_by: str
+    reason: str | None
+    detail: dict[str, Any] | None
+    created_at: str
+
+
+class MemberEventList(_Out):
+    items: list[MemberEventOut]
+    total: int
+
+
+class SignoffEntry(_Out):
+    signoff_id: str
+    approver_id: str
+    capacity: Literal["content", "financial"]
+    decision: Literal["approve", "reject"]
+    content_version: int
+    asset_hash: str
+    human: bool
+    signed_at: str  # ms-Z UTC (core.contracts.format_utc)
+    expires_at: str  # ms-Z UTC
+
+
+class RequirementSigner(_Out):
+    approver_id: str
+    capacity: str
+    signed_at: str | None
+
+
+class SignoffRequirement(_Out):
+    policy: str
+    policy_source: str
+    min_signers: int
+    financial_review_required: bool
+    human_required: bool
+    regulated_content: bool
+    client_regulated: bool
+    run_min_approvers: int | None
+    collected: int
+    financial_collected: bool
+    signers: list[RequirementSigner]
+    satisfied: bool
+    missing: list[str]
+    legacy_single_record: bool
+
+
+class PublishAuthorizationView(_Out):
+    authorized: bool
+    reason: str | None
+
+
+class SignoffsOut(_Out):
+    approval_id: str
+    decision: str
+    content_version: int
+    asset_hash: str | None
+    requirement: SignoffRequirement
+    history: list[SignoffEntry]
+    publish_authorization: PublishAuthorizationView
+    synthetic: Literal[True]
+
+
+class RevisionOut(_Out):
+    approval_id: str
+    content_version: int
+    asset_hash: str
+    decision: Literal["PENDING"]
+    previous_decision: str
+    voided_signoffs: int
+    previous_content_version: int
+    synthetic: Literal[True]
+
+
+class AcceptStartOut(_Out):
+    authorization_url: str
+    state: str
+    expires_in_s: int
+
+
 def build_access_routers(svc: Any) -> list[APIRouter]:
     invites = InvitationStore(svc.db, svc.settings)
     team = TeamStore(svc.db, svc.settings)
@@ -125,9 +234,17 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
     cl = APIRouter(prefix="/sandbox/v1/clients", tags=["client-onboarding"])
 
     @cl.post("/{tenant_id}/invitations", status_code=201, response_model=InvitationCreated)
-    def create_invitation(tenant_id: str, body: InvitationIn, authorization: str | None = Header(default=None)):
-        out = call(invites.create, svc.principal(authorization), tenant_id, body.model_dump())
-        return JSONResponse(status_code=201, content=out, headers={"Cache-Control": "no-store"})
+    def create_invitation(tenant_id: str, body: InvitationIn, request: Request,
+                          authorization: str | None = Header(default=None)):
+        # Mission 39 lane J: optional Idempotency-Key (8..200). Same key + same request -> the stored invitation,
+        # 200, WITHOUT the token (it is never re-revealed); same key + different request -> 409.
+        raw = request.headers.get("Idempotency-Key")
+        key = raw.strip() if raw is not None else None
+        if key is not None and not 8 <= len(key) <= 200:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_INVALID", "Idempotency-Key must be 8-200 characters")
+        out = call(invites.create, svc.principal(authorization), tenant_id, body.model_dump(), idempotency_key=key)
+        return JSONResponse(status_code=200 if out.get("replayed") else 201, content=out,
+                            headers={"Cache-Control": "no-store"})
 
     @cl.get("/{tenant_id}/invitations", response_model=InvitationList)
     def list_invitations(tenant_id: str, status: str | None = None,
@@ -140,13 +257,13 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
         return call(invites.revoke, svc.principal(authorization), tenant_id, invitation_id, body.expected_version,
                     body.reason)
 
-    @cl.post("/{tenant_id}/team/{actor_id}/lifecycle")
+    @cl.post("/{tenant_id}/team/{actor_id}/lifecycle", response_model=MemberLifecycleOut)
     def member_lifecycle(tenant_id: str, actor_id: str, body: LifecycleIn,
                          authorization: str | None = Header(default=None)):
         return call(team.transition, svc.principal(authorization), tenant_id, actor_id, body.to,
                     body.expected_version, body.reason)
 
-    @cl.get("/{tenant_id}/team/{actor_id}/events")
+    @cl.get("/{tenant_id}/team/{actor_id}/events", response_model=MemberEventList)
     def member_events(tenant_id: str, actor_id: str, authorization: str | None = Header(default=None)):
         return call(team.events, svc.principal(authorization), tenant_id, actor_id)
 
@@ -159,9 +276,10 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
             raise SandboxError(503, "IDP_DECISION_PENDING", "no identity provider is configured")
         return rt
 
-    @inv.post("/accept/start")
+    @inv.post("/accept/start", response_model=AcceptStartOut)
     def accept_start(body: AcceptStartIn):
         rt = _runtime()
+        call(invites.record_start, body.tenant_id)  # Mission 39 lane J: client-wide attempt limit (429)
         try:
             start = rt.authenticator.begin_login(body.redirect_uri, Scope(tenant_id=body.tenant_id, brand_id=None,
                                                                           property_id=None))
@@ -220,7 +338,7 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
         svc._require_scope(p, row["tenant_id"], row["brand_id"], row["property_id"])
         return row
 
-    @ap.get("/{approval_id}/signoffs")
+    @ap.get("/{approval_id}/signoffs", response_model=SignoffsOut)
     def signoffs(approval_id: str, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
@@ -229,8 +347,8 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
             history = [{"signoff_id": str(s["signoff_id"]), "approver_id": s["approver_actor_id"],
                         "capacity": s["capacity"], "decision": s["decision"], "content_version": s["content_version"],
                         "asset_hash": s["asset_sha256"], "human": s["approver_human"],
-                        "signed_at": s["created_at"].isoformat().replace("+00:00", "Z"),
-                        "expires_at": s["expires_at"].isoformat().replace("+00:00", "Z")}
+                        "signed_at": format_utc(s["created_at"]),  # Mission 39 lane J: repo ms-Z UTC format
+                        "expires_at": format_utc(s["expires_at"])}
                        for s in AD._signoffs(conn, row)]
             auth = AD.publish_authorization(conn, row, row.get("asset_sha256"),
                                             regulated_slugs=svc.settings.regulated_properties)
@@ -239,7 +357,7 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
                 "requirement": st.view(), "history": history,
                 "publish_authorization": {"authorized": auth is None, "reason": auth}, "synthetic": True}
 
-    @ap.post("/{approval_id}/revision")
+    @ap.post("/{approval_id}/revision", response_model=RevisionOut)
     def revision(approval_id: str, body: RevisionIn, request: Request,
                  authorization: str | None = Header(default=None)):
         key = request.headers.get("Idempotency-Key")

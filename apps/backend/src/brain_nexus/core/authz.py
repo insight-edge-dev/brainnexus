@@ -38,6 +38,9 @@ class Principal:
     # (None = every account the brand scope allows).
     user_id: str | None = None
     accounts: frozenset[str] | None = None
+    # Mission 39 lane J (additive): the opaque, loggable session handle of a cookie session (never the token). Set
+    # only by ``sandbox.auth_router.session_principal``; recorded on approval sign-offs. ``None`` for bearer/workload.
+    session_id: str | None = None
 
 
 def _digest(token: str) -> bytes:
@@ -65,6 +68,8 @@ class DevTokenAuthenticator:
                     property_id=spec.get("property_id"),
                 ),
                 human=bool(spec.get("human", False)),
+                # Mission 39 lane J (dev/test only): an optional social-account scope, like a roster-narrowed session
+                accounts=frozenset(spec["accounts"]) if spec.get("accounts") is not None else None,
             )
             self._entries.append((_digest(token), principal))
 
@@ -111,6 +116,11 @@ def authorize_account(principal: Principal, account_id: str | None) -> None:
         return
     if account_id not in principal.accounts:
         raise AuthError(ErrorCode.FORBIDDEN, "account is outside the member's account scope")
+
+
+def account_in_scope(principal: Principal, account_id: str | None) -> bool:
+    """Mission 39 lane J: the boolean form of ``authorize_account`` (lists filter with it, routes refuse with it)."""
+    return principal.accounts is None or account_id is None or account_id in principal.accounts
 
 
 def require_role(principal: Principal, role: str) -> None:

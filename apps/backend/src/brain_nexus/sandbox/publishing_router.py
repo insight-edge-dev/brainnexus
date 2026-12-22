@@ -10,6 +10,7 @@
 | POST | ``/publishing/jobs/{job_id}/reconcile`` | internal principal with job visibility |
 | POST | ``/publishing/jobs/{job_id}/resolve`` | human ``publisher`` |
 | POST | ``/publishing/jobs/{job_id}/cancel`` | ``publisher`` / ``brand_editor`` |
+| POST | ``/publishing/jobs/{job_id}/start`` (Idempotency-Key 8-200) | human ``publisher`` / ``tenant_admin``: preflight + approval decision, then ``PublicationWorkflow`` on Temporal (Mission 39 lane J) |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` · ``/youtube/connections`` | internal |
 | POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
 | POST | ``/youtube/oauth/callback`` | the same human that started the flow |
@@ -19,6 +20,13 @@
 | POST | ``/youtube/accounts/{account_id}/revoke`` | human ``tenant_admin`` / ``publisher`` |
 | POST | ``/youtube/accounts/{account_id}/analytics/ingest`` · ``/analytics/reach`` | ``publisher`` / ``brand_editor`` |
 | GET | ``/youtube/accounts/{account_id}/analytics/snapshots`` · ``/compare`` · ``/proposals`` · ``/w16-observations`` | internal |
+
+Mission 39 lane J: account-scoped members (``Principal.accounts``) only see and act on their own social accounts
+(``ACCOUNT_SCOPE_DENIED``). A platform administrator may pass ``tenant_id`` on the read routes (jobs, job, history,
+connections, health) and on the two authority-removing actions (job cancel, connection revoke); every such call is
+audited in the operator's and the client's chain. Nothing else accepts a cross-tenant ``tenant_id`` (publishing,
+OAuth, refresh, analytics stay inside the caller's own client). Forced RLS is unchanged: the request runs under the
+target client's RLS claim, never with a bypass.
 
 Client principals are refused everywhere (``SandboxService.principal``). No response ever contains a token, an
 authorization code, a PKCE verifier, a client secret or an upload-session URI. Nothing here can publish for real.
@@ -32,8 +40,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.platforms.limits import quota_day
 from brain_nexus.publishing.youtube import quota
@@ -142,6 +152,25 @@ class PublicationResolveBody(_M):
     published: bool
     platform_ref: str | None = Field(default=None, min_length=1, max_length=120)
     reason: str = Field(min_length=3, max_length=500)
+
+
+class PublicationStartOutcome(_M):
+    state: str | None
+    code: str | None
+    platform_ref: str | None
+    history: list[dict[str, Any]]
+
+
+class PublicationStartView(_M):
+    status: Literal["STARTED", "COMPLETED", "PENDING_WORKER", "FAILED", "HELD", "ALREADY_PUBLISHED"]
+    reason: str | None
+    workflow_id: str | None
+    task_queue: str | None
+    dispatch: Literal["queue", "inprocess"] | None
+    outcome: PublicationStartOutcome | None
+    job: PublicationJobView
+    synthetic: Literal[True] = True
+    live_publishing_enabled: Literal[False] = False
 
 
 # ---- youtube models ----------------------------------------------------------------------------------------
@@ -358,6 +387,29 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header (8-200 chars) is required")
         return k
 
+    def acting(p: Principal, tenant_id: str | None, action: str, ref: str | None = None,
+               role: str | None = None) -> Principal:
+        """Mission 39 lane J: the principal a route acts as. Without ``tenant_id`` (or naming one's own client): the
+        caller. A platform administrator naming another client: a derived principal scoped to that client (brand
+        None, no accounts narrowing) holding ``platform_admin`` plus at most the one ``role`` this route needs; the
+        access is audited first in both chains (operator + client). Anyone else naming another client: refused."""
+        if tenant_id is None or tenant_id == p.scope.tenant_id:
+            return p
+        from brain_nexus.core.clients import ClientStore, is_platform_admin, operator_tenant
+
+        if not is_platform_admin(p):
+            raise SandboxError(403, "SCOPE_DENIED", "client is outside the authenticated scope")
+        if tenant_id == operator_tenant():
+            return p
+        with svc.db.scoped(tenant_id) as conn:
+            if conn.execute(text("SELECT 1 FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).first() is None:
+                raise SandboxError(404, "NOT_FOUND", "client not found")
+            ClientStore(svc.db, svc.settings)._audit_both(conn, p, tenant_id, "platform.publishing_access",
+                                                          {"action": action, "ref": ref, "synthetic": True})
+        return Principal(actor_id=p.actor_id, human=True, user_id=p.user_id,
+                         roles=frozenset({"platform_admin"} | ({role} if role else set())),
+                         scope=Scope(tenant_id=tenant_id, brand_id=None, property_id=None))
+
     def brand_ok(p: Principal, brand_id: str | None) -> str | None:
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
@@ -384,20 +436,22 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
 
     @pub.get("/jobs", response_model=PublicationJobList)
     def jobs(request: Request, brand_id: str | None = None, account_id: str | None = None,
-             state: PublicationState | None = None, limit: int = 100,
+             state: PublicationState | None = None, limit: int = 100, tenant_id: str | None = None,
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "jobs.list")
         return {"items": call(S(request).engine.list, p, brand_id=brand_ok(p, brand_id), account_id=account_id,
                               state=state, limit=limit)}
 
     @pub.get("/jobs/{job_id}", response_model=PublicationJobView)
-    def job(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+    def job(job_id: str, request: Request, tenant_id: str | None = None,
+            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = acting(svc.principal(authorization), tenant_id, "jobs.get", job_id)
         return call(S(request).engine.get, p, job_id)
 
     @pub.get("/jobs/{job_id}/history", response_model=PublicationEventList)
-    def history(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+    def history(job_id: str, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = acting(svc.principal(authorization), tenant_id, "jobs.history", job_id)
         return {"items": call(S(request).engine.history, p, job_id)}
 
     @pub.post("/jobs/{job_id}/execute", response_model=PublicationJobView)
@@ -418,10 +472,32 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
                     reason=body.reason)
 
     @pub.post("/jobs/{job_id}/cancel", response_model=PublicationJobView)
-    def cancel(job_id: str, body: PublicationReasonBody, request: Request,
+    def cancel(job_id: str, body: PublicationReasonBody, request: Request, tenant_id: str | None = None,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        # a platform admin may cancel (removes authority only); the derived principal holds just enough to cancel
+        p = acting(svc.principal(authorization), tenant_id, "jobs.cancel", job_id, role="publisher")
         return call(S(request).engine.cancel, p, job_id, body.reason)
+
+    @pub.post("/jobs/{job_id}/start", response_model=PublicationStartView)
+    def start(job_id: str, request: Request, authorization: str | None = Header(default=None)):
+        """Mission 39 lane J: preflight + approval decision, then PublicationWorkflow on Temporal (core queue)."""
+        import hashlib
+
+        from brain_nexus.publishing.engine.dispatch import start_publication
+
+        p = svc.principal(authorization)
+        k = key(request)
+        body_hash = hashlib.sha256(f"start|{job_id}".encode()).hexdigest()
+        with svc.state.key_lock(p.scope.tenant_id, "publication_start", k):
+            prior = svc._check_idem(p, "publication_start", k, body_hash)  # same key + other job -> 409
+            if prior is not None:
+                return JSONResponse(status_code=prior[0], content=prior[1])
+            out = PublicationStartView.model_validate(call(start_publication, S(request), p, job_id)).model_dump(
+                mode="json")
+            code = 202 if out["status"] in ("STARTED", "PENDING_WORKER") else 200
+            if out["status"] != "HELD":  # a HELD preflight is re-evaluable: the same key may be retried later
+                svc._save_idem(p, "publication_start", k, body_hash, code, out)
+            return JSONResponse(status_code=code, content=out)
 
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)
@@ -443,9 +519,9 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
                 "source_url": quota.SOURCE_URL, "accessed": quota.ACCESSED}
 
     @yt.get("/connections", response_model=YouTubeConnectionList)
-    def connections(request: Request, brand_id: str | None = None,
+    def connections(request: Request, brand_id: str | None = None, tenant_id: str | None = None,
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.connections")
         return {"items": call(S(request).youtube.list, p, brand_ok(p, brand_id))}
 
     @yt.post("/accounts/{account_id}/oauth/start", status_code=201, response_model=YouTubeOAuthStartView)
@@ -468,8 +544,9 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube.mock_consent, p, body.state)
 
     @yt.get("/accounts/{account_id}/health", response_model=YouTubeHealthView)
-    def health(account_id: str, request: Request, authorization: str | None = Header(default=None)):
-        p = svc.principal(authorization)
+    def health(account_id: str, request: Request, tenant_id: str | None = None,
+               authorization: str | None = Header(default=None)):
+        p = acting(svc.principal(authorization), tenant_id, "youtube.health", account_id)
         return call(S(request).youtube.health, p, account_id)
 
     @yt.post("/accounts/{account_id}/refresh", response_model=YouTubeHealthView)
@@ -486,9 +563,10 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(s.youtube.health, p, account_id)
 
     @yt.post("/accounts/{account_id}/revoke", response_model=YouTubeConnectionView)
-    def revoke(account_id: str, body: PublicationReasonBody, request: Request,
+    def revoke(account_id: str, body: PublicationReasonBody, request: Request, tenant_id: str | None = None,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        # a platform admin may revoke a channel connection (removes authority only; schedules pause)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.revoke", account_id, role="tenant_admin")
         return call(S(request).youtube.revoke, p, account_id, body.reason)
 
     def _analyst(p: Principal) -> None:

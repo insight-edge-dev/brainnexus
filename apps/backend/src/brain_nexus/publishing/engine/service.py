@@ -53,7 +53,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit, takeover
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
                                         format_utc)
 from brain_nexus.core.separation import is_self_decision
@@ -182,6 +182,8 @@ class PublishingEngine:
     def _visible(self, p: Principal, job: dict[str, Any]) -> None:
         if p.scope.brand_id not in (None, job["brand_id"]):
             raise EngineError(404, "NOT_FOUND", "publication job not found")
+        if not account_in_scope(p, job["account_id"]):  # Mission 39 lane J: account-scoped members
+            raise EngineError(403, "ACCOUNT_SCOPE_DENIED", "the job's account is outside the member's account scope")
 
     def get(self, p: Principal, job_id: str) -> dict[str, Any]:
         self._internal(p)
@@ -199,6 +201,9 @@ class PublishingEngine:
             if val:
                 where.append(f"{col}=:{col}")
                 args[col] = val
+        if p.accounts is not None:  # Mission 39 lane J: an account-scoped member lists only its accounts' jobs
+            where.append("account_id = ANY(:accs)")
+            args["accs"] = sorted(p.accounts)
         with self.db.scoped(p.scope.tenant_id, b) as conn:
             return [job_view(r) for r in conn.execute(text(
                 f"SELECT {JOB_COLS} FROM publication_jobs WHERE {' AND '.join(where)} ORDER BY created_at DESC"
@@ -229,6 +234,8 @@ class PublishingEngine:
                                 ).mappings().first()
         if acct is None or p.scope.brand_id not in (None, acct["brand_id"]):
             raise EngineError(404, "DESTINATION_NOT_FOUND", "destination account not found")
+        if not account_in_scope(p, account_id):  # Mission 39 lane J
+            raise EngineError(403, "ACCOUNT_SCOPE_DENIED", "destination account is outside the member's account scope")
         brand, platform = acct["brand_id"], acct["platform"]
         if p.scope.property_id is not None and acct["property_id"] not in (None, p.scope.property_id):
             raise EngineError(403, "SCOPE_DENIED", "destination property is outside the authenticated scope")
@@ -560,6 +567,24 @@ class PublishingEngine:
             if state == "PUBLISHED":
                 for hook in self.hooks:
                     hook(conn, out)
+        return job_view({k: v for k, v in out.items() if k != "tenant_id"})
+
+    def preflight_hold(self, p: Principal, job_id: str, code: str, detail: dict[str, Any] | None = None
+                       ) -> dict[str, Any]:
+        """Mission 39 lane J: record a dispatch preflight refusal as ``HELD`` (re-evaluable, never closes the job).
+        Only a job that has not started (``PENDING`` / ``FAILED_RETRYABLE`` / ``HELD``) changes; anything else is
+        returned unchanged."""
+        self._internal(p)
+        tenant = p.scope.tenant_id
+        with self.db.scoped(tenant) as conn:
+            job = self._job(conn, tenant, job_id)
+        self._visible(p, job)
+        with self.db.scoped(tenant, job["brand_id"]) as conn:
+            cur = self._job(conn, tenant, job_id, lock=True)
+            if cur["state"] not in EXECUTABLE or (cur["state"] == "HELD" and cur["last_code"] == code):
+                return job_view({k: v for k, v in cur.items() if k != "tenant_id"})
+            out = self._set(conn, cur, p.actor_id, "HELD", code[:64], "held",
+                            detail={"stage": "dispatch_preflight", **(detail or {})})
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
 
     def cancel(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:

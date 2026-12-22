@@ -122,8 +122,12 @@ def _experimental(c, mock, aid, engine="baileys", *, test_account=True, pair=Tru
 
 
 def _real_publish_rows(admin_engine) -> int:
+    # A real publication is a non-synthetic record that was ALLOWed or carries a delivery reference. The gate also
+    # writes synthetic=false on DENY/HOLD records (no receipt exists for a refusal), which other test files leave in
+    # the shared test DB; counting those made this check depend on test file order.
     with admin_engine.connect() as c:
-        return c.execute(text("SELECT count(*) FROM publish_records WHERE synthetic = false")).scalar_one()
+        return c.execute(text("SELECT count(*) FROM publish_records WHERE synthetic = false"
+                              " AND (decision = 'ALLOW' OR delivery_ref IS NOT NULL)")).scalar_one()
 
 
 def _ledger(c, aid):
