@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -172,6 +173,18 @@ class ProviderPreferences(_Cfg):
     presenter: Literal["mock", "heygen"] = "mock"  # AI presenter video
 
 
+NARRATION_LANGUAGES = ("en", "hi")  # Mission 39 lane J: EN/HI voice selection (media/voice_tasks.py)
+
+
+class NarrationSettings(_Cfg):
+    """Mission 39 lane J (PROPOSED): requested narration provider and per-language voice (EN/HI). Validated only: a
+    real provider is always compiled to mock while paid execution is OFF, the voice consent registry is checked at
+    run creation (recorded) and again before any request (``voice_tasks.prepare_narration``, fail closed), and the
+    mandatory independent content approval is untouched."""
+    provider: Literal["mock", "elevenlabs", "openai", "none"] = "mock"
+    voices: dict[str, str] = Field(default_factory=dict, max_length=len(NARRATION_LANGUAGES))
+
+
 APPROVAL_STAGES = ("content", "compliance", "final")
 MANDATORY_APPROVAL = {"min_approvers": 1, "stages": ("content",)}
 
@@ -211,6 +224,7 @@ class AutomationSettings(BaseModel):
     topic_rotation: list[str] = Field(default_factory=list, max_length=20)
     budget_limits: BudgetLimits = Field(default_factory=BudgetLimits)
     approval_requirements: ApprovalRequirements = Field(default_factory=ApprovalRequirements)
+    narration: NarrationSettings | None = None  # Mission 39 lane J
 
 
 class Definition(BaseModel):
@@ -417,9 +431,47 @@ def _settings_issues(d: Definition, allowed: set[str], present: set[str]) -> lis
                           " independent approval"))
     if len(set(ar.stages)) != len(ar.stages):
         out.append(_issue("APPROVAL_STAGES_DUPLICATE", "approval stages must be unique"))
+    out += _narration_issues(st, allowed)
     if st.monthly_budget_microcredits is not None and st.monthly_budget_microcredits < st.budget_microcredits:
         out.append(_issue("BUDGET_LIMITS_INCONSISTENT", "the monthly limit is below the per-run budget"))
     return out
+
+
+_VOICE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _narration_issues(st: AutomationSettings, allowed: set[str]) -> list[dict[str, Any]]:
+    n = st.narration
+    if n is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for lang, voice in n.voices.items():
+        if lang not in NARRATION_LANGUAGES:
+            out.append(_issue("NARRATION_LANGUAGE_UNSUPPORTED", f"narration voices support {list(NARRATION_LANGUAGES)},"
+                              f" not {lang!r}"))
+        if not isinstance(voice, str) or not _VOICE_ID.match(voice):
+            out.append(_issue("NARRATION_VOICE_INVALID", f"voice id for {lang!r} is not a provider voice id"))
+    if n.provider == "openai" and "openai" not in allowed:
+        out.append(_issue("PROVIDER_NOT_AUTHORIZED", "narration provider 'openai' is not authorized for this client"))
+    if n.provider in ("mock", "none") and n.voices:
+        out.append(_issue("NARRATION_VOICE_WITHOUT_PROVIDER", "voices are only used by a narration provider"))
+    lang = st.language.split("-")[0]
+    if n.provider == "elevenlabs" and lang not in NARRATION_LANGUAGES:
+        out.append(_issue("NARRATION_LANGUAGE_UNSUPPORTED", f"automation language {st.language!r} has no EN/HI voice"))
+    return out
+
+
+def narration_plan(st: AutomationSettings) -> dict[str, Any] | None:
+    """The run plan's narration block: requested vs effective (always mock while paid execution is OFF)."""
+    n = st.narration
+    if n is None:
+        return None
+    lang = st.language.split("-")[0]
+    return {"requested_provider": n.provider, "effective_provider": "none" if n.provider == "none" else "mock",
+            "language": lang, "voice_id": n.voices.get(lang), "voices": dict(sorted(n.voices.items())),
+            "held": [] if n.provider in ("mock", "none") else [f"narration:{n.provider}"],
+            "consent": "NOT_CHECKED", "paid_execution": False,
+            "reason": "paid provider execution is OFF: narration runs on the mock provider"}
 
 
 def requested_real_providers(raw_or_def: dict[str, Any] | Definition) -> list[str]:
@@ -494,7 +546,8 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
                                                       + list(st.approval_requirements.stages))),
                          "independent": True, "mandatory_minimum": {"min_approvers": 1, "stages": ["content"]}},
             "budget_limits": {"monthly_budget_microcredits": st.monthly_budget_microcredits,
-                              **st.budget_limits.model_dump()}}
+                              **st.budget_limits.model_dump()},
+            "narration": narration_plan(st)}  # Mission 39 lane J (None when not configured)
 
 
 def _binding(t: str) -> str:

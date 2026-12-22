@@ -30,6 +30,9 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
                                    # Mission 39 lane E: the automation's provider pipeline selection
                                    automation_id=str(run_row["automation_id"]) if run_row.get("automation_id")
                                    else None,
+                                   # Mission 39 lane J: the automation's EN/HI narration voice (consent re-checked)
+                                   narration_language=(plan.get("narration") or {}).get("language"),
+                                   narration_voice_id=(plan.get("narration") or {}).get("voice_id"),
                                    **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
         coord = ProductionCoordinator(svc, app, forward)
         try:

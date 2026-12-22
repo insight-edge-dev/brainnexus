@@ -128,6 +128,10 @@ class ProductionRunCreate(_In):
     # Mission 39 lane E: the automation that started the run (selects its provider pipeline: OpenAI -> ElevenLabs ->
     # HeyGen, ``media/provider_pipeline``). Optional; absent = the brand / default selection.
     automation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+    # Mission 39 lane J: the automation's narration language / voice (EN/HI). Optional; consent is checked by the
+    # voiceover route before any provider request (fail closed); a mock run stays mock.
+    narration_language: Literal["en", "hi"] | None = None
+    narration_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
 
 class ProductionAdvance(_In):
@@ -1395,6 +1399,10 @@ class _Ctx:
         narrator = sel.narration if real else "mock"
         body = {"brand_id": self.runner.brand_id, "task_id": f"prod-{self.runner.run_tag}-vo", "storyboard": sb,
                 "workflow_id": self.spec.workflow_id, "provider_id": narrator, "submit": True}
+        if self.req.get("narration_language"):  # Mission 39 lane J: automation EN/HI voice selection
+            body["language"] = self.req["narration_language"]
+        if self.req.get("narration_voice_id"):
+            body["voice_id"] = self.req["narration_voice_id"]
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
         _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)
