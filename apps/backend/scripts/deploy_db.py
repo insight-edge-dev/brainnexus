@@ -28,6 +28,8 @@ from brain_nexus.config.environment import DEPLOYED  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
 from brain_nexus.core import audit  # noqa: E402
 from brain_nexus.infra import bootstrap, deploy_safety  # noqa: E402
+from brain_nexus.infra.db import Database  # noqa: E402
+from brain_nexus.memory import revocation  # noqa: E402
 
 
 def _script():
@@ -124,9 +126,22 @@ def main(argv: list[str]) -> int:
         with bootstrap._admin_conn(s, s.db.name) as conn, conn.cursor() as cur:
             revoked = deploy_safety.revoke_restored_sessions(cur)
             conn.commit()
+        # M38 lane I (QA501-Q07-03): re-apply revocation tombstones the restored copy lacks, from the ledger kept
+        # outside the backup set; an invalid ledger fails closed (exit 2: do not route traffic).
+        tomb: dict = {"status": "NOT_CONFIGURED"}
+        ledger = revocation.TombstoneLedger.from_settings(s)
+        rc = 0
+        if ledger is not None:
+            db = Database(s.app_dsn())
+            try:
+                tomb = {"status": "RECONCILED", **revocation.reconcile_after_restore(db, s, ledger).as_dict()}
+            except revocation.LedgerError as e:
+                tomb, rc = {"status": "LEDGER_INVALID", "reason": str(e)}, 2
+            finally:
+                db.dispose()
         print(json.dumps({"environment": s.env, "database": s.db.name, "sessions_revoked": sum(revoked.values()),
-                          "tenants": sorted(revoked)}))
-        return 0
+                          "tenants": sorted(revoked), "tombstones": tomb}))
+        return rc
     raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify|"
                      "post-restore --confirm-restored")
 

@@ -439,3 +439,67 @@ def test_tombstone_tables_are_append_only_for_the_app_role(mi, db):
         with pytest.raises(DBAPIError):
             with db.scoped(T1, BA) as c:
                 c.execute(text(sql))
+
+
+def test_restore_verify_reports_ledger_tombstones_missing_from_the_restored_copy(mi, ledger, settings):
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[3] / "scripts" / "restore_verify.py"
+    spec = importlib.util.spec_from_file_location("bn_restore_verify_m38i", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cid = ingest(mi, u("Verify fact: the harbour crane lifts ten tonnes.")).chunk_ids[0]
+    mi.revoke(ED, BA, cid, "crane rating wrong")
+    tid = ledger.entries()[0]["tombstone_id"]
+    env = {"BN_PROTO_AUDIT_HMAC_KEY": settings.audit_hmac_key.hex(), "BN_PROTO_AUDIT_KEY_ID": settings.audit_key_id}
+    sec, problems = mod.tombstone_check(str(ledger.path), [], env)
+    assert problems == [] and sec["verified"] and [g["tombstone_id"] for g in sec["tombstones_to_reapply"]] == [tid]
+    sec, problems = mod.tombstone_check(str(ledger.path), [tid], env)
+    assert problems == [] and sec["tombstones_to_reapply"] == []
+    assert mod.tombstone_check(str(ledger.path), [], {})[1]  # unverifiable ledger fails
+    bad = {**env, "BN_PROTO_AUDIT_HMAC_KEY": "00" * 32}
+    assert mod.tombstone_check(str(ledger.path), [], bad)[1]  # forged / wrong key fails
+
+
+def test_deploy_db_post_restore_reconciles_tombstones_and_fails_closed_on_a_bad_ledger(
+        mi, ledger, settings, admin_engine, monkeypatch, capsys):
+    import contextlib
+    import dataclasses
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "scripts" / "deploy_db.py"
+    spec = importlib.util.spec_from_file_location("bn_deploy_db_m38i", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    staged = dataclasses.replace(settings, env="staging")
+    monkeypatch.setattr(mod, "load_settings", lambda: staged)
+
+    class _Cur:  # the session-revocation half is FM-7's (tested there); only the tombstone half runs here
+        pass
+
+    @contextlib.contextmanager
+    def _admin(_s, _db):
+        class _Conn:
+            def cursor(self):
+                return contextlib.nullcontext(_Cur())
+
+            def commit(self):
+                pass
+        yield _Conn()
+
+    monkeypatch.setattr(mod.bootstrap, "_admin_conn", _admin)
+    monkeypatch.setattr(mod.deploy_safety, "revoke_restored_sessions", lambda cur: {})
+    cid = ingest(mi, u("Post-restore fact: the dock opens at six.")).chunk_ids[0]
+    mi.revoke(ED, BA, cid, "dock hours wrong")
+    restore_before_revocation(admin_engine, chunk_ids=[cid])
+    assert hit(mi, ED, "dock opens six", cid)
+    assert mod.main(["deploy_db.py", "post-restore", "--confirm-restored"]) == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["tombstones"]["status"] == "RECONCILED" and out["tombstones"]["tombstones_reapplied"] >= 1
+    assert not hit(mi, ED, "dock opens six", cid)
+    ledger.path.write_text(ledger.path.read_text(encoding="utf-8").replace('"seq": 1', '"seq": 7'), encoding="utf-8")
+    assert mod.main(["deploy_db.py", "post-restore", "--confirm-restored"]) == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["tombstones"]["status"] == "LEDGER_INVALID"
