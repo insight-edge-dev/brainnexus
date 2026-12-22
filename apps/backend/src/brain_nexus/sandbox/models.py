@@ -202,6 +202,7 @@ class ApprovalItem(ResponseModel):
     # Batch 4 lane A: read-time separation-of-duties view (R16-02), additive; historical rows are never changed.
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
+    content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
     synthetic: Literal[True] = True
 
 
@@ -214,15 +215,20 @@ class ApprovalDecisionRequest(RequestModel):
     decision: Literal["approve", "reject"]
     asset_hash: str = Field(min_length=1, max_length=128)
     note: str | None = Field(default=None, max_length=1000)
+    # Mission 39 lane H: optional content-version binding (refused with CONTENT_CHANGED when it is not current).
+    content_version: int | None = Field(default=None, ge=1)
 
 
 class ApprovalDecisionResponse(ResponseModel):
     approval_id: str
-    decision: Literal["GO", "REJECTED"]
+    decision: Literal["GO", "REJECTED", "PENDING"]  # Mission 39 lane H: PENDING = sign-off recorded, more needed
     approver_id: str
     approver_kind: Literal["SANDBOX_SYNTHETIC"] = "SANDBOX_SYNTHETIC"
     receipt: dict[str, Any] | None
     synthetic: Literal[True] = True
+    capacity: Literal["content", "financial"] | None = None
+    signoff_id: str | None = None
+    signoffs: dict[str, Any] | None = None
 
 
 class MediaMetadata(ResponseModel):

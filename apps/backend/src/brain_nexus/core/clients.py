@@ -53,8 +53,8 @@ SETTINGS_KEYS = frozenset({"default_language", "default_timezone", "industry", "
                            "brand_voice", "content_pillars", "notification_channels", "knowledge_base_enabled",
                            "team_roster_required"})  # Mission 38 lane E: roster enforcement (core.team.overlay)
 APPROVAL_POLICIES = ("single_independent", "dual_independent")
-# Mission 38 lane E: per-brand policies (validated; "" clears a key). approval_policy is recorded, not yet enforced
-# by the approval gate (gap, docs/sandbox/MULTI_CLIENT_SAAS.md).
+# Mission 38 lane E: per-brand policies (validated; "" clears a key). Mission 39 lane H: approval_policy is enforced by
+# core.approval_decision (dual_independent = two distinct humans; docs/sandbox/ONBOARDING_AND_APPROVALS.md).
 BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
                                  "content_pillars"})
 LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
@@ -454,6 +454,11 @@ class ClientStore:
                     "UPDATE automation_runs SET status='cancelled', error_code='CLIENT_SUSPENDED', finished_at=now()"
                     " WHERE tenant_id=:t AND status='queued' RETURNING run_id"), {"t": tenant_id}).all()
                 detail = {"cancelled_queued_runs": len(cancelled), "in_flight_runs": running}
+                # Mission 39 lane H: every live session of the client ends now (validation refuses new ones too).
+                from brain_nexus.core.identity_store import revoke_sessions_where
+
+                detail["revoked_sessions"] = revoke_sessions_where(conn, self.settings, tenant_id, by=p.actor_id,
+                                                                   cause=f"client {to}")
             if to == "archived":
                 conn.execute(text("UPDATE automation_schedules SET status='archived', version=version+1,"
                                   " updated_at=now() WHERE tenant_id=:t AND status <> 'archived'"), {"t": tenant_id})

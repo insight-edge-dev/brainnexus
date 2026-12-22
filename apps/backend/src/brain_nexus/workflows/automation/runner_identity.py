@@ -44,7 +44,7 @@ RUNNER_ROLE = "automation_runner"
 # Deliberately excluded: tenant_admin, platform_admin, sandbox_approver / any approver, billing roles, client roles.
 RUNNER_ROLES = frozenset({RUNNER_ROLE, "brand_editor", "publisher"})
 FORBIDDEN_ROLES = frozenset({"tenant_admin", "platform_admin", "sandbox_approver", "billing_approver",
-                             "account_owner", "client_viewer"})
+                             "account_owner", "client_viewer", "financial_reviewer"})
 PREFIX = "bnwl."  # marks a workload credential (only ever valid inside its own runner_session)
 
 

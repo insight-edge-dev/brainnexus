@@ -41,7 +41,8 @@ ADMIN_ROLE = "tenant_admin"
 DEFAULT_ASSIGNABLE_ROLES = frozenset({"publisher", "brand_editor", "sandbox_reviewer", "sandbox_approver", "viewer",
                                       "client_viewer"})
 NEVER_ASSIGNABLE = frozenset({"agent"})  # non-human service identity: never through the admin API
-APPROVAL_POWERS = APPROVER_ROLES | frozenset({"approver", "billing_approver", "account_owner"})
+APPROVAL_POWERS = APPROVER_ROLES | frozenset({"approver", "billing_approver", "account_owner",
+                                              "financial_reviewer"})  # Mission 39 lane H
 STATUSES = ("active", "suspended", "disabled")
 DENIED_EVENT = "auth.login_denied"
 

@@ -116,6 +116,26 @@ class AutomationStore:
         if not p.roles & AUTHOR_ROLES:
             raise ClientError(403, "FORBIDDEN", f"one of the roles {sorted(AUTHOR_ROLES)} is required")
 
+    @staticmethod
+    def _account_scope(p: Principal, ids: Any) -> None:
+        """Mission 39 lane H: an account-scoped member may only name its own social accounts."""
+        if p.accounts is None:
+            return
+        bad = sorted({i for i in (ids or ()) if i} - set(p.accounts))
+        if bad:
+            raise ClientError(403, "ACCOUNT_SCOPE_DENIED", "account is outside the member's account scope",
+                              {"accounts": bad})
+
+    @staticmethod
+    def _defn_accounts(defn: Any) -> set[str]:
+        if not isinstance(defn, dict):
+            return set()
+        out = set(((defn.get("settings") or {}).get("account_ids")) or [])
+        for n in defn.get("nodes") or []:
+            if isinstance(n, dict):
+                out |= set(((n.get("config") or {}).get("account_ids")) or [])
+        return {x for x in out if isinstance(x, str)}
+
     def _automation(self, conn: Connection, tenant: str, aid: str, *, lock: bool = False) -> dict[str, Any]:
         try:
             uid = uuid.UUID(aid)
@@ -192,6 +212,7 @@ class AutomationStore:
                 raise ClientError(422, "VALIDATION_FAILED", f"invalid template settings: {e}") from None
         else:
             defn = body["definition"]
+        self._account_scope(p, self._defn_accounts(defn))  # Mission 39 lane H
         with self.db.scoped(tid, brand) as conn:
             st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
             if st in ("suspended", "archived"):
@@ -276,6 +297,7 @@ class AutomationStore:
                 raise ClientError(409, "VERSION_CONFLICT", "a newer version exists",
                                   {"latest_version": a["latest_version"]})
             v = a["latest_version"] + 1
+            self._account_scope(p, self._defn_accounts(body["definition"]))  # Mission 39 lane H
             self._insert_version(conn, tid, aid, v, body["definition"], p.actor_id)
             conn.execute(text("UPDATE automations SET latest_version=:v, name=coalesce(:n, name), version=version+1,"
                               " updated_at=now() WHERE automation_id=:a"),
@@ -322,6 +344,16 @@ class AutomationStore:
             if v["state"] != "VALIDATED":
                 raise ClientError(409, "NOT_VALIDATED", "only a validated version can be approved")
             if v["created_by"] == p.actor_id:
+                raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
+            # Mission 39 lane H: the shared signer rule (core.approval_decision): never a workload identity, and one
+            # IdP user is one human across actor ids (the version author's other actor id cannot approve either).
+            from brain_nexus.core import approval_decision as AD
+
+            try:
+                AD.check_signer(p, human_required=True, roles=APPROVER_ROLES)
+            except AD.DecisionRefused as e:
+                raise ClientError(e.status, e.code, e.message) from None
+            if AD.human_key(conn, tid, v["created_by"]) == AD.human_key(conn, tid, p.actor_id, p.user_id):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
             res = self._validate(conn, tid, a["brand_id"], v["definition"])  # re-validate at approval time
             if not res["valid"]:
@@ -390,6 +422,7 @@ class AutomationStore:
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot be scheduled")
             acc = body.get("account_id")
+            self._account_scope(p, [acc])  # Mission 39 lane H
             if acc is not None:
                 accounts = self._accounts(conn, tid, a["brand_id"])
                 if acc not in accounts or accounts[acc]["status"] in INELIGIBLE_STATUSES:
@@ -547,6 +580,7 @@ class AutomationStore:
             changes["account_id"] = None
         if not changes:
             raise ClientError(422, "VALIDATION_FAILED", "nothing to change")
+        self._account_scope(p, [changes.get("account_id")])  # Mission 39 lane H
         with self.db.scoped(tid) as conn:
             s = self._lock_schedule(conn, tid, sid)
             self._author(p, tid, s["brand_id"])
@@ -724,6 +758,8 @@ class AutomationStore:
             if not version:
                 raise ClientError(409, "APPROVAL_REQUIRED", "the automation has no approved version")
         v = self._version(conn, a["automation_id"], version)
+        self._account_scope(p, self._defn_accounts(v["definition"]) | {account_id} if account_id else
+                            self._defn_accounts(v["definition"]))  # Mission 39 lane H
         res = self._validate(conn, tid, a["brand_id"], v["definition"])
         if not res["valid"]:
             raise ClientError(409, "VALIDATION_FAILED", "the definition no longer validates", {"issues": res["issues"]})

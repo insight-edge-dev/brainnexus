@@ -69,6 +69,43 @@ def _audit(conn: Connection, settings: Any, *, tenant_id: str, brand_id: str | N
     audit.append(conn, settings.audit_hmac_key, settings.audit_key_id, env, detail)
 
 
+# Mission 39 lane H: members of a suspended or archived client hold no session (login refused, sessions revoked at
+# suspension and refused on every validation).
+CLIENT_SUSPENDED = "CLIENT_SUSPENDED"
+INACTIVE_CLIENT = ("suspended", "archived")
+
+
+def client_status(db: Any, tenant_id: str, conn: Connection | None = None) -> str | None:
+    if conn is not None:
+        return conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
+    with db.engine.begin() as c:
+        _scope(c, tenant_id)
+        return c.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
+
+
+def revoke_sessions_where(conn: Connection, settings: Any, tenant_id: str, *, actor_id: str | None = None,
+                          user_id: str | None = None, by: str, cause: str) -> int:
+    """Revoke live sessions of a tenant (all of them, one actor, or one IdP user) inside the caller's transaction.
+    One audit event per revoked session (``auth.actor_sessions_revoked``); never token contents."""
+    where, args = ["tenant_id = :t", "revoked_at IS NULL"], {"t": tenant_id}
+    if actor_id is not None:
+        where.append("actor_id = :a")
+        args["a"] = actor_id
+    if user_id is not None:
+        where.append("user_id = :u")
+        args["u"] = user_id
+    rows = conn.execute(text(f"SELECT {_COLS} FROM auth_sessions WHERE {' AND '.join(where)} FOR UPDATE"),
+                        args).mappings().all()
+    for r in rows:
+        conn.execute(text("UPDATE auth_sessions SET revoked_at = greatest(now(), last_seen_at),"
+                          " revoked_reason = 'actor_revoked' WHERE session_row_id = :id AND revoked_at IS NULL"),
+                     {"id": r["session_row_id"]})
+        _audit(conn, settings, tenant_id=r["tenant_id"], brand_id=r["brand_id"], property_id=r["property_id"],
+               actor_id=by, event_type="auth.actor_sessions_revoked", session_id=r["session_id"],
+               detail={"reason": "actor_revoked", "cause": cause[:120], "subject_actor_id": r["actor_id"]})
+    return len(rows)
+
+
 # ---- memberships ---------------------------------------------------------------------------------------------
 class DbMembershipStore:
     def __init__(self, db: Any):
@@ -94,6 +131,8 @@ class DbMembershipStore:
             raise OidcError(ACCOUNT_DISABLED, "this account is disabled", ErrorCode.FORBIDDEN)
         if st is not None and st["status"] == "suspended":
             raise OidcError(ACCOUNT_SUSPENDED, "this account is suspended in this tenant", ErrorCode.FORBIDDEN)
+        if rows and client_status(self.db, tenant_id) in INACTIVE_CLIENT:  # Mission 39 lane H
+            raise OidcError(CLIENT_SUSPENDED, "this client organization is suspended or archived", ErrorCode.FORBIDDEN)
         return [Membership(issuer=issuer, subject=subject, actor_id=r["actor_id"], tenant_id=r["tenant_id"],
                            brand_id=r["brand_id"], property_id=r["property_id"], roles=frozenset(r["roles"]),
                            kind=r["kind"], human=r["human"], membership_id=str(r["membership_id"]),
@@ -155,7 +194,7 @@ class DbSessionStore:
     def _record(r: Any, subject: str | None = None) -> SessionRecord:
         p = Principal(actor_id=r["actor_id"], roles=frozenset(r["roles"]),
                       scope=Scope(tenant_id=r["tenant_id"], brand_id=r["brand_id"], property_id=r["property_id"]),
-                      human=r["human"])
+                      human=r["human"], user_id=str(r["user_id"]) if r["user_id"] else None)
         return SessionRecord(session_id=r["session_id"], principal=p, created_at=_epoch(r["created_at"]),
                              last_seen_at=_epoch(r["last_seen_at"]),
                              absolute_expires_at=_epoch(r["absolute_expires_at"]),
@@ -243,6 +282,9 @@ class DbSessionStore:
                     {"m": row["membership_id"]}).scalar():
                 self._revoke_row(conn, row, "revoked", "auth.session_revoked")
                 failure = SessionError("NO_SESSION", "the membership behind this session was revoked")
+            elif client_status(self.db, row["tenant_id"], conn) in INACTIVE_CLIENT:  # Mission 39 lane H
+                self._revoke_row(conn, row, "revoked", "auth.session_revoked")
+                failure = SessionError(CLIENT_SUSPENDED, "this client organization is suspended or archived")
             elif row["user_id"] is not None and (conn.execute(text(  # batch 8 lane D: account status
                     "SELECT status FROM tenant_account_status WHERE tenant_id = :t AND user_id = :u"),
                     {"t": row["tenant_id"], "u": row["user_id"]}).scalar() or "active") != "active":
@@ -332,4 +374,5 @@ class DbSessionStore:
                  "current": str(r["membership_id"]) == rec.membership_id} for r in rows]
 
 
-__all__ = ["DbMembershipStore", "DbSessionStore"]
+__all__ = ["DbMembershipStore", "DbSessionStore", "CLIENT_SUSPENDED", "INACTIVE_CLIENT", "client_status",
+           "revoke_sessions_where"]

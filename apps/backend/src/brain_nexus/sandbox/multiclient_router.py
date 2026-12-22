@@ -438,6 +438,8 @@ class TeamMemberIn(_In):
     display_name: str = Field(min_length=1, max_length=200)
     roles: list[str] = Field(min_length=1, max_length=8)
     brand_id: str | None = Field(default=None, max_length=128)
+    # Mission 39 lane H: optional social-account scope (null = every account the brand scope allows)
+    account_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
 
 
 class TeamMemberPatch(_In):
@@ -445,6 +447,7 @@ class TeamMemberPatch(_In):
     roles: list[str] | None = Field(default=None, min_length=1, max_length=8)
     brand_id: str | None = Field(default=None, max_length=128)
     status: Literal["active", "disabled"] | None = None
+    account_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)  # Mission 39 lane H
 
 
 class TeamMember(BaseModel):
@@ -452,7 +455,10 @@ class TeamMember(BaseModel):
     display_name: str
     roles: list[str]
     brand_id: str | None
-    status: Literal["active", "disabled"]
+    # Mission 39 lane H: lifecycle invited -> active -> suspended -> removed ("disabled" from Mission 38)
+    status: Literal["invited", "active", "suspended", "removed", "disabled"]
+    account_ids: list[str] | None = None
+    status_reason: str | None = None
     version: int
     created_at: str
     updated_at: str
@@ -850,4 +856,6 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
         return JSONResponse(status_code=202 if created else 200, content=RunOut.model_validate(run).model_dump(
             mode="json"))
 
-    return [plat, cl, ac, au]
+    from brain_nexus.sandbox.access_router import build_access_routers  # Mission 39 lane H
+
+    return [plat, cl, ac, au, *build_access_routers(svc)]

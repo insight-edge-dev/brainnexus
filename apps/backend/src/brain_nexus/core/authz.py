@@ -33,6 +33,11 @@ class Principal:
     roles: frozenset[str]
     scope: Scope
     human: bool = False
+    # Mission 39 lane H (additive, default = unchanged behaviour): the IdP user behind an OIDC session (one human
+    # across sessions / roles / actor ids) and an optional social-account scope narrowed by the client team roster
+    # (None = every account the brand scope allows).
+    user_id: str | None = None
+    accounts: frozenset[str] | None = None
 
 
 def _digest(token: str) -> bytes:
@@ -97,6 +102,15 @@ def authorize_brand(principal: Principal, tenant_id: str, brand_id: str) -> None
     s = principal.scope
     if s.tenant_id != tenant_id or s.brand_id is None or s.brand_id != brand_id:
         raise AuthError(ErrorCode.FORBIDDEN, "cross-brand access denied")
+
+
+def authorize_account(principal: Principal, account_id: str | None) -> None:
+    """Account-level access (Mission 39 lane H): a principal narrowed to specific social accounts may only touch
+    those. ``None`` account (no account involved) is allowed; deny by default otherwise."""
+    if principal.accounts is None or account_id is None:
+        return
+    if account_id not in principal.accounts:
+        raise AuthError(ErrorCode.FORBIDDEN, "account is outside the member's account scope")
 
 
 def require_role(principal: Principal, role: str) -> None:

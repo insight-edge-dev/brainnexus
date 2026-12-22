@@ -8,6 +8,11 @@ Order (first failure wins; every outcome audited):
   4. property required; REGULATED property (ADR-0020, PROPOSED) needs a named human
      ``release_human`` GO bound to the exact asset hash, distinct from author and caller,
      unexpired, non-synthetic -> otherwise HOLD
+  4b. Mission 39 lane H: any request naming an approval, and EVERY request from a workload / runner identity
+     (scheduled Temporal fires, background workers), must hold a publish authorization from
+     ``core.approval_decision.publish_authorization`` (GO bound to this asset hash, unexpired, not fenced by a
+     manual takeover, and the brand's independent-approval requirement satisfied, e.g. two distinct humans for
+     ``dual_independent``) -> otherwise HOLD
   5. live mode: evidence must be non-synthetic; then live publishing is OFF -> DENY
   6. sandbox mode: mock delivery, receipt ``synthetic: true`` (can never satisfy a gate)
 
@@ -34,6 +39,12 @@ from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+
+
+def _is_workload(p: Principal) -> bool:
+    from brain_nexus.core.approval_decision import is_workload
+
+    return is_workload(p)
 
 
 @dataclass
@@ -126,7 +137,20 @@ class PublishGate:
             return "ASSET_HASH_MISMATCH"
         if not a["live"]:
             return "APPROVAL_EXPIRED"
-        return None
+        return self._independent(conn, req)
+
+    def _independent(self, conn: Connection, req: PublishRequest) -> str | None:
+        """Mission 39 lane H: the single publish-authorization decision (core.approval_decision)."""
+        from brain_nexus.core import approval_decision as AD
+
+        if req.approval_id is None:
+            return "APPROVAL_REQUIRED"
+        row = AD.load(conn, req.approval_id)
+        s = req.route.scope
+        if row is None or (row["tenant_id"], row["brand_id"]) != (s.tenant_id, s.brand_id):
+            return "APPROVAL_NOT_FOUND"
+        return AD.publish_authorization(conn, row, req.asset_sha256,
+                                        regulated_slugs=self.settings.regulated_properties)
 
     def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest,
                   delivery: SandboxDelivery | None = None) -> PublishOutcome:
@@ -147,6 +171,9 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
         if regulated and (why := self._approval_reason(conn, p, req)):
             return PublishOutcome(Decision.HOLD, why)
+        if not regulated and (req.approval_id is not None or _is_workload(p)):  # Mission 39 lane H
+            if (why := self._independent(conn, req)):
+                return PublishOutcome(Decision.HOLD, why)
         if req.mode is PublishMode.live:
             ok, reason = validate_gate_evidence(req.evidence)
             if not ok:

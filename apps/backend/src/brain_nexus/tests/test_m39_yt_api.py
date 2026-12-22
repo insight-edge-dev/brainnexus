@@ -612,26 +612,44 @@ def test_publication_workflow_waits_and_reconciles_on_temporal(env, admin_engine
     c, mock = env["client"], env["mock"]
     aid = _account(admin_engine, "m39yt-temporal")
     assert _connect(c, mock, aid)[1].status_code == 200
-    nb = datetime.now(timezone.utc) + timedelta(seconds=2)
-    job = _submit(c, aid, sha=env["assets"].add(os.urandom(CHUNK_QUANTUM + 3)), headers=H_BOT,
-                  not_before=nb.isoformat()).json()
-    before = mock.inserted
-    mock.fail_final_response, mock.fail_status_queries = 1, 1  # ambiguous -> the workflow reconciles
     acts = PublicationActivities(env["services"])
     queue = f"proto-m39yt-{uuid.uuid4().hex[:12]}"
 
-    async def main():
+    def _approval_for(asset: str) -> str:
+        # Synthetic fixture GO by a human distinct from the author and the caller (labelled synthetic, never evidence).
+        aid_ = uuid.uuid4()
+        with admin_engine.begin() as a:
+            a.execute(text(
+                "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256,"
+                " author_id, approver_id, approver_role, approver_human, risk_class, level, decision, source,"
+                " synthetic, expires_at) VALUES (:i, :t, :b, :p, 'asset', :h, 'author-x', 'human-approver-2',"
+                " 'brand_approver', true, 'standard', 'L2_human', 'GO', 'SYNTHETIC', true, now() + interval '1 hour')"),
+                {"i": aid_, "t": T1, "b": B, "p": P_STD, "h": asset})
+        return str(aid_)
+
+    async def run_wf(job_id: str, nb_iso: str | None):
         client = await connect()
         with ThreadPoolExecutor(max_workers=2) as ex:
             async with Worker(client, task_queue=queue, workflows=[PublicationWorkflow],
                               activities=[acts.publication_attempt, acts.publication_reconcile],
                               activity_executor=ex):
                 return await client.execute_workflow(
-                    PublicationWorkflow.run, PublicationInput(T1, B, job["job_id"], not_before=nb.isoformat(),
+                    PublicationWorkflow.run, PublicationInput(T1, B, job_id, not_before=nb_iso,
                                                               reconcile_backoff_s=1),
-                    id=f"m39yt-{job['job_id']}", task_queue=queue, execution_timeout=timedelta(seconds=90))
+                    id=f"m39yt-{job_id}", task_queue=queue, execution_timeout=timedelta(seconds=90))
 
-    out = asyncio.run(main())
+    # Mission 39 integration (lane H x lane YT): a workload-started publication WITHOUT an independent approval is
+    # held at the sole gate. Scheduled workflows and background workers cannot bypass approval.
+    unapproved = _submit(c, aid, sha=env["assets"].add(os.urandom(CHUNK_QUANTUM + 1)), headers=H_BOT).json()
+    held = asyncio.run(run_wf(unapproved["job_id"], None))
+    assert held["state"] == "HELD" and held["code"] == "APPROVAL_REQUIRED", held
+
+    nb = datetime.now(timezone.utc) + timedelta(seconds=2)
+    sha = env["assets"].add(os.urandom(CHUNK_QUANTUM + 3))
+    job = _submit(c, aid, sha=sha, headers=H_BOT, not_before=nb.isoformat(), approval_id=_approval_for(sha)).json()
+    before = mock.inserted
+    mock.fail_final_response, mock.fail_status_queries = 1, 1  # ambiguous -> the workflow reconciles
+    out = asyncio.run(run_wf(job["job_id"], nb.isoformat()))
     assert out["state"] == "PUBLISHED", out
     assert [h["step"] for h in out["history"]] == ["attempt", "reconcile"]
     assert out["history"][0]["state"] == "RECONCILE_REQUIRED" and mock.inserted == before + 1

@@ -129,7 +129,7 @@ class DevOidcProvider:
                 "response_types_supported": ["code"], "grant_types_supported": ["authorization_code"],
                 "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["RS256"],
                 "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
-                "scopes_supported": ["openid"], "claims_supported": ["sub", "groups", "amr", "nonce"]}
+                "scopes_supported": ["openid"], "claims_supported": ["sub", "groups", "amr", "nonce", "email", "email_verified"]}
 
     def issue_code(self, q: dict[str, str], user_id: str) -> str:
         code = secrets.token_urlsafe(24)
@@ -155,6 +155,9 @@ class DevOidcProvider:
                   "exp": now + TOKEN_TTL_S, "groups": list(u["groups"]), "amr": list(u["amr"])}
         if grant["nonce"]:
             claims["nonce"] = grant["nonce"]
+        if u.get("email"):  # Mission 39 lane H: optional synthetic e-mail claims (invitation acceptance tests)
+            claims["email"] = u["email"]
+            claims["email_verified"] = bool(u.get("email_verified", True))
         return 200, {"token_type": "Bearer", "id_token": self.key.sign(claims), "expires_in": TOKEN_TTL_S}
 
     def _handler(self):
