@@ -88,6 +88,12 @@ class YouTubeMetadata(BaseModel):
     privacy_status: Literal["public", "unlisted", "private"] = "private"
     publish_at: datetime | None = None
     self_declared_made_for_kids: bool | None = None
+    # Mission 39 lane YT: status.containsSyntheticMedia (video resource docs + revision history 2024-10-30, accessed
+    # 2026-12-22): the channel owner's disclosure of realistic altered or synthetic content. The engine requires an
+    # explicit decision before upload (policy), the format check only warns.
+    contains_synthetic_media: bool | None = None
+    thumbnail_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    thumbnail_mime: Literal["image/jpeg", "image/png"] | None = None
     duration_seconds: float | None = Field(default=None, gt=0, le=86400 * 2)
     file_size_bytes: int | None = Field(default=None, gt=0)
     mime_type: str | None = Field(default=None, max_length=100)
@@ -147,6 +153,12 @@ def validate_youtube(m: YouTubeMetadata, *, now: datetime | None = None) -> Form
     if m.self_declared_made_for_kids is None:
         err("AUDIENCE_UNDECLARED", "self_declared_made_for_kids",
             "the made-for-kids declaration must be decided by the channel owner before upload")
+    if m.contains_synthetic_media is None:
+        err("SYNTHETIC_MEDIA_UNDECLARED", "contains_synthetic_media", "the altered/synthetic content disclosure "
+            "(status.containsSyntheticMedia) is not decided yet; the publishing engine requires it", sev="warning")
+    if (m.thumbnail_sha256 is None) != (m.thumbnail_mime is None):
+        err("THUMBNAIL_INCOMPLETE", "thumbnail_sha256", "a thumbnail needs both its hash and its MIME type",
+            "https://developers.google.com/youtube/v3/docs/thumbnails/set")
     if m.format == "short_video":
         if m.duration_seconds is None:
             err("DURATION_UNKNOWN", "duration_seconds", "a Short needs a known duration", YT_SHORTS)

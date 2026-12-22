@@ -31,6 +31,8 @@ def prepare_youtube(meta: YouTubeMetadata, *, asset_sha256: str, channel_id: str
         status["publish_at"] = format_utc(at)
     if meta.self_declared_made_for_kids is not None:
         status["self_declared_made_for_kids"] = meta.self_declared_made_for_kids
+    if meta.contains_synthetic_media is not None:
+        status["contains_synthetic_media"] = meta.contains_synthetic_media
     snippet: dict[str, Any] = {"title": meta.title, "description": meta.description, "tags": list(meta.tags)}
     if meta.category_id:
         snippet["category_id"] = meta.category_id

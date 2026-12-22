@@ -1,0 +1,542 @@
+"""/sandbox/v1/publishing (universal engine) and /sandbox/v1/youtube (OAuth, connections, analytics)
+(Mission 39 lane YT; sandbox, pre-T00; PROPOSED beyond RC4 where the docs say so).
+
+| Method | Path | Who |
+|---|---|---|
+| GET | ``/publishing/capabilities`` | any internal principal |
+| POST | ``/publishing/jobs`` (Idempotency-Key 8-200) | ``publisher`` / ``brand_editor`` (machine allowed) |
+| GET | ``/publishing/jobs`` · ``/publishing/jobs/{job_id}`` · ``/publishing/jobs/{job_id}/history`` | internal |
+| POST | ``/publishing/jobs/{job_id}/execute`` | ``publisher`` (the gate decides; sandbox mock delivery only) |
+| POST | ``/publishing/jobs/{job_id}/reconcile`` | internal principal with job visibility |
+| POST | ``/publishing/jobs/{job_id}/resolve`` | human ``publisher`` |
+| POST | ``/publishing/jobs/{job_id}/cancel`` | ``publisher`` / ``brand_editor`` |
+| GET | ``/youtube/readiness`` · ``/youtube/quota`` · ``/youtube/connections`` | internal |
+| POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
+| POST | ``/youtube/oauth/callback`` | the same human that started the flow |
+| POST | ``/youtube/oauth/mock-consent`` | the starting human; mock transport only |
+| GET | ``/youtube/accounts/{account_id}/health`` | internal |
+| POST | ``/youtube/accounts/{account_id}/refresh`` | human ``tenant_admin`` / ``publisher`` |
+| POST | ``/youtube/accounts/{account_id}/revoke`` | human ``tenant_admin`` / ``publisher`` |
+| POST | ``/youtube/accounts/{account_id}/analytics/ingest`` · ``/analytics/reach`` | ``publisher`` / ``brand_editor`` |
+| GET | ``/youtube/accounts/{account_id}/analytics/snapshots`` · ``/compare`` · ``/proposals`` · ``/w16-observations`` | internal |
+
+Client principals are refused everywhere (``SandboxService.principal``). No response ever contains a token, an
+authorization code, a PKCE verifier, a client secret or an upload-session URI. Nothing here can publish for real.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.platforms.limits import quota_day
+from brain_nexus.publishing.youtube import quota
+from brain_nexus.publishing.youtube.connections import YouTubeError
+from brain_nexus.sandbox.service import SandboxError, SandboxService
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---- engine models ---------------------------------------------------------------------------------------------
+class PublishingCapabilityView(_M):
+    platform: str
+    adapter: str
+    formats: list[str]
+    native_scheduling: bool
+    receipt_lookup: bool
+    reconcile_by_lookup: bool
+    resumable_upload: bool
+    thumbnails: bool
+    analytics: bool
+    oauth: bool
+    delivery_queue: Literal["core", "media"]
+    max_attempts: int
+    transport: str
+    synthetic: bool
+    sources: list[str]
+
+
+class PublishingCapabilityList(_M):
+    items: list[PublishingCapabilityView]
+    disabled_platforms: list[str]
+    live_publishing_enabled: Literal[False] = False
+
+
+class PublicationJobCreate(_M):
+    account_id: str = Field(min_length=2, max_length=64)
+    asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    format: str = Field(min_length=1, max_length=40)
+    content: dict[str, Any] = Field(max_length=30)
+    content_version: int = Field(default=1, ge=1, le=10_000)
+    not_before: datetime | None = None
+    approval_id: str | None = Field(default=None, max_length=64)
+
+
+PublicationState = Literal["PENDING", "DELIVERING", "PUBLISHED", "FAILED_RETRYABLE", "FAILED_TERMINAL",
+                           "RECONCILE_REQUIRED", "DENIED", "HELD", "CANCELLED"]
+
+
+class PublicationJobView(_M):
+    job_id: str
+    brand_id: str
+    property_id: str | None
+    platform: str
+    account_id: str
+    idempotency_key: str
+    billable_key: str
+    request_sha256: str
+    asset_sha256: str
+    content_version: int
+    format: str
+    content: dict[str, Any]
+    approval_id: str | None
+    not_before: str | None
+    state: PublicationState
+    attempts: int
+    max_attempts: int
+    platform_ref: str | None
+    receipt: dict[str, Any] | None
+    last_code: str | None
+    next_attempt_at: str | None
+    automated: bool
+    takeover_fence: int
+    synthetic: bool
+    live_enabled: Literal[False]
+    created_by: str
+    version: int
+    created_at: str
+    updated_at: str
+
+
+class PublicationJobList(_M):
+    items: list[PublicationJobView]
+
+
+class PublicationEventView(_M):
+    seq: int
+    event: str
+    state: str | None
+    code: str | None
+    detail: dict[str, Any]
+    actor_id: str
+    created_at: str
+
+
+class PublicationEventList(_M):
+    items: list[PublicationEventView]
+
+
+class PublicationReasonBody(_M):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class PublicationResolveBody(_M):
+    published: bool
+    platform_ref: str | None = Field(default=None, min_length=1, max_length=120)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+# ---- youtube models ----------------------------------------------------------------------------------------
+class YouTubeReason(_M):
+    code: str
+    detail: str
+
+
+class YouTubeQuotaConfig(_M):
+    daily_units: int
+    daily_uploads: int
+    source: Literal["DOCUMENTED_DEFAULT", "OWNER_CONFIGURED"]
+
+
+class YouTubeReadinessView(_M):
+    status: Literal["READY_FOR_SANDBOX", "NOT_READY"]
+    project_id_configured: bool
+    project_id: str | None
+    credentials: dict[str, Literal["present", "absent"]]
+    redirect_uris: list[str]
+    real_transport_flag: bool
+    real_transport_usable: Literal[False]
+    quota: YouTubeQuotaConfig
+    chunk_bytes: int
+    reasons: list[YouTubeReason]
+    owner_actions_pending: list[str]
+    transport: str
+    live_publishing_enabled: Literal[False] = False
+
+
+class YouTubeOAuthStartBody(_M):
+    redirect_uri: str | None = Field(default=None, max_length=300)
+    scopes: list[str] | None = Field(default=None, max_length=8)
+
+
+class YouTubeOAuthStartView(_M):
+    session_id: str
+    account_id: str
+    purpose: Literal["connect", "reconnect"]
+    state: str
+    code_challenge: str
+    code_challenge_method: Literal["S256"]
+    scopes: list[str]
+    redirect_uri: str
+    expires_at: str
+    authorization_url: str
+    transport: str
+    synthetic: bool
+
+
+class YouTubeOAuthCallbackBody(_M):
+    state: str = Field(min_length=16, max_length=200)
+    code: str | None = Field(default=None, min_length=1, max_length=2000)
+    error: str | None = Field(default=None, min_length=1, max_length=200)
+    redirect_uri: str | None = Field(default=None, max_length=300)
+
+
+class YouTubeMockConsentBody(_M):
+    state: str = Field(min_length=16, max_length=200)
+
+
+class YouTubeMockConsentView(_M):
+    code: str
+    state: str
+    synthetic: Literal[True]
+
+
+class YouTubeConnectionView(_M):
+    connection_id: str
+    account_id: str
+    brand_id: str
+    youtube_channel_id: str
+    channel_title: str | None
+    status: Literal["connected", "needs_reauth", "revoked"]
+    granted_scopes: list[str]
+    access_expires_at: str | None
+    synthetic: bool
+    transport: Literal["mock", "real"]
+    live_enabled: Literal[False]
+    connected_by: str
+    connected_at: str
+    last_refresh_at: str | None
+    last_health_code: str | None
+    revoked_by: str | None
+    revoked_at: str | None
+    version: int
+    updated_at: str
+    token_stored: bool
+    provider_revocation: str | None = None
+    paused_schedules: int | None = None
+
+
+class YouTubeConnectionList(_M):
+    items: list[YouTubeConnectionView]
+
+
+class YouTubeHealthView(_M):
+    account_id: str
+    brand_id: str
+    account_status: str
+    connection: YouTubeConnectionView | None
+    healthy: bool
+    readiness: Literal["SANDBOX_PUBLISH_READY", "UNHEALTHY", "NOT_CONNECTED"]
+    live_enabled: Literal[False]
+    blockers: list[YouTubeReason]
+    config: Literal["READY_FOR_SANDBOX", "NOT_READY"]
+    transport: str
+
+
+class YouTubeAnalyticsIngestBody(_M):
+    start: date
+    end: date
+    video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
+
+
+class YouTubeSnapshotView(_M):
+    snapshot_id: str
+    account_id: str
+    level: Literal["channel", "video"]
+    video_id: str | None
+    source: Literal["analytics_api", "reporting_api"]
+    period_start: str
+    period_end: str
+    metrics: dict[str, float | None]
+    availability: dict[str, Literal["REPORTED", "NOT_REPORTED", "REPORTING_API_ONLY"]]
+    synthetic: bool
+    content_sha256: str
+
+
+class YouTubeSnapshotList(_M):
+    items: list[YouTubeSnapshotView]
+
+
+class YouTubeReachView(_M):
+    job_created: bool
+    reports: int
+    snapshots: list[YouTubeSnapshotView]
+    note: str | None = None
+
+
+class YouTubeCompareRow(_M):
+    metric: str
+    current: float | None
+    previous: float | None
+    delta: float | None
+    delta_pct: float | None
+
+
+class YouTubeCompareView(_M):
+    account_id: str
+    current: bool
+    previous: bool
+    metrics: list[YouTubeCompareRow]
+    synthetic: bool
+
+
+class YouTubeProposalView(_M):
+    kind: str
+    metric: str
+    evidence: dict[str, Any]
+    proposal: str
+    status: Literal["PROPOSED"]
+    applied: Literal[False]
+
+
+class YouTubeProposalList(_M):
+    account_id: str
+    status: Literal["PROPOSED"]
+    applied: Literal[False]
+    requires_human_approval: Literal[True]
+    proposals: list[YouTubeProposalView]
+    not_reported: list[str]
+    synthetic: bool
+    note: str
+
+
+class YouTubeObservationList(_M):
+    items: list[dict[str, Any]]
+
+
+class YouTubeQuotaView(_M):
+    day: str
+    project_usage: dict[str, int]
+    daily_units: int
+    daily_uploads: int
+    source: str
+    source_url: str
+    accessed: str
+    scope: Literal["PROJECT_WIDE"] = "PROJECT_WIDE"
+
+
+def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
+    pub = APIRouter(prefix="/sandbox/v1/publishing")
+    yt = APIRouter(prefix="/sandbox/v1/youtube")
+
+    def S(request: Request) -> Any:
+        s = getattr(request.app.state, "publishing_services", None)
+        if s is None:
+            from brain_nexus.publishing.engine.factory import build_services
+
+            s = build_services(svc.db, svc.settings)
+            request.app.state.publishing_services = s
+        return s
+
+    def call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except (EngineError, YouTubeError) as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
+    def key(request: Request) -> str:
+        k = (request.headers.get("Idempotency-Key") or "").strip()
+        if not 8 <= len(k) <= 200:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header (8-200 chars) is required")
+        return k
+
+    def brand_ok(p: Principal, brand_id: str | None) -> str | None:
+        if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
+            raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        return p.scope.brand_id or brand_id
+
+    # ---- engine ----------------------------------------------------------------------------------------------
+    @pub.get("/capabilities", response_model=PublishingCapabilityList)
+    def capabilities(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        svc.principal(authorization)
+        from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS
+
+        return {"items": S(request).engine.capabilities(),
+                "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
+
+    @pub.post("/jobs", status_code=201, response_model=PublicationJobView)
+    def submit(body: PublicationJobCreate, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        created, view = call(S(request).engine.submit, p, idempotency_key=key(request), account_id=body.account_id,
+                             asset_sha256=body.asset_sha256, fmt=body.format, content=body.content,
+                             content_version=body.content_version, not_before=body.not_before,
+                             approval_id=body.approval_id)
+        return JSONResponse(status_code=201 if created else 200,
+                            content=PublicationJobView.model_validate(view).model_dump(mode="json"))
+
+    @pub.get("/jobs", response_model=PublicationJobList)
+    def jobs(request: Request, brand_id: str | None = None, account_id: str | None = None,
+             state: PublicationState | None = None, limit: int = 100,
+             authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return {"items": call(S(request).engine.list, p, brand_id=brand_ok(p, brand_id), account_id=account_id,
+                              state=state, limit=limit)}
+
+    @pub.get("/jobs/{job_id}", response_model=PublicationJobView)
+    def job(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).engine.get, p, job_id)
+
+    @pub.get("/jobs/{job_id}/history", response_model=PublicationEventList)
+    def history(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return {"items": call(S(request).engine.history, p, job_id)}
+
+    @pub.post("/jobs/{job_id}/execute", response_model=PublicationJobView)
+    def execute(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).engine.execute, p, job_id)
+
+    @pub.post("/jobs/{job_id}/reconcile", response_model=PublicationJobView)
+    def reconcile(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).engine.reconcile, p, job_id)
+
+    @pub.post("/jobs/{job_id}/resolve", response_model=PublicationJobView)
+    def resolve(job_id: str, body: PublicationResolveBody, request: Request,
+                authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).engine.resolve, p, job_id, published=body.published, platform_ref=body.platform_ref,
+                    reason=body.reason)
+
+    @pub.post("/jobs/{job_id}/cancel", response_model=PublicationJobView)
+    def cancel(job_id: str, body: PublicationReasonBody, request: Request,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).engine.cancel, p, job_id, body.reason)
+
+    # ---- youtube ---------------------------------------------------------------------------------------------
+    @yt.get("/readiness", response_model=YouTubeReadinessView)
+    def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        svc.principal(authorization)
+        s = S(request)
+        return s.config.readiness() | {"transport": s.youtube.transport.name}
+
+    @yt.get("/quota", response_model=YouTubeQuotaView)
+    def quota_view(request: Request, day: date | None = None,
+                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        s = S(request)
+        d = day.isoformat() if day else quota_day(datetime.now().astimezone())
+        with svc.db.scoped(p.scope.tenant_id) as conn:
+            u = quota.usage(conn, d)
+        return {"day": d, "project_usage": u, "daily_units": s.config.daily_units,
+                "daily_uploads": s.config.daily_uploads, "source": s.config.quota_source,
+                "source_url": quota.SOURCE_URL, "accessed": quota.ACCESSED}
+
+    @yt.get("/connections", response_model=YouTubeConnectionList)
+    def connections(request: Request, brand_id: str | None = None,
+                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return {"items": call(S(request).youtube.list, p, brand_ok(p, brand_id))}
+
+    @yt.post("/accounts/{account_id}/oauth/start", status_code=201, response_model=YouTubeOAuthStartView)
+    def oauth_start(account_id: str, body: YouTubeOAuthStartBody, request: Request,
+                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).youtube.start, p, account_id, redirect_uri=body.redirect_uri, scopes=body.scopes)
+
+    @yt.post("/oauth/callback", response_model=YouTubeConnectionView)
+    def oauth_callback(body: YouTubeOAuthCallbackBody, request: Request,
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).youtube.callback, p, state=body.state, code=body.code, error=body.error,
+                    redirect_uri=body.redirect_uri)
+
+    @yt.post("/oauth/mock-consent", response_model=YouTubeMockConsentView)
+    def mock_consent(body: YouTubeMockConsentBody, request: Request,
+                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).youtube.mock_consent, p, body.state)
+
+    @yt.get("/accounts/{account_id}/health", response_model=YouTubeHealthView)
+    def health(account_id: str, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return call(S(request).youtube.health, p, account_id)
+
+    @yt.post("/accounts/{account_id}/refresh", response_model=YouTubeHealthView)
+    def refresh(account_id: str, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        s = S(request)
+        h = call(s.youtube.health, p, account_id)
+        call(s.youtube._manager, p, h["brand_id"])
+        try:
+            s.youtube.access_token(p.scope.tenant_id, account_id, force_refresh=True)  # token discarded here
+        except YouTubeError as e:
+            if e.code != "ACCOUNT_NEEDS_REAUTH":
+                raise SandboxError(e.status, e.code, e.message) from None
+        return call(s.youtube.health, p, account_id)
+
+    @yt.post("/accounts/{account_id}/revoke", response_model=YouTubeConnectionView)
+    def revoke(account_id: str, body: PublicationReasonBody, request: Request,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(S(request).youtube.revoke, p, account_id, body.reason)
+
+    def _analyst(p: Principal) -> None:
+        if not p.roles & {"publisher", "brand_editor"}:
+            raise SandboxError(403, "FORBIDDEN", "one of the roles ['brand_editor', 'publisher'] is required")
+
+    @yt.post("/accounts/{account_id}/analytics/ingest", status_code=201, response_model=YouTubeSnapshotView)
+    def analytics_ingest(account_id: str, body: YouTubeAnalyticsIngestBody, request: Request,
+                         authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        _analyst(p)
+        created, view = call(S(request).youtube_analytics.ingest, p, account_id, start=body.start, end=body.end,
+                             video_id=body.video_id)
+        return JSONResponse(status_code=201 if created else 200,
+                            content=YouTubeSnapshotView.model_validate(view).model_dump(mode="json"))
+
+    @yt.post("/accounts/{account_id}/analytics/reach", response_model=YouTubeReachView)
+    def analytics_reach(account_id: str, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        _analyst(p)
+        return call(S(request).youtube_analytics.ingest_reach, p, account_id)
+
+    @yt.get("/accounts/{account_id}/analytics/snapshots", response_model=YouTubeSnapshotList)
+    def analytics_snapshots(account_id: str, request: Request, limit: int = 200,
+                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit)}
+
+    @yt.get("/accounts/{account_id}/analytics/compare", response_model=YouTubeCompareView)
+    def analytics_compare(account_id: str, current_start: date, current_end: date, previous_start: date,
+                          previous_end: date, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return call(S(request).youtube_analytics.compare, p, account_id, (current_start, current_end),
+                    (previous_start, previous_end))
+
+    @yt.get("/accounts/{account_id}/analytics/proposals", response_model=YouTubeProposalList)
+    def analytics_proposals(account_id: str, current_start: date, current_end: date, previous_start: date,
+                            previous_end: date, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return call(S(request).youtube_analytics.proposals, p, account_id, (current_start, current_end),
+                    (previous_start, previous_end))
+
+    @yt.get("/accounts/{account_id}/analytics/w16-observations", response_model=YouTubeObservationList)
+    def analytics_w16(account_id: str, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return {"items": call(S(request).youtube_analytics.w16_observations, p, account_id)}
+
+    return [pub, yt]
+
+
+__all__ = ["build_publishing_routers"]

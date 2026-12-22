@@ -10,12 +10,19 @@ Order (first failure wins; every outcome audited):
      unexpired, non-synthetic -> otherwise HOLD
   5. live mode: evidence must be non-synthetic; then live publishing is OFF -> DENY
   6. sandbox mode: mock delivery, receipt ``synthetic: true`` (can never satisfy a gate)
+
+Mission 39 lane YT: ``publish(..., delivery=...)`` lets the universal publishing engine (``publishing.engine``) hand
+the gate a per-call sandbox delivery (a platform adapter on a mock transport). The gate still runs every check above
+first, still refuses live mode, and still records the decision; a delivery is only ever invoked in sandbox mode, and
+its receipt must be ``synthetic`` (a non-synthetic receipt is refused and recorded as a DENY). The delivery's
+``gate_reason`` (e.g. ``SANDBOX_DELIVERY_AMBIGUOUS``) is recorded as the ALLOW reason.
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from sqlalchemy import Connection, text
 
@@ -45,6 +52,10 @@ class MockDelivery:
         }
         self.deliveries.append(receipt)
         return receipt
+
+
+class SandboxDelivery(Protocol):
+    def deliver(self, req: PublishRequest) -> dict: ...
 
 
 @dataclass
@@ -117,7 +128,8 @@ class PublishGate:
             return "APPROVAL_EXPIRED"
         return None
 
-    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
+    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest,
+                  delivery: SandboxDelivery | None = None) -> PublishOutcome:
         platform = req.route.platform
         if platform not in self.settings.platforms.in_planning_scope:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
@@ -141,10 +153,12 @@ class PublishGate:
                 return PublishOutcome(Decision.DENY, reason)
             # Live/paid OFF globally and no live adapter exists: every real publish is denied.
             return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
-        receipt = self.delivery.deliver(req)
-        return PublishOutcome(Decision.ALLOW, "SANDBOX_DELIVERED", receipt=receipt)
+        receipt = (delivery or self.delivery).deliver(req)
+        if receipt.get("synthetic") is not True:  # sandbox deliveries are synthetic by construction
+            return PublishOutcome(Decision.DENY, "NON_SYNTHETIC_SANDBOX_RECEIPT")
+        return PublishOutcome(Decision.ALLOW, str(receipt.get("gate_reason") or "SANDBOX_DELIVERED"), receipt=receipt)
 
-    def publish(self, p: Principal, req: PublishRequest) -> PublishOutcome:
+    def publish(self, p: Principal, req: PublishRequest, *, delivery: SandboxDelivery | None = None) -> PublishOutcome:
         try:
             authorize_scope(p, req.route.scope)
             require_role(p, "publisher")
@@ -176,7 +190,7 @@ class PublishGate:
                                              receipt={"delivery_ref": prior["delivery_ref"], "synthetic": True})
                     self._audit(conn, p, req, outcome)
                     return outcome
-            outcome = self._evaluate(conn, p, req)
+            outcome = self._evaluate(conn, p, req, delivery)
             params = {
                 "t": s.tenant_id, "k": req.idempotency_key, "b": s.brand_id, "p": s.property_id,
                 "pl": req.route.platform, "h": req.asset_sha256, "m": req.mode.value,

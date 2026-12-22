@@ -64,14 +64,16 @@ class RoleSpec:
 ROLES: dict[str, RoleSpec] = {
     "core": RoleSpec("core", "proto-core", True,
                      ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow",
-                      "AutomationScheduleWorkflow", "MediaJobWorkflow")),  # Mission 38 lanes A + B
+                      "AutomationScheduleWorkflow", "MediaJobWorkflow",  # Mission 38 lanes A + B
+                      "PublicationWorkflow")),  # Mission 39 lane YT: publishing engine schedule/retry/reconcile
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
 ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
     "core": frozenset({"reserve_spend", "generate_draft", "request_approval", "cb_prepare", "cb_execute_step",
                        "cb_finalize", "core_plan_render", "core_accept_render",
-                       "automation_fire_schedule", "core_media_job_finalize"}),  # Mission 38 lanes A + B
+                       "automation_fire_schedule", "core_media_job_finalize",  # Mission 38 lanes A + B
+                       "publication_attempt", "publication_reconcile"}),  # Mission 39 lane YT
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
@@ -398,6 +400,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
                                                                      AutomationSchedulerActivities, scheduler_queue_for)
     from brain_nexus.workflows.media_job import MediaJobCore, MediaJobWorkflow
+    from brain_nexus.workflows.publication import PublicationActivities, PublicationWorkflow
 
     settings = load_settings()
     db = Database(settings.app_dsn())
@@ -408,13 +411,15 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.core.notifications import register_escalation_hook
 
     register_escalation_hook()  # Mission 38 lane E: escalations raised in this worker notify the client too
+    pubs = PublicationActivities()  # Mission 39 lane YT: services built lazily on the first publication activity
     core = _make_worker(role, client, executor,
                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
-                         AutomationScheduleWorkflow, MediaJobWorkflow],
+                         AutomationScheduleWorkflow, MediaJobWorkflow, PublicationWorkflow],
                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
                          core_plan_render, core_accept_render,
-                         MediaJobCore(db).core_media_job_finalize], env)
+                         MediaJobCore(db).core_media_job_finalize, pubs.publication_attempt,
+                         pubs.publication_reconcile], env)
     # Mission 38: the scheduler fire activity on its own queue, slots and threads (see scheduler_queue_for). A fire
     # blocks while its run's activities execute on the core worker above, so it must never consume their slots.
     fires = scheduler_fire_slots(env)
