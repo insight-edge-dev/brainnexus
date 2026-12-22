@@ -51,3 +51,17 @@ Live mode was **not** executed (no host exists); only the dry run and the refusa
 5. Verify before reopening ingress: `/readyz`, sign-in, role denial, brand isolation, approvals, worker health,
    publishing disabled (PRODUCTION_ACCESS.md list). A named human records the timed result (RTO evidence) as W27.
 6. Afterwards: re-apply provider-key revocations made after the backup; post-incident review.
+
+## Mission 38 lane H updates (2026-12-22; template/tooling only, nothing deployed)
+- #11 Resource limits: `migrate` `{cpus 1.0, memory 1g, pids 256}`; `pids` 512 backend / 256 frontend / 128 watchdog
+  in `compose.yml` (deploy check + topology P5 OK). Still unmeasured (R07-06).
+- #9 Monitoring: `worker-ready` probes (`/readyz` = polling) with `BrainNexusWorkerNotPolling`,
+  `BrainNexusTaskQueueWithoutWorker`, `BrainNexusWorkerReadinessMetricMissing`, `BrainNexusWatchdogDown`; Alloy parses
+  the backend's JSON log lines (labels `level`, `event` only). Rules YAML-parsed only: no promtool (no pinned
+  Prometheus image chosen, D-10). Alerts still not delivered (receiver `null`, D-4). Backend `/metrics` still missing (I-8).
+- #10 Backup/restore: synthetic local drill on throwaway containers passed (`RESTORE_DRILL_M38_LOCAL.md`); templates
+  read env files literally. Off-host storage, `age` custody, PITR and a measured RTO remain open.
+- #13 Rollback: placeholder ledgers/approvals refused, ledger-bound recovery evidence (K-S6 partial), 17 refusal
+  cases in `deploy_check.sh`. Release-ledger writer and staging rehearsal remain open.
+- #8 Secrets: K-S1 done (central); `secrets/frontend.env.example` documents that no frontend secret is needed.
+- New: K-S4 compose-time `BN_DEPLOY_ENV` allowlist; LF line endings enforced for deploy files.

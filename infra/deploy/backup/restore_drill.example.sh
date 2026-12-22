@@ -24,8 +24,19 @@ umask 077
 ENV_FILE="${1:-/etc/brain-nexus/backup.env}"
 ARCHIVE="${2:-}"
 [ -r "$ENV_FILE" ] || { echo "restore-drill: env file $ENV_FILE not readable" >&2; exit 2; }
-# shellcheck disable=SC1090
-. "$ENV_FILE"
+# Mission 38 lane H: the env file is read LITERALLY (never `source`d: it sits next to secret paths and must not be
+# able to run code). Lines: BN_NAME=value, optional matching outer quotes; command substitution and backticks are
+# refused. Values from the file win over the environment, as before.
+while IFS= read -r _line || [ -n "$_line" ]; do
+  _line="${_line%$'\r'}"
+  case "$_line" in ''|'#'*) continue ;; esac
+  _k="${_line%%=*}"; _v="${_line#*=}"
+  [[ "$_line" == *=* && "$_k" =~ ^BN_[A-Z0-9_]+$ ]] || { echo "restore-drill: $ENV_FILE: expected BN_NAME=value lines" >&2; exit 2; }
+  case "$_v" in \"*\") _v="${_v#\"}"; _v="${_v%\"}" ;; \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;; esac
+  case "$_v" in *'$('*|*'`'*) echo "restore-drill: $ENV_FILE: $_k: command substitution is not allowed" >&2; exit 2 ;; esac
+  export "$_k=$_v"
+done <"$ENV_FILE"
+unset _line _k _v
 
 : "${BN_DEPLOY_ENV:?staging|production}"
 : "${BN_BACKUP_RCLONE_REMOTE:?rclone remote:path of the encrypted archives}"

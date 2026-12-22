@@ -21,6 +21,10 @@ Trust model (fail closed at every step):
   backup and rollback evidence must have different ids.
 * **No self-attestation.** ``attested_by`` must be a named operator of that issuer and must differ from the actor who
   dispatched the release.
+* **Ledger binding (K-S6, Mission 38 lane H; optional ``--ledger``).** With the release ledger
+  (``infra/deploy/release/releases.tsv.example`` format, kept outside the repository), the rollback evidence's
+  ``rollback_to`` must name exactly one ledger release with a real (non-placeholder) approval reference, and its
+  backend/frontend digests must equal that ledger line's. ``--self-test`` runs the offline adversarial cases.
 
 Exit 0 only when every requested check passes; otherwise prints the reasons (no secrets exist in these inputs) and
 exits 1. Usage::
@@ -175,9 +179,50 @@ def _check_one(name: str, runs: list[dict[str, Any]], cfg: dict[str, Any], *, re
     return eid
 
 
+LEDGER_REF = re.compile(r"^(?:[a-z0-9.-]+(?::[0-9]+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend)@(sha256:[0-9a-f]{64})$")
+PLACEHOLDER_APPROVAL = ("PENDING", "HELD", "TBD", "TODO", "EXAMPLE", "SYNTHETIC")
+ZERO_DIGEST = "sha256:" + "0" * 64
+
+
+def parse_ledger(text: str) -> dict[str, dict[str, str] | None]:
+    """Release ledger -> {release_id: {backend, frontend, schema, approval}}; ``None`` marks a duplicated id."""
+    out: dict[str, dict[str, str] | None] = {}
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        cols = line.split("\t")
+        if len(cols) != 5:
+            raise Refused("release ledger: every line needs 5 TAB-separated columns")
+        rid, b, f, schema, approval = (c.strip() for c in cols)
+        mb, mf = LEDGER_REF.match(b), LEDGER_REF.match(f)
+        if not (mb and mb.group(1) == "backend" and mf and mf.group(1) == "frontend"):
+            raise Refused(f"release ledger: {rid}: image references must be brain-nexus-backend/frontend@sha256 digests")
+        out[rid] = None if rid in out else {"backend": mb.group(2), "frontend": mf.group(2), "schema": schema,
+                                             "approval": approval}
+    return out
+
+
+def _check_ledger(ev: dict[str, Any], ledger: dict[str, dict[str, str] | None]) -> None:
+    rb = ev.get("rollback_to") or {}
+    rid = rb.get("release_id")
+    if rid not in ledger:
+        raise Refused("rollback-readiness: rollback_to release is not in the release ledger")
+    entry = ledger[rid]
+    if entry is None:
+        raise Refused("rollback-readiness: rollback_to release appears more than once in the ledger")
+    if not entry["approval"] or entry["approval"].upper().startswith(PLACEHOLDER_APPROVAL):
+        raise Refused("rollback-readiness: rollback_to release has no real approval reference in the ledger")
+    if ZERO_DIGEST in (entry["backend"], entry["frontend"]):
+        raise Refused("rollback-readiness: rollback_to release uses a placeholder digest in the ledger")
+    if rb.get("backend_digest") != entry["backend"] or rb.get("frontend_digest") != entry["frontend"]:
+        raise Refused("rollback-readiness: rollback_to digests do not match the release ledger")
+
+
 def verify(runs_doc: dict[str, Any], issuers_doc: dict[str, Any], consumed: set[str], *, repo: str, sha: str,
            actor: str, checks: list[str], now: datetime | None = None,
-           max_age: timedelta = timedelta(hours=24)) -> list[str]:
+           max_age: timedelta = timedelta(hours=24),
+           ledger: dict[str, dict[str, str] | None] | None = None) -> list[str]:
     """Returns the list of reasons the evidence is refused (empty = accepted)."""
     now = now or datetime.now(timezone.utc)
     problems: list[str] = []
@@ -199,6 +244,9 @@ def verify(runs_doc: dict[str, Any], issuers_doc: dict[str, Any], consumed: set[
         try:
             ids[c] = _check_one(c, runs, cfg, repo=repo, sha=sha, actor=actor, consumed=consumed, now=now,
                                 max_age=max_age)
+            if c == "rollback-readiness" and ledger is not None:
+                run = next(r for r in runs if r.get("name") == c)
+                _check_ledger(json.loads(run["output"]["summary"]), ledger)
         except Refused as e:
             problems.append(str(e))
     if len(ids) == len(checks) and len(set(ids.values())) != len(ids):
@@ -206,7 +254,97 @@ def verify(runs_doc: dict[str, Any], issuers_doc: dict[str, Any], consumed: set[
     return problems
 
 
+def self_test() -> list[str]:
+    """Offline adversarial cases with FICTIONAL fixtures (app id 999001, repo example/fixture). Returns failures."""
+    now = datetime.now(timezone.utc)
+    sha, repo, app_id, slug = "a" * 40, "example/fixture", 999001, "bn-recovery-fixture"
+    bd, fd = "sha256:" + "b" * 64, "sha256:" + "c" * 64
+    iss = {"schema": ISSUERS_SCHEMA, "status": "APPROVED", "approval_reference": "FIXTURE-APPROVAL", "repository": repo,
+           "environment": "production", "deployment_target": "fixture-target",
+           "issuers": [{"app_id": app_id, "app_slug": slug, "operator_logins": ["fixture-operator"]}]}
+    ledger_text = (f"r-1\tbrain-nexus-backend@{bd}\tbrain-nexus-frontend@{fd}\t0029_x\tFIXTURE-T50-1\n"
+                   f"r-pend\tbrain-nexus-backend@{bd}\tbrain-nexus-frontend@{fd}\t0029_x\tPENDING-T50\n")
+
+    def ev(check: str, eid: str, **over: Any) -> dict[str, Any]:
+        t = (now - timedelta(minutes=30)).isoformat()
+        d: dict[str, Any] = {"schema": EVIDENCE_SCHEMA, "check": check, "repository": repo, "environment": "production",
+                             "deployment_target": "fixture-target", "commit": sha, "issuer_app_id": app_id,
+                             "issued_at": t, "evidence_id": eid, "attested_by": "fixture-operator",
+                             "artifact": {"name": "archive-1", "sha256": "d" * 64}}
+        if check == "backup-readiness":
+            d["restore_drill"] = {"archive_sha256": "d" * 64, "duration_s": 42, "completed_at": t}
+        else:
+            d["rollback_to"] = {"release_id": "r-1", "backend_digest": bd, "frontend_digest": fd}
+        d.update(over)
+        return d
+
+    def run(check: str, doc: dict[str, Any], **over: Any) -> dict[str, Any]:
+        r = {"name": check, "app": {"id": app_id, "slug": slug}, "head_sha": sha, "status": "completed",
+             "conclusion": "success", "completed_at": (now - timedelta(minutes=20)).isoformat(),
+             "output": {"summary": json.dumps(doc)}}
+        r.update(over)
+        return r
+
+    good = [run("backup-readiness", ev("backup-readiness", "fixture-backup-000001")),
+            run("rollback-readiness", ev("rollback-readiness", "fixture-rollback-00001"))]
+    ledger = parse_ledger(ledger_text)
+    both = ["backup-readiness", "rollback-readiness"]
+
+    def v(runs: list[dict[str, Any]], consumed: frozenset[str] = frozenset(), actor: str = "release-dispatcher",
+          led: Any = ledger) -> list[str]:
+        return verify({"check_runs": runs}, iss, set(consumed), repo=repo, sha=sha, actor=actor, checks=both,
+                      now=now, ledger=led)
+
+    rb = ev("rollback-readiness", "fixture-rollback-00001")
+    forged = {
+        "GitHub Actions app as issuer": good + [run("backup-readiness", ev("backup-readiness", "fixture-backup-000002"),
+                                                    app={"id": 15368, "slug": "github-actions"})],
+        "untrusted app": [run("backup-readiness", ev("backup-readiness", "fixture-backup-000001"),
+                              app={"id": 4242, "slug": "someone"}), good[1]],
+        "other commit": [run("backup-readiness", ev("backup-readiness", "fixture-backup-000001"), head_sha="e" * 40),
+                         good[1]],
+        "stale": [run("backup-readiness", ev("backup-readiness", "fixture-backup-000001"),
+                      completed_at=(now - timedelta(hours=30)).isoformat()), good[1]],
+        "wrong deployment target": [run("backup-readiness", ev("backup-readiness", "fixture-backup-000001",
+                                                               deployment_target="other")), good[1]],
+        "reused evidence id": [good[0], run("rollback-readiness", ev("rollback-readiness", "fixture-backup-000001"))],
+        "ledger digest mismatch": [good[0], run("rollback-readiness", {**rb, "rollback_to": {
+            **rb["rollback_to"], "backend_digest": "sha256:" + "f" * 64}})],
+        "release not in ledger": [good[0], run("rollback-readiness", {**rb, "rollback_to": {
+            **rb["rollback_to"], "release_id": "r-404"}})],
+        "release with PENDING approval": [good[0], run("rollback-readiness", {**rb, "rollback_to": {
+            **rb["rollback_to"], "release_id": "r-pend"}})],
+    }
+    fails = []
+    if v(good):
+        fails.append(f"valid fixture refused: {v(good)}")
+    for name, runs in forged.items():
+        if not v(runs):
+            fails.append(f"accepted forged evidence: {name}")
+    if not v(good, consumed=frozenset({"fixture-backup-000001"})):
+        fails.append("accepted a replayed evidence id")
+    if not v(good, actor="fixture-operator"):
+        fails.append("accepted self-attestation by the dispatcher")
+    try:
+        parse_ledger("r-1\tbrain-nexus-backend:latest\tbrain-nexus-frontend@" + fd + "\t0029\tA-1\n")
+        fails.append("ledger with a tag reference parsed")
+    except Refused:
+        pass
+    return fails
+
+
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv == ["--self-test"]:
+        fails = self_test()
+        for f in fails:
+            print(f"recovery evidence self-test: FAIL {f}")
+        if not fails:
+            print("recovery evidence self-test: OK (valid fixture accepted; GitHub Actions issuer, untrusted app, "
+                  "other commit, stale, wrong target, reused id, replay, self-attestation, ledger digest mismatch, "
+                  "release missing from / PENDING in the ledger and a tag-reference ledger all refused)")
+        return 1 if fails else 0
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--check-runs", required=True, type=Path)
     ap.add_argument("--issuers", required=True, type=Path)
@@ -216,17 +354,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--actor", required=True)
     ap.add_argument("--check", action="append", required=True)
     ap.add_argument("--max-age-hours", type=float, default=24.0)
+    ap.add_argument("--ledger", type=Path, default=None, help="release ledger (TSV) to bind rollback evidence to")
     a = ap.parse_args(argv)
     try:
         runs = json.loads(a.check_runs.read_text(encoding="utf-8"))
         issuers = json.loads(a.issuers.read_text(encoding="utf-8"))
         consumed = {ln.strip() for ln in a.consumed.read_text(encoding="utf-8").splitlines()
                     if ln.strip() and not ln.lstrip().startswith("#")}
+        ledger = parse_ledger(a.ledger.read_text(encoding="utf-8")) if a.ledger is not None else None
     except (OSError, ValueError) as e:
         print(f"recovery evidence: REFUSED (input unreadable: {type(e).__name__})")
         return 1
+    except Refused as e:
+        print(f"recovery evidence: REFUSED ({e})")
+        return 1
     problems = verify(runs, issuers, consumed, repo=a.repo, sha=a.sha, actor=a.actor, checks=a.check,
-                      max_age=timedelta(hours=a.max_age_hours))
+                      max_age=timedelta(hours=a.max_age_hours), ledger=ledger)
     if problems:
         print("recovery evidence: REFUSED")
         for p in problems:

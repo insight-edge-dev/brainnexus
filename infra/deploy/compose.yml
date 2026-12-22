@@ -14,6 +14,12 @@
 # external S3-compatible endpoint (Garage is dev-only pending the T01 licence review).
 name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}
 
+# K-S4 (Mission 38 lane H): BN_DEPLOY_ENV allowlist enforced by compose itself. Only env-guard/staging.yml and
+# env-guard/production.yml exist, so BN_DEPLOY_ENV=dev (or anything else) is refused at `config`/`up` time
+# (the images refuse it again at start: K-S1 image profile, config.environment.refuse_dev_env_in_production_image).
+include:
+  - path: env-guard/${BN_DEPLOY_ENV}.yml
+
 x-app: &app
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
@@ -62,6 +68,10 @@ services:
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
       - ${BN_MIGRATION_SECRETS_FILE:?path to the migration-only admin credentials (outside the repo)}
     networks: [data]
+    # Mission 38 lane H (gap analysis #11): bounded one-shot job.
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g, pids: 256 }
 
   backend:
     <<: *app
@@ -82,7 +92,7 @@ services:
       start_period: 40s
     deploy:
       resources:
-        limits: { cpus: "2.0", memory: 2g }
+        limits: { cpus: "2.0", memory: 2g, pids: 512 }
 
   frontend:
     <<: *app
@@ -104,7 +114,7 @@ services:
     ports: ["127.0.0.1:${BN_FRONTEND_HOST_PORT:-3000}:3000"]
     deploy:
       resources:
-        limits: { cpus: "1.0", memory: 1g }
+        limits: { cpus: "1.0", memory: 1g, pids: 256 }
 
   watchdog:
     <<: *app
@@ -132,7 +142,7 @@ services:
       start_period: 20s
     deploy:
       resources:
-        limits: { cpus: "0.5", memory: 256m }
+        limits: { cpus: "0.5", memory: 256m, pids: 128 }
 
   postgres:
     profiles: [bundled-db]

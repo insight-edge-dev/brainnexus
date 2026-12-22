@@ -132,3 +132,15 @@ No secret, token, account id or client data in the 8 files (secret scan on the m
 
 Rollback of the merge: `git revert -m 1 <merge commit>` (the guards are frontend-only; per PRODUCTION_ACCESS.md, close
 ingress first if a deployed frontend ever depended on them).
+
+## 8. Mission 38 status of the findings (lane H, 2026-12-22; AI work, review pending)
+| ID | Status | Where |
+|---|---|---|
+| K-S1 | FIXED by central (`5391220`, image `BN_ENV=production`, build profile, startup guard, backend image stamp); lane H re-ran `tools/ci/image_auth_check.sh` on a fresh backend build: OK | `SECURITY_VERIFICATION.md` (Mission 38 lane H) |
+| K-S2 | Unchanged by design: frontend unreachable except via the proxy (topology_check P1 still OK, 8 combinations) | — |
+| K-S3 | Unchanged by design (backend validates sessions) | — |
+| K-S4 | FIXED: compose-time allowlist `include: env-guard/${BN_DEPLOY_ENV}.yml`; `deploy_check.sh` proves 6 refusals per template | `CONFIGURATION_SEPARATION.md` §4 |
+| K-S5 | FIXED by central (`tools/ci/recovery_evidence.py`, reviewed issuer file, GitHub-operated apps refused); lane H added an offline `--self-test` run by `deploy_check.sh` and CI | — |
+| K-S6 | PARTIAL → rollback evidence bound to the release ledger (`--ledger`); backup archive ↔ ledger binding open (no archive column); wiring into `production.yml` belongs to the T47 deploy-step design | `SECURITY_VERIFICATION.md` |
+| K-S7 | Unchanged (acceptable) | — |
+| K-S8 | Unchanged: T47/T50 checklist items (environment reviewers, no self-review, no admin bypass, branch = main, job timeout) | — |
