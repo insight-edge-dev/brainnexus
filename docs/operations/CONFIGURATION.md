@@ -125,6 +125,26 @@ The gateway also requires all of the following. None of them is configuration:
 - the W29 staged-usage mode;
 - a named human GO.
 
+### WhatsApp experimental gateway (Mission 39 lane WA; EXPERIMENTAL / PROPOSED)
+
+Unofficial WhatsApp clients violate WhatsApp's Terms. The default and fallback path is the RC4 manual admin work
+order. The gateway is refused in staging and production (backend and gateway both). Details and the (not executed)
+live test procedure: `docs/sandbox/WHATSAPP_GATEWAY.md`.
+
+| Variable | Secret | Required | Meaning |
+|---|---|---|---|
+| `BN_WA_GATEWAY_SECRET` | S | gateway only | Shared HMAC-SHA256 service secret (at least 32 characters) for backend → gateway calls. Read on demand; never logged or returned. |
+| `BN_WA_SESSION_KEY` | S | gateway only | 64 hex characters (AES-256-GCM key) sealing every stored WhatsApp session file. Gateway process only. |
+| `BN_WHATSAPP_GATEWAY_ENABLED` | | | `0` (default). `1` permits the real gateway transport and real engines only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests, in development/sandbox. |
+| `BN_WA_GATEWAY_URL` | | | Gateway base URL; loopback hosts only (default `http://127.0.0.1:47811`). |
+| `BN_WA_GATEWAY_PORT` | | | Gateway listen port on 127.0.0.1 (default 47811). |
+| `BN_WA_LEASE_TTL_S` | | | Publishing lease TTL in seconds, 30-3600 (default 120). |
+| `BN_WA_ENGINE_MODE` | | | Gateway engines: `fake` (default, in-memory) or `real` (requires both flags above). |
+| `BN_WA_ENGINES` | | | Comma list of enabled engines (default `baileys,wwebjs`). |
+| `BN_WA_DATA_DIR` | | | Gateway data directory for sealed sessions and state (default `.local/whatsapp-gateway`, gitignored). |
+| `BN_WA_MAX_BROWSERS` | | | whatsapp-web.js concurrent browsers, 1-8 (default 2). |
+| `BN_WA_CHROME_PATH` | | | Operator-installed Chromium/Chrome for whatsapp-web.js; the install never downloads a browser. |
+
 ### External tracing (refused; FM-7)
 
 | Variable | S | Meaning |
