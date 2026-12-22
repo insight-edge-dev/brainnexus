@@ -54,6 +54,10 @@ class Validation:
     value: dict[str, Any] | None
     problems: tuple[Problem, ...] = ()
     normalized_steps: tuple[str, ...] = ()
+    # Mission 38 lane C: a deterministic finding that must never be "repaired" by re-asking the model (an unsupported
+    # financial claim, a claim without approved evidence). On a failed validation the loop stops HELD with this reason
+    # at once; no further attempt is sent.
+    terminal: str | None = None
 
 
 def normalize_raw(raw: str) -> tuple[str, tuple[str, ...]]:
@@ -204,12 +208,16 @@ def attempts_bound(request: ProviderRequest, rate: RateSnapshot | None, *, max_r
 
 AttemptBound = int | None | Callable[[int, str | None], int | None]
 AttemptValidator = Callable[[int, AttemptResult], Validation]
+# Mission 38 lane C: ``before_attempt(attempt)`` runs before every attempt's reservation and call; a non-empty return
+# value (e.g. ``"CANCELLED: ..."``, ``"KILL_SWITCH: ..."``) stops the loop HELD with that reason and nothing is sent.
+BeforeAttempt = Callable[[int], str | None]
 
 
 def run_with_repair(schema: dict[str, Any] | None, call: Callable[[int, str | None], AttemptResult], *,
                     max_repairs: int = DEFAULT_MAX_REPAIRS, per_attempt_bound: AttemptBound,
                     budget_microcredits: int | None, synthetic: bool = True,
-                    validate: AttemptValidator | None = None) -> StructuredOutcome:
+                    validate: AttemptValidator | None = None,
+                    before_attempt: BeforeAttempt | None = None) -> StructuredOutcome:
     """Bounded ask -> validate -> repair loop. ``call(attempt, repair_text)`` performs exactly one request (through
     the gateway in production; a fake in tests). ``per_attempt_bound`` is the pre-call cost bound of one attempt, or
     (Mission 37 lane A1) a callable ``bound(attempt, repair_text)`` giving each attempt's own bound (a repair request is
@@ -232,8 +240,18 @@ def run_with_repair(schema: dict[str, Any] | None, call: Callable[[int, str | No
         return StructuredOutcome("HELD", reason, None, tuple(records), last, reserved, charged, len(records),
                                  synthetic)
 
-    for n in range(1 + max_repairs):
-        bound = per_attempt_bound(n, repair_text) if callable(per_attempt_bound) else per_attempt_bound
+    for n in range(1 + max_repairs):  # the only loop: at most 1 + max_repairs iterations, whatever the callbacks do
+        if before_attempt is not None:
+            try:
+                stop = before_attempt(n)
+            except Exception as e:  # noqa: BLE001 - a pre-flight that cannot answer is a closed gate
+                stop = f"PREFLIGHT_UNAVAILABLE: {type(e).__name__}; nothing sent"
+            if stop:
+                return held(str(stop)[:300])
+        try:
+            bound = per_attempt_bound(n, repair_text) if callable(per_attempt_bound) else per_attempt_bound
+        except Exception:  # noqa: BLE001 - an estimate that raises is an unknown bound (fail closed)
+            bound = None
         if (bound is None or not isinstance(bound, int) or isinstance(bound, bool) or bound < 0
                 or budget_microcredits is None):
             return held("COST_UNKNOWN: no pre-call bound or budget; nothing sent")
@@ -256,7 +274,12 @@ def run_with_repair(schema: dict[str, Any] | None, call: Callable[[int, str | No
         if settled is not None and (not isinstance(settled, int) or isinstance(settled, bool) or settled < 0):
             settled = None
         charged += bound if settled is None else settled
-        v = validate(n, res) if validate is not None else validate_output(res.raw, schema or {})
+        try:
+            v = validate(n, res) if validate is not None else validate_output(res.raw, schema or {})
+        except Exception as e:  # noqa: BLE001 - a validator that raises never loops and never accepts
+            records.append(AttemptRecord(n, kind, bound, settled, (Problem("OTHER", "", "validator error"),)))
+            last = records[-1].problems
+            return held(f"VALIDATOR_ERROR: {type(e).__name__}; the answer was not accepted and not repaired")
         records.append(AttemptRecord(n, kind, bound, settled, v.problems))
         if settled is not None and settled > bound:
             last = v.problems
@@ -265,11 +288,13 @@ def run_with_repair(schema: dict[str, Any] | None, call: Callable[[int, str | No
             return StructuredOutcome("VALID", "VALID" if n == 0 else f"VALID_AFTER_{n}_REPAIR(S)", v.value,
                                      tuple(records), (), reserved, charged, len(records), synthetic)
         last = v.problems
+        if v.terminal:  # Mission 38 lane C: never re-ask the model to "repair" a deterministic claim finding
+            return held(str(v.terminal)[:300])
         repair_text = repair_instructions(v.problems)
     classes = ",".join(sorted({p.cls for p in last}))
     return held(f"OUTPUT_INVALID_AFTER_REPAIRS: {max_repairs} repair(s) used; last problems {classes}")
 
 
-__all__ = ["AttemptBound", "AttemptRecord", "AttemptResult", "AttemptValidator", "DEFAULT_MAX_REPAIRS", "MAX_REPAIRS", "Problem", "StructuredOutcome",
+__all__ = ["AttemptBound", "AttemptRecord", "BeforeAttempt", "AttemptResult", "AttemptValidator", "DEFAULT_MAX_REPAIRS", "MAX_REPAIRS", "Problem", "StructuredOutcome",
            "Validation", "attempts_bound", "normalize_raw", "repair_instructions", "run_with_repair",
            "validate_output"]
