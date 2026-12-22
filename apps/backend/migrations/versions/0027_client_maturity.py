@@ -32,14 +32,15 @@ depends_on = None
 
 APP_ROLE = load_settings().db.app_role
 TENANT_PRED = "tenant_id = current_setting('app.tenant_id', true)"
-TEAM_ROLES = "'tenant_admin','brand_editor','publisher','sandbox_reviewer','sandbox_approver','viewer','client_viewer'"
+TEAM_ROLES = ("'tenant_admin','brand_editor','publisher','sandbox_reviewer','sandbox_approver','viewer',"
+              "'billing_approver','client_viewer'")
 
 DDL = rf"""
 CREATE TABLE client_team_members (
   tenant_id text NOT NULL REFERENCES tenants(tenant_id),
   actor_id text NOT NULL CHECK (actor_id ~ '^[A-Za-z0-9_.:-]{{1,128}}$'),
   display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 200),
-  roles text[] NOT NULL CHECK (cardinality(roles) BETWEEN 1 AND 7 AND roles <@ ARRAY[{TEAM_ROLES}]::text[]),
+  roles text[] NOT NULL CHECK (cardinality(roles) BETWEEN 1 AND 8 AND roles <@ ARRAY[{TEAM_ROLES}]::text[]),
   brand_id text NULL REFERENCES brands(brand_id),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
   version integer NOT NULL DEFAULT 0 CHECK (version >= 0),
@@ -50,7 +51,7 @@ CREATE TABLE client_team_members (
   PRIMARY KEY (tenant_id, actor_id),
   CHECK (NOT ('client_viewer' = ANY(roles)) OR cardinality(roles) = 1),
   CHECK (NOT ('tenant_admin' = ANY(roles)) OR brand_id IS NULL),
-  CHECK (NOT ('tenant_admin' = ANY(roles) AND 'sandbox_approver' = ANY(roles)))
+  CHECK (NOT ('tenant_admin' = ANY(roles) AND roles && ARRAY['sandbox_approver','billing_approver']::text[]))
 );
 
 CREATE FUNCTION client_team_members_guard() RETURNS trigger LANGUAGE plpgsql AS $$

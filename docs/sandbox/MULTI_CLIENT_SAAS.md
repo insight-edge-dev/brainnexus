@@ -168,7 +168,7 @@ AI-run sandbox work, pre-T00. Not gate evidence. Each item needs a named indepen
 
 | Table / change | Purpose | Guards |
 |---|---|---|
-| `client_team_members` | Client team roster: `(tenant, actor_id)` → display name, roles, optional brand, `active`/`disabled`, version | Roles CHECK-pinned to the closed allowlist; `client_viewer` alone; `tenant_admin` tenant-wide and never with `sandbox_approver`; identity immutable; version +1 per change (trigger) |
+| `client_team_members` | Client team roster: `(tenant, actor_id)` → display name, roles, optional brand, `active`/`disabled`, version | Roles CHECK-pinned to the closed allowlist; `client_viewer` alone; `tenant_admin` tenant-wide and never with an approval power; identity immutable; version +1 per change (trigger) |
 | `client_notifications` | In-app notification records (no email, SMS or push) | Content immutable; `read_at`/`read_by` set once; no DELETE/TRUNCATE; `UNIQUE (tenant, dedup_key)` |
 | `social_accounts.status` | Gains `suspended` | Downgrade turns `suspended` into `disabled` before restoring the old CHECK |
 | Trigger `automation_runs_notify` | Notifies run `failed` / `held`, and budget alerts when month-to-date reserved ceilings reach 80 % / 100 % of the spending limit | Runs as the invoking role under RLS (no SECURITY DEFINER); deduplicated per run+status and per month+threshold |
@@ -182,7 +182,7 @@ The roster is separate from `tenant_memberships`. A membership is bound to an Id
 - No row leaves the session unchanged, unless the client setting `team_roster_required` is true (`TEAM_MEMBER_REQUIRED`).
 - Dev bearer tokens (development/test only) are not overlaid.
 
-Write rules: human tenant-wide `tenant_admin` of the client, or a platform admin. Roles must come from `tenant_admin, brand_editor, publisher, sandbox_reviewer, sandbox_approver, viewer, client_viewer`; `platform_admin`, `agent`, `automation_runner` and billing powers are never assignable. No self-escalation (`SELF_ESCALATION`): a caller may only remove roles from, narrow or disable its own row. The last active `tenant_admin` of a roster cannot be removed, demoted or disabled (`LAST_ADMIN`), not even by a platform admin. A suspended client may narrow or disable members but not add, widen or re-enable them (`CLIENT_SUSPENDED`). An archived client refuses every change.
+Write rules: human tenant-wide `tenant_admin` of the client, or a platform admin. Roles must come from `tenant_admin, brand_editor, publisher, sandbox_reviewer, sandbox_approver, billing_approver, viewer, client_viewer` (`ROLE_NOT_ALLOWED` otherwise); `platform_admin`, `agent` and `automation_runner` are never assignable, and `tenant_admin` is never combined with `sandbox_approver` or `billing_approver`. No self-escalation (`SELF_ESCALATION`): a caller may only remove roles from, narrow or disable its own row. The last active `tenant_admin` of a roster cannot be removed, demoted or disabled (`LAST_ADMIN`), not even by a platform admin. A suspended client may narrow or disable members but not add, widen or re-enable them (`CLIENT_SUSPENDED`). An archived client refuses every change.
 
 ### Notifications
 
@@ -196,7 +196,7 @@ Write rules: human tenant-wide `tenant_admin` of the client, or a platform admin
 | `POST /team` → 201 `TeamMember` · `PATCH /team/{actor_id}` | `tenant_admin` / platform admin |
 | `GET /notifications?limit&offset&unread` · `POST /notifications/{id}/read` | read: any human of the client; mark read: internal humans only (client viewers never write) |
 | `GET /audit?limit&offset&action` (exact event type, or a prefix ending in `.`) | any human of the client; from the client's own HMAC chain; no payload details |
-| `GET /media?brand_id&kind&limit&offset` | any human of the client; metadata only |
+| `GET /media?brand_id&kind&limit&offset` (`kind`: image, video, audio, subtitle, document) | any human of the client; metadata only |
 | `GET /analytics?month=YYYY-MM` | any human of the client |
 | `GET /brands/{brand_id}/policies` (effective approval policy, language, tone, timezone with their source) | any human of the client |
 

@@ -152,8 +152,9 @@ def world(c):
 # ---- pure rules --------------------------------------------------------------------------------------------------
 def test_team_role_rules_are_closed():
     assert "platform_admin" not in TEAM_ROLES and "agent" not in TEAM_ROLES and "automation_runner" not in TEAM_ROLES
-    for roles, brand, code in ((["platform_admin"], None, "ROLE_NOT_ASSIGNABLE"),
-                               (["billing_approver"], None, "ROLE_NOT_ASSIGNABLE"),
+    for roles, brand, code in ((["platform_admin"], None, "ROLE_NOT_ALLOWED"),
+                               (["automation_runner"], None, "ROLE_NOT_ALLOWED"),
+                               (["tenant_admin", "billing_approver"], None, "ADMIN_APPROVER_SEPARATION"),
                                (["client_viewer", "publisher"], None, "VALIDATION_FAILED"),
                                (["tenant_admin"], "b", "ADMIN_SCOPE_REQUIRED"),
                                (["tenant_admin", "sandbox_approver"], None, "ADMIN_APPROVER_SEPARATION"),
@@ -162,11 +163,17 @@ def test_team_role_rules_are_closed():
             check_roles(roles, brand)
         assert e.value.code == code
     assert check_roles(["publisher", "brand_editor"], "b") == ["brand_editor", "publisher"]
+    assert check_roles(["billing_approver"], None) == ["billing_approver"]
+    from brain_nexus.core.client_insights import media_kind
+
+    assert [media_kind("image", "image/png"), media_kind("unknown", "text/vtt"), media_kind("unknown", None)] == [
+        "image", "subtitle", "document"]
 
 
 # ---- team -----------------------------------------------------------------------------------------------------
 def test_team_list_shape_and_scope(c, world):
     t = c.get(U("m38-alpha", "/team"), headers=H("m38-alpha:viewer"))
+    assert t.json()["items"][0]["created_at"].endswith("Z")
     assert t.status_code == 200, t.text
     body = t.json()
     assert body["total"] == 5 == len(body["items"])
@@ -186,7 +193,7 @@ def test_team_writes_need_client_admin_and_refuse_escalation(c, world):
     r = c.post(U("m38-alpha", "/team"), headers=H("m38-beta:admin"), json=body)
     assert r.status_code == 403 and r.json()["error_code"] == "SCOPE_DENIED"
     r = c.post(U("m38-alpha", "/team"), headers=H("m38-alpha:admin"), json={**body, "roles": ["platform_admin"]})
-    assert r.status_code == 422 and r.json()["error_code"] == "ROLE_NOT_ASSIGNABLE"
+    assert r.status_code == 422 and r.json()["error_code"] == "ROLE_NOT_ALLOWED"
     r = c.post(U("m38-alpha", "/team"), headers=H("m38-alpha:admin"), json={**body, "brand_id": "m38-beta-one"})
     assert r.status_code == 404  # another client's brand does not exist here
     dup = c.post(U("m38-alpha", "/team"), headers=H("m38-alpha:admin"),
@@ -200,6 +207,9 @@ def test_team_writes_need_client_admin_and_refuse_escalation(c, world):
     r = c.patch(U("m38-alpha", "/team/m38-alpha-viewer"), headers=H("m38-alpha:admin"),
                 json={"expected_version": 99, "status": "disabled"})
     assert r.json()["error_code"] == "VERSION_CONFLICT"
+    r = c.patch(U("m38-alpha", "/team/m38-alpha-ghost"), headers=H("m38-alpha:admin"),
+                json={"expected_version": 0, "status": "disabled"})
+    assert r.status_code == 404 and r.json()["error_code"] == "MEMBER_NOT_FOUND"
     # a self-created row may only hold roles the caller already holds (checked before anything is written)
     r = c.post(U("m38-gamma", "/team"), headers=H("m38-gamma:admin2"),
                json={"actor_id": "m38-gamma-admin2", "display_name": "x", "roles": ["tenant_admin", "viewer"]})
@@ -475,6 +485,8 @@ def test_media_library_is_brand_scoped(c, executed):
     mine = items[(f"{cid}-two", sha)]
     assert set(mine) == {"sha256", "kind", "mime", "bytes", "brand_id", "created_at", "source", "synthetic", "run_id"}
     assert mine["source"] == "upload" and mine["run_id"] is None and mine["bytes"] > 0
+    assert mine["kind"] == "document"  # opaque bytes: not image/video/audio, no subtitle mime
+    assert mine["created_at"].endswith("Z") and len(mine["created_at"]) == 24  # UTC, milliseconds
     one = c.get(U(cid, "/media?limit=200"), headers=H(f"{cid}-one:bviewer")).json()
     assert sha not in {x["sha256"] for x in one["items"]} and all(x["brand_id"] == f"{cid}-one" for x in one["items"])
     assert c.get(U(cid, f"/media?brand_id={cid}-two"), headers=H(f"{cid}-one:bviewer")).status_code == 403

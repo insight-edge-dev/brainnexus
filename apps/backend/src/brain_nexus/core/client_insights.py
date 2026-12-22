@@ -31,7 +31,17 @@ from brain_nexus.infra.db import Database
 
 MONTH = re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
 ACTION = re.compile(r"^[a-z0-9_.:-]{1,80}$")
-MEDIA_KINDS = ("image", "video", "audio", "unknown")
+MEDIA_KINDS = ("image", "video", "audio", "subtitle", "document")
+SUBTITLE_MIMES = ("text/vtt", "application/x-subrip", "text/srt", "application/x-subtitle")
+
+
+def media_kind(kind: str | None, mime: str | None) -> str:
+    """Library kind: the inspected kind for image/video/audio; otherwise subtitle (by mime) or document."""
+    if kind in ("image", "video", "audio"):
+        return kind
+    if mime and mime.split(";")[0].strip().lower() in SUBTITLE_MIMES:
+        return "subtitle"
+    return "document"
 SOURCE_MAP = {"sandbox_rendered": "render", "synthetic": "render", "brand_template": "render",
               "provider_generated": "provider", "manual_upload": "upload", "third_party": "upload"}
 POLICY_DEFAULTS = {"approval_policy": "single_independent", "language": "en", "tone": None, "timezone": "UTC"}
@@ -170,7 +180,7 @@ class ClientInsights:
                         "SELECT sha256, kind, mime_type, byte_size, brand_id, created_at, source, synthetic"
                         " FROM media_assets WHERE tenant_id=:t AND brand_id=:b"), {"t": tid, "b": brand}).mappings():
                     found[(brand, r["sha256"])] = {
-                        "sha256": r["sha256"], "kind": r["kind"] or "unknown", "mime": r["mime_type"],
+                        "sha256": r["sha256"], "kind": media_kind(r["kind"], r["mime_type"]), "mime": r["mime_type"],
                         "bytes": int(r["byte_size"]), "brand_id": brand, "created_at": _iso(r["created_at"]),
                         "source": SOURCE_MAP.get(r["source"], "upload"), "synthetic": bool(r["synthetic"]),
                         "run_id": None}
@@ -193,7 +203,8 @@ class ClientInsights:
                         except Exception:  # noqa: BLE001
                             created = None
                     found[(brand, a.sha256)] = {
-                        "sha256": a.sha256, "kind": a.info.kind, "mime": a.info.mime_type, "bytes": a.byte_size,
+                        "sha256": a.sha256, "kind": media_kind(a.info.kind, a.info.mime_type), "mime": a.info.mime_type,
+                        "bytes": a.byte_size,
                         "brand_id": brand, "created_at": created,
                         "source": SOURCE_MAP.get(a.provenance.source, "upload"),
                         "synthetic": bool(a.provenance.synthetic), "run_id": None}

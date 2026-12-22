@@ -421,13 +421,13 @@ class TickOut(_Out):
 class TeamMemberIn(_In):
     actor_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]{1,128}$")
     display_name: str = Field(min_length=1, max_length=200)
-    roles: list[str] = Field(min_length=1, max_length=7)
+    roles: list[str] = Field(min_length=1, max_length=8)
     brand_id: str | None = Field(default=None, max_length=128)
 
 
 class TeamMemberPatch(_In):
     expected_version: int = Field(ge=0)
-    roles: list[str] | None = Field(default=None, min_length=1, max_length=7)
+    roles: list[str] | None = Field(default=None, min_length=1, max_length=8)
     brand_id: str | None = Field(default=None, max_length=128)
     status: Literal["active", "disabled"] | None = None
 
@@ -483,7 +483,7 @@ class AuditList(BaseModel):
 
 class MediaItem(BaseModel):
     sha256: str
-    kind: str
+    kind: Literal["image", "video", "audio", "subtitle", "document"]
     mime: str | None
     bytes: int
     brand_id: str

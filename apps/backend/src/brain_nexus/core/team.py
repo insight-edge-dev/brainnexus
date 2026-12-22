@@ -16,9 +16,10 @@ Why a roster table and not ``tenant_memberships`` directly: a membership (0013) 
 
 Deterministic rules for changes (never an agent):
 * Who: a human tenant-wide ``tenant_admin`` of that client, or a platform administrator (``require_client_admin``).
-* Roles: closed allowlist ``TEAM_ROLES`` (no ``platform_admin``, no ``agent``/``automation_runner``, no billing
-  powers); ``client_viewer`` stands alone; ``tenant_admin`` is tenant-wide and never combined with
-  ``sandbox_approver`` (admin/approver separation, as in ``identity_admin``). The DB CHECKs pin the same rules.
+* Roles: closed allowlist ``TEAM_ROLES`` (no ``platform_admin``, no ``agent``/``automation_runner``); refused with
+  ``ROLE_NOT_ALLOWED``. ``client_viewer`` stands alone; ``tenant_admin`` is tenant-wide and never combined with an
+  approval power (``sandbox_approver``, ``billing_approver``: admin/approver separation, as in ``identity_admin``).
+  The DB CHECKs pin the same rules.
 * No self-escalation: a caller may only remove roles from / narrow / disable its own row, never add a role or widen
   its brand (``SELF_ESCALATION``).
 * The last active ``tenant_admin`` of a roster can never be removed, demoted or disabled (``LAST_ADMIN``);
@@ -43,7 +44,8 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
 
 TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "viewer",
-                        "client_viewer"})
+                        "billing_approver", "client_viewer"})
+APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver"})
 ADMIN = "tenant_admin"
 _COLS = "actor_id, display_name, roles, brand_id, status, version, created_at, updated_at"
 
@@ -60,13 +62,13 @@ def check_roles(roles: list[str] | frozenset[str], brand_id: str | None) -> list
         raise ClientError(422, "VALIDATION_FAILED", "at least one role is required")
     bad = rs - TEAM_ROLES
     if bad:
-        raise ClientError(422, "ROLE_NOT_ASSIGNABLE", "roles outside the client team allowlist",
+        raise ClientError(422, "ROLE_NOT_ALLOWED", "roles outside the client team allowlist",
                           {"not_assignable": sorted(bad), "allowed": sorted(TEAM_ROLES)})
     if "client_viewer" in rs and len(rs) > 1:
         raise ClientError(422, "VALIDATION_FAILED", "client_viewer cannot be combined with internal roles")
     if ADMIN in rs and brand_id is not None:
         raise ClientError(422, "ADMIN_SCOPE_REQUIRED", "tenant_admin is tenant-wide (brand_id must be null)")
-    if ADMIN in rs and "sandbox_approver" in rs:
+    if ADMIN in rs and rs & APPROVAL_POWERS:
         raise ClientError(422, "ADMIN_APPROVER_SEPARATION",
                           "one member cannot hold tenant administration and an approval power")
     return sorted(rs)
@@ -176,7 +178,7 @@ class TeamStore:
             cur = conn.execute(text(f"SELECT {_COLS} FROM client_team_members WHERE tenant_id=:t AND actor_id=:a"
                                     f" FOR UPDATE"), {"t": tid, "a": actor_id}).mappings().first()
             if cur is None:
-                raise ClientError(404, "NOT_FOUND", "team member not found")
+                raise ClientError(404, "MEMBER_NOT_FOUND", "team member not found")
             if cur["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "team member changed since it was read",
                                   {"version": cur["version"]})
