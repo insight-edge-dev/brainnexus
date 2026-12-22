@@ -752,7 +752,11 @@ cmd_worktree() {
       else
         [ -d "$main/apps/frontend/node_modules" ] || die "$main/apps/frontend/node_modules missing: run ./dev.sh setup in the main checkout first"
         if command -v cygpath >/dev/null 2>&1; then
-          cmd //c mklink /J "$(cygpath -w "$FRONTEND/node_modules")" "$(cygpath -w "$main/apps/frontend/node_modules")" >/dev/null
+          # cmd's mklink mis-parses quoted paths with spaces from Git Bash; PowerShell takes them as literals.
+          local q="'" lp tp; lp="$(cygpath -w "$FRONTEND/node_modules")"; tp="$(cygpath -w "$main/apps/frontend/node_modules")"
+          lp="${lp//$q/$q$q}"; tp="${tp//$q/$q$q}"  # PowerShell single-quoted literal: ' -> ''
+          powershell.exe -NoProfile -NonInteractive -Command "New-Item -ItemType Junction -Path '$lp' -Target '$tp' | Out-Null" \
+            || die "could not create the node_modules junction"
         else ln -s "$main/apps/frontend/node_modules" "$FRONTEND/node_modules"; fi
         say "frontend node_modules linked from $main (do not run npm install in this worktree: it would write through the link)"
       fi

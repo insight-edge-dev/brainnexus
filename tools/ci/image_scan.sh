@@ -12,7 +12,10 @@ out="${BN_SCAN_OUT:-}"; cleanup=0
 if [ -z "$out" ]; then out="$(mktemp -d)"; cleanup=1; fi
 mkdir -p "$out"; trap '[ $cleanup -eq 1 ] && rm -rf "$out"; rm -f "$out"/*.tar' EXIT
 w="$out"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$out")"
-PY="$(command -v python3 || command -v python)"
+# Mission 38 lane H: first interpreter that actually runs (Windows `python3` may be the Microsoft Store alias).
+PY=""; for _c in "${BN_PYTHON:-}" python3 python; do
+  [ -n "$_c" ] && command -v "$_c" >/dev/null 2>&1 && "$_c" -c 'import sys' >/dev/null 2>&1 && { PY="$_c"; break; }
+done; [ -n "$PY" ] || { echo "no working python (set BN_PYTHON)" >&2; exit 2; }
 IGNORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; command -v cygpath >/dev/null 2>&1 && IGNORE_DIR="$(cygpath -m "$IGNORE_DIR")"
 rc=0
 for img in "$@"; do

@@ -32,14 +32,14 @@ ENV_FILE="${1:-}"; LEDGER="${2:-}"; TARGET="${3:-}"
 printf '%s' "$TARGET" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' || die "release_id must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 
 # Only BN_DEPLOY_ENV is read from the env file (never sourced: it may sit next to secret paths).
-DEPLOY_ENV="$(sed -n 's/^BN_DEPLOY_ENV=\([a-z]*\)$/\1/p' "$ENV_FILE" | tail -n 1)"
+DEPLOY_ENV="$(tr -d '\r' <"$ENV_FILE" | sed -n 's/^BN_DEPLOY_ENV=\([a-z]*\)$/\1/p' | tail -n 1)"
 case "$DEPLOY_ENV" in staging|production) ;; *) die "BN_DEPLOY_ENV in $ENV_FILE must be staging|production" ;; esac
 
 BN_ROLLBACK_DRY_RUN="${BN_ROLLBACK_DRY_RUN:-1}"
 case "$BN_ROLLBACK_DRY_RUN" in 0|1) ;; *) die "BN_ROLLBACK_DRY_RUN must be 0 or 1" ;; esac
 
 # Ledger line: release_id<TAB>backend_ref<TAB>frontend_ref<TAB>schema_revision<TAB>approval_ref ('#' comments).
-line="$(awk -F '\t' -v id="$TARGET" '$1 == id && $0 !~ /^#/ { n++; l = $0 } END { if (n == 1) print l; else if (n > 1) print "DUPLICATE" }' "$LEDGER")"
+line="$(tr -d '\r' <"$LEDGER" | awk -F '\t' -v id="$TARGET" '$1 == id && $0 !~ /^#/ { n++; l = $0 } END { if (n == 1) print l; else if (n > 1) print "DUPLICATE" }')"
 [ -n "$line" ] || die "release $TARGET not in ledger"
 [ "$line" != DUPLICATE ] || die "release $TARGET appears more than once in the ledger (ambiguous)"
 IFS=$'\t' read -r _id BACKEND_REF FRONTEND_REF SCHEMA_REV LEDGER_APPROVAL <<<"$line"
@@ -51,9 +51,22 @@ printf '%s' "$FRONTEND_REF" | grep -Eq "^([a-z0-9.-]+(:[0-9]+)?/)?([a-z0-9._-]+/
   || die "frontend reference for $TARGET is not an immutable brain-nexus-frontend@sha256 digest"
 printf '%s' "$SCHEMA_REV" | grep -Eq '^[0-9a-z_]{1,64}$' || die "schema revision for $TARGET missing or malformed"
 [ -n "${LEDGER_APPROVAL:-}" ] || die "release $TARGET has no approval reference in the ledger (only approved releases are rollback targets)"
+# Mission 38 lane H: placeholders are never rollback targets (fail closed in dry run too).
+APPROVAL_RE='^[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}$'
+printf '%s' "$LEDGER_APPROVAL" | grep -Eq "$APPROVAL_RE" || die "approval reference for $TARGET is malformed"
+case "$LEDGER_APPROVAL" in PENDING*|HELD*|TBD*|TODO*|EXAMPLE*|SYNTHETIC*)
+  die "release $TARGET carries a placeholder approval reference ($LEDGER_APPROVAL): not an approved release" ;; esac
+ZERO='@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+case "$BACKEND_REF$FRONTEND_REF" in *"$ZERO"*) die "release $TARGET uses an all-zero placeholder digest" ;; esac
+[ "$(printf '%s' "$BACKEND_REF" | tail -c 64)" != "$(printf '%s' "$FRONTEND_REF" | tail -c 64)" ] \
+  || die "backend and frontend digests of $TARGET are identical (ledger error)"
 
 if [ "$DEPLOY_ENV" = production ]; then
   [ -n "${BN_ROLLBACK_APPROVAL_REF:-}" ] || die "production rollback needs BN_ROLLBACK_APPROVAL_REF (named human approval record)"
+fi
+if [ -n "${BN_ROLLBACK_APPROVAL_REF:-}" ]; then
+  printf '%s' "$BN_ROLLBACK_APPROVAL_REF" | grep -Eq "$APPROVAL_RE" || die "BN_ROLLBACK_APPROVAL_REF is malformed"
+  case "$BN_ROLLBACK_APPROVAL_REF" in PENDING*|HELD*|TBD*|TODO*|EXAMPLE*|SYNTHETIC*) die "BN_ROLLBACK_APPROVAL_REF is a placeholder" ;; esac
 fi
 
 OVERLAYS="${BN_ROLLBACK_COMPOSE_OVERLAYS:-}"
@@ -75,6 +88,10 @@ if [ "$BN_ROLLBACK_DRY_RUN" = 1 ]; then
 fi
 
 [ "${BN_ROLLBACK_CONFIRM:-}" = "rollback-$DEPLOY_ENV-$TARGET" ] || die "set BN_ROLLBACK_CONFIRM=rollback-$DEPLOY_ENV-$TARGET to run"
+# Mission 38 lane H: the ledger decides what may run; it must not be writable by anyone but its owner (Linux hosts).
+if perm="$(stat -c '%a' "$LEDGER" 2>/dev/null)"; then
+  case "$perm" in *[2367]?|*[2367]) die "release ledger $LEDGER is group/world-writable (mode $perm); use 0600" ;; esac
+fi
 : "${BN_RELEASE_REPO:?path of the checked-out target release commit (its infra/deploy templates)}"
 [ -r "$BN_RELEASE_REPO/infra/deploy/compose.yml" ] || die "$BN_RELEASE_REPO/infra/deploy/compose.yml not found"
 command -v docker >/dev/null 2>&1 || die "docker not found"
