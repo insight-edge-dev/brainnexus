@@ -3,6 +3,7 @@
 /**
  * /automations: Automation Studio list and "create from template" (Mission 37; PROPOSED beyond RC4; sandbox, pre-T00).
  * GET /automations?brand_id&status&q · GET /automations/templates · POST /automations.
+ * Mission 38: the create form picks target accounts from GET /accounts?brand_id (eligible ones only).
  * An automation is data (a versioned DAG from a closed node catalogue). The studio never executes anything itself:
  * execution is validate → independent approval → activate → run on the backend, in mock mode, publication HELD.
  */
@@ -17,6 +18,7 @@ import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { AccountPicker, useBrandAccounts } from "../m38/AutomationSettings";
 import { ActionStatus, ConnectedOnly, Pager, RoleNote, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header() {
@@ -156,6 +158,9 @@ function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string |
   const [tpl, setTpl] = useState("");
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
+  const [accountIds, setAccountIds] = useState<string[]>([]);
+  const accounts = useBrandAccounts(mode, tp, brandId);
+  const format = templates.state.data?.items.find((t) => t.template_id === tpl)?.content_format ?? "";
   const a = useAction();
   const router = useRouter();
   const id = useId();
@@ -169,7 +174,8 @@ function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string |
         e.preventDefault();
         if (errs.length) return;
         void a.run(async () => {
-          const r = await automationsApi.create(tp, { brand_id: brandId, name: name.trim(), template_id: tpl, ...(topic.trim() ? { settings: { topic_hint: topic.trim() } } : {}) });
+          const settings = { ...(topic.trim() ? { topic_hint: topic.trim() } : {}), ...(accountIds.length ? { account_ids: accountIds } : {}) };
+          const r = await automationsApi.create(tp, { brand_id: brandId, name: name.trim(), template_id: tpl, ...(Object.keys(settings).length ? { settings } : {}) });
           router.push(`/automations/${encodeURIComponent(r.automation_id)}`);
           return `Automation ${r.name} created as draft v${r.latest_version}.`;
         });
@@ -183,7 +189,17 @@ function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string |
             <div className="grid grid-3" data-testid="auto-templates">
               {templates.state.data!.items.map((t) => (
                 <label key={t.template_id} className="card card-pad" style={{ cursor: "pointer", outline: tpl === t.template_id ? "2px solid var(--primary)" : undefined }} data-testid="auto-template">
-                  <input type="radio" name={`${id}-tpl`} value={t.template_id} checked={tpl === t.template_id} onChange={() => setTpl(t.template_id)} className="sr-only" />
+                  <input
+                    type="radio"
+                    name={`${id}-tpl`}
+                    value={t.template_id}
+                    checked={tpl === t.template_id}
+                    onChange={() => {
+                      setTpl(t.template_id);
+                      setAccountIds([]);
+                    }}
+                    className="sr-only"
+                  />
                   <strong>{t.label}</strong>
                   <div className="small muted">
                     {humanize(t.content_format)} · {t.pipeline} pipeline · {t.definition.nodes.length} nodes
@@ -207,6 +223,11 @@ function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string |
           <input id={`${id}-t`} className="input" data-testid="auto-topic" value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} />
         </div>
       </div>
+      {tpl ? (
+        <AccountPicker accounts={accounts.state.data?.items ?? null} brandId={brandId} format={format} value={accountIds} onChange={setAccountIds} testId="auto-create-accounts" />
+      ) : (
+        <p className="small muted">Choose a template to pick its target accounts.</p>
+      )}
       {errs.length ? (
         <ul className="muted" data-testid="auto-create-errors">
           {errs.map((x) => (

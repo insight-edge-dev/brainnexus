@@ -49,6 +49,18 @@ import type {
 } from "../contracts/generated";
 import { SandboxApiError, sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
 
+/** Run statuses that are still moving (the run detail page polls while one of these is reported). */
+export const ACTIVE_RUN_STATUSES = ["queued", "running", "starting", "in_progress"] as const;
+export const CANCELLABLE_RUN_STATUSES = ["queued", "running", "awaiting_approval", "held"] as const;
+export const RETRYABLE_RUN_STATUSES = ["failed", "held"] as const;
+/** Client team roles a client administrator may grant (display only; the backend refuses others: ROLE_NOT_ALLOWED). */
+export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "billing_approver", "client_viewer"] as const;
+/** BCP-47-ish language tag accepted by the automation settings (mirror of the backend pattern). */
+export const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+export const APPROVAL_STAGES = ["content", "compliance", "final"] as const;
+/** The mandatory approval stage: always required, cannot be removed. */
+export const MANDATORY_APPROVAL_STAGE = "content";
+
 export type {
   AccountOut,
   AutomationOut,
@@ -128,6 +140,16 @@ export interface DefEdge {
   from: string;
   to: string;
 }
+/** Mission 38 lane A (assumed shape, reconciled centrally): what each step prefers; compiled to mock while paid execution is OFF. */
+export interface ProviderPreferences {
+  script?: "mock" | "openai";
+  presenter?: "mock" | "heygen";
+}
+/** Mission 38 lane A (assumed shape): approval stages beyond the mandatory one and the approver count (never below 1). */
+export interface ApprovalRequirements {
+  stages?: string[];
+  min_approvers?: number;
+}
 export interface DefSettings {
   content_format: string;
   content_categories?: string[];
@@ -137,6 +159,12 @@ export interface DefSettings {
   topic_hint?: string | null;
   budget_microcredits: number;
   account_ids?: string[];
+  // Mission 38 lane A additions (assumed names; the backend validates with extra=forbid and is authoritative).
+  content_instructions?: string | null;
+  creative_profile_id?: string | null;
+  provider_preferences?: ProviderPreferences | null;
+  monthly_budget_microcredits?: number | null;
+  approval_requirements?: ApprovalRequirements | null;
 }
 export interface Definition {
   schema_version: string;
@@ -178,7 +206,7 @@ export interface VersionRow {
 export type AutomationDetail = AutomationOut & {
   versions?: VersionRow[];
   latest_definition?: Definition;
-  schedules?: (ScheduleOut & { missed_policy?: string; account_id?: string | null; last_run_at?: string | null })[];
+  schedules?: ScheduleRow[];
   mandatory_controls?: string[];
   created_by?: string;
   updated_at?: string;
@@ -212,6 +240,120 @@ export type AccountRow = AccountOut & {
   status_reason?: string | null;
   updated_at?: string;
 };
+// ---- Mission 38 wire shapes (hand-typed: lanes A and E are built in parallel; central reconciles at merge) --------
+/** GET /automations/schedules/{id} → temporal (lane A). Every field may be absent: absent = not reported. */
+export interface TemporalScheduleState {
+  schedule_id?: string | null;
+  state?: "active" | "paused" | "absent" | string | null;
+  next_action_times?: string[] | null;
+  recent_actions?: { scheduled_at?: string | null; started_at?: string | null; run_id?: string | null }[] | null;
+  overlap_policy?: string | null;
+  catchup_window_s?: number | null;
+}
+export type ScheduleRow = ScheduleOut & { missed_policy?: string; overlap_policy?: string | null; account_id?: string | null; last_run_at?: string | null };
+export type ScheduleDetail = ScheduleRow & { temporal?: TemporalScheduleState | null };
+export interface SchedulePatch {
+  spec?: Record<string, unknown>;
+  timezone?: string;
+  missed_policy?: "skip" | "run_once";
+  overlap_policy?: string;
+  expected_version: number;
+}
+export interface RunStage {
+  stage: string;
+  status: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  error_code?: string | null;
+  explanation?: string | null;
+}
+export type RunDetail = RunRow & { stages?: RunStage[] | null; production_run_id?: string | null };
+/** GET /automations/{id}/versions/{v} (assumed; not in lane A's list): one version with its definition, for diffs. */
+export type VersionDetail = VersionRow & { definition?: Definition | null };
+
+export interface TeamMember {
+  actor_id: string;
+  display_name?: string | null;
+  roles?: string[] | null;
+  brand_id?: string | null;
+  status?: string | null;
+  version?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+export interface TeamList {
+  items: TeamMember[];
+  total?: number | null;
+}
+export interface TeamCreate {
+  actor_id: string;
+  display_name: string;
+  roles: string[];
+  brand_id: string | null;
+}
+export interface TeamPatch {
+  roles?: string[];
+  brand_id?: string | null;
+  status?: "active" | "disabled";
+  expected_version: number;
+}
+export interface NotificationRow {
+  notification_id: string;
+  kind?: string | null;
+  severity?: "info" | "warning" | "critical" | string | null;
+  title?: string | null;
+  detail?: string | null;
+  subject_type?: string | null;
+  subject_id?: string | null;
+  brand_id?: string | null;
+  created_at?: string | null;
+  read_at?: string | null;
+}
+export interface NotificationList {
+  items: NotificationRow[];
+  total?: number | null;
+}
+export interface AuditRow {
+  seq: number;
+  action?: string | null;
+  actor_id?: string | null;
+  subject_type?: string | null;
+  subject_id?: string | null;
+  brand_id?: string | null;
+  created_at?: string | null;
+}
+export interface AuditList {
+  items: AuditRow[];
+  total?: number | null;
+}
+export interface MediaRow {
+  sha256: string;
+  kind?: string | null;
+  mime?: string | null;
+  bytes?: number | null;
+  brand_id?: string | null;
+  created_at?: string | null;
+  source?: "render" | "provider" | "upload" | string | null;
+  synthetic?: boolean | null;
+  run_id?: string | null;
+}
+export interface MediaList {
+  items: MediaRow[];
+  total?: number | null;
+}
+export interface AnalyticsCounts {
+  runs?: { total?: number | null; succeeded?: number | null; failed?: number | null; held?: number | null } | null;
+  content_packages?: number | null;
+  approvals_pending?: number | null;
+  provider_requests?: { mock?: number | null; real?: number | null } | null;
+}
+export type AnalyticsBrand = AnalyticsCounts & { brand_id: string };
+export interface ClientAnalytics {
+  month?: string | null;
+  brands?: AnalyticsBrand[] | null;
+  totals?: AnalyticsCounts | null;
+}
+
 export interface KnowledgeItem {
   item_id: string;
   kind: string;
@@ -256,6 +398,18 @@ export const clientsApi = {
   /** Mission 37 commercial usage summary (reserved ceilings, wallets; supplier costs internal-only; prices PENDING_OWNER). */
   usage: (tenantId: string, month?: string | null) => sandboxGet<UsageOut>(`clients/${seg(tenantId)}/usage${qs({ month })}`),
   updateBrand: (tenantId: string, brandId: string, body: BrandUpdate) => sandboxPatch<BrandOut>(`clients/${seg(tenantId)}/brands/${seg(brandId)}`, body),
+  // Mission 38 lane E (hand-typed; PROPOSED beyond RC4).
+  team: (tenantId: string) => sandboxGet<TeamList>(`clients/${seg(tenantId)}/team`),
+  addMember: (tenantId: string, body: TeamCreate) => sandboxPost<TeamMember>(`clients/${seg(tenantId)}/team`, body, intentKey("team")),
+  updateMember: (tenantId: string, actorId: string, body: TeamPatch) => sandboxPatch<TeamMember>(`clients/${seg(tenantId)}/team/${seg(actorId)}`, body),
+  notifications: (tenantId: string, p: { limit?: number; offset?: number; unread?: boolean }) =>
+    sandboxGet<NotificationList>(`clients/${seg(tenantId)}/notifications${qs({ limit: p.limit ?? 25, offset: p.offset ?? 0, unread: p.unread ? "true" : null })}`),
+  markRead: (tenantId: string, id: string) => sandboxPost<NotificationRow>(`clients/${seg(tenantId)}/notifications/${seg(id)}/read`, {}, intentKey("notification-read")),
+  audit: (tenantId: string, p: { limit?: number; offset?: number; action?: string }) =>
+    sandboxGet<AuditList>(`clients/${seg(tenantId)}/audit${qs({ limit: p.limit ?? 25, offset: p.offset ?? 0, action: p.action?.trim() })}`),
+  media: (tenantId: string, p: { brand_id?: string; kind?: string; limit?: number; offset?: number }) =>
+    sandboxGet<MediaList>(`clients/${seg(tenantId)}/media${qs({ brand_id: p.brand_id, kind: p.kind, limit: p.limit ?? 24, offset: p.offset ?? 0 })}`),
+  analytics: (tenantId: string, month?: string | null) => sandboxGet<ClientAnalytics>(`clients/${seg(tenantId)}/analytics${qs({ month })}`),
 };
 
 export const accountsApi = {
@@ -298,8 +452,18 @@ export const automationsApi = {
   /** One Idempotency-Key per user intent: the caller keeps the key across a retry of the same click. */
   startRun: (tenantId: string | null, id: string, trigger: "manual" | "test", idempotencyKey: string, accountId?: string | null) =>
     sandboxPost<RunRow>(`automations/${seg(id)}/runs${qs(T(tenantId))}`, { trigger, ...(accountId ? { account_id: accountId } : {}) }, idempotencyKey),
-  runs: (tenantId: string | null, p: { brand_id?: string; status?: string; limit?: number; offset?: number }) =>
-    sandboxGet<Omit<RunList, "items"> & { items: RunRow[] }>(`automations/runs${qs({ ...T(tenantId), brand_id: p.brand_id, status: p.status, limit: p.limit ?? 50, offset: p.offset ?? 0 })}`),
+  runs: (tenantId: string | null, p: { brand_id?: string; automation_id?: string; status?: string; limit?: number; offset?: number }) =>
+    sandboxGet<Omit<RunList, "items"> & { items: RunRow[] }>(
+      `automations/runs${qs({ ...T(tenantId), brand_id: p.brand_id, automation_id: p.automation_id, status: p.status, limit: p.limit ?? 50, offset: p.offset ?? 0 })}`,
+    ),
+  /** Mission 38 lane A: one run with its stage-level progress and the production run it drives. */
+  run: (tenantId: string | null, runId: string) => sandboxGet<RunDetail>(`automations/runs/${seg(runId)}${qs(T(tenantId))}`),
+  /** Mission 38 lane A: the schedule with its Temporal Schedule state (next fires, recent actions). */
+  schedule: (tenantId: string | null, scheduleId: string) => sandboxGet<ScheduleDetail>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`),
+  /** Mission 38 lane A: partial schedule edit guarded by expected_version (VERSION_CONFLICT otherwise). */
+  patchSchedule: (tenantId: string | null, scheduleId: string, body: SchedulePatch) => sandboxPatch<ScheduleDetail>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`, body),
+  /** Assumed (not in lane A's list): one version with its definition, used only for the version diff. */
+  version: (tenantId: string | null, id: string, v: number) => sandboxGet<VersionDetail>(`automations/${seg(id)}/versions/${v}${qs(T(tenantId))}`),
   cancelRun: (tenantId: string | null, runId: string, reason: string) => sandboxPost<RunRow>(`automations/runs/${seg(runId)}/cancel${qs(T(tenantId))}`, { reason }, intentKey("cancel")),
   retryRun: (tenantId: string | null, runId: string) => sandboxPost<RunRow>(`automations/runs/${seg(runId)}/retry${qs(T(tenantId))}`, {}, intentKey("retry")),
   tick: (tenantId: string | null) => sandboxPost<TickOut>(`automations/scheduler/tick${qs(T(tenantId))}`, { execute: true }, intentKey("tick")),
@@ -348,6 +512,16 @@ export const ERROR_TEXT: Record<string, string> = {
   BRAND_ARCHIVED: "An archived brand cannot add accounts.",
   HUMAN_REQUIRED: "This is a human action.",
   VALIDATION_FAILED: "The backend rejected the input.",
+  // Mission 38 (lanes A and E)
+  LAST_ADMIN: "This is the client's last active administrator: add or promote another tenant_admin first.",
+  ROLE_NOT_ALLOWED: "That role cannot be granted here (platform roles and machine identities are not client team roles).",
+  MEMBER_EXISTS: "That actor is already a member of this client.",
+  MEMBER_NOT_FOUND: "That member is not part of this client.",
+  APPROVAL_BELOW_MANDATORY: "Approval requirements cannot go below the mandatory independent human approval.",
+  REAL_PROVIDER_HELD: "A real provider was preferred, but paid execution is OFF: the run uses the mock provider.",
+  SCHEDULE_NOT_FOUND: "The schedule no longer exists.",
+  RUN_NOT_FOUND: "The run no longer exists.",
+  TEMPORAL_UNAVAILABLE: "The Temporal scheduler is not reachable; the schedule's Temporal state is not reported.",
 };
 
 export function explainError(e: unknown): { code: string; message: string; hint: string | null; correlationId: string | null } {

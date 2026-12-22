@@ -8,16 +8,17 @@
  * POST /automations/{id}/schedules · POST /automations/schedules/{sid}/status ·
  * POST /automations/{id}/runs (Idempotency-Key per intent; trigger manual|test) · GET /automations/runs ·
  * POST /automations/runs/{rid}/cancel · /retry · POST /automations/scheduler/tick.
+ * Mission 38: settings card (saves a new draft version) · GET/PATCH /automations/schedules/{sid} (Temporal state,
+ * next fires, edit with expected_version) · GET /automations/runs?automation_id · run detail links · version diff.
  * Runs execute the existing production-run pipeline in mock mode on the backend; publication is always held.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState } from "react";
 import type { ScheduleIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
   ERROR_TEXT,
-  HHMM,
   INTERVALS,
   accountsApi,
   automationsApi,
@@ -31,10 +32,15 @@ import {
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { accountIneligible } from "../../lib/automation-settings";
+import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SettingsCard } from "../m38/AutomationSettings";
+import { SchedulePanel } from "../m38/ScheduleDetail";
+import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
@@ -86,11 +92,12 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
   const [cloning, setCloning] = useState(false);
   const st = useAction();
   const router = useRouter();
-  const runsLoad = useCallback(() => automationsApi.runs(tp, { brand_id: a.brand_id, limit: 100 }), [tp, a.brand_id]);
+  const runsLoad = useCallback(() => automationsApi.runs(tp, { brand_id: a.brand_id, automation_id: a.automation_id, limit: 100 }), [tp, a.brand_id, a.automation_id]);
   const runs = useSandbox(mode, runsLoad);
   const accLoad = useCallback(() => accountsApi.list(tp, { brand_id: a.brand_id, limit: 100 }), [tp, a.brand_id]);
   const accounts = useSandbox(mode, accLoad);
-  const eligible = (accounts.state.data?.items ?? []).filter((x) => x.status !== "disabled" && x.status !== "archived");
+  const format = a.latest_definition?.settings?.content_format ?? null;
+  const eligible = (accounts.state.data?.items ?? []).filter((x) => !accountIneligible(x, a.brand_id, format));
   const refreshAll = () => {
     refresh();
     runs.refresh();
@@ -194,11 +201,13 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         </ReasonDialog>
       ) : null}
       <Versions scope={scope} a={a} onChanged={refresh} />
+      <SettingsCard key={`settings-${a.latest_version}`} mode={mode} scope={scope} a={a} onSaved={refresh} />
       <div className="grid grid-2 mt-2">
-        <Schedules scope={scope} a={a} accounts={eligible} onChanged={refresh} />
+        <Schedules mode={mode} scope={scope} a={a} accounts={eligible} onChanged={refresh} />
         <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />
       </div>
       <Runs scope={scope} a={a} runs={runs.state.data?.items ?? null} runsError={runs.state.error?.message ?? null} onChanged={refreshAll} />
+      <VersionHistoryDiff tp={tp} a={a} />
     </>
   );
 }
@@ -361,22 +370,8 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
   );
 }
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-export function scheduleErrors(kind: string, times: string, weekdays: number[], tz: string): string[] {
-  const e: string[] = [];
-  if (!tz.trim()) e.push("Timezone: required (IANA name, e.g. Asia/Kolkata)");
-  if (kind === "daily" || kind === "weekly") {
-    const t = times.split(",").map((x) => x.trim()).filter(Boolean);
-    if (t.length === 0 || t.length > 12) e.push("Times: 1–12 values");
-    if (t.some((x) => !HHMM.test(x))) e.push("Times: HH:MM (24-hour), comma-separated");
-  }
-  if (kind === "weekly" && weekdays.length === 0) e.push("Weekdays: choose at least one");
-  if (kind === "interval" && times.trim() && !HHMM.test(times.trim())) e.push("Anchor: HH:MM");
-  return e;
-}
-
-function Schedules({ scope, a, accounts, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
+function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
   const id = useId();
   const tp = scope.tenantParam;
   const [kind, setKind] = useState<"daily" | "weekly" | "interval">("daily");
@@ -404,16 +399,27 @@ function Schedules({ scope, a, accounts, onChanged }: { scope: WorkspaceScope; a
         ) : (
           <ul className="list">
             {schedules.map((s) => (
-              <li key={s.schedule_id} className="list-row" data-testid="sched-row" data-status={s.status}>
-                <div>
+              <Fragment key={s.schedule_id}>
+              <li className="list-row" data-testid="sched-row" data-schedule={s.schedule_id} data-status={s.status}>
+                <div className="grow">
                   <div className="list-title">
-                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone}
+                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">automatic (Temporal)</span>
                   </div>
                   <div className="list-sub">
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · missed: {reported(s.missed_policy)}
                     {s.account_id ? ` · ${s.account_id}` : ""}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  data-testid="sched-details"
+                  aria-expanded={open === s.schedule_id}
+                  aria-controls={`sched-panel-${s.schedule_id}`}
+                  onClick={() => setOpen(open === s.schedule_id ? null : s.schedule_id)}
+                >
+                  {open === s.schedule_id ? "Hide" : "Temporal & edit"}
+                </button>
                 {s.status !== "archived" ? (
                   <button
                     type="button"
@@ -432,6 +438,14 @@ function Schedules({ scope, a, accounts, onChanged }: { scope: WorkspaceScope; a
                   </button>
                 ) : null}
               </li>
+              {open === s.schedule_id ? (
+                <li id={`sched-panel-${s.schedule_id}`} className="list-row" data-testid="sched-panel">
+                  <div className="grow">
+                    <SchedulePanel mode={mode} tp={tp} automationId={a.automation_id} scheduleId={s.schedule_id} block={block} onChanged={onChanged} />
+                  </div>
+                </li>
+              ) : null}
+              </Fragment>
             ))}
           </ul>
         )}
@@ -533,23 +547,12 @@ function Schedules({ scope, a, accounts, onChanged }: { scope: WorkspaceScope; a
               Add schedule
             </button>
           </div>
-          <p className="small muted">Daylight-saving gaps run at the first valid instant; overlaps run once. Slots are deduplicated by the backend.</p>
+          <p className="small muted">Schedules fire automatically through Temporal Schedules on the backend; this page never starts them. Daylight-saving gaps run at the first valid instant; overlaps run once. Slots are deduplicated by the backend.</p>
         </form>
         <ActionStatus a={act} testId="sched" />
       </div>
     </section>
   );
-}
-
-function describeSpec(kind: string, spec: Record<string, unknown>): string {
-  const times = Array.isArray(spec.times) ? (spec.times as string[]).join(", ") : "";
-  if (kind === "daily") return `at ${times || NOT_REPORTED}`;
-  if (kind === "weekly") {
-    const days = Array.isArray(spec.weekdays) ? (spec.weekdays as number[]).map((d) => WEEKDAYS[d] ?? String(d)).join(", ") : NOT_REPORTED;
-    return `${days} at ${times || NOT_REPORTED}`;
-  }
-  if (kind === "interval") return `every ${typeof spec.every_minutes === "number" ? `${spec.every_minutes} min` : NOT_REPORTED} from ${typeof spec.anchor === "string" ? spec.anchor : NOT_REPORTED}`;
-  return NOT_REPORTED;
 }
 
 function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onStarted: () => void }) {
@@ -664,9 +667,11 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                 const failed = r.status === "failed";
                 const detailErr = typeof r.detail?.error === "string" ? (r.detail.error as string) : null;
                 return (
-                  <tr key={r.run_id} data-testid="run-row" data-status={r.status}>
+                  <tr key={r.run_id} data-testid="run-row" data-run={r.run_id} data-status={r.status}>
                     <td>
-                      <code>{shortId(r.run_id)}</code>
+                      <Link href={`/automations/${encodeURIComponent(a.automation_id)}/runs/${encodeURIComponent(r.run_id)}`} data-testid="run-link" aria-label={`Run ${shortId(r.run_id)} details`}>
+                        <code>{shortId(r.run_id)}</code>
+                      </Link>
                       <div className="cell-sub">
                         {humanize(r.trigger)} · v{r.automation_version} · attempt {r.attempt ?? NOT_REPORTED}
                       </div>
@@ -724,7 +729,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
         </div>
       )}
       <div className="card-body">
-        <p className="small muted">Showing this automation&apos;s runs among the brand&apos;s latest 100.</p>
+        <p className="small muted">This automation&apos;s latest 100 runs (filtered by the backend). Open a run for stage-level progress and recovery.</p>
         <ActionStatus a={act} testId="runs" />
       </div>
       {cancelling ? (
