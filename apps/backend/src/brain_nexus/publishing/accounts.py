@@ -36,14 +36,20 @@ from brain_nexus.infra.db import Database
 from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
 
 ACCOUNT_ROLES = frozenset({"tenant_admin", "publisher"})
-STATUSES = ("draft", "pending_authorization", "connected_synthetic", "disabled", "archived")
+STATUSES = ("draft", "pending_authorization", "connected_synthetic", "suspended", "disabled", "archived")
 TRANSITIONS: dict[str, frozenset[str]] = {
     "draft": frozenset({"pending_authorization", "disabled", "archived"}),
     "pending_authorization": frozenset({"connected_synthetic", "draft", "disabled", "archived"}),
-    "connected_synthetic": frozenset({"disabled", "archived"}),
+    "connected_synthetic": frozenset({"suspended", "disabled", "archived"}),
+    # Mission 38 lane E: temporary suspension keeps the synthetic authorization; resuming needs a live client and an
+    # enabled platform again. Schedules of a suspended account are paused and are not resumed automatically.
+    "suspended": frozenset({"connected_synthetic", "disabled", "archived"}),
     "disabled": frozenset({"draft", "archived"}),
     "archived": frozenset(),
 }
+# Accounts in these states are never eligible for automation runs or schedules (workflows.automation.store).
+INELIGIBLE_STATUSES = ("suspended", "disabled", "archived")
+_NOTIFY_SEVERITY = {"suspended": "warning", "disabled": "warning", "archived": "warning"}
 FORMATS = frozenset({"whatsapp_text", "whatsapp_image", "whatsapp_carousel", "youtube_short", "youtube_longform",
                      "static_graphic", "carousel", "presenter_video", "article"})
 EDITABLE = ("display_name", "owner_actor_id", "language", "timezone", "target_audience", "content_categories",
@@ -268,17 +274,27 @@ class AccountStore:
             if to == "pending_authorization" and not cur["credential_ref"]:
                 raise ClientError(422, "CREDENTIAL_REF_REQUIRED", "set a vault:// credential reference first")
             auth = {"pending_authorization": "pending", "connected_synthetic": "authorized_synthetic",
+                    "suspended": cur["authorization_state"],
                     "disabled": "revoked" if cur["authorization_state"] != "none" else "none",
                     "draft": "none", "archived": "revoked" if cur["authorization_state"] != "none" else "none"}[to]
             conn.execute(text("UPDATE social_accounts SET status=:s, authorization_state=:au, version=version+1,"
                               " updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
                          {"s": to, "au": auth, "t": tid, "a": account_id})
-            if to in ("disabled", "archived"):
-                conn.execute(text("UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
-                                  " WHERE tenant_id=:t AND account_id=:a AND status='active'"),
-                             {"t": tid, "a": account_id})
+            paused = 0
+            if to in INELIGIBLE_STATUSES:
+                paused = len(conn.execute(text(
+                    "UPDATE automation_schedules SET status='paused', version=version+1, updated_at=now()"
+                    " WHERE tenant_id=:t AND account_id=:a AND status='active' RETURNING schedule_id"),
+                    {"t": tid, "a": account_id}).all())
             self._audit(conn, tid, cur["brand_id"], p.actor_id, f"account.{to}", account_id,
-                        {"from": cur["status"], "reason": reason[:500], "synthetic": True})
+                        {"from": cur["status"], "reason": reason[:500], "synthetic": True, "paused_schedules": paused})
+            from brain_nexus.core.notifications import notify  # Mission 38 lane E: in-app record only
+
+            notify(conn, tid, f"account.{to}", _NOTIFY_SEVERITY.get(to, "info"),
+                   f"Account {cur['handle'][:120]} is now {to.replace('_', ' ')}",
+                   f"{cur['platform']}: {cur['status']} -> {to}"
+                   + (f"; {paused} schedule(s) paused" if paused else ""), "social_account", account_id,
+                   cur["brand_id"])
             return self._get(conn, tid, account_id)
 
 

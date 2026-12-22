@@ -4,6 +4,7 @@
 |---|---|---|
 | ``/sandbox/v1/platform`` | overview, clients (create / list / lifecycle / limits), plans | platform admin (human, operator tenant, MFA on sessions) |
 | ``/sandbox/v1/clients/{tenant_id}`` | client profile, settings, brands, lifecycle history | own tenant (read); ``tenant_admin`` (write); platform admin |
+| ``/sandbox/v1/clients/{tenant_id}/team``, ``/notifications``, ``/audit``, ``/media``, ``/analytics``, ``/brands/{b}/policies`` | Mission 38 lane E (0027): team roster, in-app notifications, audit history, media library, monthly analytics, effective brand policies | humans of the tenant (brand-scoped see their brand); ``tenant_admin`` writes the team; client viewers read only |
 | ``/sandbox/v1/accounts`` | social account registry | brand scope (read); human ``tenant_admin``/``publisher`` (write) |
 | ``/sandbox/v1/automations`` | Automation Studio: templates, catalogue, definitions, validation, approval, schedules, runs, scheduler tick | brand scope; authors/approvers/runner per ``workflows.automation.store`` |
 
@@ -22,7 +23,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_insights import ClientInsights
 from brain_nexus.core.clients import ClientError, ClientStore
+from brain_nexus.core.team import TeamStore
 from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
@@ -141,7 +144,7 @@ class AccountUpdate(_In):
 
 
 class AccountTransition(_In):
-    status: Literal["draft", "pending_authorization", "connected_synthetic", "disabled", "archived"]
+    status: Literal["draft", "pending_authorization", "connected_synthetic", "suspended", "disabled", "archived"]
     expected_version: int = Field(ge=0)
     reason: str = Field(min_length=3, max_length=500)
 
@@ -414,11 +417,133 @@ class TickOut(_Out):
     refused: str | None
 
 
+# ---- Mission 38 lane E: team, notifications, audit, media library, analytics, brand policies ----------------------
+class TeamMemberIn(_In):
+    actor_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]{1,128}$")
+    display_name: str = Field(min_length=1, max_length=200)
+    roles: list[str] = Field(min_length=1, max_length=7)
+    brand_id: str | None = Field(default=None, max_length=128)
+
+
+class TeamMemberPatch(_In):
+    expected_version: int = Field(ge=0)
+    roles: list[str] | None = Field(default=None, min_length=1, max_length=7)
+    brand_id: str | None = Field(default=None, max_length=128)
+    status: Literal["active", "disabled"] | None = None
+
+
+class TeamMember(BaseModel):
+    actor_id: str
+    display_name: str
+    roles: list[str]
+    brand_id: str | None
+    status: Literal["active", "disabled"]
+    version: int
+    created_at: str
+    updated_at: str
+
+
+class TeamList(BaseModel):
+    items: list[TeamMember]
+    total: int
+
+
+class NotificationOut(BaseModel):
+    notification_id: str
+    kind: str
+    severity: Literal["info", "warning", "critical"]
+    title: str
+    detail: str
+    subject_type: str | None
+    subject_id: str | None
+    brand_id: str | None
+    created_at: str
+    read_at: str | None
+
+
+class NotificationList(BaseModel):
+    items: list[NotificationOut]
+    total: int
+
+
+class AuditItem(BaseModel):
+    seq: int
+    action: str
+    actor_id: str | None
+    subject_type: str | None
+    subject_id: str | None
+    brand_id: str | None
+    created_at: str
+
+
+class AuditList(BaseModel):
+    items: list[AuditItem]
+    total: int
+
+
+class MediaItem(BaseModel):
+    sha256: str
+    kind: str
+    mime: str | None
+    bytes: int
+    brand_id: str
+    created_at: str | None
+    source: Literal["render", "provider", "upload"]
+    synthetic: bool
+    run_id: str | None
+
+
+class MediaList(BaseModel):
+    items: list[MediaItem]
+    total: int
+
+
+class RunCounts(BaseModel):
+    total: int | None
+    succeeded: int | None
+    failed: int | None
+    held: int | None
+
+
+class ProviderCounts(BaseModel):
+    mock: int | None
+    real: int | None
+
+
+class AnalyticsFigures(BaseModel):
+    runs: RunCounts
+    content_packages: int | None
+    approvals_pending: int | None
+    provider_requests: ProviderCounts
+
+
+class BrandAnalytics(AnalyticsFigures):
+    brand_id: str
+
+
+class ClientAnalytics(BaseModel):
+    month: str
+    brands: list[BrandAnalytics]
+    totals: AnalyticsFigures
+
+
+class BrandPolicies(_Out):
+    brand_id: str
+    approval_policy: str
+    language: str
+    tone: str | None
+    timezone: str
+    source: dict[str, str]
+    brand_version: int
+
+
 # ---- router ---------------------------------------------------------------------------------------------------
 def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     clients = ClientStore(svc.db, svc.settings)
     accounts = AccountStore(svc.db, svc.settings)
     autos = AutomationStore(svc.db, svc.settings)
+    team = TeamStore(svc.db, svc.settings)
+    insights = ClientInsights(svc.db, svc.settings)
 
     def call(fn, *a, **kw):
         try:
@@ -524,6 +649,51 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
                      authorization: str | None = Header(default=None)):
         return call(clients.update_brand, svc.principal(authorization), tenant_id, brand_id,
                     body.model_dump(exclude_unset=True))
+
+    # ---- Mission 38 lane E: team, notifications, audit, media library, analytics, brand policies --------------
+    @cl.get("/{tenant_id}/brands/{brand_id}/policies", response_model=BrandPolicies)
+    def brand_policies(tenant_id: str, brand_id: str, authorization: str | None = Header(default=None)):
+        return call(insights.brand_policies, svc.principal(authorization, client_ok=True), tenant_id, brand_id)
+
+    @cl.get("/{tenant_id}/team", response_model=TeamList)
+    def list_team(tenant_id: str, authorization: str | None = Header(default=None)):
+        return call(team.list, svc.principal(authorization, client_ok=True), tenant_id)
+
+    @cl.post("/{tenant_id}/team", status_code=201, response_model=TeamMember)
+    def add_member(tenant_id: str, body: TeamMemberIn, authorization: str | None = Header(default=None)):
+        return call(team.add, svc.principal(authorization), tenant_id, body.model_dump())
+
+    @cl.patch("/{tenant_id}/team/{actor_id}", response_model=TeamMember)
+    def update_member(tenant_id: str, actor_id: str, body: TeamMemberPatch,
+                      authorization: str | None = Header(default=None)):
+        return call(team.update, svc.principal(authorization), tenant_id, actor_id,
+                    body.model_dump(exclude_unset=True))
+
+    @cl.get("/{tenant_id}/notifications", response_model=NotificationList)
+    def notifications(tenant_id: str, limit: int = 50, offset: int = 0, unread: bool | None = None,
+                      authorization: str | None = Header(default=None)):
+        return call(insights.notifications, svc.principal(authorization, client_ok=True), tenant_id, limit=limit,
+                    offset=offset, unread=unread)
+
+    @cl.post("/{tenant_id}/notifications/{notification_id}/read", response_model=NotificationOut)
+    def read_notification(tenant_id: str, notification_id: str, authorization: str | None = Header(default=None)):
+        return call(insights.mark_read, svc.principal(authorization), tenant_id, notification_id)
+
+    @cl.get("/{tenant_id}/audit", response_model=AuditList)
+    def audit_history(tenant_id: str, limit: int = 50, offset: int = 0, action: str | None = None,
+                      authorization: str | None = Header(default=None)):
+        return call(insights.audit, svc.principal(authorization, client_ok=True), tenant_id, limit=limit,
+                    offset=offset, action=action)
+
+    @cl.get("/{tenant_id}/media", response_model=MediaList)
+    def media_library(tenant_id: str, brand_id: str | None = None, kind: str | None = None, limit: int = 50,
+                      offset: int = 0, authorization: str | None = Header(default=None)):
+        return call(insights.media, svc.principal(authorization, client_ok=True), tenant_id, brand_id=brand_id,
+                    kind=kind, limit=limit, offset=offset)
+
+    @cl.get("/{tenant_id}/analytics", response_model=ClientAnalytics)
+    def client_analytics(tenant_id: str, month: str | None = None, authorization: str | None = Header(default=None)):
+        return call(insights.analytics, svc.principal(authorization, client_ok=True), tenant_id, month=month)
 
     # ---- accounts --------------------------------------------------------------------------------------------
     ac = APIRouter(prefix="/sandbox/v1/accounts", tags=["accounts"])

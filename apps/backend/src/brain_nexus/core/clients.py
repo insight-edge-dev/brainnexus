@@ -50,8 +50,15 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 BRAND_STATUSES = ("active", "paused", "archived")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 SETTINGS_KEYS = frozenset({"default_language", "default_timezone", "industry", "regulated", "approval_policy",
-                           "brand_voice", "content_pillars", "notification_channels", "knowledge_base_enabled"})
+                           "brand_voice", "content_pillars", "notification_channels", "knowledge_base_enabled",
+                           "team_roster_required"})  # Mission 38 lane E: roster enforcement (core.team.overlay)
 APPROVAL_POLICIES = ("single_independent", "dual_independent")
+# Mission 38 lane E: per-brand policies (validated; "" clears a key). approval_policy is recorded, not yet enforced
+# by the approval gate (gap, docs/sandbox/MULTI_CLIENT_SAAS.md).
+BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
+                                 "content_pillars"})
+LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+_TEXT_LIMITS = {"tone": 200, "audience": 1000, "brand_voice": 500}
 
 
 class ClientError(Exception):
@@ -137,7 +144,54 @@ def _check_settings(settings: dict[str, Any]) -> dict[str, Any]:
             ZoneInfo(str(tz))
         except Exception:  # noqa: BLE001 - any unknown zone is a validation failure
             raise ClientError(422, "VALIDATION_FAILED", "default_timezone is not an IANA time zone") from None
+    rr = settings.get("team_roster_required")
+    if rr is not None and not isinstance(rr, bool):
+        raise ClientError(422, "VALIDATION_FAILED", "team_roster_required must be a boolean")
     return settings
+
+
+def _is_tz(tz: Any) -> bool:
+    from zoneinfo import ZoneInfo
+
+    try:
+        ZoneInfo(str(tz))
+        return True
+    except Exception:  # noqa: BLE001 - any unknown zone is a validation failure
+        return False
+
+
+def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Validate per-brand policies. Returns the changes; a value of ``None`` means "clear this key"."""
+    unknown = set(settings) - BRAND_SETTINGS_KEYS
+    if unknown:
+        raise ClientError(422, "VALIDATION_FAILED", "unknown brand settings",
+                          {"unknown": sorted(unknown), "allowed": sorted(BRAND_SETTINGS_KEYS)})
+    out: dict[str, Any] = {}
+    for k, v in settings.items():
+        if v is None or v == "":
+            out[k] = None
+            continue
+        if k == "content_pillars":
+            if not (isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and 1 <= len(x) <= 80
+                                                                   for x in v)):
+                raise ClientError(422, "VALIDATION_FAILED", "content_pillars must be up to 20 short strings")
+        elif not isinstance(v, str):
+            raise ClientError(422, "VALIDATION_FAILED", f"{k} must be a string")
+        elif k == "approval_policy" and v not in APPROVAL_POLICIES:
+            raise ClientError(422, "VALIDATION_FAILED", "approval_policy must be one of " + ", ".join(APPROVAL_POLICIES))
+        elif k == "language" and not LANGUAGE.match(v):
+            raise ClientError(422, "VALIDATION_FAILED", "language must be a language tag such as 'en' or 'hi-IN'")
+        elif k == "timezone" and not _is_tz(v):
+            raise ClientError(422, "VALIDATION_FAILED", "timezone is not an IANA time zone")
+        elif k in _TEXT_LIMITS and len(v) > _TEXT_LIMITS[k]:
+            raise ClientError(422, "VALIDATION_FAILED", f"{k} is longer than {_TEXT_LIMITS[k]} characters")
+        out[k] = v
+    return out
+
+
+def _merge_brand_settings(cur: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    merged = {**cur, **changes}
+    return {k: v for k, v in merged.items() if v is not None}
 
 
 @dataclass
@@ -289,11 +343,12 @@ class ClientStore:
         bid = b["brand_id"]
         if not SLUG.match(bid):
             raise ClientError(422, "VALIDATION_FAILED", "brand_id must be a lowercase slug (2-63 chars)")
+        settings = _merge_brand_settings({}, check_brand_settings(dict(b.get("settings") or {})))
         try:
             with conn.begin_nested():
                 conn.execute(text("INSERT INTO brands (brand_id, tenant_id, name, settings) VALUES (:b, :t, :n,"
                                   " CAST(:s AS jsonb))"),
-                             {"b": bid, "t": tid, "n": b["name"], "s": _json(b.get("settings") or {})})
+                             {"b": bid, "t": tid, "n": b["name"], "s": _json(settings)})
         except IntegrityError:
             raise ClientError(409, "BRAND_EXISTS", f"brand {bid!r} already exists") from None
         risk = "REGULATED" if b.get("regulated") else "STANDARD"
@@ -391,6 +446,19 @@ class ClientStore:
                               " WHERE tenant_id=:t"), {"s": to, "r": reason[:500], "t": tenant_id})
             self._event(conn, tenant_id, cur["status"], to, reason, p.actor_id, detail)
             self._audit_both(conn, p, tenant_id, f"client.{to}", {"from": cur["status"], "reason": reason, **detail})
+            # Mission 38 lane E: in-app notification in the same transaction (no email/SMS).
+            from brain_nexus.core.notifications import notify
+
+            kind, sev, title = {
+                "suspended": ("client.suspended", "critical", "Client suspended: new execution is refused"),
+                "active": ("client.reactivated" if cur["status"] == "suspended" else "client.activated", "info",
+                           "Client reactivated" if cur["status"] == "suspended" else "Client activated"),
+                "archived": ("client.archived", "warning", "Client archived"),
+                "onboarding": ("client.onboarding", "info", "Client in onboarding")}[to]
+            extra = (f"; {detail['cancelled_queued_runs']} queued run(s) cancelled, {detail['in_flight_runs']} in"
+                     f" flight for reconciliation") if detail else ""
+            notify(conn, tenant_id, kind, sev, title, f"{cur['status']} -> {to}: {reason[:300]}{extra}", "client",
+                   tenant_id)
         out = self.get(p, tenant_id)
         out["reconciliation"] = detail
         return out
@@ -454,7 +522,7 @@ class ClientStore:
             if cur["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "brand changed since it was read",
                                   {"version": cur["version"]})
-            settings = {**cur["settings"], **(body.get("settings") or {})}
+            settings = _merge_brand_settings(cur["settings"], check_brand_settings(dict(body.get("settings") or {})))
             conn.execute(text("UPDATE brands SET name=:n, status=:s, settings=CAST(:st AS jsonb), version=version+1,"
                               " updated_at=now() WHERE brand_id=:b AND tenant_id=:t"),
                          {"n": body.get("name") or cur["name"], "s": status or cur["status"], "st": _json(settings),

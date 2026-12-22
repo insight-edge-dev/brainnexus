@@ -233,6 +233,14 @@ class SandboxService:
 
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
+        if p is not None:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
+            from brain_nexus.core.clients import ClientError
+            from brain_nexus.core.team import overlay
+
+            try:
+                p = overlay(self.db, p)
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
         if p is None:
             try:
                 p = self.authn.authenticate(authorization)
