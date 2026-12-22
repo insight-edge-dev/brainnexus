@@ -6,9 +6,11 @@
 
 Roles (explicit task queues, ``BN_TEMPORAL_CORE_QUEUE`` / ``BN_TEMPORAL_MEDIA_QUEUE``; the ``proto-`` prefix stays
 enforced and the two queues must differ):
-  core   default ``proto-core``:  ContentTaskWorkflow + CentralBrainWorkflow + DistributedRenderWorkflow and their core
-         activities (database, provider gateway in mock mode). Never registers a media activity.
-  media  default ``proto-media``: MediaProbeWorkflow + media activities (``media_render_clip``: FFmpeg, heartbeating).
+  core   default ``proto-core``:  ContentTaskWorkflow + CentralBrainWorkflow + DistributedRenderWorkflow +
+         MediaJobWorkflow (Mission 38) and their core activities (database, provider gateway in mock mode,
+         ``core_media_job_finalize``). Never registers a media activity.
+  media  default ``proto-media``: MediaProbeWorkflow + media activities (``media_render_clip``, and Mission 38's
+         ``media_job_execute`` for every media job type: FFmpeg/Pillow, heartbeating, cancellable).
          No database, no provider, no publish credential. Never registers a core workflow or core activity.
 
 Deterministic guards (never an LLM) refuse to start a worker whose environment carries anything its role must not
@@ -62,15 +64,15 @@ class RoleSpec:
 ROLES: dict[str, RoleSpec] = {
     "core": RoleSpec("core", "proto-core", True,
                      ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow",
-                      "AutomationScheduleWorkflow")),  # Mission 38 lane A: Temporal-Schedule-fired automation runs
+                      "AutomationScheduleWorkflow", "MediaJobWorkflow")),  # Mission 38 lanes A + B
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
 ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
     "core": frozenset({"reserve_spend", "generate_draft", "request_approval", "cb_prepare", "cb_execute_step",
                        "cb_finalize", "core_plan_render", "core_accept_render",
-                       "automation_fire_schedule"}),  # Mission 38 lane A
-    "media": frozenset({"media_worker_capabilities", "media_render_clip"}),
+                       "automation_fire_schedule", "core_media_job_finalize"}),  # Mission 38 lanes A + B
+    "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
 TRUTHY = frozenset({"1", "true", "on", "yes"})
@@ -371,11 +373,13 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                    env: Mapping[str, str] | None = None) -> list[Any]:
     env = os.environ if env is None else env
     if role == "media":
-        from brain_nexus.workflows.media_activities import media_render_clip
+        # media_job_execute binds the local-only flag in its own thread; the process-wide flag is set by _run
+        # (the dedicated worker process), never here, so an in-process build cannot change the API's dispatch.
+        from brain_nexus.workflows.media_activities import media_job_execute, media_render_clip
         from brain_nexus.workflows.media_worker import MediaProbeWorkflow, media_worker_capabilities
 
         return [_make_worker(role, client, executor, [MediaProbeWorkflow],
-                             [media_worker_capabilities, media_render_clip], env)]
+                             [media_worker_capabilities, media_render_clip, media_job_execute], env)]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
@@ -387,6 +391,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
     from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
                                                                      AutomationSchedulerActivities)
+    from brain_nexus.workflows.media_job import MediaJobCore, MediaJobWorkflow
 
     settings = load_settings()
     db = Database(settings.app_dsn())
@@ -396,10 +401,11 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     sched = AutomationSchedulerActivities()  # builds its in-process app lazily (no bearer token is ever accepted)
     return [_make_worker(role, client, executor,
                          [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
-                          AutomationScheduleWorkflow],
+                          AutomationScheduleWorkflow, MediaJobWorkflow],
                          [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                           brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
-                          core_plan_render, core_accept_render, sched.fire], env)]
+                          core_plan_render, core_accept_render, sched.fire,
+                          MediaJobCore(db).core_media_job_finalize], env)]
 
 
 def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> list[str]:
@@ -424,6 +430,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
     stop = stop or asyncio.Event()
     _install_signals(asyncio.get_running_loop(), stop)
     opts = worker_options(role, env)
+    if role == "media":
+        from brain_nexus.media.render import remote
+
+        remote.set_process_local_only()  # Mission 38 lane B: renders in this process run locally, never dispatch
     with ThreadPoolExecutor(max_workers=opts["max_concurrent_activities"],
                             thread_name_prefix=f"bn-{role}-activity") as ex:
         workers = _build_workers(role, client, ex, env)

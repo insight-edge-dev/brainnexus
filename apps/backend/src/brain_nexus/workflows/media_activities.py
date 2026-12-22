@@ -202,3 +202,233 @@ def _test_hold(inp: RenderClipInput, attempt: int, hb: float, details: dict[str,
         if activity.is_cancelled():
             raise ApplicationError("render cancelled", type="CANCELLED", non_retryable=True)
         time.sleep(min(hb, max(0.0, end - time.monotonic())))
+
+
+# ---- Mission 38 lane B: media_job_execute (every media job type) --------------------------------------------------
+@dataclass
+class MediaJobExecInput:
+    job_id: str
+    attempt: int  # logical job attempt (media_jobs.attempt), not the Temporal activity attempt
+    tenant_id: str
+    brand_id: str
+    job_type: str
+    params: dict[str, Any]
+    internal: dict[str, Any]  # server-derived inputs (planned timeline, clip row, replayed speech results)
+    actor_id: str
+    correlation_id: str
+    as_of: str
+    timeout_s: float = 600.0
+    heartbeat_s: float = 2.0
+    ffmpeg_threads: int = 2
+    disk_quota_mb: int = 2048
+    # test-only fault injection, honoured only when BN_ENV=test:
+    # {"hold_after_commit_s": s, "hold_before_commit_s": s, "ffmpeg_hold_s": s, "attempts": n}
+    inject: dict[str, Any] | None = None
+
+
+@dataclass
+class MediaJobExecResult:
+    status: str  # SUCCEEDED
+    job_id: str
+    attempt: int
+    job_type: str
+    output_sha256: str
+    outputs: list[str]
+    result: dict[str, Any]
+    reused: bool
+    activity_attempt: int
+    worker_role: str
+    worker_pid: int
+    worker_identity: str
+    ffmpeg_processes: int = 0
+    synthetic: bool = True
+    publish: str = "BLOCKED"
+
+
+class _Progress:
+    def __init__(self, base: dict[str, Any]):
+        self.lock = threading.Lock()
+        self.stage, self.pct, self.base = "starting", 1, base
+
+    def __call__(self, stage: str, pct: int) -> None:
+        with self.lock:
+            self.stage, self.pct = stage, max(self.pct, min(99, int(pct)))
+
+    def details(self, **extra: Any) -> dict[str, Any]:
+        with self.lock:
+            return {**self.base, "stage": self.stage, "progress": self.pct, **extra}
+
+
+def _identity() -> str:
+    return f"media:{os.getpid()}@{socket.gethostname()}"
+
+
+def _test_inject(inp: MediaJobExecInput, attempt: int) -> dict[str, Any]:
+    inj = inp.inject or {}
+    if not inj or (os.environ.get("BN_ENV") or "").strip().lower() != "test":
+        return {}
+    return inj if attempt <= int(inj.get("attempts", 1)) else {}
+
+
+def _hold(seconds: float, hb: float, details: Any, marker: Path | None, what: dict[str, Any]) -> None:
+    if marker is not None:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"pid": os.getpid(), **what}), encoding="utf-8")
+    end = time.monotonic() + float(seconds)
+    while time.monotonic() < end:
+        activity.heartbeat(details())
+        if activity.is_cancelled():
+            from temporalio.exceptions import CancelledError
+
+            raise CancelledError("media job cancelled while held (test)")
+        time.sleep(min(hb, max(0.0, end - time.monotonic())))
+
+
+@activity.defn(name="media_job_execute")
+def media_job_execute(inp: MediaJobExecInput) -> MediaJobExecResult:
+    """Run one media job on the media worker (see ``media/media_job_exec.py``).
+
+    Heartbeats progress every ``heartbeat_s``; a missed heartbeat lets Temporal retry the activity on another worker.
+    Cancellation (user cancel, job timeout, temp-disk quota, worker shutdown after the grace period) kills every FFmpeg
+    process tree of the job; nothing is committed. Outputs are committed atomically at the end, then a commit record;
+    a retry that finds a valid commit record returns it (same output hash, no second render)."""
+    import contextvars
+
+    from temporalio.exceptions import CancelledError
+
+    from brain_nexus.media import media_job_exec as X
+    from brain_nexus.media.media_jobs import shared_store_root
+    from brain_nexus.media.render import engine, remote
+    from brain_nexus.media.render.pipelines import RenderContext
+    from brain_nexus.media.store import LocalAssetStore, StoreScopeError
+
+    info = activity.info()
+    ident = _identity()
+    me = {"job_id": inp.job_id, "attempt": inp.attempt, "activity_attempt": info.attempt, "worker": ident}
+    root = shared_store_root()
+    if not root:
+        raise ApplicationError("BN_MEDIA_STORE_DIR (the shared media volume) is not set on this media worker",
+                               type="MEDIA_STORE_NOT_CONFIGURED", non_retryable=False)
+    real = LocalAssetStore(root)
+    try:
+        real._base(inp.tenant_id, inp.brand_id)
+    except StoreScopeError as e:
+        raise ApplicationError(str(e), type="INPUT_INVALID", non_retryable=True) from None
+    hb = max(0.1, min(float(inp.heartbeat_s), 60.0))
+    prog = _Progress(me)
+    inj = _test_inject(inp, info.attempt)
+    marker_dir = scratch_root() / "markers"
+
+    def result(rec: dict[str, Any], reused: bool, n_ffmpeg: int = 0) -> MediaJobExecResult:
+        return MediaJobExecResult(status="SUCCEEDED", job_id=inp.job_id, attempt=inp.attempt, job_type=inp.job_type,
+                                  output_sha256=rec["output_sha256"], outputs=list(rec["outputs"]),
+                                  result=rec["result"], reused=reused, activity_attempt=info.attempt,
+                                  worker_role="media", worker_pid=os.getpid(), worker_identity=ident,
+                                  ffmpeg_processes=n_ffmpeg)
+
+    prior = X.load_commit(real, inp.tenant_id, inp.brand_id, inp.job_id, inp.attempt)
+    if prior is not None:  # a previous activity attempt (possibly on a worker that died) already committed this job
+        activity.heartbeat(prog.details(stage="reused"))
+        return result(prior, True)
+
+    jobdir = scratch_root() / "jobs" / inp.tenant_id / inp.brand_id / f"{inp.job_id}-a{inp.attempt}-t{info.attempt}"
+    X.remove_tree(jobdir)
+    (jobdir / "work").mkdir(parents=True, exist_ok=True)
+    store = X.StagedStore(real, LocalAssetStore(jobdir / "stage"))
+    ctx = RenderContext(store=store, tenant_id=inp.tenant_id, brand_id=inp.brand_id, as_of=inp.as_of,
+                        workdir=jobdir / "work", recorded_by=inp.actor_id[:120], correlation_id=inp.correlation_id)
+    deadline = time.monotonic() + max(1.0, float(inp.timeout_s))
+    ctl = engine.JobControl(threads=max(1, int(inp.ffmpeg_threads)), deadline=deadline)
+    quota = max(1, int(inp.disk_quota_mb)) * 1024 * 1024
+
+    def body() -> tuple[dict[str, Any], str | None]:
+        t1, t2 = engine.bind_job_control(ctl), remote.bind_local_only()
+        try:
+            if inj.get("ffmpeg_hold_s"):
+                d = jobdir / "work" / "hold"
+                d.mkdir(parents=True, exist_ok=True)
+                engine.run_ffmpeg(["-re", "-f", "lavfi", "-i", f"nullsrc=s=16x16:r=5:d={float(inj['ffmpeg_hold_s'])}",
+                                   "-f", "null", "-"], cwd=d, timeout_s=3600)
+            return X.run_handler(inp.job_type, inp.params, inp.internal, ctx, prog)
+        finally:
+            remote.unbind_local_only(t2)
+            engine.unbind_job_control(t1)
+
+    failure: tuple[str, str] | None = None
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="media-job") as ex:
+        fut = ex.submit(contextvars.copy_context().run, body)
+        try:
+            while True:
+                activity.heartbeat(prog.details(ffmpeg_running=ctl.running()))
+                if inj.get("ffmpeg_hold_s") and ctl.running():
+                    m = marker_dir / f"{inp.job_id}.ffmpeg"
+                    if not m.exists():
+                        m.parent.mkdir(parents=True, exist_ok=True)
+                        m.write_text(json.dumps({"pid": os.getpid(), "pids": [p.pid for p in list(ctl._procs)]}),
+                                     encoding="utf-8")
+                try:
+                    out, primary = fut.result(timeout=hb)
+                    break
+                except FutureTimeout:
+                    pass
+                if activity.is_cancelled():
+                    raise CancelledError("media job cancelled")
+                if time.monotonic() > deadline:
+                    failure = ("JOB_TIMEOUT", f"{inp.job_type} exceeded its {inp.timeout_s:g}s limit")
+                elif X.dir_bytes(jobdir) > quota:
+                    failure = ("DISK_QUOTA_EXCEEDED", f"job temp files exceeded {inp.disk_quota_mb} MB")
+                if failure:
+                    ctl.cancel(failure[0])
+                    try:
+                        fut.result(timeout=60)
+                    except Exception:  # noqa: BLE001 - the cancelled render's own error is superseded by ``failure``
+                        pass
+                    raise ApplicationError(failure[1], type=failure[0], non_retryable=True)
+        except BaseException as e:  # incl. the SDK's thread-cancel CancelledError
+            if isinstance(e, ApplicationError) and failure:
+                X.remove_tree(jobdir)
+                raise
+            shutdown = activity.is_worker_shutdown()
+            ctl.cancel("worker shutdown" if shutdown else "cancelled")  # kill every FFmpeg process tree now
+            try:
+                fut.result(timeout=60)
+            except BaseException:  # noqa: BLE001 - the render's own failure after the kill is expected
+                pass
+            X.remove_tree(jobdir)
+            if isinstance(e, X.JobFailure):
+                raise ApplicationError(e.detail, *([e.details] if e.details else []), type=e.code,
+                                       non_retryable=not e.retryable) from None
+            if isinstance(e, (engine.RenderError, engine.RendererUnavailable)):
+                code = "RENDERER_UNAVAILABLE" if isinstance(e, engine.RendererUnavailable) else "RENDER_FAILED"
+                raise ApplicationError(str(e)[:500], type=code, non_retryable=True) from None
+            if shutdown and not isinstance(e, ApplicationError):  # hand the job back: another worker retries it
+                raise ApplicationError("media worker shutting down; job handed back", type="WORKER_SHUTDOWN",
+                                       non_retryable=False) from None
+            raise
+    if ctl.cancelled:
+        X.remove_tree(jobdir)
+        raise CancelledError("media job cancelled")
+    if not primary:
+        X.remove_tree(jobdir)
+        raise ApplicationError(f"{inp.job_type} produced no output", type="RENDER_FAILED", non_retryable=True)
+    try:
+        if inj.get("hold_before_commit_s"):
+            _hold(float(inj["hold_before_commit_s"]), hb, lambda: prog.details(stage="pre-commit"),
+                  marker_dir / f"{inp.job_id}.precommit", {"attempt": info.attempt})
+        prog("committing", 95)
+        activity.heartbeat(prog.details())
+        with activity.shield_thread_cancel_exception():  # commit is short and must not be torn
+            outputs = store.commit(inp.tenant_id, inp.brand_id)
+            rec = {"job_id": inp.job_id, "attempt": inp.attempt, "job_type": inp.job_type, "output_sha256": primary,
+                   "outputs": outputs, "result": out, "result_sha256": X.output_digest(out),
+                   "committed_by": ident, "activity_attempt": info.attempt, "synthetic": True, "publish": "BLOCKED"}
+            X.write_commit(real, inp.tenant_id, inp.brand_id, inp.job_id, inp.attempt, rec)
+        with _LEDGER_LOCK, (scratch_root() / "media_jobs.log").open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"job_id": inp.job_id, "attempt": inp.attempt, "pid": os.getpid(),
+                                "activity_attempt": info.attempt, "output_sha256": primary}) + "\n")
+    finally:
+        X.remove_tree(jobdir)  # temp dirs (staging + work) never outlive the activity
+    if inj.get("hold_after_commit_s"):
+        _hold(float(inj["hold_after_commit_s"]), hb, lambda: prog.details(stage="committed"),
+              marker_dir / f"{inp.job_id}.holding", {"attempt": info.attempt})
+    return result(rec, False, ctl.started)

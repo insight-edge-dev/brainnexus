@@ -117,6 +117,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
 
+    from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
+
+    @app.exception_handler(MediaJobUnavailable)
+    async def _media_worker_unavailable(request: Request, exc: MediaJobUnavailable):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(503, exc.code, exc.message, cid, True, {"job_id": exc.job_id, "state": exc.state})
+
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
@@ -133,6 +140,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                                   details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
+    # Mission 38 lane B: /sandbox/v1/media/jobs|workers (durable media jobs). Included BEFORE the core sandbox router so
+    # its literal paths win over GET /sandbox/v1/media/{asset_id} (asset ids are UUIDs, never "jobs" / "workers").
+    from brain_nexus.sandbox.media_jobs_router import build_media_jobs_router
+    app.include_router(build_media_jobs_router(sandbox))
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
