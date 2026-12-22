@@ -1,6 +1,22 @@
 # Current Status — updated 2026-12-19 (day 2, desktop: W10 static/carousel specs + W26 policy and rights changes + W20 context handoffs / T03 + W08 long-form video specs + W04 manual data fallback; development PAUSED by owner; verified against Docker/Postgres/Temporal, checkpoint #23)
 
-> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#37; home laptop: Mission 37 RC4 audit, multi-client SaaS, Automation Studio, 2026-12-22).
+> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#38; home laptop: Mission 38 security hardening, automatic execution, multi-client maturity, 2026-12-22).
+
+- **Mission 38 (2026-12-22, laptop, checkpoint #38; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0031_manual_takeover`** (backup `.local/backups/20261222T112026Z`). Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
+  - **Security:** K-S1 (production images cannot re-enable dev auth) and K-S5 (reviewed trusted-issuer recovery evidence; GitHub Actions app refused; bound, fresh, single-use) are implemented. Plan catalogue and platform client directory policies (0029). ADR-0069..0071 are PROPOSED and pending independent security review.
+  - **Built:** lanes A–I plus the central work:
+    - Temporal Schedule scheduler, with fires on a dedicated `-scheduler` queue;
+    - durable media jobs on dedicated media workers;
+    - bounded repair;
+    - Studio and dashboards;
+    - client maturity;
+    - automatic mock OpenAI→HeyGen presenter pipeline;
+    - egress/revocation;
+    - infra/devex;
+    - manual takeover fence (0031).
+  - **Automatic execution:** yes, in the sandbox. Three synthetic clients' schedules fire through Temporal, run on the core worker plus a separate media worker, and reach the approval queue. Suspension blocks only the suspended client. Shown by `test_m38_e2e_three_clients.py`, mock providers only.
+  - **Tests:** backend **3204/0**, frontend **441/0**, integration **95/0**. Contracts ok, migrations ok, secret scan 0, deploy check ok.
+  - **RC4:** 270 implemented+tested, 151 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked, 0 missing.
 
 - **Mission 37 (2026-12-22, laptop, checkpoint #37; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0023_multi_client`**; audit valid; **0 non-mock provider requests, 0 real spend, 0 publications**. Standing directive added to `AGENTS.md`/`CLAUDE.md`.
   - **Built:** multi-client hierarchy (client lifecycle incl. suspend/archive, brands, plans without prices, limits, social-account registry with vault refs only), Automation Studio (typed versioned definitions, mandatory controls, independent approval, schedules with DST handling, duplicate-proof scheduler tick through the production-run pipeline), per-brand knowledge API, usage/credits summaries, platform admin + client workspace + Automation Studio UI, distributed workers (I-2 done, I-3 partial), HeyGen timeline + script orchestration (mock only), bounded structured repair (opt-in), distroless frontend image, Codex `3877fb3` merged locally. Multi-client/Automation Studio are **PROPOSED** beyond RC4.

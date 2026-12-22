@@ -104,6 +104,22 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN: HeyGen/OpenAI owner records before any smoke test (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no paid request without them
 - [ ] Push/merge `development/dec21-home` — only on owner instruction
 
+## Mission 38 follow-ups (sandbox, pre-T00; checkpoint #38)
+- [x] K-S1, K-S5 applied (ADR-0069/0070 PROPOSED); plan catalogue + platform directory policies (ADR-0071 PROPOSED); Temporal Schedule driver; media workers (I-3 for media jobs); bounded repair adopted in Central Brain execution; `./dev.sh workers`; IdP env autoload
+- [ ] HUMAN/security: independent acceptance of ADR-0069..0071, migration 0029 definer functions, and the takeover fence (0031)
+- [ ] HUMAN/owner: populate `infra/deploy/release/trusted_recovery_issuers.json` (PENDING_OWNER) before any recovery evidence can verify
+- [ ] Independent human review of all Mission 38 lanes (A–I) and the central integration commits
+- [ ] Sandbox gaps:
+  - media workers: S3 artifacts, eager RUNNING status, finer progress, a media image;
+  - client maturity: `dual_independent` approval enforcement, invitation flow, auto-resume of cascade-paused schedules, media `run_id`;
+  - Central Brain: the `MAX_BRAIN_REPAIRS` decision;
+  - revocation: off-host tombstone ledger (QA501-Q07-03);
+  - observability and supply chain: `/metrics`, worker JSON logs, SBOM;
+  - Temporal: mTLS for the API-side client, periodic schedule reconcile.
+- [ ] Dependencies: `orjson` (no fix; transitive) and `pillow` CVE-2026-137940 (no fix): upgrade once a fix exists (reviewed PR)
+- [ ] HUMAN: OpenAI/HeyGen owner records before any smoke (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no billable request without them
+- [ ] Push/merge `development/dec21-home`, only on owner instruction
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).
 - [x] Batch 8 final core product completion (checkpoint #32): lanes A–F merged; 61/65 roles, 135/185 capabilities; demo (`./dev.sh demo init|run`), tenant admin + dev IdP, claims pipeline, media completion, OpenAI readiness command

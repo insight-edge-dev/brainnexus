@@ -811,3 +811,108 @@ AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or fo
 - Readiness: OpenAI and HeyGen both NOT READY (owner/human records + run-time flag); 0 network calls. Keys present (presence only, never read or printed); HeyGen webhook secret empty.
 
 **Open for humans (decisions):** K-S1 (bake `BN_ENV=production` into the frontend image) and K-S5 (reject the GitHub Actions app id as evidence signer) — fix now or follow-up; which Central Brain tasks adopt `on_invalid="hold"`; the two RLS policy exceptions; Codex branch independent review; distributed-render route (contract, L00); Temporal Schedule driver for the tick; push/merge of `development/dec21-home` only on instruction.
+
+## Checkpoint #38 (2026-12-22, home laptop: Mission 38 — security hardening, automation execution, multi-client maturity; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or formally accepted; every item needs a named independent human reviewer. Beyond-RC4 items are **PROPOSED**. Branch `development/dec21-home` (local only, **not pushed, not merged**), `acb0482` → `5af7028` + this checkpoint commit.
+
+**Governance unchanged:** Production HOLD · live publishing OFF · paid provider execution OFF (`BN_PROVIDER_REAL_ENABLED=0`, cap 0) · commercial activation OFF · H0/T00 pending · T19 → T47 → T50 → T51 (T48 later) · independent human and financial-compliance review pending. No human approval was recorded or simulated.
+
+**Security (§1, ADR-0069/0070, PROPOSED, independent security acceptance pending):**
+- **K-S1:** the frontend image is built with `BN_BUILD_PROFILE=production` and `BN_ENV=production`. Startup exits with 78 on any dev-login setting or token, and dev auth cannot be re-enabled at runtime. The backend image refuses dev, test or empty `BN_ENV`. The standalone check `tools/ci/image_auth_check.sh` (8 refusals) runs in CI, plus Playwright `m38-auth-hardening`.
+- **K-S5:** `tools/ci/recovery_evidence.py` accepts evidence only from the reviewed issuer file `infra/deploy/release/trusted_recovery_issuers.json`, which is `PENDING_OWNER`.
+  - GitHub-operated apps (incl. the Actions app) are refused.
+  - Evidence must match repo, environment, target, commit and artifact, and be fresh.
+  - Evidence is single-use (`consumed_evidence.txt`); self-attestation is refused; the verifier fails closed.
+  - It is bound to the release ledger (lane H, K-S6) and has an adversarial self-test.
+- **K-S4:** compose env guard.
+- **Logs:** structured JSON logs with redaction.
+
+**DB policies (§2, ADR-0071, PROPOSED, pending L00/security review):** migration `0029_platform_directory`.
+- **Plan catalogue:** read by authenticated clients, non-sensitive fields only.
+- **Platform client directory:** `SECURITY DEFINER` functions gated on the platform-admin session. Admin fields only, read-only, audited. No tenant content, memory, credentials, media, financials or analytics.
+
+**Lanes merged (migrations re-chained centrally: 0023 → 0029 → 0024 → 0030 → 0025 → 0027 → 0031, single head):**
+- **A, Temporal scheduling (`0d4ce56`):** Temporal Schedules per automation schedule.
+  - Deterministic ids; slots materialized from `schedule.py` (DST-safe).
+  - Pause/resume, overlap and catch-up mapping.
+  - Guarded fires (suspension, account eligibility, budget, concurrency, takeover); `sched:{id}:{slot}` dedup.
+  - Fire history, escalation, worker-side runner identity.
+  - **Central fix (`ae5e4f4`):** fire activities run on their own `<core>-scheduler` queue with their own slots and threads (`BN_WORKER_MAX_SCHEDULER_FIRES`, default 2). Before this, blocking fires starved the runs' Central Brain activities (a deadlock).
+- **B, media workers (`0653b2e`, migration 0025):** durable `MediaJobWorkflow` on `proto-media`.
+  - Heartbeat, cancellation, limits and idempotency.
+  - Staged atomic commit; tenant-scoped artifacts.
+  - The kill/restart test shows no corruption and no added provider request (no duplicate spend).
+- **C, bounded repair (`ca21a1d`):** in Central Brain execution, `on_invalid="hold"`.
+  - ≤3 attempts, each within the original ceiling; every attempt recorded; HOLD on exhaustion.
+  - Claims are never repaired away; approved content is never altered.
+  - Plus a deterministic quality rubric and knowledge dedup.
+- **D, frontend:** Automation Studio and multi-client dashboards (`39b9836`), against the real backend shapes.
+- **E, client maturity (`d94dfd1`, migration 0027):** team roster, notifications, audit history, media library, analytics, brand policy validation, account suspension.
+- **F, automatic OpenAI → HeyGen presenter pipeline inside production stage 14 (`aefdbfc`), mock only.** Steps: script gate, claim checks, consent, cost reservation, submission, bounded polling, retrieval, timeline on media workers, render, QC, approval queue. Route `GET /production/runs/{id}/presenter-pipeline`.
+- **G, RC4 audit:** `docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.md|csv` (627 requirements), reclassified after integration (`5af7028`).
+- **H, infra/devex (`cea5a98`):**
+  - Dev tooling: IdP env auto-load, `./dev.sh workers|worktree|selftest`.
+  - Deploy/recovery guards: K-S4/K-S6, the rollback template refusals, and the synthetic local restore drill.
+  - Observability: worker readiness monitoring; `docs/operations/SECURITY_VERIFICATION.md`.
+- **I, egress and revocation (`903b3f3`, migration 0030):** egress-validating fetcher and sandboxed parser (quarantine only); revocation tombstones across replay, restore and re-ingest; derived-artefact holds.
+- **Central, manual takeover fence (`919c2e1`, migration 0031; QA501-Q01-02, G46-11):** per brand.
+  - Take revokes the pending approvals of automated runs and holds those runs.
+  - Automation is blocked while a takeover is active (`TAKEOVER_ACTIVE`).
+  - Stale runs and workers are voided (`TAKEOVER_FENCED`/`APPROVAL_FENCED`); hand-back keeps the fence.
+
+**§11 acceptance (`test_m38_e2e_three_clients.py`; automatic, no manual trigger):**
+- **Setup:** 3 synthetic client orgs, onboarded only through the API. Each has team members, brands, 2 accounts per brand, knowledge, policies and different automations (WhatsApp educational, YouTube Short, static, carousel, long-form presenter).
+- **Execution:** Temporal Schedules fire on their own. The real core worker factory (core + scheduler workers) and a **separate media worker process** run them, in queue dispatch.
+- **Results:**
+  - Every run reaches `awaiting_approval`.
+  - Media jobs are `SUCCEEDED` on `media:<pid>@…`.
+  - The presenter pipeline reaches `READY_FOR_APPROVAL`.
+- **Suspension:** suspending one client mid-flight skips its fires (`CLIENT_SUSPENDED`), with no new runs, while the others keep firing.
+- **Isolation:** cross-client reads 404/403; usage, analytics and media scoped.
+- **Safety:** 0 added non-mock provider requests; 0 publish records.
+
+**Validation (final code `ca05d9f`; `5af7028` and this commit change docs/tools only):**
+- Backend full suite `./dev.sh test backend`: **3204 passed / 0 failed** (throwaway Postgres :55472 / Temporal :57272).
+- Frontend `./dev.sh test frontend`: **441 passed / 0 failed**.
+- Connected integration `./dev.sh test integration`: **95 passed / 0 failed** (live stack on 0031, dev IdP, core + media workers polling).
+- Contracts ok, tsc clean; migration round trip ok (single head `0031_manual_takeover`).
+- Secret scan 0 findings; `./dev.sh deploy check` OK (8 topology combinations, 17 rollback refusals, recovery-evidence self-test).
+- **Lane-run scans, not re-run centrally on the final tree:**
+  - image auth check OK;
+  - Trivy: frontend 0 HIGH/CRITICAL; backend 51 HIGH Debian OS findings, 0 fixable;
+  - npm audit 0;
+  - pip-audit: `orjson 3.13.0` (4 PYSEC, no fix, transitive, not imported) and `pillow 13.0.0` CVE-2026-137940 (no fix; `ImageMath` unused).
+- RC4 requirements: **270** implemented+tested (sandbox), **151** partial, **33** not live-validated, **69** disabled by scope, **13** externally blocked, **91** governance-blocked, **0** missing. Traceability: 1217 rows, 64/65 roles, 141/185 capabilities, 0 unreachable.
+
+**Persistent DB (`bn_sandbox_dev`):**
+- Backup `.local/backups/20261222T112026Z` → migrated `0023` → **`0031_manual_takeover`**.
+- Audit chain valid (11,474 rows).
+- provider_requests 467, **all synthetic, charge NONE**; publish_records **0**; spend_limits 0.
+- No automations were created in the persistent DB; the §11 demonstration runs on throwaway resources.
+
+**Answer to §15:** yes, **in the sandbox**. Scheduled workflows for multiple synthetic clients execute automatically, without manual intervention:
+- Temporal Schedules start them;
+- the core worker (with its scheduler queue) runs them;
+- a separate media worker process renders the media;
+- they stop at the approval queue.
+
+Shown by the AI-run acceptance test with mock providers only. This is not gate evidence, not live-validated, and production scheduling stays disabled.
+
+**Known gaps:**
+- **Providers:** no real OpenAI/HeyGen execution (owner records, run-time flag); mock presenter clips are low resolution; the presenter poll blocks about 7.5 s per pass.
+- **Media workers:** no S3 for media workers; job RUNNING status is updated lazily; progress is stage-level; no separate media image.
+- **Client maturity:** `dual_independent` approval not enforced in lane E's flows; no invitation flow; cascade-paused schedules are not auto-resumed; media library `run_id` is null.
+- **Central Brain:** `MAX_BRAIN_REPAIRS` stays 1; the lexical quality rules are PROPOSED.
+- **Revocation:** no off-host tombstone ledger (QA501-Q07-03 partial).
+- **Observability and supply chain:** no `/metrics`; workers' JSON logs are not wired; no SBOM.
+- **Temporal:** API-side Temporal client has no mTLS; no periodic schedule reconcile job.
+
+**Resume:**
+```bash
+./dev.sh idp up                 # dev IdP (writes .run/idp.env, auto-loaded)
+./dev.sh up > .run/up.log 2>&1  # never resets data; do not pipe into tail (the server inherits the pipe)
+./dev.sh workers start all      # core (+ scheduler queue) :8091, media :8092
+./dev.sh health && ./dev.sh workers status && ./dev.sh sandbox status
+BN_CI_PG_PORT=55472 BN_CI_TEMPORAL_PORT=57272 ./dev.sh test backend
+./dev.sh test frontend && ./dev.sh test integration
+```

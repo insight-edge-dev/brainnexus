@@ -23,6 +23,7 @@ Older editions are history. **Never edit anything under `reference/` or the ZIPs
 - Modular monolith; Bible T02 modules: `core agents prompt_registry workflows memory connectors media publishing analytics web infra tests config`.
 - Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 + Alembic, PostgreSQL 16 + pgvector with **forced RLS**.
 - **Temporal is the sole durable scheduler/state authority.** LangGraph only for bounded graphs *inside* an activity. No Celery.
+- Worker queues: core (`proto-core`) + its `-scheduler` queue for schedule fires (own slots, never shares the pipeline's) + media (`proto-media`). A blocking activity must never wait on work that needs its own slot pool.
 - Deterministic code (never an LLM) decides: authN/authZ, tenant/brand scope, cost reservation, idempotency, approvals, publish authorization.
 - Agents are registry data (65 roles, 185 capabilities) run by one shared engine; each keeps its identity, tool allowlist and acceptance tests.
 - Every event uses the K01 canonical envelope (tenant_id, property_id, task_id, correlation_id, idempotency_key …).

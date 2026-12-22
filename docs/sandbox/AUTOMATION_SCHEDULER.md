@@ -142,10 +142,57 @@ These keys match the frontend lane D Studio shapes. The legacy `creative_profile
 In the compiled plan, `pipeline_inputs` lists what the production run consumes (pipeline, mock, topic, budget), and
 `context_only` lists what it does not consume yet (language, audience, profile, instructions).
 
+## Fire activities run on their own queue (central integration fix)
+
+The fire activity blocks while the run it started executes. In the first integration the fire activity shared the
+core worker's activity slots (`BN_WORKER_MAX_ACTIVITIES`, default 4) with the pipeline it waits for. With four schedules
+firing together every slot was held by a waiting fire, and the run's `CentralBrainWorkflow` activities stayed
+`SCHEDULED`: a deadlock, seen as `DispatchTimeout` at the research stage of the three-client test.
+
+The fix:
+- `AutomationScheduleWorkflow` now sends the fire activity to `<core queue>-scheduler`
+  (`temporal_schedules.scheduler_queue_for`).
+- `worker_main` role `core` starts two workers:
+  - the core worker, without `sched.fire`;
+  - a scheduler worker on that queue, with its own thread pool and `max_concurrent_activities` =
+    `BN_WORKER_MAX_SCHEDULER_FIRES` (default 2, bounded 1..64), identity `core-scheduler:<pid>@<host>`.
+- A fire can therefore never starve the activities of the run it waits for.
+
+Tests:
+- `test_m38_scheduler_unit.py::test_fire_activity_runs_on_its_own_scheduler_queue_and_slot_pool`;
+- the three-client acceptance test `test_m38_e2e_three_clients.py`.
+
+## Manual takeover fence (central, migration 0031; QA501-Q01-02, G46-11; PROPOSED)
+
+A human can take a brand over from automation, and nothing automated acts on the brand meanwhile. The fence is per
+brand (`brand_takeovers`, forced RLS, rows never deleted, the fence never decreases).
+
+**Routes:**
+- `GET /sandbox/v1/automations/takeovers/{brand_id}`
+- `POST …/{brand_id}/take` with `{reason}`
+- `POST …/{brand_id}/release` with `{expected_fence}`
+
+Only human, non-client principals with `tenant_admin`, `brand_editor` or `publisher` can take or release.
+
+**Take** increments the fence. It revokes the PENDING approvals of the brand's queued or awaiting automated runs and
+holds those runs with `TAKEOVER_FENCED`.
+
+**While a takeover is active:**
+- fires are skipped with `TAKEOVER_ACTIVE`;
+- new runs are refused;
+- a run whose stored `takeover_fence` is stale is held at start and at finish;
+- an approval decision on such a run is refused with `APPROVAL_FENCED`.
+
+**Hand-back (release)** keeps the fence. Runs created before the takeover therefore stay void. Take and release
+serialize on the fence row.
+
+Tests: `test_m38_manual_takeover.py` (races, stale workers, human-only, cross-client 404/403).
+
 ## Running it locally
 
-The schedules fire only if a **core worker** polls the core queue. `./dev.sh up` does not start one, and the API's
-in-process dispatch mode does not cover schedule-started workflows. Start the core worker as in
+The schedules fire only if a **core worker** polls the core queue (and its scheduler queue). `./dev.sh up` does not start
+one. Use `./dev.sh workers start core` (lane H), or `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`. The API's in-process
+dispatch mode does not cover schedule-started workflows. You can also start it manually as in
 `docs/sandbox/M37_A2_DISTRIBUTED_WORKERS.md`:
 
 ```bash
@@ -179,4 +226,5 @@ with milliseconds (`…000Z`), including the Temporal times in the state endpoin
   `schedule.py` exactly.
 - Recurring content needs a `topic_rotation`. A fixed topic holds after the first run (calendar policy, see above). A
   rotation also repeats after `len` runs. Proposed: an opportunity-driven topic choice per run. It is not built.
-- The escalation notification is only a hook. No notification records exist in this lane.
+- The escalation notification is a hook. Lane E registers it in both the API and the core worker, and it writes in-app
+  notifications (`schedule escalation`). There is still no email or chat delivery.
