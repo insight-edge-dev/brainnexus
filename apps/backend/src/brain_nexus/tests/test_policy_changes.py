@@ -160,7 +160,8 @@ def test_policy_change_revokes_holds_cancels_retracts_and_is_enforced(client, ad
                          {"i": uuid.UUID(intent_id)}).scalar_one() == "CANCELLED"
         assert c.execute(text("SELECT decision FROM approvals WHERE approval_id=:a"),
                          {"a": uuid.UUID(g2["approval_id"])}).scalar_one() == "PENDING"  # kept
-        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM publish_records WHERE brand_id=:b"),
+                         {"b": B4}).scalar_one() == 0
     assert client.get(f"{CAL}/entries/{e1['entry_id']}", headers=H).json()["entry"]["status"] == "REJECTED"
     assert _approval(client, g1["approval_id"])["hold_reason"] == "REVOKED_BY_POLICY"
 

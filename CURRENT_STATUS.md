@@ -1,6 +1,15 @@
-# Current Status — updated 2026-12-19 (day 2, desktop: W10 static/carousel specs + W26 policy and rights changes + W20 context handoffs / T03 + W08 long-form video specs + W04 manual data fallback; development PAUSED by owner; verified against Docker/Postgres/Temporal, checkpoint #23)
+# Current Status — updated 2026-12-23 (laptop: Mission 39 full product completion, publishing integration and production hardening; checkpoint #39)
 
-> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#38; home laptop: Mission 38 security hardening, automatic execution, multi-client maturity, 2026-12-22).
+> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 39, 2026-12-23).
+
+- **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
+  - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.
+  - **Tests:** backend **3451/0** (1 isolation defect found and fixed), frontend **495/0**, integration **106/0** (IdP live), WhatsApp **41/0**, scenarios A–E **18/0**. Contracts ok, migrations ok (single head 0036), config ok, deploy ok (8 topologies), selftest ok, security 0 findings.
+  - **Images:** `bn-backend:m39` (distroless) and `bn-frontend:m39` built; auth check PASS, backend smoke 7/7. Trivy: backend 1 CRITICAL + 2 HIGH (orjson, no fix), 1 HIGH (aws-smithy-json, Temporal vendored); frontend 1 HIGH (glibc, no fix). All upstream.
+  - **Volume leak:** verified fixed (dangling 9→9, total 15→15 through full regression).
+  - **RC4:** 272 implemented+tested (+2 from M38), 149 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked.
+  - **Closure:** `docs/sandbox/M39_CLOSURE.md`. Deliverables: PRODUCT_TESTING_GUIDE.md, traceability matrix, scenario tests, production images.
+  - **Storage:** C: ~60 GB free after approved cleanup and VHDX compaction. Docker `docker_data.vhdx` ~34 GB.
 
 - **Mission 38 (2026-12-22, laptop, checkpoint #38; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0031_manual_takeover`** (backup `.local/backups/20261222T112026Z`). Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Security:** K-S1 (production images cannot re-enable dev auth) and K-S5 (reviewed trusted-issuer recovery evidence; GitHub Actions app refused; bound, fresh, single-use) are implemented. Plan catalogue and platform client directory policies (0029). ADR-0069..0071 are PROPOSED and pending independent security review.

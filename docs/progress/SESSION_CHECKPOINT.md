@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 9, AI agent) · checkpoint #13 (independent re-verification of the single root)
-- **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** none in progress. Single-root migration complete (checkpoint #12) and independently re-verified (checkpoint #13). Next developer-directed task: Central Brain V1 (sandbox).
+- **Updated:** 2026-12-23 (AI agent) · checkpoint #39 (Mission 39 closure)
+- **Latest local commit:** see `git log`; branch `development/dec21-home` local only, not pushed
+- **Current task:** Mission 39 complete. Full product completion, publishing integration and production hardening. All lanes merged, all regressions passed. See `docs/sandbox/M39_CLOSURE.md` and `CURRENT_STATUS.md`.
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
