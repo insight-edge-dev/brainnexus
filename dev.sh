@@ -506,6 +506,9 @@ cmd_health() {
   check "Frontend BFF -> backend" "http://127.0.0.1:$FRONTEND_PORT/api/sandbox/context"
   check "Temporal UI" "http://127.0.0.1:8233/"
   check "Watchdog (T22 foundation)" "http://127.0.0.1:$WATCHDOG_PORT/"
+  # Mission 38 lane H: local workers, when started by ./dev.sh workers (readyz = polling its task queue)
+  [ -f "$RUN_DIR/worker-core.pid" ] && check "Worker core (proto-core)" "http://127.0.0.1:$WORKER_CORE_PORT/readyz"
+  [ -f "$RUN_DIR/worker-media.pid" ] && check "Worker media (proto-media)" "http://127.0.0.1:$WORKER_MEDIA_PORT/readyz"
   curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/sandbox/v1/system/health" 2>/dev/null | sed 's/^/  /' || true
   echo
 }
