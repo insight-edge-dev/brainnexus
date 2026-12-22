@@ -76,6 +76,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+    # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
+    from brain_nexus.config import logs as _bn_logs
+
+    _bn_logs.configure_logging(env_name=settings.env)
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
@@ -88,7 +92,16 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", cid):
             cid = str(uuid.uuid4())
         request.state.correlation_id = cid
-        response = await call_next(request)
+        import time as _t
+
+        _tok, _t0 = _bn_logs.begin_request(cid), _t.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            _bn_logs.log_request(request.method, request.url.path, status, (_t.perf_counter() - _t0) * 1000)
+            _bn_logs.end_request(_tok)
         response.headers["X-Correlation-ID"] = cid
         return response
 

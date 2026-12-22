@@ -238,6 +238,10 @@ class SandboxService:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        # Mission 38 lane H: tenant/brand in the request's structured-log context (ids only; config/logs.py).
+        from brain_nexus.config.logs import bind as _bind_log_context
+
+        _bind_log_context(tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id)
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
         return p
