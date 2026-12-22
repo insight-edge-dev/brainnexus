@@ -1,0 +1,4 @@
+{
+  "_comment": "Connector egress allowlist (M38 lane I, QA501-Q08-03). Deny by default: no connector has a host. Adding a host is an owner/L00 decision recorded outside this file; real egress also needs BN_CONNECTOR_EGRESS_ENABLED=1 (default OFF) and no kill switch. Schema: connectors.<connector_id> = {hosts: [hostname], brand_hosts: {brand_id: [hostname]}, content_types, max_bytes, connect_timeout_s, read_timeout_s, total_timeout_s, max_redirects (0-5), rate_limit, rate_window_s}.",
+  "connectors": {}
+}

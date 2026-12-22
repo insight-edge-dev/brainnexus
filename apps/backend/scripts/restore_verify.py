@@ -12,7 +12,11 @@ What it does, in order (nothing else is touched: no host port is published, no e
     tables without FORCE RLS, and every tenant audit chain: linkage always; HMAC only when the operator's
     environment provides BN_PROTO_AUDIT_HMAC_KEY (+ BN_PROTO_AUDIT_KEY_ID); the key is never printed;
  5. with ``--expect-status FILE`` (``sandbox_db.py status --json`` captured when the backup was taken), compares
-    revision, per-table rows and digests, and audit chain heads; any difference fails.
+    revision, per-table rows and digests, and audit chain heads; any difference fails;
+ 6. with ``--tombstone-ledger FILE`` (M38 lane I, QA501-Q07-03): verifies the out-of-database tombstone ledger's HMAC
+    chain (needs BN_PROTO_AUDIT_HMAC_KEY + BN_PROTO_AUDIT_KEY_ID; an invalid or unverifiable ledger fails) and lists
+    the ledger tombstones the restored copy lacks (``tombstones_to_reapply``: expected when the backup predates a
+    revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed).
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
 """
@@ -126,6 +130,10 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
                           " chain_index, 'event', event, 'prev_hash', prev_hash, 'record_hash', record_hash,"
                           " 'key_id', key_id) ORDER BY tenant_id, chain_index), '[]'::json) FROM audit_log")
         rows = json.loads(raw.strip() or "[]")
+        tomb_ids: list[str] = []
+        if _psql(name, "SELECT to_regclass('public.revocation_tombstones') IS NOT NULL").strip() == "t":
+            tomb_ids = json.loads(_psql(name, "SELECT coalesce(json_agg(tombstone_id::text), '[]'::json)"
+                                              " FROM revocation_tombstones").strip() or "[]")
     finally:
         _docker("rm", "-f", name, check=False)
     chains: dict[str, list[dict]] = {}
@@ -143,7 +151,24 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
             mode = "linkage-only"
         audit_out[t] = {"rows": len(rs), "valid": ok, "mode": mode, "reason": reason, "head": rs[-1]["record_hash"]}
     return {"container": name, "removed": True, "roles_created": roles, "revision": revision, "tables": tables,
-            "tables_without_force_rls": no_force, "audit_chains": audit_out}
+            "tables_without_force_rls": no_force, "audit_chains": audit_out, "tombstone_ids": tomb_ids}
+
+
+def tombstone_check(ledger_path: str, present_ids: list[str], env: dict | None = None) -> tuple[dict, list[str]]:
+    """(report section, problems) for ``--tombstone-ledger``. Pure apart from reading the ledger file."""
+    from brain_nexus.memory import revocation
+
+    e = os.environ if env is None else env
+    key_hex, key_id = e.get("BN_PROTO_AUDIT_HMAC_KEY"), e.get("BN_PROTO_AUDIT_KEY_ID")
+    if not key_hex or not key_id:
+        return {"verified": False}, ["tombstone ledger: HMAC key unavailable (cannot verify the ledger)"]
+    try:
+        entries = revocation.TombstoneLedger(Path(ledger_path), bytes.fromhex(key_hex), key_id).entries()
+    except (revocation.LedgerError, ValueError) as ex:
+        return {"verified": False}, [f"tombstone ledger: {ex}"]
+    gaps = revocation.ledger_gaps(entries, present_ids)
+    return {"verified": True, "entries": len(entries), "present_in_restore": len(present_ids),
+            "tombstones_to_reapply": gaps}, []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
     src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
     ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
+    ap.add_argument("--tombstone-ledger", help="out-of-database tombstone ledger (BN_TOMBSTONE_LEDGER_PATH)")
     ap.add_argument("--image", default=PG_IMAGE)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
@@ -173,6 +199,10 @@ def main(argv: list[str] | None = None) -> int:
     problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]
     if a.expect_status:
         problems += compare(report, json.loads(Path(a.expect_status).read_text(encoding="utf-8")))
+    present = report.pop("tombstone_ids", [])
+    if a.tombstone_ledger:
+        report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)
+        problems += tprob
     report["problems"] = problems
     report["verified"] = not problems
     if a.json:

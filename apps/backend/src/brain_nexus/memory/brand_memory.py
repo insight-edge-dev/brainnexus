@@ -28,6 +28,7 @@ from brain_nexus.core.authz import AuthError, Principal, authorize_brand, requir
 from brain_nexus.core.contracts import ErrorCode
 from brain_nexus.infra.db import Database
 from brain_nexus.infra.models import EMBEDDING_DIM
+from brain_nexus.memory import revocation
 
 KNOWLEDGE_KINDS = frozenset({"knowledge", "guideline", "tone", "audience"})
 AGENT_KINDS = frozenset({"content_history", "feedback"})
@@ -54,6 +55,7 @@ def similarity(a: str, b: str) -> float:
 @dataclass
 class BrandMemory:
     db: Database
+    ledger: revocation.TombstoneLedger | None = None  # M38 lane I: optional out-of-DB tombstone journal
 
     def _insert(self, p: Principal, brand_id: str, *, kind: str, title: str | None, content: str, source_ref: str,
                 trusted: bool, status: str, tags: tuple[str, ...], supersedes: uuid.UUID | None = None) -> uuid.UUID:
@@ -61,7 +63,15 @@ class BrandMemory:
         if not source_ref or not source_ref.strip():
             raise ValueError("source_ref (provenance) is required")
         item_id = uuid.uuid4()
+        sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            if kind in KNOWLEDGE_KINDS and status == "active":
+                # M38 lane I: retracted knowledge (same content hash) is not re-added, by a replay or by hand, until an
+                # independent human reinstates its tombstone (``revocation.reinstate``).
+                ts = revocation.active(conn, brand_id, kind="memory_item", content_sha256=sha)
+                if ts:
+                    raise revocation.TombstoneRefused("TOMBSTONED: this content was retracted; an independent human"
+                                                      " must reinstate it first", ts[-1]["tombstone_id"])
             version = 1
             if supersedes is not None:
                 prev = conn.execute(text("SELECT version, kind FROM memory_items WHERE item_id=:i AND brand_id=:b"),
@@ -78,7 +88,7 @@ class BrandMemory:
                 {"i": item_id, "t": p.scope.tenant_id, "b": brand_id, "p": p.scope.property_id, "c": content,
                  "e": embed(content), "tr": "trusted" if trusted else "quarantined", "k": kind, "ti": title,
                  "s": source_ref, "v": version, "sup": supersedes, "st": status, "tags": list(tags),
-                 "h": hashlib.sha256(content.encode("utf-8")).hexdigest(), "by": p.actor_id})
+                 "h": sha, "by": p.actor_id})
         return item_id
 
     # ---- writes -----------------------------------------------------------------------------------
@@ -115,14 +125,31 @@ class BrandMemory:
         authorize_brand(p, p.scope.tenant_id, brand_id)
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             row = conn.execute(text(
-                "SELECT m.kind, m.title, m.tags, m.status FROM memory_items m WHERE m.item_id=:i AND m.brand_id=:b"
+                "SELECT m.kind, m.title, m.tags, m.status, m.content_sha256 FROM memory_items m WHERE m.item_id=:i"
+                " AND m.brand_id=:b"
                 " AND NOT EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)"),
                 {"i": item_id, "b": brand_id}).mappings().first()
         if row is None or row["kind"] not in KNOWLEDGE_KINDS or row["status"] == "retracted":
             return None
-        return self._insert(p, brand_id, kind=row["kind"], title=row["title"], content=f"RETRACTED: {reason}"[:1000],
-                            source_ref=source_ref, trusted=True, status="retracted",
-                            tags=tuple(row["tags"] or ()), supersedes=item_id)
+        new = self._insert(p, brand_id, kind=row["kind"], title=row["title"], content=f"RETRACTED: {reason}"[:1000],
+                           source_ref=source_ref, trusted=True, status="retracted",
+                           tags=tuple(row["tags"] or ()), supersedes=item_id)
+        # M38 lane I: tombstone the retracted item (id + content hash) so a restore that loses the retraction version,
+        # a replayed write or a re-add of the same content never serves it again; hold derived artefacts.
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            by = None
+            if source_ref.startswith("policy:"):  # W26 retraction: the policy run records it, it is not derived
+                pid = source_ref.split(":", 1)[1]
+                ex = conn.execute(text("SELECT execution_id FROM policy_versions WHERE policy_id::text = :p"),
+                                  {"p": pid}).scalar()
+                by = f"brain_execution:{ex}" if ex else None
+            entry = revocation.record(conn, tenant_id=p.scope.tenant_id, brand_id=brand_id, kind="memory_item",
+                                      subject_id=str(item_id), content_sha256=row["content_sha256"],
+                                      source_event="memory.retracted", reason=reason, actor_id=p.actor_id,
+                                      revoked_by_ref=by)
+            revocation.sweep_conn(conn, p.scope.tenant_id, brand_id, [entry])
+        revocation.publish(self.ledger, [entry])
+        return new
 
     # ---- reads ------------------------------------------------------------------------------------
     def _rows(self, p: Principal, brand_id: str, where: str, params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -139,7 +166,8 @@ class BrandMemory:
                   limit: int = 12) -> list[dict[str, Any]]:
         """Latest active, trusted, non-superseded items of ``kinds``; optional tag overlap filter."""
         where = ("m.kind = ANY(:k) AND m.trust = 'trusted' AND m.status = 'active' AND NOT EXISTS"
-                 " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)")
+                 " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)"
+                 " AND " + revocation.item_not_tombstoned("m"))  # M38 lane I
         params: dict[str, Any] = {"k": list(kinds)}
         if tags:
             where += " AND m.tags && :tags"

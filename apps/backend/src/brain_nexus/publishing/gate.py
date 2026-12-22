@@ -26,6 +26,7 @@ from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, Publi
 from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import revocation
 
 
 @dataclass
@@ -106,6 +107,8 @@ class PublishGate:
             return "APPROVER_NOT_NAMED_HUMAN"
         if any(is_self_decision(x, a["approver_id"]) for x in (a["author_id"], req.author_id, p.actor_id)):  # R16-02
             return "SELF_APPROVAL"
+        if (blocked := revocation.approval_block(conn, a["brand_id"], req.approval_id)):  # M38 lane I tombstone/hold
+            return blocked
         if a["decision"] != "GO" or a["risk_class"] != "regulated" or a["level"] != "L4_human":
             return "APPROVAL_NOT_GO"
         if a["asset_sha256"] != req.asset_sha256:

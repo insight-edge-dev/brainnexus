@@ -26,6 +26,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, 
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import revocation
 from brain_nexus.sandbox.models import (
     AgentItem,
     ApprovalDecisionRequest,
@@ -444,6 +445,15 @@ class SandboxService:
             if row["decision"] == "REVOKED":
                 raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
                                                           "the content needs a new draft and review")
+            # M38 lane I: a tombstone outlives a restore that rolled this row back; a held derived package (built
+            # from a revoked memory source / approval / consent) cannot be approved either.
+            blocked = revocation.approval_block_db(self.db, row["tenant_id"], row["brand_id"], row["approval_id"])
+            if blocked == "APPROVAL_REVOKED":
+                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked (tombstoned); the content needs"
+                                                          " a new draft and review")
+            if blocked:
+                raise SandboxError(409, "DERIVED_FROM_REVOKED", "this content was built from a revoked source and is"
+                                                              " held; redraft it from current sources")
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
             # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the
