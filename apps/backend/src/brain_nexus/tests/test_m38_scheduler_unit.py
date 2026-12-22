@@ -244,3 +244,27 @@ def test_worker_registration_includes_scheduler_on_core_only():
     names = wm._names([TS.AutomationScheduleWorkflow], [TS.AutomationSchedulerActivities(lambda: None).fire])
     assert wm.check_registration("core", *names) == []
     assert wm.check_registration("media", *names) != []
+
+
+# ---- Mission 38 integration fix: scheduler fires never share the core worker's activity slots -------------------
+def test_fire_activity_runs_on_its_own_scheduler_queue_and_slot_pool(monkeypatch):
+    """A fire waits for its whole automation run, whose Central Brain / media-finalize activities execute on the core
+    queue. With one shared pool (BN_WORKER_MAX_ACTIVITIES=4) four concurrent fires held every slot and the runs'
+    ``cb_prepare`` was never picked up (found by the three-client acceptance test). The core role now builds two
+    workers: the pipeline worker without the fire activity, and a scheduler worker with only it."""
+    import inspect
+
+    from brain_nexus.config.settings import load_worker_config
+    from brain_nexus.workflows import worker_main as wm
+    from brain_nexus.workflows.automation import temporal_schedules as TS
+
+    assert TS.scheduler_queue_for("proto-core") == "proto-core-scheduler"
+    assert "task_queue=scheduler_queue_for(info.task_queue)" in inspect.getsource(TS.AutomationScheduleWorkflow.run)
+    assert load_worker_config({}.get, for_api=False).max_scheduler_fires == 2
+    assert load_worker_config({"BN_WORKER_MAX_SCHEDULER_FIRES": "5"}.get, for_api=False).max_scheduler_fires == 5
+    with pytest.raises(Exception):
+        load_worker_config({"BN_WORKER_MAX_SCHEDULER_FIRES": "0"}.get, for_api=False)
+    src = inspect.getsource(wm._build_workers)
+    core_call = src.split("core = _make_worker(", 1)[1].split(")", 1)[0]
+    assert "sched.fire" not in core_call  # never on the pipeline worker's slots
+    assert "scheduler_queue_for(role_queue(role, env))" in src and "max_concurrent_activities=fires" in src

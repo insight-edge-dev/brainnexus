@@ -359,14 +359,20 @@ def worker_options(role: str, env: Mapping[str, str]) -> dict[str, Any]:
 
 
 def _make_worker(role: str, client: Any, executor: ThreadPoolExecutor, workflows: list[Any], activities: list[Any],
-                 env: Mapping[str, str]) -> Any:
+                 env: Mapping[str, str], *, task_queue: str | None = None, **overrides: Any) -> Any:
     from temporalio.worker import Worker
 
     v = check_registration(role, *_names(workflows, activities))
     if v:
         raise WorkerRefused(v)
-    return Worker(client, task_queue=role_queue(role, env), workflows=workflows, activities=activities,
-                  activity_executor=executor, **worker_options(role, env))
+    return Worker(client, task_queue=task_queue or role_queue(role, env), workflows=workflows, activities=activities,
+                  activity_executor=executor, **{**worker_options(role, env), **overrides})
+
+
+def scheduler_fire_slots(env: Mapping[str, str]) -> int:
+    from brain_nexus.config.settings import load_worker_config
+
+    return load_worker_config(env.get, for_api=False).max_scheduler_fires
 
 
 def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
@@ -390,7 +396,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.content_task import ContentTaskWorkflow
     from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
     from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
-                                                                     AutomationSchedulerActivities)
+                                                                     AutomationSchedulerActivities, scheduler_queue_for)
     from brain_nexus.workflows.media_job import MediaJobCore, MediaJobWorkflow
 
     settings = load_settings()
@@ -402,13 +408,22 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.core.notifications import register_escalation_hook
 
     register_escalation_hook()  # Mission 38 lane E: escalations raised in this worker notify the client too
-    return [_make_worker(role, client, executor,
-                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
-                          AutomationScheduleWorkflow, MediaJobWorkflow],
-                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
-                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
-                          core_plan_render, core_accept_render, sched.fire,
-                          MediaJobCore(db).core_media_job_finalize], env)]
+    core = _make_worker(role, client, executor,
+                        [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
+                         AutomationScheduleWorkflow, MediaJobWorkflow],
+                        [acts.reserve_spend, acts.generate_draft, acts.request_approval,
+                         brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
+                         core_plan_render, core_accept_render,
+                         MediaJobCore(db).core_media_job_finalize], env)
+    # Mission 38: the scheduler fire activity on its own queue, slots and threads (see scheduler_queue_for). A fire
+    # blocks while its run's activities execute on the core worker above, so it must never consume their slots.
+    fires = scheduler_fire_slots(env)
+    sched_ex = ThreadPoolExecutor(max_workers=fires, thread_name_prefix="bn-core-scheduler")
+    scheduler = _make_worker(role, client, sched_ex, [], [sched.fire], env,
+                             task_queue=scheduler_queue_for(role_queue(role, env)), max_concurrent_activities=fires,
+                             identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}")
+    scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)
+    return [core, scheduler]
 
 
 def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> list[str]:
@@ -450,6 +465,7 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
         await asyncio.gather(*(w.shutdown() for w in workers), return_exceptions=True)
         await asyncio.gather(*runs, return_exceptions=True)
         stopper.cancel()
+        _shutdown_own_executors(workers)
     health.set_state("stopped")
 
 
@@ -464,6 +480,14 @@ class _all:
     async def __aexit__(self, *exc: Any) -> None:
         for w in reversed(self.workers):
             await w.__aexit__(*exc)
+        _shutdown_own_executors(self.workers)
+
+
+def _shutdown_own_executors(workers: list[Any]) -> None:
+    for w in workers:
+        ex = getattr(w, "_bn_own_executor", None)
+        if ex is not None:
+            ex.shutdown(wait=False, cancel_futures=True)
 
 
 def main(argv: list[str] | None = None) -> int:

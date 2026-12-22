@@ -42,6 +42,13 @@ from temporalio.common import RetryPolicy
 PREFIX = "bn-auto"
 WORKFLOW_NAME = "AutomationScheduleWorkflow"
 FIRE_ACTIVITY = "automation_fire_schedule"
+SCHEDULER_QUEUE_SUFFIX = "-scheduler"
+
+
+def scheduler_queue_for(core_queue: str) -> str:
+    """The queue the fire activity runs on: its own slot pool, so a fire (which waits for the whole automation run)
+    can never take the slots the run's Central Brain / media activities need on the core queue (Mission 38 fix)."""
+    return f"{core_queue}{SCHEDULER_QUEUE_SUFFIX}"
 WINDOW_SLOTS = 48
 WINDOW_DAYS = 35
 SKIP_CATCHUP = timedelta(minutes=15)
@@ -206,6 +213,7 @@ class AutomationScheduleWorkflow:
                                   workflow_id=info.workflow_id)
         return await workflow.execute_activity(
             FIRE_ACTIVITY, req, result_type=ScheduleFireResult, start_to_close_timeout=timedelta(minutes=30),
+            task_queue=scheduler_queue_for(info.task_queue),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
                                      maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"]))
 
