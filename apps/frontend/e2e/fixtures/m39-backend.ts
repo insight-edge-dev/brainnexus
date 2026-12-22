@@ -135,7 +135,7 @@ export const YT_READINESS = {
   live_publishing_enabled: false,
 };
 
-export const YT_QUOTA = { day: "2026-12-21", project_usage: { units: 1700, uploads: 1 }, daily_units: 10000, daily_uploads: 100, source: "DOCUMENTED_DEFAULT", source_url: "https://developers.google.com/youtube/v3/determine_quota_cost", accessed: "2026-12-22", scope: "PROJECT_WIDE" };
+export const YT_QUOTA = { day: "2026-12-21", project_usage: { units: 1700, uploads: 1, "videos.insert": 1600 }, daily_units: 10000, daily_uploads: 100, source: "DOCUMENTED_DEFAULT", source_url: "https://developers.google.com/youtube/v3/determine_quota_cost", accessed: "2026-12-22", scope: "PROJECT_WIDE" };
 
 export const COMPARE = {
   account_id: "fx-acc-yt",

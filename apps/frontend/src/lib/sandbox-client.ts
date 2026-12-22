@@ -172,6 +172,10 @@ const PUBLICATION_OPAQUE = /^\$(\.items\[\d+\])?\.(content|receipt|detail)$/;
  * - GET whatsapp/readiness `credentials` is keyed by the secret NAME (BN_WA_GATEWAY_SECRET) → present/absent;
  * - POST whatsapp/accounts/{id}/qr `expires_at` is the gateway's isoformat (microseconds, +00:00), passed through;
  * - ledger / event `detail` are adapter and gateway payloads (e.g. observed_at isoformat), never rendered raw. */
+/** Mission 39 central: GET /youtube/quota `project_usage` is a map keyed by quota bucket, including Google API method
+ * names such as "videos.insert" (publishing/youtube/quota.py); its keys are data, not wire field names, and its values
+ * are integers rendered as bucket -> units. Only that map is exempt; every other key and timestamp is still checked. */
+const YT_QUOTA_OPAQUE = /^\$\.project_usage$/;
 const WA_READINESS_OPAQUE = /^\$\.credentials$/;
 const WA_QR_OPAQUE = /^\$\.expires_at$/;
 const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
@@ -181,6 +185,7 @@ export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
   if (path.startsWith("publishing/jobs")) return (p) => PUBLICATION_OPAQUE.test(p);
   if (path === "youtube/readiness") return (p) => YT_READINESS_OPAQUE.test(p);
+  if (path === "youtube/quota" || path.startsWith("youtube/quota?")) return (p) => YT_QUOTA_OPAQUE.test(p);
   if (/^approvals\/[^/]+\/signoffs$/.test(path)) return (p) => SIGNOFF_TS.test(p);
   if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
