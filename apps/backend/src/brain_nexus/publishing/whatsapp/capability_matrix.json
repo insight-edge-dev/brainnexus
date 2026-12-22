@@ -1,0 +1,729 @@
+{
+ "generated_from": "apps/whatsapp-gateway/src/capabilities.ts",
+ "accessed": "2026-12-22",
+ "items": [
+  {
+   "engine": "baileys",
+   "destination_type": "channel",
+   "operation": "discover",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "node_modules/baileys/lib/Socket/index.d.ts",
+     "accessed": "2026-12-22",
+     "note": "7.3.0 typings: newsletterMetadata('jid'|'invite', key), newsletterFetchMessages; no list-of-followed/owned newsletters method"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "channel",
+   "operation": "send_text",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/newsletters.md",
+     "accessed": "2026-12-22",
+     "note": "Baileys 7.3.0: channel JIDs end in @newsletter; posts via sock.sendMessage(channelJid, {text}); media, polls documented; admin requirement for posting not documented"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "channel",
+   "operation": "send_media",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/newsletters.md",
+     "accessed": "2026-12-22",
+     "note": "Baileys 7.3.0: channel JIDs end in @newsletter; posts via sock.sendMessage(channelJid, {text}); media, polls documented; admin requirement for posting not documented"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "channel",
+   "operation": "lookup",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "node_modules/baileys/lib/Socket/index.d.ts",
+     "accessed": "2026-12-22",
+     "note": "7.3.0 typings: newsletterMetadata('jid'|'invite', key), newsletterFetchMessages; no list-of-followed/owned newsletters method"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "group",
+   "operation": "discover",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/groups.md",
+     "accessed": "2026-12-22",
+     "note": "groups: groupFetchAllParticipating, sendMessage to @g.us"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "group",
+   "operation": "send_text",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/groups.md",
+     "accessed": "2026-12-22",
+     "note": "groups: groupFetchAllParticipating, sendMessage to @g.us"
+    },
+    {
+     "url": "https://baileys.wiki/messaging/sending-messages.md",
+     "accessed": "2026-12-22",
+     "note": "sock.sendMessage(jid, content)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "group",
+   "operation": "send_media",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/groups.md",
+     "accessed": "2026-12-22",
+     "note": "groups: groupFetchAllParticipating, sendMessage to @g.us"
+    },
+    {
+     "url": "https://baileys.wiki/messaging/sending-messages.md",
+     "accessed": "2026-12-22",
+     "note": "sock.sendMessage(jid, content)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "group",
+   "operation": "lookup",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/messaging/sending-messages.md",
+     "accessed": "2026-12-22",
+     "note": "sock.sendMessage(jid, content)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "community",
+   "operation": "discover",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/communities.md",
+     "accessed": "2026-12-22",
+     "note": "post with sendMessage to the community announcement group JID (isCommunityAnnounce); communityFetchAllParticipating"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "community",
+   "operation": "send_text",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/communities.md",
+     "accessed": "2026-12-22",
+     "note": "post with sendMessage to the community announcement group JID (isCommunityAnnounce); communityFetchAllParticipating"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "community",
+   "operation": "send_media",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/communities.md",
+     "accessed": "2026-12-22",
+     "note": "post with sendMessage to the community announcement group JID (isCommunityAnnounce); communityFetchAllParticipating"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "community",
+   "operation": "lookup",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://baileys.wiki/features/communities.md",
+     "accessed": "2026-12-22",
+     "note": "post with sendMessage to the community announcement group JID (isCommunityAnnounce); communityFetchAllParticipating"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "direct",
+   "operation": "discover",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "direct",
+   "operation": "send_text",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "direct",
+   "operation": "send_media",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "baileys",
+   "destination_type": "direct",
+   "operation": "lookup",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "channel",
+   "operation": "discover",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://docs.wwebjs.dev/Client.html",
+     "accessed": "2026-12-22",
+     "note": "Client.getChannels(), getChats(), sendMessage(chatId)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "channel",
+   "operation": "send_text",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://docs.wwebjs.dev/Channel.html",
+     "accessed": "2026-12-22",
+     "note": "Channel.sendMessage, fetchMessages, isReadOnly (1.34.8); admin requirement for sending not documented"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "channel",
+   "operation": "send_media",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://docs.wwebjs.dev/Channel.html",
+     "accessed": "2026-12-22",
+     "note": "Channel.sendMessage, fetchMessages, isReadOnly (1.34.8); admin requirement for sending not documented"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "channel",
+   "operation": "lookup",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://docs.wwebjs.dev/Channel.html",
+     "accessed": "2026-12-22",
+     "note": "Channel.sendMessage, fetchMessages, isReadOnly (1.34.8); admin requirement for sending not documented"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "group",
+   "operation": "discover",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://docs.wwebjs.dev/Client.html",
+     "accessed": "2026-12-22",
+     "note": "Client.getChannels(), getChats(), sendMessage(chatId)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "group",
+   "operation": "send_text",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://docs.wwebjs.dev/Client.html",
+     "accessed": "2026-12-22",
+     "note": "Client.getChannels(), getChats(), sendMessage(chatId)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "group",
+   "operation": "send_media",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://docs.wwebjs.dev/Client.html",
+     "accessed": "2026-12-22",
+     "note": "Client.getChannels(), getChats(), sendMessage(chatId)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "group",
+   "operation": "lookup",
+   "status": "UNVERIFIED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://docs.wwebjs.dev/Client.html",
+     "accessed": "2026-12-22",
+     "note": "Client.getChannels(), getChats(), sendMessage(chatId)"
+    },
+    {
+     "url": "docs/sandbox/WHATSAPP_GATEWAY.md#live-test-procedure",
+     "accessed": "2026-12-22",
+     "note": "not executed: no live test has been authorized; status stays UNVERIFIED"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "community",
+   "operation": "discover",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "community",
+   "operation": "send_text",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "community",
+   "operation": "send_media",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "community",
+   "operation": "lookup",
+   "status": "UNSUPPORTED",
+   "policy": "EXPERIMENTAL_TEST_ACCOUNT_ONLY",
+   "evidence": [
+    {
+     "url": "https://github.com/wwebjs/whatsapp-web.js",
+     "accessed": "2026-12-22",
+     "note": "1.34.8 README feature table: Channels supported, Groups supported, Communities planned (not available), media supported (video needs Google Chrome)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "direct",
+   "operation": "discover",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "direct",
+   "operation": "send_text",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "direct",
+   "operation": "send_media",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  },
+  {
+   "engine": "wwebjs",
+   "destination_type": "direct",
+   "operation": "lookup",
+   "status": "UNSUPPORTED",
+   "policy": "REFUSED_BY_POLICY",
+   "evidence": [
+    {
+     "url": "https://www.whatsapp.com/legal/terms-of-service",
+     "accessed": "2026-12-22",
+     "note": "Acceptable use: no \"bulk messaging, auto-messaging, auto-dialing\"; no reverse engineering (Effective Jan 4, 2021)"
+    },
+    {
+     "url": "https://faq.whatsapp.com/1217634902127718",
+     "accessed": "2026-12-22",
+     "note": "About unofficial WhatsApp apps: linking an account to unofficial versions violates the Terms; bans possible"
+    }
+   ]
+  }
+ ]
+}

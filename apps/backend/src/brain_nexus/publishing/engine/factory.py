@@ -5,6 +5,11 @@ and Central Brain are unchanged. Transport selection: the real Google transport 
 ``transport.real_transport_allowed`` holds (it never does under test, and ``BN_PROVIDER_REAL_ENABLED`` defaults to
 0); otherwise the process-wide ``MockGoogleTransport`` (synthetic). Live publishing stays refused by the gate either
 way.
+
+Mission 39 lane WA: platform ``whatsapp`` is served by ``WhatsAppAdapter`` (manual admin work order by default and
+as the fallback; the experimental loopback gateway only for accounts an administrator switched to experimental mode,
+never in staging/production). Its transport is the in-memory ``MockGatewayTransport`` unless
+``whatsapp.config.real_transport_allowed`` holds (never under test).
 """
 
 from __future__ import annotations
@@ -22,8 +27,14 @@ from brain_nexus.publishing.youtube.config import YouTubeConfig, load_youtube_co
 from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
 from brain_nexus.publishing.youtube.transport import GoogleTransport, RealGoogleTransport, real_transport_allowed
+from brain_nexus.publishing.whatsapp import config as wa_config
+from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
+from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
+from brain_nexus.publishing.whatsapp.store import WhatsAppGatewayStore
+from brain_nexus.publishing.whatsapp.transport import GatewayTransport, RealGatewayTransport
 
 _MOCK: MockGoogleTransport | None = None
+_WA_MOCK: MockGatewayTransport | None = None
 _LOCK = threading.Lock()
 
 
@@ -37,6 +48,16 @@ def default_transport(cfg: YouTubeConfig) -> GoogleTransport:
         return _MOCK
 
 
+def default_whatsapp_transport(cfg: wa_config.WhatsAppGatewayConfig) -> GatewayTransport:
+    global _WA_MOCK
+    if wa_config.real_transport_allowed(cfg)[0]:  # pragma: no cover - never true in the sandbox tests
+        return RealGatewayTransport(cfg)
+    with _LOCK:
+        if _WA_MOCK is None:
+            _WA_MOCK = MockGatewayTransport()
+        return _WA_MOCK
+
+
 @dataclass
 class PublishingServices:
     engine: PublishingEngine
@@ -44,19 +65,28 @@ class PublishingServices:
     youtube_analytics: YouTubeAnalytics
     youtube_adapter: YouTubeAdapter
     config: YouTubeConfig
+    whatsapp: WhatsAppGatewayStore | None = None
+    whatsapp_adapter: WhatsAppAdapter | None = None
 
 
 def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | None = None,
-                   transport: GoogleTransport | None = None, assets: AssetSource | None = None) -> PublishingServices:
+                   transport: GoogleTransport | None = None, assets: AssetSource | None = None,
+                   whatsapp_config: wa_config.WhatsAppGatewayConfig | None = None,
+                   whatsapp_transport: GatewayTransport | None = None) -> PublishingServices:
     cfg = config or load_youtube_config()
     tr = transport or default_transport(cfg)
     conns = YouTubeConnectionStore(db, settings, cfg, tr)
-    yt = YouTubeAdapter(db, conns, assets or StoreAssetSource())
+    src = assets or StoreAssetSource()
+    yt = YouTubeAdapter(db, conns, src)
+    wcfg = whatsapp_config or wa_config.load_whatsapp_config()
+    wa_config.check_deployment(wcfg)  # fail closed: the experimental gateway can never be enabled when deployed
+    wa_store = WhatsAppGatewayStore(db, settings, wcfg, whatsapp_transport or default_whatsapp_transport(wcfg))
+    wa = WhatsAppAdapter(db, wa_store, src)
     reg = AdapterRegistry()
     reg.register("youtube", lambda: yt)
-    # WhatsApp plugs in here next: reg.register("whatsapp", lambda: WhatsAppAdapter(...)) (manual work order path)
+    reg.register("whatsapp", lambda: wa)  # Mission 39 lane WA: manual work order default + experimental gateway
     engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook])
-    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg)
+    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa)
 
 
-__all__ = ["build_services", "PublishingServices", "default_transport"]
+__all__ = ["build_services", "PublishingServices", "default_transport", "default_whatsapp_transport"]
