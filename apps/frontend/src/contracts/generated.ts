@@ -8,6 +8,19 @@
 /** RFC 3339 UTC timestamp, exactly YYYY-MM-DDTHH:MM:SS.mmmZ */
 export type UtcTimestamp = string;
 
+export interface AcceptCompleteIn {
+  "code": string;
+  "redirect_uri": string;
+  "state": string;
+  "tenant_id": string;
+  "token": string;
+}
+
+export interface AcceptStartIn {
+  "redirect_uri": string;
+  "tenant_id": string;
+}
+
 export interface AccessProbe {
   "actor_tenant": string;
   "observed": "DENIED" | "ALLOWED" | "NOT_RUN";
@@ -281,6 +294,7 @@ export interface AnalyticsRunResult {
 
 export interface ApprovalDecisionRequest {
   "asset_hash": string;
+  "content_version"?: number | null;
   "decision": "approve" | "reject";
   "note"?: string | null;
 }
@@ -289,8 +303,11 @@ export interface ApprovalDecisionResponse {
   "approval_id": string;
   "approver_id": string;
   "approver_kind"?: "SANDBOX_SYNTHETIC";
-  "decision": "GO" | "REJECTED";
+  "capacity"?: "content" | "financial" | null;
+  "decision": "GO" | "REJECTED" | "PENDING";
   "receipt": Record<string, unknown> | null;
+  "signoff_id"?: string | null;
+  "signoffs"?: Record<string, unknown> | null;
   "synthetic"?: true;
 }
 
@@ -300,6 +317,7 @@ export interface ApprovalItem {
   "approver_kind": string | null;
   "asset_hash": string | null;
   "brand_id": string | null;
+  "content_version"?: number | null;
   "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
   "hold_reason": string | null;
   "kind": "content" | "regulated" | "signal";
@@ -540,6 +558,9 @@ export interface AutomationVersionIn {
 
 export interface AvatarVideoTask {
   "aspect_ratio"?: "16:9" | "9:16" | "1:1" | "4:5";
+  "audio_duration_ms"?: number | null;
+  "audio_provider"?: "elevenlabs" | "mock" | null;
+  "audio_sha256"?: string | null;
   "avatar_id": string;
   "language"?: string;
   "script": string;
@@ -2333,6 +2354,61 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InvitationCreated {
+  "account_ids": string[] | null;
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "created_by": string;
+  "display_name": string;
+  "email_normalized": string | null;
+  "expires_at": string;
+  "failed_attempts": number;
+  "invitation_id": string;
+  "kind": "internal" | "client";
+  "roles": string[];
+  "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
+  "subject_binding": string | null;
+  "tenant_id": string;
+  "token": string;
+  "version": number;
+}
+
+export interface InvitationIn {
+  "account_ids"?: string[] | null;
+  "actor_id": string;
+  "brand_id"?: string | null;
+  "display_name": string;
+  "email"?: string | null;
+  "expires_in_hours"?: number | null;
+  "roles": string[];
+  "subject"?: string | null;
+}
+
+export interface InvitationList {
+  "items": InvitationOut[];
+  "total": number;
+}
+
+export interface InvitationOut {
+  "account_ids": string[] | null;
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "created_by": string;
+  "display_name": string;
+  "email_normalized": string | null;
+  "expires_at": string;
+  "failed_attempts": number;
+  "invitation_id": string;
+  "kind": "internal" | "client";
+  "roles": string[];
+  "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
+  "subject_binding": string | null;
+  "tenant_id": string;
+  "version": number;
+}
+
 export interface InviteIn {
   "delivery"?: "origin_post" | "direct_message";
   "destination_url": string;
@@ -2511,6 +2587,12 @@ export interface LifecycleEventOut {
 export interface LifecycleExpireResponse {
   "expired": number;
   "synthetic"?: true;
+}
+
+export interface LifecycleIn {
+  "expected_version": number;
+  "reason": string;
+  "to": "active" | "suspended" | "removed";
 }
 
 export interface LifecycleList {
@@ -4128,6 +4210,7 @@ export interface ProductionRunActivity {
 
 export interface ProductionRunCreate {
   "ai_mode"?: "deterministic" | "mock" | "real";
+  "automation_id"?: string | null;
   "brand_id": string;
   "max_microcredits"?: number | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
@@ -4418,11 +4501,105 @@ export interface ProviderRight {
   "export_allowed": boolean | null;
 }
 
+export interface PublicationEventList {
+  "items": PublicationEventView[];
+}
+
+export interface PublicationEventView {
+  "actor_id": string;
+  "code": string | null;
+  "created_at": string;
+  "detail": Record<string, unknown>;
+  "event": string;
+  "seq": number;
+  "state": string | null;
+}
+
+export interface PublicationJobCreate {
+  "account_id": string;
+  "approval_id"?: string | null;
+  "asset_sha256": string;
+  "content": Record<string, unknown>;
+  "content_version"?: number;
+  "format": string;
+  "not_before"?: UtcTimestamp | null;
+}
+
+export interface PublicationJobList {
+  "items": PublicationJobView[];
+}
+
+export interface PublicationJobView {
+  "account_id": string;
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "attempts": number;
+  "automated": boolean;
+  "billable_key": string;
+  "brand_id": string;
+  "content": Record<string, unknown>;
+  "content_version": number;
+  "created_at": string;
+  "created_by": string;
+  "format": string;
+  "idempotency_key": string;
+  "job_id": string;
+  "last_code": string | null;
+  "live_enabled": false;
+  "max_attempts": number;
+  "next_attempt_at": string | null;
+  "not_before": string | null;
+  "platform": string;
+  "platform_ref": string | null;
+  "property_id": string | null;
+  "receipt": Record<string, unknown> | null;
+  "request_sha256": string;
+  "state": "PENDING" | "DELIVERING" | "PUBLISHED" | "FAILED_RETRYABLE" | "FAILED_TERMINAL" | "RECONCILE_REQUIRED" | "DENIED" | "HELD" | "CANCELLED";
+  "synthetic": boolean;
+  "takeover_fence": number;
+  "updated_at": string;
+  "version": number;
+}
+
+export interface PublicationReasonBody {
+  "reason": string;
+}
+
+export interface PublicationResolveBody {
+  "platform_ref"?: string | null;
+  "published": boolean;
+  "reason": string;
+}
+
 export interface PublishEligibility {
   "approval_effect": "NONE";
   "eligible": boolean;
   "reasons": string[];
   "status": "BLOCKED" | "NEEDS_HUMAN_APPROVAL";
+}
+
+export interface PublishingCapabilityList {
+  "disabled_platforms": string[];
+  "items": PublishingCapabilityView[];
+  "live_publishing_enabled"?: false;
+}
+
+export interface PublishingCapabilityView {
+  "adapter": string;
+  "analytics": boolean;
+  "delivery_queue": "core" | "media";
+  "formats": string[];
+  "max_attempts": number;
+  "native_scheduling": boolean;
+  "oauth": boolean;
+  "platform": string;
+  "receipt_lookup": boolean;
+  "reconcile_by_lookup": boolean;
+  "resumable_upload": boolean;
+  "sources": string[];
+  "synthetic": boolean;
+  "thumbnails": boolean;
+  "transport": string;
 }
 
 export interface PurposeCandidateOut {
@@ -4885,10 +5062,21 @@ export interface ReviewOut {
   "review_id": string;
 }
 
+export interface RevisionIn {
+  "asset_hash": string;
+  "expected_content_version": number;
+  "reason": string;
+}
+
 export interface Revocation {
   "grant_id": string;
   "last_access_at"?: string | null;
   "revoked_at": string;
+}
+
+export interface RevokeIn {
+  "expected_version": number;
+  "reason": string;
 }
 
 export interface RevokeResult {
@@ -5562,17 +5750,20 @@ export interface TeamList {
 }
 
 export interface TeamMember {
+  "account_ids"?: string[] | null;
   "actor_id": string;
   "brand_id": string | null;
   "created_at": string;
   "display_name": string;
   "roles": string[];
-  "status": "active" | "disabled";
+  "status": "invited" | "active" | "suspended" | "removed" | "disabled";
+  "status_reason"?: string | null;
   "updated_at": string;
   "version": number;
 }
 
 export interface TeamMemberIn {
+  "account_ids"?: string[] | null;
   "actor_id": string;
   "brand_id"?: string | null;
   "display_name": string;
@@ -5580,6 +5771,7 @@ export interface TeamMemberIn {
 }
 
 export interface TeamMemberPatch {
+  "account_ids"?: string[] | null;
   "brand_id"?: string | null;
   "expected_version": number;
   "roles"?: string[] | null;
@@ -6217,6 +6409,194 @@ export interface WorkloadSampleCreate {
   "sla_misses"?: number;
   "window_start": string;
   "workers": number;
+}
+
+export interface YouTubeAnalyticsIngestBody {
+  "end": string;
+  "start": string;
+  "video_id"?: string | null;
+}
+
+export interface YouTubeCompareRow {
+  "current": number | null;
+  "delta": number | null;
+  "delta_pct": number | null;
+  "metric": string;
+  "previous": number | null;
+}
+
+export interface YouTubeCompareView {
+  "account_id": string;
+  "current": boolean;
+  "metrics": YouTubeCompareRow[];
+  "previous": boolean;
+  "synthetic": boolean;
+}
+
+export interface YouTubeConnectionList {
+  "items": YouTubeConnectionView[];
+}
+
+export interface YouTubeConnectionView {
+  "access_expires_at": string | null;
+  "account_id": string;
+  "brand_id": string;
+  "channel_title": string | null;
+  "connected_at": string;
+  "connected_by": string;
+  "connection_id": string;
+  "granted_scopes": string[];
+  "last_health_code": string | null;
+  "last_refresh_at": string | null;
+  "live_enabled": false;
+  "paused_schedules"?: number | null;
+  "provider_revocation"?: string | null;
+  "revoked_at": string | null;
+  "revoked_by": string | null;
+  "status": "connected" | "needs_reauth" | "revoked";
+  "synthetic": boolean;
+  "token_stored": boolean;
+  "transport": "mock" | "real";
+  "updated_at": string;
+  "version": number;
+  "youtube_channel_id": string;
+}
+
+export interface YouTubeHealthView {
+  "account_id": string;
+  "account_status": string;
+  "blockers": YouTubeReason[];
+  "brand_id": string;
+  "config": "READY_FOR_SANDBOX" | "NOT_READY";
+  "connection": YouTubeConnectionView | null;
+  "healthy": boolean;
+  "live_enabled": false;
+  "readiness": "SANDBOX_PUBLISH_READY" | "UNHEALTHY" | "NOT_CONNECTED";
+  "transport": string;
+}
+
+export interface YouTubeMockConsentBody {
+  "state": string;
+}
+
+export interface YouTubeMockConsentView {
+  "code": string;
+  "state": string;
+  "synthetic": true;
+}
+
+export interface YouTubeOAuthCallbackBody {
+  "code"?: string | null;
+  "error"?: string | null;
+  "redirect_uri"?: string | null;
+  "state": string;
+}
+
+export interface YouTubeOAuthStartBody {
+  "redirect_uri"?: string | null;
+  "scopes"?: string[] | null;
+}
+
+export interface YouTubeOAuthStartView {
+  "account_id": string;
+  "authorization_url": string;
+  "code_challenge": string;
+  "code_challenge_method": "S256";
+  "expires_at": string;
+  "purpose": "connect" | "reconnect";
+  "redirect_uri": string;
+  "scopes": string[];
+  "session_id": string;
+  "state": string;
+  "synthetic": boolean;
+  "transport": string;
+}
+
+export interface YouTubeObservationList {
+  "items": (Record<string, unknown>)[];
+}
+
+export interface YouTubeProposalList {
+  "account_id": string;
+  "applied": false;
+  "not_reported": string[];
+  "note": string;
+  "proposals": YouTubeProposalView[];
+  "requires_human_approval": true;
+  "status": "PROPOSED";
+  "synthetic": boolean;
+}
+
+export interface YouTubeProposalView {
+  "applied": false;
+  "evidence": Record<string, unknown>;
+  "kind": string;
+  "metric": string;
+  "proposal": string;
+  "status": "PROPOSED";
+}
+
+export interface YouTubeQuotaConfig {
+  "daily_units": number;
+  "daily_uploads": number;
+  "source": "DOCUMENTED_DEFAULT" | "OWNER_CONFIGURED";
+}
+
+export interface YouTubeQuotaView {
+  "accessed": string;
+  "daily_units": number;
+  "daily_uploads": number;
+  "day": string;
+  "project_usage": Record<string, number>;
+  "scope"?: "PROJECT_WIDE";
+  "source": string;
+  "source_url": string;
+}
+
+export interface YouTubeReachView {
+  "job_created": boolean;
+  "note"?: string | null;
+  "reports": number;
+  "snapshots": YouTubeSnapshotView[];
+}
+
+export interface YouTubeReadinessView {
+  "chunk_bytes": number;
+  "credentials": Record<string, "present" | "absent">;
+  "live_publishing_enabled"?: false;
+  "owner_actions_pending": string[];
+  "project_id": string | null;
+  "project_id_configured": boolean;
+  "quota": YouTubeQuotaConfig;
+  "real_transport_flag": boolean;
+  "real_transport_usable": false;
+  "reasons": YouTubeReason[];
+  "redirect_uris": string[];
+  "status": "READY_FOR_SANDBOX" | "NOT_READY";
+  "transport": string;
+}
+
+export interface YouTubeReason {
+  "code": string;
+  "detail": string;
+}
+
+export interface YouTubeSnapshotList {
+  "items": YouTubeSnapshotView[];
+}
+
+export interface YouTubeSnapshotView {
+  "account_id": string;
+  "availability": Record<string, "REPORTED" | "NOT_REPORTED" | "REPORTING_API_ONLY">;
+  "content_sha256": string;
+  "level": "channel" | "video";
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "snapshot_id": string;
+  "source": "analytics_api" | "reporting_api";
+  "synthetic": boolean;
+  "video_id": string | null;
 }
 
 export interface _Body {
