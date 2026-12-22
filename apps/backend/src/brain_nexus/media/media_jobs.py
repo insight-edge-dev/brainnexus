@@ -41,7 +41,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 JOB_TYPES: tuple[str, ...] = ("video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
-                              "presenter_timeline", "presenter_clip", "media_validation", "content_package")
+                              "presenter_timeline", "presenter_clip", "media_validation", "content_package",
+                              # Mission 39 lane F (migration 0037_media_artifacts widens the CHECK)
+                              "production_render", "voiced_video", "delivery_transcode")
 STATES = ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED")
 TERMINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED"})
 TRANSITIONS: dict[str, frozenset[str]] = {
@@ -59,7 +61,8 @@ NON_RETRYABLE = ("INPUT_INVALID", "CANCELLED", "TIMELINE_REFUSED", "INPUT_ASSET_
 # Per job-type defaults: activity start-to-close timeout (s). Override: BN_MEDIA_JOB_TIMEOUT_<TYPE>_S (10..7200).
 DEFAULT_TIMEOUT_S: dict[str, int] = {"video_render": 900, "audio_voiceover": 300, "subtitles": 60, "image_static": 120,
                                      "carousel": 300, "presenter_timeline": 900, "presenter_clip": 300,
-                                     "media_validation": 300, "content_package": 60}
+                                     "media_validation": 300, "content_package": 60,
+                                     "production_render": 1800, "voiced_video": 900, "delivery_transcode": 600}
 
 
 class MediaJobError(Exception):
@@ -214,11 +217,39 @@ class ContentPackageParams(_P):
     alt_texts: list[str] = Field(default_factory=list, max_length=64)
 
 
-PARAM_MODELS: dict[str, type[_P]] = {
+class VoicedVideoParams(_P):
+    """Mission 39 lane F: ``production_b9.render_voiced_video`` (stored provider voice WAV over a storyboard)."""
+    format: Literal["short_video", "long_video"]
+    storyboard: dict[str, Any]
+    voice_wav_sha256: str = Field(pattern=_SHA)
+    cues_srt: str | None = Field(default=None, max_length=200_000)
+    bed: bool = True
+    width: int | None = Field(default=None, ge=64, le=1920, multiple_of=2)
+    height: int | None = Field(default=None, ge=64, le=1920, multiple_of=2)
+    fps: int | None = Field(default=None, ge=1, le=60)
+    burn_in: bool = True
+    preview: bool = True
+
+
+class DeliveryTranscodeParams(_P):
+    """Mission 39 lane F: ``render.delivery.transcode_delivery`` of a stored MP4."""
+    asset_sha256: str = Field(pattern=_SHA)
+    profile_id: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,40}$")
+
+
+def _production_model() -> type[BaseModel]:
+    from brain_nexus.media.composer.request import ProductionRequest  # light module (pydantic only)
+
+    return ProductionRequest
+
+
+PARAM_MODELS: dict[str, type[BaseModel]] = {
     "video_render": VideoRenderParams, "audio_voiceover": VoiceoverParams, "subtitles": SubtitlesParams,
     "image_static": ImageStaticParams, "carousel": CarouselParams, "presenter_timeline": PresenterTimelineParams,
     "presenter_clip": PresenterClipParams, "media_validation": MediaValidationParams,
-    "content_package": ContentPackageParams}
+    "content_package": ContentPackageParams,
+    "production_render": _production_model(), "voiced_video": VoicedVideoParams,
+    "delivery_transcode": DeliveryTranscodeParams}
 
 
 def validate_params(job_type: str, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -417,8 +448,11 @@ def register_outputs(db: Any, store: Any, tenant_id: str, brand_id: str, shas: l
     n = 0
     for sha in dict.fromkeys(shas):
         rec = store.head(tenant_id, brand_id, sha)
-        reg.register(tenant_id, brand_id, rec, backend="local",
-                     storage_key=f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}", actor_id=actor_id[:120],
+        backend = getattr(store, "backend", "local")
+        key = store.storage_key(tenant_id, brand_id, sha) if hasattr(store, "storage_key") else \
+            f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}"
+        reg.register(tenant_id, brand_id, rec, backend=backend if backend in ("local", "s3") else "local",
+                     storage_key=key, actor_id=actor_id[:120],
                      actor_human=actor_human, use="any",
                      retention_days=pol.days_for(synthetic=rec.provenance.synthetic, source=rec.provenance.source))
         n += 1
@@ -429,6 +463,20 @@ def shared_store_root(get: Callable[[str], str | None] | None = None) -> str | N
     """The shared media volume (``BN_MEDIA_STORE_DIR``) both the API and the media workers mount. ``None`` = unset."""
     raw = ((get or os.environ.get)("BN_MEDIA_STORE_DIR") or "").strip()
     return raw or None
+
+
+def job_store(get: Callable[[str], str | None] | None = None) -> Any:
+    """The media store media jobs commit into (Mission 39 lane F): ``BN_MEDIA_STORE_BACKEND=s3`` selects the
+    S3-compatible store (every ``BN_MEDIA_S3_*`` name required; see ``media/s3_store.py``), otherwise the shared local
+    volume ``BN_MEDIA_STORE_DIR``. ``None`` = no store configured (the worker refuses jobs, retryably)."""
+    from brain_nexus.media import s3_store
+
+    g = get or os.environ.get
+    if ((g(s3_store.BACKEND_ENV) or "local").strip().lower()) == "s3":
+        env = {k: v for k in (s3_store.BACKEND_ENV, *s3_store.ENV.values()) if (v := g(k))}
+        return s3_store.store_from_env(None, env)
+    root = shared_store_root(get)
+    return s3_store.store_from_env(root, {}) if root else None
 
 
 def view(row: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -448,6 +496,6 @@ def view(row: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, A
 
 
 __all__ = ["DEFAULT_TIMEOUT_S", "JOB_TYPES", "MediaJobError", "MediaJobLimits", "MediaJobStore", "MediaJobUnavailable",
-           "NON_RETRYABLE", "PARAM_MODELS", "STATES", "TERMINAL", "TRANSITIONS", "canonical_sha256", "load_limits",
+           "NON_RETRYABLE", "PARAM_MODELS", "job_store", "STATES", "TERMINAL", "TRANSITIONS", "canonical_sha256", "load_limits",
            "register_outputs", "request_sha256", "shared_store_root", "validate_params", "view",
            "workflow_id_for_job"]

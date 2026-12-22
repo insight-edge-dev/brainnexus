@@ -125,11 +125,9 @@ class MediaJobCore:
         if row is None:
             raise ApplicationError("media job not found in its tenant scope", type="JOB_NOT_FOUND", non_retryable=True)
         registered = 0
-        root = mj.shared_store_root()
-        if fin.state == "SUCCEEDED" and root and fin.outputs:
-            from brain_nexus.media.store import LocalAssetStore
-
-            registered = mj.register_outputs(self.db, LocalAssetStore(root), fin.tenant_id, fin.brand_id,
+        store = mj.job_store() if fin.state == "SUCCEEDED" and fin.outputs else None
+        if store is not None:  # the same backend the media worker committed into (local volume or S3)
+            registered = mj.register_outputs(self.db, store, fin.tenant_id, fin.brand_id,
                                              list(fin.outputs), actor_id=row["created_by"])
         return {**mj.view(row), "registered_assets": registered}
 

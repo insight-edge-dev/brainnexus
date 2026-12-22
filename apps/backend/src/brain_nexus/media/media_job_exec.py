@@ -42,11 +42,15 @@ class JobFailure(Exception):
 
 
 class StagedStore:
-    """Writes go to ``staging``; reads see staging first, then ``real``. ``commit`` publishes staged objects."""
+    """Writes go to ``staging``; reads see staging first, then ``real``. ``commit`` publishes staged objects.
 
-    def __init__(self, real: LocalAssetStore, staging: LocalAssetStore):
+    ``real`` is any media store (``LocalAssetStore`` or, Mission 39 lane F, ``S3AssetStore`` selected with
+    ``BN_MEDIA_STORE_BACKEND=s3``); ``staging`` is always a local per-job directory, so an S3 worker that dies mid-job
+    leaves nothing in the bucket either."""
+
+    def __init__(self, real: Any, staging: LocalAssetStore):
         self.real, self.staging = real, staging
-        self.root = real.root
+        self.root = getattr(real, "root", None)
 
     def put(self, tenant_id: str, brand_id: str, data: bytes, provenance: Any, *, label: str = "") -> StoredAsset:
         return self.staging.put(tenant_id, brand_id, data, provenance, label=label)
@@ -75,11 +79,16 @@ class StagedStore:
         return self.staging.list(tenant_id, brand_id)
 
     def commit(self, tenant_id: str, brand_id: str) -> list[str]:
+        """Copy every staged object into ``real``, then read each back and verify its hash (write + read checksum).
+
+        A mismatch raises ``AssetCorrupted`` before any commit record exists, so the job is not marked committed."""
         out = []
         for rec in self.staging.list(tenant_id, brand_id):
             data = self.staging.get(tenant_id, brand_id, rec.sha256)  # hash-verified
             self.real.put(tenant_id, brand_id, data, rec.provenance, label=rec.label)  # atomic, idempotent
             out.append(rec.sha256)
+        for sha in out:
+            self.real.get(tenant_id, brand_id, sha)  # raises AssetCorrupted on a mismatch
         return out
 
 
@@ -87,13 +96,22 @@ def commit_record_id(job_id: str, attempt: int) -> str:
     return f"mj-{job_id}-a{attempt}"
 
 
-def load_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: str, attempt: int) -> dict | None:
-    """A previous attempt's commit record, only if every output it names is present and hash-valid."""
-    p = real.journal_path(tenant_id, brand_id, commit_record_id(job_id, attempt))
+def _read_journal(real: Any, tenant_id: str, brand_id: str, rid: str) -> dict | None:
+    if hasattr(real, "read_journal"):
+        return real.read_journal(tenant_id, brand_id, rid)
+    p = real.journal_path(tenant_id, brand_id, rid)
     if not p.is_file():
         return None
+    obj = json.loads(p.read_text(encoding="utf-8"))
+    return obj if isinstance(obj, dict) else None
+
+
+def load_commit(real: Any, tenant_id: str, brand_id: str, job_id: str, attempt: int) -> dict | None:
+    """A previous attempt's commit record, only if every output it names is present and hash-valid."""
     try:
-        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec = _read_journal(real, tenant_id, brand_id, commit_record_id(job_id, attempt))
+        if rec is None:
+            return None
         for sha in rec.get("outputs") or []:
             real.get(tenant_id, brand_id, sha)  # verifies the hash
     except (OSError, ValueError, AssetNotFound, AssetCorrupted):
@@ -101,9 +119,13 @@ def load_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: st
     return rec
 
 
-def write_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: str, attempt: int,
+def write_commit(real: Any, tenant_id: str, brand_id: str, job_id: str, attempt: int,
                  rec: dict[str, Any]) -> None:
-    write_json_atomic(real.journal_path(tenant_id, brand_id, commit_record_id(job_id, attempt)), rec)
+    rid = commit_record_id(job_id, attempt)
+    if hasattr(real, "write_journal"):
+        real.write_journal(tenant_id, brand_id, rid, rec)
+    else:
+        write_json_atomic(real.journal_path(tenant_id, brand_id, rid), rec)
 
 
 def dir_bytes(d: Path) -> int:
@@ -354,10 +376,54 @@ def _package(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dic
     return {"kind": "content_package", "package": pkg, "package_sha256": a.asset_sha256}, a.asset_sha256
 
 
+# ---- Mission 39 lane F --------------------------------------------------------------------------------------------
+_PRODUCTION_CODES = {"INPUT_ASSET_NOT_FOUND", "INPUT_ASSET_CORRUPTED", "RENDERER_UNAVAILABLE"}
+
+
+def _production(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """End-to-end production of one format (``media/composer/produce.py``)."""
+    from brain_nexus.media.composer.produce import ProductionError, produce
+
+    try:
+        out = produce(ctx, p)
+    except ProductionError as e:
+        code = e.code if e.code in _PRODUCTION_CODES else "INPUT_INVALID"
+        raise JobFailure(code, f"{e.code}: {e.message}", details={"code": e.code, **e.details}) from e
+    return out, out["primary_sha256"]
+
+
+def _voiced(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    from brain_nexus.media.render import production_b9
+
+    dims = (p["width"], p["height"]) if p.get("width") and p.get("height") else None
+    _read(ctx, p["voice_wav_sha256"])  # scope + integrity check first (explicit codes)
+    b = production_b9.render_voiced_video(ctx, fmt=p["format"], storyboard=p["storyboard"],
+                                          voice_wav_sha256=p["voice_wav_sha256"], cues_srt=p.get("cues_srt"),
+                                          bed=p.get("bed", True), dims=dims, fps=p.get("fps"),
+                                          burn_in=p.get("burn_in", True), preview=p.get("preview", True))
+    return _bundle(b, ("video",))
+
+
+def _delivery(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    from brain_nexus.media.render import delivery
+
+    _read(ctx, p["asset_sha256"])
+    res = delivery.transcode_delivery(ctx, asset_sha256=p["asset_sha256"], profile_id=p.get("profile_id"))
+    if res["status"] not in ("RENDERED", "RENDERED_WITH_ISSUES"):
+        code = {"RENDERER_UNAVAILABLE": "RENDERER_UNAVAILABLE", "INPUT_INVALID": "INPUT_INVALID"}.get(res["status"],
+                                                                                                     "RENDER_FAILED")
+        raise JobFailure(code, str(res.get("reason"))[:500])
+    out = {"kind": "delivery_transcode", "status": res["status"], "reason": res["reason"],
+           "profile": res["profile"].model_dump(mode="json") if res.get("profile") is not None else None,
+           "asset": res["asset"].model_dump(mode="json"), "probe": res.get("probe")}
+    return out, out["asset"]["asset_sha256"]
+
+
 HANDLERS: dict[str, Callable[[Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
     "video_render": _video, "audio_voiceover": _voiceover, "subtitles": _subtitles, "image_static": _image,
     "carousel": _carousel, "presenter_timeline": _timeline, "presenter_clip": _presenter_clip,
-    "media_validation": _validation, "content_package": _package}
+    "media_validation": _validation, "content_package": _package,
+    "production_render": _production, "voiced_video": _voiced, "delivery_transcode": _delivery}
 
 
 def run_handler(job_type: str, params: dict[str, Any], internal: dict[str, Any], ctx: Any,

@@ -83,6 +83,11 @@ _CREDENTIAL_WORD = r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)"
 PUBLISH_OR_PROVIDER = re.compile(
     r"^(?:.*_)?(YOUTUBE|WHATSAPP|META|FACEBOOK|INSTAGRAM|GOOGLE|OAUTH|PUBLISH|PUBLISHER|DELIVERY|TELEGRAM|X|TWITTER|"
     r"LINKEDIN|OPENAI|HEYGEN|ANTHROPIC|ELEVENLABS|AWS|S3)(?:_[A-Z0-9]+)*_" + _CREDENTIAL_WORD + r"(?:_[A-Z0-9]+)*$")
+# Mission 39 lane F (PROPOSED): the media artifact store's own S3 key pair is the ONE credential a worker may hold, and
+# only when the S3 backend is selected AND the operator scoped it explicitly to media artifacts (a bucket-scoped,
+# least-privilege key: no publish or provider authority). Every other S3/AWS credential name stays refused.
+MEDIA_S3_CREDENTIALS = ("BN_MEDIA_S3_ACCESS_KEY_ID", "BN_MEDIA_S3_SECRET_ACCESS_KEY")
+MEDIA_S3_SCOPE_ENV, MEDIA_S3_SCOPE = "BN_MEDIA_ARTIFACT_STORE_SCOPE", "media-artifacts"
 GENERIC_API_CREDENTIAL = re.compile(r"^.*_(API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|CLIENT_SECRET|APP_SECRET)$")
 # Database administration (migration job only): POSTGRES_* superuser bootstrap, libpq password, admin DSNs.
 DB_ADMIN = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "PGPASSWORD", "PGUSER", "DATABASE_URL",
@@ -133,6 +138,9 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         out.append("BN_LIVE_PUBLISHING must be off (live publishing is OFF)")
     names = sorted(k for k in env if _present(env, k))
     cred = [k for k in names if PUBLISH_OR_PROVIDER.match(k.upper()) or GENERIC_API_CREDENTIAL.match(k.upper())]
+    if ((env.get("BN_MEDIA_STORE_BACKEND") or "").strip().lower() == "s3"
+            and (env.get(MEDIA_S3_SCOPE_ENV) or "").strip() == MEDIA_S3_SCOPE):
+        cred = [k for k in cred if k not in MEDIA_S3_CREDENTIALS]
     if cred:
         out.append("publish/provider credentials are not allowed in a worker: " + ", ".join(cred))
     forbidden = DB_ADMIN if spec.needs_db else DB_ANY + AUDIT_KEY

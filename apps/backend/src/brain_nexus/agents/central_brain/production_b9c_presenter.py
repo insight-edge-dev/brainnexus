@@ -230,8 +230,15 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                                                                                           list[str]],
                  ceiling: int | None, spent_elsewhere: int, checkpoint: Callable[[dict[str, Any]], None] | None = None,
                  clips_out: list[dict[str, Any]] | None = None, consent_revoked: Callable[[], bool] | None = None,
-                 reuse_problem: Callable[[str, str], str | None] | None = None) -> dict[str, Any]:
-    """One pass of the pipeline (see module docstring). Returns ``state`` (also mutated in place)."""
+                 reuse_problem: Callable[[str, str], str | None] | None = None,
+                 narration_for: Callable[[int, str], dict[str, Any] | None] | None = None) -> dict[str, Any]:
+    """One pass of the pipeline (see module docstring). Returns ``state`` (also mutated in place).
+
+    Mission 39 lane F: ``narration_for(index, text)`` is given only when the provider pipeline selected
+    ``external_audio_lipsync``. It returns ``{audio_sha256, audio_duration_ms, audio_provider}`` for one chunk's
+    narration (ElevenLabs through the sole gateway; mock in mock runs) or ``None`` (the run holds). The narration is
+    obtained once per chunk BEFORE consent and reservation (the billable key covers the audio) and kept in the
+    segment state, so a resumed pass reuses the same audio. Without it the presenter's own TTS is used, unchanged."""
     from brain_nexus.media import video_tasks
     from brain_nexus.media.render import presenter_orchestration as po
 
@@ -266,9 +273,12 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
         _, _, use, _ = FORMAT[wf]
         aspect = FORMAT[wf][1]
 
+        narr: dict[int, dict[str, Any]] = {}  # Mission 39 lane F: external narration per chunk (lip-sync route)
+
         def task(i: int) -> Any:
             return video_tasks.AvatarVideoTask(task_id=f"prod-{run_tag}-presenter-{i}", script=texts[i],
-                                               avatar_id=av, voice_id=vo, aspect_ratio=aspect, use=use)
+                                               avatar_id=av, voice_id=vo, aspect_ratio=aspect, use=use,
+                                               **narr.get(i, {}))
 
         # 2 consent -------------------------------------------------------------------------------------------------
         revoked = consent_revoked or (lambda: False)
@@ -289,6 +299,20 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
             segs.setdefault(c.index, {"index": c.index, "chunk_sha256": c.sha256, "chars": c.chars, "job_id": None,
                                       "state": None, "attempt": None, "attempts": 0})
         state["segments"] = [segs[i] for i in sorted(segs)]
+        if narration_for is not None:  # Mission 39 lane F: narration first, reused on resume (same audio hash)
+            for c in expected:
+                na = segs[c.index].get("narration")
+                if not na:
+                    na = narration_for(c.index, texts[c.index])
+                    if not na or not na.get("audio_sha256") or not na.get("audio_duration_ms"):
+                        raise _Hold("submission", "PRESENTER_NARRATION_UNAVAILABLE",
+                                    f"no measured narration for segment {c.index} (external_audio_lipsync); nothing "
+                                    "was submitted")
+                    na = {k: na[k] for k in ("audio_sha256", "audio_duration_ms", "audio_provider")}
+                    segs[c.index]["narration"] = na
+                narr[c.index] = dict(na)
+            state["audio_route"] = "external_audio_lipsync"
+            save(state)
         increment = _increment()
 
         def want(i: int, attempt: int) -> dict[str, Any]:
@@ -334,7 +358,7 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                     body = {"brand_id": brand_id, "provider_id": prov, "submit": True, "workflow_id": wf,
                             "run_id": f"prod-{run_tag}", "retry": retry,
                             "video": {"task_id": f"prod-{run_tag}-presenter-{i}", "script": texts[i], "avatar_id": av,
-                                      "voice_id": vo, "aspect_ratio": aspect, "use": use}}
+                                      "voice_id": vo, "aspect_ratio": aspect, "use": use, **narr.get(i, {})}}
                     code, r = ops.submit(body)
                     job = (r or {}).get("job") or {} if isinstance(r, dict) else {}
                     rec = {"index": i, "attempt_requested": attempt, "retry": retry, "http_status": code,
