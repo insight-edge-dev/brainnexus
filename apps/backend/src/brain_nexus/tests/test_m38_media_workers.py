@@ -477,6 +477,8 @@ def test_killed_media_worker_mid_presenter_timeline_recovers_without_provider_sp
     monkeypatch.setenv("BN_WORKER_HEARTBEAT_S", "0.5")
     monkeypatch.setenv("BN_WORKER_HEARTBEAT_TIMEOUT_S", "3")
     before = _provider_requests(admin_engine)
+    with admin_engine.connect() as c:  # other suite tests seed non-synthetic rows; assert the delta
+        real_before = c.execute(text("SELECT count(*) FROM provider_requests WHERE synthetic = false")).scalar_one()
     st = vjobs.VideoJobStore(db)
     planned = ptl.plan_timeline([ptl.ExpectedChunk(index=c["index"], sha256=c["sha256"], chars=c["chars"],
                                                    text=c["text"]) for c in chunks],
@@ -513,7 +515,7 @@ def test_killed_media_worker_mid_presenter_timeline_recovers_without_provider_sp
     assert [x["pid"] for x in ledger] == [a.pid]  # exactly one real assembly
     assert _provider_requests(admin_engine) == before  # 0 extra provider requests (no spend) across crash + retry
     with admin_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM provider_requests WHERE synthetic = false")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM provider_requests WHERE synthetic = false")).scalar_one() == real_before
 
 
 @needs_ffmpeg
