@@ -230,7 +230,13 @@ class SandboxService:
         every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
         # ---- Batch 7 lane B: session-cookie principal resolution (staging/production: session only) ----
         from brain_nexus.sandbox.auth_router import session_principal
+        # Mission 38 lane A: in-process automation_runner workload session (worker activity only; an HTTP request
+        # never runs inside one, so this returns None for every network caller). See runner_identity.
+        from brain_nexus.workflows.automation.runner_identity import workload_principal
 
+        p = workload_principal(authorization)
+        if p is not None:
+            return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
         if p is None:

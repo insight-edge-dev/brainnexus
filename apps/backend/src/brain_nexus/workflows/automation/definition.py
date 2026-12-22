@@ -165,6 +165,32 @@ class Edge(BaseModel):
     target: str = Field(alias="to", max_length=40)
 
 
+class ProviderPreferences(_Cfg):
+    """Requested provider per operation (Mission 38). Closed values; a real provider is **always compiled to mock**
+    while paid execution is OFF (``compile_plan`` records requested vs effective)."""
+    script: Literal["mock", "openai"] = "mock"  # text generation (script / copy)
+    presenter: Literal["mock", "heygen"] = "mock"  # AI presenter video
+
+
+APPROVAL_STAGES = ("content", "compliance", "final")
+MANDATORY_APPROVAL = {"min_approvers": 1, "stages": ("content",)}
+
+
+class ApprovalRequirements(_Cfg):
+    """At least the mandatory independent content approval; it can be raised, never lowered."""
+    min_approvers: int = Field(default=1, ge=1, le=3)
+    stages: list[Literal["content", "compliance", "final"]] = Field(default_factory=lambda: ["content"],
+                                                                     min_length=1, max_length=3)
+
+
+class BudgetLimits(_Cfg):
+    """Further automation-level limit (enforced at run creation). Optional; the Studio UI does not send it yet."""
+    max_runs_per_day: int | None = Field(default=None, ge=1, le=96)
+
+
+MAX_INSTRUCTIONS = 2000
+
+
 class AutomationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     content_format: str = Field(max_length=40)
@@ -175,6 +201,16 @@ class AutomationSettings(BaseModel):
     topic_hint: str | None = Field(default=None, min_length=3, max_length=200)
     budget_microcredits: int = Field(default=20_000, ge=0, le=50_000_000)
     account_ids: list[str] = Field(default_factory=list, max_length=50)
+    # Mission 38 (Automation Studio completeness; PROPOSED beyond RC4)
+    content_instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
+    creative_profile_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_.-]{2,119}$")
+    provider_preferences: ProviderPreferences = Field(default_factory=ProviderPreferences)
+    monthly_budget_microcredits: int | None = Field(default=None, ge=0, le=10**12)
+    # Recurring runs: the calendar allows one active entry per topic per channel, so a fixed topic holds every run
+    # after the first (TOPIC_ALREADY_PLANNED). A rotation gives each run the next topic (deterministic, by run count).
+    topic_rotation: list[str] = Field(default_factory=list, max_length=20)
+    budget_limits: BudgetLimits = Field(default_factory=BudgetLimits)
+    approval_requirements: ApprovalRequirements = Field(default_factory=ApprovalRequirements)
 
 
 class Definition(BaseModel):
@@ -309,6 +345,7 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
         unknown = targets - known_accounts
         if unknown:
             issues.append(_issue("ACCOUNT_NOT_ELIGIBLE", f"accounts not eligible for this brand: {sorted(unknown)}"))
+    issues += _settings_issues(d, allowed, present)
     est = estimate(d, configs)
     if est["ceiling_microcredits"] > d.settings.budget_microcredits:
         issues.append(_issue("BUDGET_BELOW_CEILING", "node ceilings exceed the automation budget"))
@@ -316,6 +353,78 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
         issues.append(_issue("BUDGET_ABOVE_LIMIT", "automation budget exceeds the client/account spending limit"))
     return {"valid": not issues, "issues": issues, "order": order if len(order) == len(nodes) else [],
             "estimate": est}
+
+
+# ---- Mission 38: settings validation ------------------------------------------------------------------------------
+_PROFILE_FORMATS = {"short_video": ("youtube_short",), "long_video": ("youtube_longform", "presenter_video")}
+
+
+def creative_profiles() -> dict[str, dict[str, Any]]:
+    """Known creative profiles: ``profile_id -> {format, status}``. PROPOSED profiles are selectable as a creative
+    preference only; they never satisfy the W06 creative-profile gate (that still holds with CREATIVE_PROFILE_PENDING)."""
+    from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
+    from brain_nexus.agents.central_brain.w06_youtube import APPROVED_YOUTUBE_CREATIVE_PROFILES
+
+    out: dict[str, dict[str, Any]] = {}
+    for p in PROPOSED_YOUTUBE_CREATIVE_PROFILES.values():
+        out[p.profile_id] = {"format": p.format, "status": "PROPOSED"}
+    for key, p in dict(APPROVED_YOUTUBE_CREATIVE_PROFILES).items():
+        pid = getattr(p, "profile_id", None) or (p.get("profile_id") if isinstance(p, dict) else None) or str(key)
+        fmt = getattr(p, "format", None) or (p.get("format") if isinstance(p, dict) else None)
+        out[pid] = {"format": fmt, "status": "APPROVED"}
+    return out
+
+
+INJECTION_MARKERS = ("ignore previous", "ignore all previous", "disregard", "system prompt", "you are now",
+                     "```", "<script", "http://", "https://", "{{", "}}")
+
+
+def quarantine_instructions(text: str | None) -> dict[str, Any] | None:
+    """Client-written instructions are **untrusted input**: recorded with a digest and flags, never executed, never
+    placed in a system or developer prompt, never used to change a control. Control characters are removed."""
+    if text is None:
+        return None
+    clean = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)[:MAX_INSTRUCTIONS]
+    low = clean.lower()
+    flags = sorted({m for m in INJECTION_MARKERS if m in low})
+    return {"trust": "untrusted", "quarantined": True, "executed": False, "length": len(clean),
+            "sha256": hashlib.sha256(clean.encode("utf-8")).hexdigest(), "flags": flags, "text": clean}
+
+
+def _settings_issues(d: Definition, allowed: set[str], present: set[str]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    st = d.settings
+    for op, prov in st.provider_preferences.model_dump().items():
+        if prov not in allowed:
+            out.append(_issue("PROVIDER_NOT_AUTHORIZED", f"preferred {op} provider {prov!r} is not authorized for this"
+                              " client"))
+    if st.creative_profile_id is not None:
+        prof = creative_profiles().get(st.creative_profile_id)
+        if prof is None:
+            out.append(_issue("CREATIVE_PROFILE_UNKNOWN", f"creative profile {st.creative_profile_id!r} does not exist"))
+        elif st.content_format not in _PROFILE_FORMATS.get(prof["format"] or "", ()):
+            out.append(_issue("CREATIVE_PROFILE_FORMAT_MISMATCH",
+                              f"creative profile {st.creative_profile_id!r} is for {prof['format']}, not"
+                              f" {st.content_format}"))
+    if any(not (3 <= len(t.strip()) <= 200) for t in st.topic_rotation):
+        out.append(_issue("TOPIC_ROTATION_INVALID", "each rotation topic must be 3..200 characters"))
+    if len({t.strip().lower() for t in st.topic_rotation}) != len(st.topic_rotation):
+        out.append(_issue("TOPIC_ROTATION_INVALID", "rotation topics must be unique"))
+    ar = st.approval_requirements
+    missing = [x for x in MANDATORY_APPROVAL["stages"] if x not in ar.stages]
+    if missing or ar.min_approvers < MANDATORY_APPROVAL["min_approvers"]:
+        out.append(_issue("APPROVAL_BELOW_MANDATORY", f"approval requirements cannot drop the mandatory {missing or ''}"
+                          " independent approval"))
+    if len(set(ar.stages)) != len(ar.stages):
+        out.append(_issue("APPROVAL_STAGES_DUPLICATE", "approval stages must be unique"))
+    if st.monthly_budget_microcredits is not None and st.monthly_budget_microcredits < st.budget_microcredits:
+        out.append(_issue("BUDGET_LIMITS_INCONSISTENT", "the monthly limit is below the per-run budget"))
+    return out
+
+
+def requested_real_providers(raw_or_def: dict[str, Any] | Definition) -> list[str]:
+    d = raw_or_def if isinstance(raw_or_def, Definition) else Definition.model_validate(raw_or_def)
+    return sorted(f"{op}:{p}" for op, p in d.settings.provider_preferences.model_dump().items() if p != "mock")
 
 
 def _descendants(i: str, succs: dict[str, list[str]]) -> set[str]:
@@ -360,10 +469,32 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
     nodes = {n.id: n for n in d.nodes}
     steps = [{"node": i, "type": nodes[i].type, "category": CATALOG[nodes[i].type].category,
               "execution": _binding(nodes[i].type)} for i in validation["order"]]
-    return {"engine": "production_run", "pipeline": FORMAT_PIPELINE[d.settings.content_format],
-            "ai_mode": "mock", "topic_hint": d.settings.topic_hint, "budget_microcredits": d.settings.budget_microcredits,
+    st = d.settings
+    approvals = max([st.approval_requirements.min_approvers]
+                    + [int(n.config.get("approvers_required", 1)) for n in d.nodes if n.type == "human_approval"])
+    prefs = st.provider_preferences.model_dump()
+    return {"engine": "production_run", "pipeline": FORMAT_PIPELINE[st.content_format],
+            "ai_mode": "mock", "topic_hint": st.topic_hint, "budget_microcredits": st.budget_microcredits,
             "presenter": any(n.type == "presenter_generation" for n in d.nodes), "steps": steps,
-            "publication": "PREPARED_HELD", "definition_sha256": sha256(raw)}
+            "publication": "PREPARED_HELD", "definition_sha256": sha256(raw),
+            # Mission 38: what the pipeline consumes vs what is recorded as context only (honest about support)
+            "pipeline_inputs": {"pipeline": FORMAT_PIPELINE[st.content_format], "ai_mode": "mock",
+                                "topic": st.topic_hint, "max_microcredits": st.budget_microcredits},
+            "topic_rotation": [t.strip() for t in st.topic_rotation],
+            "context_only": {"language": st.language, "audience": st.audience,
+                             "creative_profile_id": st.creative_profile_id,
+                             "content_categories": list(st.content_categories),
+                             "content_instructions": quarantine_instructions(st.content_instructions),
+                             "note": "recorded with the run; the production-run pipeline does not consume these yet"},
+            "providers": {"requested": prefs, "effective": {k: "mock" for k in prefs},
+                          "held": sorted(f"{k}:{v}" for k, v in prefs.items() if v != "mock"),
+                          "reason": "paid provider execution is OFF: every operation runs on the mock provider"},
+            "approval": {"min_approvers": approvals,
+                         "stages": list(dict.fromkeys(list(MANDATORY_APPROVAL["stages"])
+                                                      + list(st.approval_requirements.stages))),
+                         "independent": True, "mandatory_minimum": {"min_approvers": 1, "stages": ["content"]}},
+            "budget_limits": {"monthly_budget_microcredits": st.monthly_budget_microcredits,
+                              **st.budget_limits.model_dump()}}
 
 
 def _binding(t: str) -> str:

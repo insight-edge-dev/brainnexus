@@ -4,6 +4,9 @@ Kinds
 * ``daily``    ``{"times": ["09:00", "18:30"]}``                      local wall-clock times in the schedule's zone
 * ``weekly``   ``{"weekdays": [0, 3], "times": ["10:00"]}``           0 = Monday
 * ``interval`` ``{"every_minutes": 240, "anchor": "06:00"}``           approved intervals only (``INTERVALS``)
+* ``sandbox_interval`` ``{"every_seconds": 30}``                      Mission 38 test cadence only (``SANDBOX_SECONDS``):
+  slots are epoch-aligned multiples of the period (identical to a Temporal interval spec). Deterministic code in the
+  store refuses it in deployed environments and the row is pinned ``synthetic`` (it never becomes a production schedule).
 
 Daylight saving (IANA zones via ``zoneinfo``): a local time that does not exist (spring-forward gap) runs at the first
 valid instant after the gap; an ambiguous local time (fall-back overlap) runs **once**, at the first occurrence
@@ -22,6 +25,8 @@ from zoneinfo import ZoneInfo
 
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 INTERVALS = (60, 120, 180, 240, 360, 480, 720, 1440)
+SANDBOX_SECONDS = (30, 60)
+KINDS = ("daily", "weekly", "interval", "sandbox_interval")
 MAX_TIMES = 12
 
 
@@ -34,9 +39,10 @@ def validate_spec(kind: str, spec: dict[str, Any], tz: str) -> dict[str, Any]:
         ZoneInfo(tz)
     except Exception:  # noqa: BLE001
         raise ScheduleError("timezone is not an IANA time zone") from None
-    allowed = {"daily": {"times"}, "weekly": {"weekdays", "times"}, "interval": {"every_minutes", "anchor"}}.get(kind)
+    allowed = {"daily": {"times"}, "weekly": {"weekdays", "times"}, "interval": {"every_minutes", "anchor"},
+               "sandbox_interval": {"every_seconds"}}.get(kind)
     if allowed is None:
-        raise ScheduleError("kind must be daily, weekly or interval")
+        raise ScheduleError("kind must be daily, weekly, interval or sandbox_interval")
     extra = set(spec) - allowed
     if extra:
         raise ScheduleError(f"unknown schedule fields {sorted(extra)}")
@@ -51,6 +57,11 @@ def validate_spec(kind: str, spec: dict[str, Any], tz: str) -> dict[str, Any]:
                 raise ScheduleError("weekdays must be 0..6 (0 = Monday)")
             out["weekdays"] = sorted(set(days))
         return out
+    if kind == "sandbox_interval":
+        secs = spec.get("every_seconds")
+        if isinstance(secs, bool) or secs not in SANDBOX_SECONDS:
+            raise ScheduleError(f"every_seconds must be one of the sandbox test cadences {list(SANDBOX_SECONDS)}")
+        return {"every_seconds": secs}
     every = spec.get("every_minutes")
     if every not in INTERVALS:
         raise ScheduleError(f"every_minutes must be one of the approved intervals {list(INTERVALS)}")
@@ -82,6 +93,16 @@ def slots_between(kind: str, spec: dict[str, Any], tz: str, start: datetime, end
     if end <= start:
         return []
     out: set[datetime] = set()
+    if kind == "sandbox_interval":
+        step = int(spec["every_seconds"])
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        k = int((start - epoch).total_seconds()) // step + 1
+        s = epoch + timedelta(seconds=k * step)
+        while s <= end:
+            if s > start:
+                out.add(s)
+            s += timedelta(seconds=step)
+        return sorted(out)
     if kind in ("daily", "weekly"):
         day = start.astimezone(zone) - timedelta(days=1)
         last = end.astimezone(zone) + timedelta(days=1)

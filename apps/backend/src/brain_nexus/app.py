@@ -158,6 +158,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
+    app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
