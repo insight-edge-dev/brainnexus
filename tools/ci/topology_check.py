@@ -22,6 +22,8 @@ staging and production templates, then checks statically:
   P7  BN_PROVIDER_REAL_ENABLED is "0" wherever the backend image runs; images are digest-pinned
   P8  no Docker socket mount in an application/worker project
   P9  production workers on another host (media host) carry Temporal mTLS settings
+  P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
+      (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
 Exit 0 = every invariant holds; 1 = violations (listed); 2 = docker compose unavailable or a render failed.
 """
@@ -200,6 +202,14 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
                 v.append("P4 worker-core loads the migration (admin) secrets file")
         for g in worker_main.guard("core", {k: str(x) for k, x in (c.get("environment") or {}).items()}):
             v.append(f"P4 worker-core guard: {g}")
+    # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
+    if kind == "app" and env_name == "production":
+        for name in ("backend", "worker-core", "worker-media"):
+            if name in services:
+                env = services[name].get("environment") or {}
+                missing = [k for k in worker_main.TLS_FILES if not env.get(k)]
+                if missing:
+                    v.append(f"P10 {name} (production) lacks Temporal mTLS settings {missing}")
     return v
 
 

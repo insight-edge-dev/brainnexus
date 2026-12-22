@@ -96,7 +96,8 @@ DEV_ONLY = ("BN_PROTO_DEV_TOKENS", "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
 DEPLOYED = frozenset({"staging", "production"})
 # Worker -> Temporal frontend mutual TLS (T13 "service identity"): all three files or none; production requires them.
-TLS_FILES = ("BN_TEMPORAL_TLS_CA_FILE", "BN_TEMPORAL_TLS_CERT_FILE", "BN_TEMPORAL_TLS_KEY_FILE")
+# Mission 39 lane I: one definition shared with the API-side client (config/temporal_tls.py).
+from brain_nexus.config.temporal_tls import TLS_FILES  # noqa: E402  (stdlib + config.environment only)
 
 
 class WorkerRefused(SystemExit):
@@ -247,14 +248,62 @@ class _Health:
         self.started_at = time.time()
         self.limits = dict(limits or {})
         self.health_port: int | None = None
+        # Mission 39 lane I: Prometheus /metrics on the health port (internal networks only; no ids in labels).
+        from brain_nexus.infra.metrics import Registry
+
+        self.metrics = Registry()
+        m = self.metrics
+        self._m_state = m.gauge("bn_worker_state", "1 for the worker's current state", ("role", "state"))
+        self._m_up = m.gauge("bn_worker_up", "1 while the worker polls its task queue", ("role", "queue"))
+        self._m_inflight = m.gauge("bn_worker_activities_in_flight", "activities executing now (slots in use)",
+                                   ("role", "queue"))
+        self._m_slots = m.gauge("bn_worker_activity_slots", "configured activity slots", ("role", "queue"))
+        self._m_done = m.counter("bn_worker_activities_total", "finished activities by result",
+                                 ("role", "queue", "result"))
+        m.gauge("bn_worker_start_time_seconds", "worker start (unix seconds)", ("role",)).set(self.started_at,
+                                                                                              role=role)
+        self._queues: set[str] = set()
+        self.register_queue(queue, int(self.limits.get("max_concurrent_activities") or 0))
+        self._export_state()
         self.write_status()
+
+    def register_queue(self, queue: str, slots: int) -> None:
+        """A task queue this process polls (core also polls ``<core>-scheduler`` with its own slots)."""
+        with self.lock:
+            self._queues.add(queue)
+        self._m_slots.set(slots, role=self.role, queue=queue)
+        self._m_inflight.add(0, role=self.role, queue=queue)
+
+    def activity_started(self, queue: str) -> None:
+        self._m_inflight.add(1, role=self.role, queue=queue)
+
+    def activity_finished(self, queue: str, result: str) -> None:
+        self._m_inflight.add(-1, role=self.role, queue=queue)
+        self._m_done.inc(role=self.role, queue=queue, result=result)
+
+    def _export_state(self) -> None:
+        with self.lock:
+            st, queues = self.state, sorted(self._queues)
+        for s in STATES:
+            self._m_state.set(1 if s == st else 0, role=self.role, state=s)
+        for q in queues:
+            self._m_up.set(1 if st == "polling" else 0, role=self.role, queue=q)
+
+    def metrics_text(self) -> str:
+        self._export_state()
+        return self.metrics.render()
 
     def set_state(self, state: str) -> None:
         assert state in STATES
         with self.lock:
             self.state = state
             self.polling = state == "polling"
+        self._export_state()
         self.write_status()
+        import logging
+
+        logging.getLogger("brain_nexus.worker").info(
+            "worker state", extra={"event": "worker_state", "role": self.role, "queue": self.queue, "state": state})
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -290,6 +339,16 @@ def _serve_health(health: _Health, host: str, port: int) -> ThreadingHTTPServer:
     class H(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?")[0]
+            if path == "/metrics":  # Mission 39 lane I
+                from brain_nexus.infra.metrics import CONTENT_TYPE
+
+                raw = health.metrics_text().encode()
+                self.send_response(200)
+                self.send_header("Content-Type", CONTENT_TYPE)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if path not in ("/livez", "/readyz", "/status"):
                 self.send_response(404)
                 self.end_headers()
@@ -325,17 +384,13 @@ def _refuse_privileged_db_role(db: Any) -> None:
 
 def tls_config(env: Mapping[str, str]):
     """mTLS to the Temporal frontend from files (paths only; the files are written by the secret manager).
-    Returns None when no TLS file is configured. Partial configuration is refused by ``guard``."""
-    if not any(_present(env, k) for k in TLS_FILES):
-        return None
-    from pathlib import Path
+    Returns None when no TLS file is configured (refused in production). Mission 39 lane I: validated by the shared
+    loader (``config.temporal_tls``): partial configuration raises ``ConfigError``; in staging/production every file
+    must exist with the expected PEM block and a private key that is not group/world readable."""
+    from brain_nexus.config.temporal_tls import load_temporal_tls
 
-    from temporalio.service import TLSConfig
-
-    return TLSConfig(server_root_ca_cert=Path(env["BN_TEMPORAL_TLS_CA_FILE"]).read_bytes(),
-                     client_cert=Path(env["BN_TEMPORAL_TLS_CERT_FILE"]).read_bytes(),
-                     client_private_key=Path(env["BN_TEMPORAL_TLS_KEY_FILE"]).read_bytes(),
-                     domain=env.get("BN_TEMPORAL_TLS_SERVER_NAME") or None)
+    t = load_temporal_tls(env, _canonical_env(env.get("BN_ENV")))
+    return t.tls_config() if t is not None else None
 
 
 async def _connect(env: Mapping[str, str]):
@@ -371,6 +426,31 @@ def _make_worker(role: str, client: Any, executor: ThreadPoolExecutor, workflows
                   activity_executor=executor, **{**worker_options(role, env), **overrides})
 
 
+def slot_interceptor(health: Any, queue: str) -> Any:
+    """Temporal activity interceptor counting in-flight activities (slots in use) per queue for ``/metrics``."""
+    from temporalio.worker import ActivityInboundInterceptor, Interceptor
+
+    class _Inbound(ActivityInboundInterceptor):
+        async def execute_activity(self, input: Any) -> Any:  # noqa: A002 - SDK signature
+            health.activity_started(queue)
+            result = "failed"
+            try:
+                out = await super().execute_activity(input)
+                result = "completed"
+                return out
+            except asyncio.CancelledError:
+                result = "cancelled"
+                raise
+            finally:
+                health.activity_finished(queue, result)
+
+    class _Slots(Interceptor):
+        def intercept_activity(self, next: ActivityInboundInterceptor) -> ActivityInboundInterceptor:  # noqa: A002
+            return _Inbound(next)
+
+    return _Slots()
+
+
 def scheduler_fire_slots(env: Mapping[str, str]) -> int:
     from brain_nexus.config.settings import load_worker_config
 
@@ -378,8 +458,12 @@ def scheduler_fire_slots(env: Mapping[str, str]) -> int:
 
 
 def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
-                   env: Mapping[str, str] | None = None) -> list[Any]:
+                   env: Mapping[str, str] | None = None, *, health: Any = None) -> list[Any]:
     env = os.environ if env is None else env
+
+    def _ix(queue: str) -> dict[str, Any]:  # Mission 39 lane I: slot metrics when a health/metrics endpoint exists
+        return {"interceptors": [slot_interceptor(health, queue)]} if health is not None else {}
+
     if role == "media":
         # media_job_execute binds the local-only flag in its own thread; the process-wide flag is set by _run
         # (the dedicated worker process), never here, so an in-process build cannot change the API's dispatch.
@@ -387,7 +471,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
         from brain_nexus.workflows.media_worker import MediaProbeWorkflow, media_worker_capabilities
 
         return [_make_worker(role, client, executor, [MediaProbeWorkflow],
-                             [media_worker_capabilities, media_render_clip, media_job_execute], env)]
+                             [media_worker_capabilities, media_render_clip, media_job_execute], env,
+                             **_ix(role_queue(role, env)))]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
@@ -419,14 +504,17 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
                          core_plan_render, core_accept_render,
                          MediaJobCore(db).core_media_job_finalize, pubs.publication_attempt,
-                         pubs.publication_reconcile], env)
+                         pubs.publication_reconcile], env, **_ix(role_queue(role, env)))
     # Mission 38: the scheduler fire activity on its own queue, slots and threads (see scheduler_queue_for). A fire
     # blocks while its run's activities execute on the core worker above, so it must never consume their slots.
     fires = scheduler_fire_slots(env)
     sched_ex = ThreadPoolExecutor(max_workers=fires, thread_name_prefix="bn-core-scheduler")
+    sq = scheduler_queue_for(role_queue(role, env))
+    if health is not None:
+        health.register_queue(sq, fires)
     scheduler = _make_worker(role, client, sched_ex, [], [sched.fire], env,
-                             task_queue=scheduler_queue_for(role_queue(role, env)), max_concurrent_activities=fires,
-                             identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}")
+                             task_queue=sq, max_concurrent_activities=fires,
+                             identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
     scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)
     return [core, scheduler]
 
@@ -459,7 +547,7 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
         remote.set_process_local_only()  # Mission 38 lane B: renders in this process run locally, never dispatch
     with ThreadPoolExecutor(max_workers=opts["max_concurrent_activities"],
                             thread_name_prefix=f"bn-{role}-activity") as ex:
-        workers = _build_workers(role, client, ex, env)
+        workers = _build_workers(role, client, ex, env, health=health)
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())
@@ -513,12 +601,22 @@ def main(argv: list[str] | None = None) -> int:
         from brain_nexus.config.settings import refuse_external_tracing
 
         refuse_external_tracing(env.get)
+    if a.command == "run":
+        # Mission 39 lane I (M38 gap): workers log through the same JSON formatter and redaction as the API.
+        from brain_nexus.config.logs import configure_logging
+
+        configure_logging(env, service=f"worker-{a.role}")
     info = describe(a.role, env)
     if a.command == "check":
         print(json.dumps(info, indent=2))
         return 0 if info["allowed"] else 3
     if not info["allowed"]:
         print(json.dumps(info, indent=2), file=sys.stderr)
+        import logging
+
+        logging.getLogger("brain_nexus.worker").error(
+            "worker refused by the role guard", extra={"event": "worker_refused", "role": a.role,
+                                                       "count": len(info["violations"])})
         raise WorkerRefused(info["violations"])
     opts = worker_options(a.role, env)
     health = _Health(a.role, role_queue(a.role, env), status_file=a.status_file or env.get("BN_WORKER_STATUS_FILE"),

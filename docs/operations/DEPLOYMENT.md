@@ -102,6 +102,45 @@ Before relying on backups:
 
 Volumes are named `brain-nexus-<env>-*` and are never removed by any command here.
 
+**Tombstone ledger off-host copy (Mission 39 lane I, QA501-Q07-03; PREPARED).**
+
+*Local ledger.*
+- Revocation tombstones are also written to a local HMAC-chained ledger, `BN_TOMBSTONE_LEDGER_PATH`.
+- In `infra/deploy/compose.yml` the ledger sits on its own `brain-nexus-<env>-tombstones` volume. Backend and migrate mount it; it is never part of the DB backup set.
+
+*Off-host copy.*
+- Every ledger write is exported to an off-host copy: an append-only, write-once S3-compatible bucket (`BN_TOMBSTONE_OFFHOST_BACKEND=s3`), or a mounted remote directory (`dir`).
+- Off-host layout: segments plus HMAC-signed heads that carry segment digests (`memory/revocation_offhost.py`).
+- Bucket requirements:
+  - an https endpoint;
+  - a key scoped to the bucket/prefix, with no DeleteObject;
+  - **Object Lock (compliance mode) and versioning are recommended**. Bucket-side retention is an owner/provider decision and is not configured by code.
+
+*Checks.*
+- Verify the copy: `python scripts/tombstone_ledger.py verify [--min-records N]`.
+- Re-export: `python scripts/tombstone_ledger.py export`.
+
+*After a host loss.*
+- Run `python scripts/tombstone_ledger.py restore-local` to rebuild the local file from the off-host copy. It refuses to overwrite an existing file.
+
+*After a restore.*
+- `deploy_db.py post-restore --confirm-restored` also verifies the off-host copy strictly:
+  - every record must be covered by a signed head;
+  - its chain must match the local chain;
+  - with `BN_TOMBSTONE_OFFHOST_MIN_RECORDS`, at least that many records must be present.
+- It then re-applies the off-host tombstones and requires every one of them to be present under forced RLS.
+- If anything fails it exits 2. Do not route traffic to that copy.
+- `restore_verify.py --tombstone-offhost` gives the same check on a throwaway copy.
+- The local drill is `tools/ci/restore_drill_local.py`. It is synthetic and covers this path.
+
+*Production config.*
+- `./dev.sh config check` refuses production without the local ledger, without an off-host backend, or with an incomplete or plain-http S3 configuration.
+
+**Temporal mTLS and metrics (Mission 39 lane I).**
+- **mTLS.** In production the backend and both workers get their own client identities from `infra/deploy/topology/compose.workers-mtls.yml`. The backend refuses to start in production without them. Topology rule P10 checks it.
+- **Metrics.** `/metrics` is off by default in staging/production. Enable it with `BN_METRICS_ENABLED=1` plus `BN_METRICS_TOKEN` (app secrets file), and scrape it with the monitoring `metrics-agent` profile.
+- Details and the manual mTLS procedure: `docs/operations/MONITORING.md`.
+
 ## 6. Graceful shutdown
 
 - **Backend:** uvicorn drains in-flight requests for up to 20 s; the compose grace period is 30 s.

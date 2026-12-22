@@ -29,7 +29,7 @@ trap cleanup EXIT
 echo "topology-up: project $PROJECT (image $IMG)"
 dc up -d --wait --wait-timeout 180 temporal postgres worker-media
 cid="$(dc ps -q worker-media)"
-user="$(docker exec "$cid" id -u)"; ro="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")"
+user="$(docker exec "$cid" python -c 'import os; print(os.getuid())')"; ro="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")"
 caps="$(docker inspect -f '{{.HostConfig.CapDrop}}' "$cid")"; health="$(docker inspect -f '{{.State.Health.Status}}' "$cid")"
 nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$cid")"
 ports="$(docker inspect -f '{{json .NetworkSettings.Ports}}' "$cid")"

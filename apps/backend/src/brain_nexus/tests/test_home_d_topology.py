@@ -11,6 +11,7 @@ import asyncio
 import copy
 import importlib.util
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -230,7 +231,9 @@ def test_dockerfile_check_detects_a_root_runtime(tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         text = (REPO / rel).read_text(encoding="utf-8")
         if rel.startswith("apps/backend"):
-            text = text.replace("USER brainnexus:brainnexus", "USER root")
+            # M39 lane I: the distroless runtime user is numeric (USER 10001:10001); mutate whatever USER is set
+            text, n = re.subn(r"(?m)^USER \S+$", "USER root", text)
+            assert n, "backend Dockerfile has no USER line to mutate"
         (tmp_path / rel).write_text(text, encoding="utf-8")
     assert any("non-root USER" in x and "backend" in x for x in tc.check_dockerfiles(tmp_path))
 

@@ -28,6 +28,8 @@
 # Configuration and deployment preparation (never deploys, never prints a secret)
 #   ./dev.sh config check              validate the resolved configuration; report names/sources + key presence
 #   ./dev.sh deploy check [--build]    validate infra/deploy/compose.yml (and optionally build both images, no push)
+#   ./dev.sh sbom [IMAGE ...]          CycloneDX SBOMs + licence policy (uv.lock, package-lock.json; images via Trivy)
+#                                      -> .local/sbom/<sha>/ and docs/operations/SBOM_SUMMARY.md (Mission 39 lane I)
 #
 # Configuration (docs/operations/CONFIGURATION.md): root .env (git-ignored; template .env.example) for provider
 # credentials and local overrides; .local/sandbox.env (generated once by `sandbox init`, never printed) for the
@@ -974,6 +976,17 @@ cmd_elevenlabs() {
 }
 [ "${1:-}" = elevenlabs ] && { shift; cmd_elevenlabs "$@"; exit $?; }
 # ---- end ElevenLabs lane ----
+
+# Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
+# licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.
+if [ "${1:-}" = sbom ]; then
+  shift
+  sha="$(git -C "$ROOT" rev-parse --short HEAD)"; src=0
+  "$(py)" -I "$ROOT/tools/ci/sbom.py" --out "$ROOT/.local/sbom/$sha" --summary "$ROOT/docs/operations/SBOM_SUMMARY.md" || src=$?
+  if [ $# -gt 0 ]; then BN_SBOM_OUT="$ROOT/.local/sbom/$sha/images" bash "$ROOT/tools/ci/image_sbom.sh" "$@" || src=1; fi
+  exit $src
+fi
+# ---- end Mission 39 lane I ----
 
 # Final mission fm-7-security: `deploy check` validates the staging AND production templates (and the backend config
 # file) via tools/ci/deploy_check.sh; `--build` keeps building both images. Placed before the dispatcher (like the

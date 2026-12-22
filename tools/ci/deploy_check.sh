@@ -53,7 +53,7 @@ done
 # profiles, with the same placeholder treatment; it must refuse a missing private bind address (never 0.0.0.0).
 MON="$ROOT/infra/deploy/monitoring/compose.monitoring.yml"
 env_file="$(render "$ROOT/infra/deploy/monitoring/monitoring.env.example")"
-docker compose -f "$MON" --env-file "$env_file" --profile server --profile app-local --profile postgres --profile workers config --quiet
+docker compose -f "$MON" --env-file "$env_file" --profile server --profile app-local --profile postgres --profile workers --profile metrics-agent config --quiet
 echo "monitoring overlay: valid with monitoring.env.example (all profiles)"
 grep -v '^BN_MESH_BIND_ADDR=' "$env_file" >"$env_file.neg"
 if docker compose -f "$MON" --env-file "$env_file.neg" config --quiet >/dev/null 2>&1; then

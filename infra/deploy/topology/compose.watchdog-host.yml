@@ -16,11 +16,9 @@ services:
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp:size=16m"]
-    entrypoint: ["sh", "-c"]
-    command:
-      - >-
-        python -m brain_nexus.analytics.watchdog register --config /etc/brain-nexus/watchdog.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite
-        && exec python -m brain_nexus.analytics.watchdog run --config /etc/brain-nexus/watchdog.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite --host 0.0.0.0 --port 8090
+    # Mission 39 lane I: one Python process, no shell (`watchdog serve` = register, then run).
+    command: ["python", "-m", "brain_nexus.analytics.watchdog", "serve", "--config", "/etc/brain-nexus/watchdog.json",
+              "--state", "/var/lib/brainnexus/watchdog/watchdog.sqlite", "--host", "0.0.0.0", "--port", "8090"]
     environment:
       BN_WATCHDOG_PROBE_HOSTS: ${BN_WATCHDOG_PROBE_HOSTS:?comma list of the probed host names (public console + mesh names)}
       BN_PROVIDER_REAL_ENABLED: "0"

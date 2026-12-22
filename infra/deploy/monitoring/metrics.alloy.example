@@ -1,0 +1,47 @@
+// Grafana Alloy METRICS agent TEMPLATE (Mission 39 lane I; compose.monitoring.yml profile `metrics-agent`, on the
+// application host). PREPARED, NOT DEPLOYED. Scrapes the application's own Prometheus endpoints by compose service
+// name on the internal networks and remote-writes them to the monitoring server's Prometheus. Nothing is published:
+// the backend, workers and watchdog stay unexposed (docs/operations/MONITORING.md).
+//   backend  :8000/metrics  bearer token (BN_METRICS_TOKEN, mounted as a file; the backend answers 401 without it)
+//   watchdog :8090/metrics  status page (no tenant data)
+//   workers  :8091/metrics  health port on the internal temporal-rpc network (no tenant data)
+// Labels are low-cardinality only (role, queue, provider, state, route template); never a tenant/brand id.
+
+prometheus.scrape "backend" {
+  job_name          = "bn-backend"
+  targets           = [{"__address__" = "backend:8000", "role" = "core"}]
+  metrics_path      = "/metrics"
+  bearer_token_file = "/run/secrets/bn-metrics-token"
+  scrape_interval   = "30s"
+  scrape_timeout    = "10s"
+  forward_to        = [prometheus.remote_write.server.receiver]
+}
+
+prometheus.scrape "watchdog" {
+  job_name        = "bn-watchdog"
+  targets         = [{"__address__" = "watchdog:8090", "role" = "core"}]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.server.receiver]
+}
+
+prometheus.scrape "workers" {
+  job_name        = "bn-workers"
+  targets         = [
+    {"__address__" = "worker-core:8091", "role" = "core"},
+    {"__address__" = "worker-media:8091", "role" = "media"},
+  ]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.server.receiver]
+}
+
+prometheus.remote_write "server" {
+  // Single host: http://prometheus:9090/api/v1/write over the shared `monitoring` network (Prometheus runs with
+  // --web.enable-remote-write-receiver). Separate monitoring server: a reviewed mesh route to that endpoint is
+  // required first (not templated; the Prometheus API is never published beyond loopback by this overlay).
+  endpoint {
+    url = sys.env("BN_PROM_REMOTE_WRITE_URL")
+  }
+  external_labels = { deploy_env = sys.env("BN_DEPLOY_ENV") }
+}

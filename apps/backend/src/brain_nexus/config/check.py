@@ -2,6 +2,8 @@
 
 Prints one JSON report: environment, files read, and for every documented variable whether it is set and
 from which layer. Then the startup validation result and the provider-credential presence. **Never a value.**
+Mission 39 lane I: a ``hardening`` section (Temporal mTLS, metrics exposure, tombstone ledger local + off-host,
+provider present-or-disabled); any refusal there makes the report invalid (exit 1).
 Makes no network call and opens no database connection. Exit codes: 0 valid, 1 invalid, 2 a required item absent.
 """
 
@@ -33,6 +35,13 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
     "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
     "BN_YOUTUBE_REAL_TRANSPORT": False,
+    # Mission 39 lane I: Temporal mTLS, metrics exposure, tombstone ledger (local + off-host), log format.
+    # (Provider credential presence for ElevenLabs/YouTube is reported in result['hardening']['provider_enablement'].)
+    "BN_TEMPORAL_TLS_CA_FILE": False, "BN_TEMPORAL_TLS_CERT_FILE": False, "BN_TEMPORAL_TLS_KEY_FILE": False,
+    "BN_TEMPORAL_TLS_SERVER_NAME": False, "BN_METRICS_ENABLED": False, "BN_METRICS_TOKEN": True,
+    "BN_TOMBSTONE_LEDGER_PATH": False, "BN_TOMBSTONE_OFFHOST_BACKEND": False, "BN_TOMBSTONE_OFFHOST_DIR": False,
+    "BN_TOMBSTONE_S3_ENDPOINT": False, "BN_TOMBSTONE_S3_BUCKET": False, "BN_TOMBSTONE_S3_ACCESS_KEY_ID": True,
+    "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY": True, "BN_LOG_FORMAT": False,
 }
 
 
@@ -73,6 +82,12 @@ def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
                          ("google_client_secret", "GOOGLE_CLIENT_SECRET"), ("youtube_api_key", "YOUTUBE_API_KEY"),
                          ("youtube_token_key", "BN_YOUTUBE_TOKEN_KEY"), ("elevenlabs", "ELEVENLABS_API_KEY"))
     }
+    # Mission 39 lane I: insecure deployment combinations (names/states only; config/hardening.py).
+    from brain_nexus.config import hardening
+
+    result["hardening"] = hardening.check(env)
+    if not result["hardening"]["ok"]:
+        result["valid"], code = False, max(code, 1)
     return result, code
 
 

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import uuid
 
 from fastapi import FastAPI, Header, Request
@@ -83,6 +84,17 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
+    # Mission 39 lane I: the API-side Temporal client uses the same mTLS settings as the workers; a deployed API
+    # refuses to start with an incomplete (or, in production, absent) configuration instead of failing at first use.
+    from brain_nexus.config.environment import DEPLOYED as _M39_DEPLOYED
+    from brain_nexus.config.temporal_tls import load_temporal_tls as _m39_tls
+
+    if _b7b_env(settings.env) in _M39_DEPLOYED:
+        _m39_tls(os.environ, settings.env)
+    # Mission 39 lane I: Prometheus /metrics (protected by BN_METRICS_TOKEN in staging/production; not in OpenAPI).
+    from brain_nexus.infra import app_metrics as _m39_metrics
+
+    _metrics = _m39_metrics.install(app, sandbox, settings)
 
     @app.middleware("http")
     async def _correlation(request: Request, call_next):
@@ -100,8 +112,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             response = await call_next(request)
             status = response.status_code
         finally:
-            _bn_logs.log_request(request.method, request.url.path, status, (_t.perf_counter() - _t0) * 1000)
+            _elapsed = _t.perf_counter() - _t0
+            _bn_logs.log_request(request.method, request.url.path, status, _elapsed * 1000)
             _bn_logs.end_request(_tok)
+            if _metrics is not None and _metrics.cfg.enabled:  # route TEMPLATE only: no ids in labels
+                _route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+                _metrics.observe(request.method, _route, status, _elapsed)
         response.headers["X-Correlation-ID"] = cid
         return response
 

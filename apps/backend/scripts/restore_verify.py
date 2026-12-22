@@ -16,7 +16,9 @@ What it does, in order (nothing else is touched: no host port is published, no e
  6. with ``--tombstone-ledger FILE`` (M38 lane I, QA501-Q07-03): verifies the out-of-database tombstone ledger's HMAC
     chain (needs BN_PROTO_AUDIT_HMAC_KEY + BN_PROTO_AUDIT_KEY_ID; an invalid or unverifiable ledger fails) and lists
     the ledger tombstones the restored copy lacks (``tombstones_to_reapply``: expected when the backup predates a
-    revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed).
+    revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed);
+ 7. with ``--tombstone-offhost`` (Mission 39 lane I): the same for the OFF-HOST ledger copy (BN_TOMBSTONE_OFFHOST_*),
+    strictly verified (segments, signed heads, no truncation below the local ledger's record count).
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
 """
@@ -171,6 +173,28 @@ def tombstone_check(ledger_path: str, present_ids: list[str], env: dict | None =
             "tombstones_to_reapply": gaps}, []
 
 
+def offhost_check(present_ids: list[str], env: dict | None = None, *, min_seq: int = 0) -> tuple[dict, list[str]]:
+    """(report section, problems) for ``--tombstone-offhost`` (Mission 39 lane I): verifies the off-host ledger copy
+    configured by BN_TOMBSTONE_OFFHOST_* (strict: every record under a signed head) and lists the tombstones the
+    restored copy lacks. An unconfigured, unreachable, tampered or truncated copy is a problem (fail closed)."""
+    from brain_nexus.memory import revocation, revocation_offhost
+
+    e = dict(os.environ if env is None else env)
+    key_hex, key_id = e.get("BN_PROTO_AUDIT_HMAC_KEY"), e.get("BN_PROTO_AUDIT_KEY_ID")
+    if not key_hex or not key_id:
+        return {"verified": False}, ["off-host tombstone ledger: HMAC key unavailable (cannot verify)"]
+    try:
+        off = revocation_offhost.OffHostLedger.from_env(bytes.fromhex(key_hex), key_id, e)
+        if off is None:
+            return {"verified": False}, ["off-host tombstone ledger: not configured (BN_TOMBSTONE_OFFHOST_BACKEND)"]
+        rep = off.verify(min_seq=min_seq)
+    except (revocation.LedgerError, ValueError) as ex:
+        return {"verified": False}, [f"off-host tombstone ledger: {ex}"]
+    gaps = revocation.ledger_gaps(rep["entries"], present_ids)
+    return {"verified": True, "records": rep["total"], "segments": rep["segments"], "heads": rep["heads"],
+            "present_in_restore": len(present_ids), "tombstones_to_reapply": gaps}, []
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
@@ -178,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
     ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
     ap.add_argument("--tombstone-ledger", help="out-of-database tombstone ledger (BN_TOMBSTONE_LEDGER_PATH)")
+    ap.add_argument("--tombstone-offhost", action="store_true",
+                    help="also verify the off-host ledger copy (BN_TOMBSTONE_OFFHOST_*; Mission 39)")
     ap.add_argument("--image", default=PG_IMAGE)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
@@ -203,6 +229,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.tombstone_ledger:
         report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)
         problems += tprob
+    if a.tombstone_offhost:
+        report["tombstone_offhost"], oprob = offhost_check(
+            present, min_seq=int(os.environ.get("BN_TOMBSTONE_OFFHOST_MIN_RECORDS") or 0))
+        problems += oprob
+        local_n = (report.get("tombstone_ledger") or {}).get("entries")
+        if local_n is not None and report["tombstone_offhost"].get("verified"):
+            report["tombstone_offhost"]["behind_local"] = max(0, local_n - report["tombstone_offhost"]["records"])
     report["problems"] = problems
     report["verified"] = not problems
     if a.json:
