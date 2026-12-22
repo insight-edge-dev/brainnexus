@@ -188,6 +188,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
+    from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
+    for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
+        app.include_router(_r)
 
     @app.get("/healthz")
     def healthz() -> dict:

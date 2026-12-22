@@ -1,0 +1,405 @@
+"""YouTube Data API v3 adapter for the universal publishing engine (Mission 39 lane YT; sandbox, pre-T00).
+
+Declared capabilities (sources in ``docs/sandbox/YOUTUBE_INTEGRATION.md``): Shorts and long-form via ``videos.insert``
+(resumable protocol), native scheduling via ``status.publishAt`` (private videos only), ``thumbnails.set``, receipt
+verification and reconciliation by ``videos.list``/upload-session status query, analytics via the Analytics and
+Reporting APIs. There is no documented ``videos.insert`` field that marks a video as a Short: the format only selects
+the validation rules (duration <= 180 s).
+
+Every delivery is reached only through ``publishing.gate.PublishGate.publish`` (sandbox mode; the engine passes this
+adapter as the per-call delivery). With the mock transport every receipt is ``synthetic: true``; the real transport
+ships disabled and live publishing is refused by the gate in any case.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Protocol
+
+from pydantic import ValidationError
+from sqlalchemy import text
+
+from brain_nexus.infra.db import Database
+from brain_nexus.publishing.engine.contracts import (AccountCheck, Capabilities, DeliveryContext, DeliveryResult,
+                                                     Issue, ReconcileResult)
+from brain_nexus.publishing.platforms import formats
+from brain_nexus.publishing.platforms.limits import PT, quota_day
+from brain_nexus.publishing.youtube import quota
+from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore, YouTubeError
+from brain_nexus.publishing.youtube.google_api import GoogleApiError
+from brain_nexus.publishing.youtube.upload import ResumableUploader, UploadInterrupted, UploadState
+from brain_nexus.publishing.youtube.vault import VaultError, make_ref
+
+SOURCES = ("https://developers.google.com/youtube/v3/docs/videos/insert",
+           "https://developers.google.com/youtube/v3/docs/videos",
+           "https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol",
+           "https://developers.google.com/youtube/v3/docs/thumbnails/set",
+           "https://developers.google.com/youtube/v3/determine_quota_cost")
+MAX_INTERRUPTIONS = 3
+BAD_UPLOAD = frozenset({"failed", "rejected", "deleted"})
+RETRYABLE = frozenset({"RATE_LIMITED", "TEMPORARY_UNAVAILABLE", "QUOTA_EXCEEDED"})
+
+
+class AssetSource(Protocol):
+    def get(self, tenant_id: str, brand_id: str, sha: str) -> bytes: ...
+
+
+class AssetUnavailable(RuntimeError):
+    pass
+
+
+def _seconds_to_pt_midnight(now: datetime) -> float:
+    local = now.astimezone(PT)
+    nxt = (local + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
+    return max(60.0, (nxt - local).total_seconds())
+
+
+def video_body(m: formats.YouTubeMetadata) -> dict[str, Any]:
+    """The documented ``video`` resource (camelCase on the Google wire only)."""
+    snippet: dict[str, Any] = {"title": m.title, "description": m.description, "tags": list(m.tags)}
+    if m.category_id:
+        snippet["categoryId"] = m.category_id
+    status: dict[str, Any] = {"privacyStatus": m.privacy_status}
+    if m.publish_at is not None:
+        at = m.publish_at if m.publish_at.tzinfo else m.publish_at.replace(tzinfo=timezone.utc)
+        status["publishAt"] = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    if m.self_declared_made_for_kids is not None:
+        status["selfDeclaredMadeForKids"] = m.self_declared_made_for_kids
+    if m.contains_synthetic_media is not None:
+        status["containsSyntheticMedia"] = m.contains_synthetic_media
+    return {"snippet": snippet, "status": status}
+
+
+@dataclass
+class YouTubeAdapter:
+    db: Database
+    connections: YouTubeConnectionStore
+    assets: AssetSource
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    processing_polls: int = 3
+    platform: str = "youtube"
+
+    # ---- declaration -----------------------------------------------------------------------------------------
+    def capabilities(self) -> Capabilities:
+        t = self.connections.transport
+        return Capabilities(platform="youtube", adapter="youtube_data_api_v3", formats=("short_video", "long_video"),
+                            native_scheduling=True, receipt_lookup=True, reconcile_by_lookup=True,
+                            resumable_upload=True, thumbnails=True, analytics=True, oauth=True,
+                            delivery_queue="core", max_attempts=3, transport=t.name, synthetic=t.synthetic,
+                            sources=SOURCES)
+
+    @property
+    def _cfg(self):
+        return self.connections.config
+
+    def check_account(self, tenant_id: str, account_id: str) -> AccountCheck:
+        c = self.connections.connection(tenant_id, account_id)
+        if c is None:
+            return AccountCheck(False, "ACCOUNT_NOT_CONNECTED", "no YouTube connection for this account")
+        if c["status"] == "revoked":
+            return AccountCheck(False, "ACCOUNT_REVOKED", "the YouTube authorization was revoked")
+        if c["status"] != "connected":
+            return AccountCheck(False, "ACCOUNT_NEEDS_REAUTH", c.get("last_health_code") or "reconnect required")
+        return AccountCheck(True)
+
+    def _meta(self, content: dict[str, Any]) -> formats.YouTubeMetadata:
+        return formats.YouTubeMetadata.model_validate(content)
+
+    def validate(self, content: dict[str, Any], fmt: str, *, now: datetime) -> list[Issue]:
+        try:
+            m = self._meta(content)
+        except ValidationError as e:
+            return [Issue("CONTRACT_INVALID", ".".join(str(x) for x in err["loc"]) or "content", "error",
+                          str(err["msg"])[:200]) for err in e.errors()[:20]]
+        out = [Issue(i.code, i.field, i.severity, i.message) for i in formats.validate_youtube(m, now=now).issues]
+        if m.format != fmt:
+            out.append(Issue("FORMAT_MISMATCH", "format", "error", f"content format {m.format} != job format {fmt}"))
+        return out
+
+    def policy(self, content: dict[str, Any], fmt: str) -> list[Issue]:
+        m = self._meta(content)
+        out = []
+        if m.contains_synthetic_media is None:
+            out.append(Issue("SYNTHETIC_MEDIA_UNDECLARED", "contains_synthetic_media", "error",
+                             "decide the altered/synthetic content disclosure before publishing"))
+        if m.self_declared_made_for_kids is None:
+            out.append(Issue("AUDIENCE_UNDECLARED", "self_declared_made_for_kids", "error",
+                             "the made-for-kids declaration must be decided by the channel owner"))
+        return out
+
+    def budget_check(self, ctx: DeliveryContext, *, now: datetime) -> str | None:
+        with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+            u = quota.usage(conn, quota_day(now))
+        if u["videos.insert"] + 1 > self._cfg.daily_uploads:
+            return "QUOTA_EXHAUSTED"
+        need = 2 + (quota.COST["thumbnails.set"] if ctx.content.get("thumbnail_sha256") else 0)
+        if u["default"] + need > self._cfg.daily_units:
+            return "QUOTA_EXHAUSTED"
+        return None
+
+    # ---- helpers ---------------------------------------------------------------------------------------------
+    def _reserve(self, ctx: DeliveryContext, method: str) -> None:
+        with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+            quota.reserve(conn, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, method=method, at=self.clock(),
+                          daily_units=self._cfg.daily_units, daily_uploads=self._cfg.daily_uploads,
+                          source=self._cfg.quota_source, synthetic=self.connections.transport.synthetic,
+                          job_id=ctx.job_id)
+
+    def _session(self, ctx: DeliveryContext) -> dict[str, Any] | None:
+        with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+            r = conn.execute(text("SELECT * FROM youtube_upload_sessions WHERE job_id=:j ORDER BY attempt DESC LIMIT 1"),
+                             {"j": uuid.UUID(ctx.job_id)}).mappings().first()
+        return dict(r) if r else None
+
+    def _session_uri(self, ctx: DeliveryContext, s: dict[str, Any]) -> str | None:
+        if not s.get("session_ref"):
+            return None
+        try:
+            with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+                uri, _ = self.connections.vault().get(conn, tenant_id=ctx.tenant_id, ref=s["session_ref"])
+            return uri
+        except (VaultError, YouTubeError):
+            return None
+
+    def _save_session(self, ctx: DeliveryContext, *, total: int, uri: str | None = None, state: str | None = None,
+                      confirmed: int | None = None, video_id: str | None = None, interrupted: bool = False) -> None:
+        with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+            ref = None
+            if uri is not None:
+                ref = make_ref(ctx.tenant_id, "upload_session", f"{ctx.job_id}-{ctx.attempt}")
+                self.connections.vault().put(conn, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, ref=ref,
+                                             kind="upload_session", secret=uri,
+                                             expires_at=self.clock() + timedelta(days=7))
+                conn.execute(text(
+                    "INSERT INTO youtube_upload_sessions (tenant_id, brand_id, job_id, attempt, session_ref, total_bytes,"
+                    " chunk_bytes, state) VALUES (:t, :b, :j, :a, :r, :n, :c, 'OPEN') ON CONFLICT (job_id, attempt) DO"
+                    " UPDATE SET session_ref=EXCLUDED.session_ref, state='OPEN', confirmed_bytes=0, updated_at=now()"),
+                    {"t": ctx.tenant_id, "b": ctx.brand_id, "j": uuid.UUID(ctx.job_id), "a": ctx.attempt, "r": ref,
+                     "n": total, "c": self._cfg.chunk_bytes})
+                return
+            sets, args = ["updated_at=now()"], {"j": uuid.UUID(ctx.job_id), "a": ctx.attempt}
+            if state is not None:
+                sets.append("state=:s")
+                args["s"] = state
+            if confirmed is not None:
+                sets.append("confirmed_bytes=:cb")
+                args["cb"] = confirmed
+            if video_id is not None:
+                sets.append("video_id=:v")
+                args["v"] = video_id
+            if interrupted:
+                sets.append("interruptions=interruptions+1")
+            conn.execute(text(f"UPDATE youtube_upload_sessions SET {', '.join(sets)} WHERE job_id=:j AND attempt=:a"),
+                         args)
+
+    def _receipt(self, ctx: DeliveryContext, video: dict[str, Any], channel_id: str, total: int,
+                 thumbnail: str | None) -> dict[str, Any]:
+        st = video.get("status") or {}
+        return {"delivery_ref": f"youtube:{video.get('id')}", "platform": "youtube", "video_id": video.get("id"),
+                "channel_id": channel_id, "upload_status": st.get("uploadStatus"),
+                "privacy_status": st.get("privacyStatus"), "publish_at": st.get("publishAt"),
+                "processing_status": (video.get("processingDetails") or {}).get("processingStatus"),
+                "bytes_uploaded": total, "asset_sha256": ctx.asset_sha256, "thumbnail": thumbnail,
+                "url": f"https://www.youtube.com/watch?v={video.get('id')}",
+                "transport": self.connections.transport.name, "synthetic": self.connections.transport.synthetic,
+                "source": "SYNTHETIC" if self.connections.transport.synthetic else "PROVIDER"}
+
+    def _poll(self, token: str, video_id: str) -> dict[str, Any] | None:
+        last = None
+        for _ in range(max(1, self.processing_polls)):
+            items = self.connections.api().videos(token, [video_id])
+            if not items:
+                return last
+            last = items[0]
+            if (last.get("processingDetails") or {}).get("processingStatus") in ("succeeded", "failed", "terminated"):
+                break
+        return last
+
+    # ---- delivery --------------------------------------------------------------------------------------------
+    def deliver(self, ctx: DeliveryContext) -> DeliveryResult:
+        try:
+            return self._deliver(ctx)
+        except YouTubeError as e:
+            terminal = e.code in ("ACCOUNT_NEEDS_REAUTH", "ACCOUNT_NOT_CONNECTED", "TOKEN_KEY_MISSING",
+                                  "TOKEN_KEY_INVALID", "CREDENTIAL_MISSING", "CREDENTIAL_UNDECRYPTABLE")
+            return DeliveryResult("FAILED_TERMINAL" if terminal else "FAILED_RETRYABLE", e.code)
+
+    def _deliver(self, ctx: DeliveryContext) -> DeliveryResult:
+        m = self._meta(ctx.content)
+        try:
+            data = self.assets.get(ctx.tenant_id, ctx.brand_id, ctx.asset_sha256)
+        except Exception:  # noqa: BLE001 - absent / corrupt asset: never upload anything else
+            return DeliveryResult("FAILED_TERMINAL", "ASSET_UNAVAILABLE")
+        if hashlib.sha256(data).hexdigest() != ctx.asset_sha256:
+            return DeliveryResult("FAILED_TERMINAL", "ASSET_HASH_MISMATCH")
+        thumb = None
+        if m.thumbnail_sha256:
+            try:
+                thumb = self.assets.get(ctx.tenant_id, ctx.brand_id, m.thumbnail_sha256)
+            except Exception:  # noqa: BLE001
+                return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_UNAVAILABLE")
+            if hashlib.sha256(thumb).hexdigest() != m.thumbnail_sha256:
+                return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_HASH_MISMATCH")
+        token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id)
+        channel_id = conn_row["youtube_channel_id"]
+        up = ResumableUploader(self.connections.api(), self._cfg.chunk_bytes)
+        total, mime = len(data), m.mime_type or "application/octet-stream"
+        # crash recovery: an OPEN session for this attempt resumes from the server's confirmed offset
+        prior = self._session(ctx)
+        uri = self._session_uri(ctx, prior) if prior and prior["attempt"] == ctx.attempt and \
+            prior["state"] == "OPEN" else None
+        state = UploadState("INCOMPLETE", 0)
+        try:
+            if uri:
+                state = up.query(uri, token, total)
+                if state.status == "EXPIRED":
+                    uri = None
+            if not uri:
+                try:
+                    self._reserve(ctx, "videos.insert")
+                except quota.QuotaExceeded:
+                    return DeliveryResult("FAILED_RETRYABLE", "QUOTA_EXCEEDED",
+                                          retry_after_s=_seconds_to_pt_midnight(self.clock()))
+                try:
+                    uri = up.init_session(token, video_body(m), total, mime)
+                except GoogleApiError as e:
+                    if e.code != "UNAUTHENTICATED":
+                        raise
+                    # the stored access token was rejected (revoked/rotated at Google): refresh once and retry
+                    token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id, force_refresh=True)
+                    uri = up.init_session(token, video_body(m), total, mime)
+                self._save_session(ctx, total=total, uri=uri)
+                state = UploadState("INCOMPLETE", 0)
+            interruptions = 0
+            while state.status == "INCOMPLETE":
+                try:
+                    state = up.send(uri, token, data, state.next_offset,
+                                    on_progress=lambda n: self._save_session(ctx, total=total, confirmed=n))
+                except UploadInterrupted as ui:
+                    interruptions += 1
+                    self._save_session(ctx, total=total, interrupted=True,
+                                       state="UNCERTAIN" if ui.final else None)
+                    try:
+                        state = up.query(uri, token, total)  # resume via the documented status query
+                    except GoogleApiError:
+                        if ui.final:
+                            return DeliveryResult("AMBIGUOUS", "UPLOAD_OUTCOME_UNKNOWN",
+                                                  detail={"interruptions": interruptions})
+                        return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INTERRUPTED")
+                    if state.status == "INCOMPLETE":
+                        self._save_session(ctx, total=total, state="OPEN")
+                    if interruptions > MAX_INTERRUPTIONS and state.status == "INCOMPLETE":
+                        return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INTERRUPTED")
+                if state.status == "EXPIRED":
+                    self._save_session(ctx, total=total, state="EXPIRED")
+                    return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_SESSION_EXPIRED")
+        except GoogleApiError as e:
+            self._save_session(ctx, total=total, state="FAILED")
+            code = "QUOTA_EXCEEDED" if e.code == "QUOTA_EXCEEDED" else e.code
+            if e.code == "UNKNOWN_OUTCOME":  # session init lost: no bytes sent, no video can exist
+                return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INIT_LOST")
+            return DeliveryResult("FAILED_RETRYABLE" if code in RETRYABLE else "FAILED_TERMINAL", code,
+                                  retry_after_s=_seconds_to_pt_midnight(self.clock()) if code == "QUOTA_EXCEEDED"
+                                  else None)
+        video = state.video or {}
+        vid = video.get("id")
+        if not vid:
+            return DeliveryResult("AMBIGUOUS", "UPLOAD_COMPLETE_WITHOUT_ID")
+        self._save_session(ctx, total=total, state="COMPLETE", confirmed=total, video_id=vid)
+        thumb_state = None
+        if thumb is not None:
+            try:
+                self._reserve(ctx, "thumbnails.set")
+                self.connections.api().set_thumbnail(token, vid, thumb, m.thumbnail_mime or "image/jpeg")
+                thumb_state = "SET"
+            except (quota.QuotaExceeded, GoogleApiError) as e:  # the video exists: never fail the publication
+                thumb_state = f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
+        try:
+            self._reserve(ctx, "videos.list")
+            polled = self._poll(token, vid) or video
+        except (quota.QuotaExceeded, GoogleApiError):
+            polled = video
+        return DeliveryResult("SUCCEEDED", "OK", platform_ref=vid,
+                              receipt=self._receipt(ctx, polled, channel_id, total, thumb_state))
+
+    # ---- receipts / reconciliation ----------------------------------------------------------------------
+    def verify_receipt(self, ctx: DeliveryContext, receipt: dict[str, Any]) -> tuple[bool, str]:
+        vid = receipt.get("video_id")
+        if not vid:
+            return False, "RECEIPT_WITHOUT_VIDEO_ID"
+        try:
+            token, c = self.connections.access_token(ctx.tenant_id, ctx.account_id)
+            self._reserve(ctx, "videos.list")
+            items = self.connections.api().videos(token, [vid])
+        except (YouTubeError, GoogleApiError, quota.QuotaExceeded) as e:
+            return False, f"RECEIPT_UNVERIFIED_{getattr(e, 'code', 'QUOTA')}"[:64]
+        if not items:
+            return False, "VIDEO_NOT_FOUND"
+        v = items[0]
+        if (v.get("snippet") or {}).get("channelId") != c["youtube_channel_id"]:
+            return False, "VIDEO_ON_ANOTHER_CHANNEL"
+        if (v.get("status") or {}).get("uploadStatus") in BAD_UPLOAD:
+            return False, f"UPLOAD_{str(v['status']['uploadStatus']).upper()}"
+        return True, "VERIFIED"
+
+    def reconcile(self, ctx: DeliveryContext, *, platform_ref: str | None = None) -> ReconcileResult:
+        """Provider lookup before any new attempt: never a blind retry."""
+        try:
+            token, c = self.connections.access_token(ctx.tenant_id, ctx.account_id)
+        except YouTubeError as e:
+            return ReconcileResult(None, code=e.code)
+        api = self.connections.api()
+        if platform_ref:
+            try:
+                self._reserve(ctx, "videos.list")
+                items = api.videos(token, [platform_ref])
+            except (GoogleApiError, quota.QuotaExceeded):
+                return ReconcileResult(None, code="LOOKUP_FAILED")
+            ok = bool(items) and (items[0].get("snippet") or {}).get("channelId") == c["youtube_channel_id"]
+            return ReconcileResult(True, platform_ref, self._receipt(ctx, items[0], c["youtube_channel_id"], 0, None),
+                                   "FOUND_BY_ID") if ok else ReconcileResult(False, code="NOT_FOUND_BY_ID")
+        s = self._session(ctx)
+        if s is None:
+            return ReconcileResult(False, code="NO_UPLOAD_SESSION")  # nothing was ever sent
+        if s["video_id"]:
+            return self.reconcile(ctx, platform_ref=s["video_id"])
+        uri = self._session_uri(ctx, s)
+        if uri is None:
+            return ReconcileResult(None if s["state"] == "UNCERTAIN" else False, code="SESSION_UNAVAILABLE")
+        try:
+            st = ResumableUploader(api, self._cfg.chunk_bytes).query(uri, token, s["total_bytes"])
+        except GoogleApiError:
+            return ReconcileResult(None, code="SESSION_QUERY_FAILED")
+        if st.status == "COMPLETE" and (st.video or {}).get("id"):
+            vid = st.video["id"]
+            self._save_session(DeliveryContext(**{**ctx.__dict__, "attempt": s["attempt"]}), total=s["total_bytes"],
+                               state="COMPLETE", confirmed=s["total_bytes"], video_id=vid)
+            return ReconcileResult(True, vid, self._receipt(ctx, st.video, c["youtube_channel_id"], s["total_bytes"],
+                                                            None), "FOUND_BY_SESSION")
+        if st.status == "INCOMPLETE":
+            return ReconcileResult(False, code="SESSION_INCOMPLETE")  # not all bytes arrived: no video exists
+        return ReconcileResult(None if s["state"] == "UNCERTAIN" else False, code="SESSION_EXPIRED")
+
+
+class StoreAssetSource:
+    """The configured media store (local ``BN_MEDIA_STORE_DIR`` or S3/Garage), resolved lazily."""
+
+    def get(self, tenant_id: str, brand_id: str, sha: str) -> bytes:
+        import os
+
+        from brain_nexus.media import s3_store
+        from brain_nexus.media.store import LocalAssetStore
+
+        root = os.environ.get("BN_MEDIA_STORE_DIR")
+        if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3":
+            return s3_store.store_from_env(root).get(tenant_id, brand_id, sha)
+        if not root:
+            raise AssetUnavailable("media store not configured")
+        return LocalAssetStore(root).get(tenant_id, brand_id, sha)
+
+
+__all__ = ["YouTubeAdapter", "StoreAssetSource", "AssetSource", "video_body"]

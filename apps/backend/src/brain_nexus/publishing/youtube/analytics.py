@@ -1,0 +1,269 @@
+"""YouTube Analytics API + Reporting API ingestion for authorized channels (Mission 39 lane YT; sandbox, pre-T00).
+
+Sources (accessed 2026-12-22):
+
+* Analytics API ``reports.query`` (``GET https://youtubeanalytics.googleapis.com/v2/reports``,
+  ``ids=channel==MINE``) and metric names ``views``, ``estimatedMinutesWatched``, ``averageViewDuration``,
+  ``subscribersGained``, ``subscribersLost``, ``likes``, ``comments``, ``shares``:
+  https://developers.google.com/youtube/analytics/metrics . That page lists **no** thumbnail-impressions or
+  impressions click-through-rate metric (``adImpressions`` is ad inventory, not reach).
+* Reporting API reach report ``channel_reach_basic_a1`` (dimensions date, channel_id, video_id; metrics
+  ``video_thumbnail_impressions``, ``video_thumbnail_impressions_ctr``) and ``channel_basic_a3``:
+  https://developers.google.com/youtube/reporting/v1/reports/channel_reports . Impressions and CTR are therefore
+  ingested **only** from the Reporting API (bulk, daily, delayed) and marked ``REPORTING_API_ONLY`` elsewhere.
+
+Rules: a metric the API did not return is ``None`` with availability ``NOT_REPORTED`` (never 0); an empty CSV cell
+is ``None``. Snapshots are append-only and deduplicated by content hash. Insights are **PROPOSALS only**
+(``status: PROPOSED``, ``applied: false``): nothing here changes a prompt, strategy, schedule or memory. They can be
+exported as W16 ``MetricObservationIn`` observations for the existing human-approved analytics path.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any
+from urllib.parse import urlsplit
+
+from sqlalchemy import text
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.publishing.youtube.connections import ANALYTICS_SCOPE, YouTubeConnectionStore, YouTubeError
+from brain_nexus.publishing.youtube.google_api import ANALYTICS, REPORTING, GoogleApiError
+
+ANALYTICS_METRICS = ("views", "estimatedMinutesWatched", "averageViewDuration", "subscribersGained",
+                     "subscribersLost", "likes", "comments", "shares")
+REPORTING_ONLY = ("video_thumbnail_impressions", "video_thumbnail_impressions_ctr")
+REACH_REPORT = "channel_reach_basic_a1"
+UNITS = {"views": "count", "estimatedMinutesWatched": "minutes", "averageViewDuration": "seconds",
+         "subscribersGained": "count", "subscribersLost": "count", "likes": "count", "comments": "count",
+         "shares": "count", "video_thumbnail_impressions": "count", "video_thumbnail_impressions_ctr": "ratio"}
+SNAKE = {"views": "views", "estimatedMinutesWatched": "estimated_minutes_watched",
+         "averageViewDuration": "average_view_duration_seconds", "subscribersGained": "subscribers_gained",
+         "subscribersLost": "subscribers_lost", "likes": "likes", "comments": "comments", "shares": "shares",
+         "video_thumbnail_impressions": "thumbnail_impressions", "video_thumbnail_impressions_ctr":
+             "thumbnail_impressions_ctr"}
+
+
+def _num(v: Any) -> float | None:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _sha(obj: Any) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def parse_result_table(body: dict[str, Any], requested: tuple[str, ...]) -> tuple[dict[str, float | None],
+                                                                                  dict[str, str]]:
+    headers = [h.get("name") for h in body.get("columnHeaders") or [] if isinstance(h, dict)]
+    rows = body.get("rows") or []
+    metrics: dict[str, float | None] = {SNAKE[m]: None for m in requested}
+    avail: dict[str, str] = {SNAKE[m]: "NOT_REPORTED" for m in requested}
+    if rows and isinstance(rows[0], list):
+        for m in requested:
+            if m in headers:
+                v = _num(rows[0][headers.index(m)])
+                metrics[SNAKE[m]] = v
+                avail[SNAKE[m]] = "REPORTED" if v is not None else "NOT_REPORTED"
+    for m in REPORTING_ONLY:
+        metrics[SNAKE[m]] = None
+        avail[SNAKE[m]] = "REPORTING_API_ONLY"
+    return metrics, avail
+
+
+@dataclass
+class YouTubeAnalytics:
+    connections: YouTubeConnectionStore
+
+    def _token(self, p: Principal, account_id: str) -> tuple[str, dict[str, Any]]:
+        h = self.connections.health(p, account_id)  # scope + platform checks
+        c = h["connection"]
+        if c is None or c["status"] != "connected":
+            raise YouTubeError(409, "ACCOUNT_NOT_CONNECTED", "connect the channel first")
+        if ANALYTICS_SCOPE not in c["granted_scopes"]:
+            raise YouTubeError(409, "ANALYTICS_SCOPE_NOT_GRANTED", "yt-analytics.readonly was not granted")
+        tok, row = self.connections.access_token(p.scope.tenant_id, account_id)
+        return tok, row
+
+    def _store(self, p: Principal, row: dict[str, Any], *, level: str, video_id: str | None, source: str,
+               start: date, end: date, metrics: dict, avail: dict) -> tuple[bool, dict[str, Any]]:
+        tenant = p.scope.tenant_id
+        sha = _sha({"m": metrics, "a": avail})
+        sid = uuid.uuid4()
+        syn = self.connections.transport.synthetic
+        with self.connections.db.scoped(tenant, row["brand_id"]) as conn:
+            prior = conn.execute(text(
+                "SELECT snapshot_id FROM youtube_analytics_snapshots WHERE tenant_id=:t AND connection_id=:c AND"
+                " level=:l AND coalesce(video_id,'')=coalesce(:v,'') AND source=:s AND period_start=:ps AND"
+                " period_end=:pe AND content_sha256=:h"),
+                {"t": tenant, "c": row["connection_id"], "l": level, "v": video_id, "s": source, "ps": start,
+                 "pe": end, "h": sha}).first()
+            created = prior is None
+            if created:
+                conn.execute(text(
+                    "INSERT INTO youtube_analytics_snapshots (snapshot_id, tenant_id, brand_id, connection_id,"
+                    " youtube_channel_id, level, video_id, source, period_start, period_end, metrics, availability,"
+                    " content_sha256, synthetic, created_by) VALUES (:i, :t, :b, :c, :ch, :l, :v, :s, :ps, :pe,"
+                    " CAST(:m AS jsonb), CAST(:a AS jsonb), :h, :syn, :u)"),
+                    {"i": sid, "t": tenant, "b": row["brand_id"], "c": row["connection_id"],
+                     "ch": row["youtube_channel_id"], "l": level, "v": video_id, "s": source, "ps": start, "pe": end,
+                     "m": json.dumps(metrics), "a": json.dumps(avail), "h": sha, "syn": syn, "u": p.actor_id})
+                self.connections._audit(conn, tenant, row["brand_id"], p.actor_id, "youtube.analytics.ingested",
+                                        row["account_id"], {"source": source, "level": level, "synthetic": syn,
+                                                            "reported": sorted(k for k, v in avail.items()
+                                                                               if v == "REPORTED")})
+            else:
+                sid = prior[0]
+        return created, {"snapshot_id": str(sid), "account_id": row["account_id"], "level": level,
+                         "video_id": video_id, "source": source, "period_start": start.isoformat(),
+                         "period_end": end.isoformat(), "metrics": metrics, "availability": avail,
+                         "synthetic": syn, "content_sha256": sha}
+
+    def ingest(self, p: Principal, account_id: str, *, start: date, end: date,
+               video_id: str | None = None) -> tuple[bool, dict[str, Any]]:
+        if end < start:
+            raise YouTubeError(422, "VALIDATION_FAILED", "end before start")
+        tok, row = self._token(p, account_id)
+        params = {"ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
+                  "metrics": ",".join(ANALYTICS_METRICS)}
+        if video_id:
+            params["filters"] = f"video=={video_id}"
+        try:
+            r = self.connections.api()._call("GET", ANALYTICS, headers={"Authorization": f"Bearer {tok}"},
+                                             params=params)
+        except GoogleApiError as e:
+            raise YouTubeError(502, f"ANALYTICS_{e.code}", "analytics query failed") from None
+        if r.status != 200:
+            raise YouTubeError(502, "ANALYTICS_REFUSED", f"analytics query refused (HTTP {r.status})")
+        metrics, avail = parse_result_table(r.json(), ANALYTICS_METRICS)
+        return self._store(p, row, level="video" if video_id else "channel", video_id=video_id,
+                           source="analytics_api", start=start, end=end, metrics=metrics, avail=avail)
+
+    def ingest_reach(self, p: Principal, account_id: str) -> dict[str, Any]:
+        """Reporting API: ensure a ``channel_reach_basic_a1`` job, download the latest report, store per-video rows."""
+        tok, row = self._token(p, account_id)
+        api = self.connections.api()
+        auth = {"Authorization": f"Bearer {tok}"}
+        try:
+            jobs = api._call("GET", f"{REPORTING}/jobs", headers=auth).json().get("jobs") or []
+            job = next((j for j in jobs if j.get("reportTypeId") == REACH_REPORT), None)
+            if job is None:
+                job = api._call("POST", f"{REPORTING}/jobs", headers=auth,
+                                json_body={"reportTypeId": REACH_REPORT, "name": "brain-nexus-reach"}).json()
+                return {"job_created": True, "reports": 0, "snapshots": [],
+                        "note": "a new reporting job produces its first report later (bulk, daily)"}
+            reports = api._call("GET", f"{REPORTING}/jobs/{job['id']}/reports", headers=auth).json().get("reports") or []
+            if not reports:
+                return {"job_created": False, "reports": 0, "snapshots": []}
+            latest = sorted(reports, key=lambda x: str(x.get("startTime")))[-1]
+            url = str(latest.get("downloadUrl") or "")
+            u = urlsplit(url)
+            if u.scheme != "https" or u.hostname != "youtubereporting.googleapis.com":
+                raise YouTubeError(502, "REPORT_URL_REFUSED", "report download URL is not a Reporting API URL")
+            raw = api._call("GET", url, headers=auth).body.decode("utf-8", "replace")
+        except GoogleApiError as e:
+            raise YouTubeError(502, f"REPORTING_{e.code}", "reporting API call failed") from None
+        out = []
+        for rec in csv.DictReader(io.StringIO(raw)):
+            vid, d = rec.get("video_id") or None, rec.get("date") or ""
+            if not vid or len(d) != 8 or rec.get("channel_id") not in (None, "", row["youtube_channel_id"]):
+                continue
+            day = date(int(d[:4]), int(d[4:6]), int(d[6:]))
+            metrics = {SNAKE[m]: _num(rec.get(m)) for m in REPORTING_ONLY}
+            avail = {k: ("REPORTED" if v is not None else "NOT_REPORTED") for k, v in metrics.items()}
+            out.append(self._store(p, row, level="video", video_id=vid, source="reporting_api", start=day, end=day,
+                                   metrics=metrics, avail=avail)[1])
+        return {"job_created": False, "reports": len(reports), "snapshots": out}
+
+    def snapshots(self, p: Principal, account_id: str, limit: int = 200) -> list[dict[str, Any]]:
+        self.connections.health(p, account_id)
+        with self.connections.db.scoped(p.scope.tenant_id) as conn:
+            rows = conn.execute(text(
+                "SELECT s.snapshot_id, c.account_id, s.level, s.video_id, s.source, s.period_start, s.period_end,"
+                " s.metrics, s.availability, s.synthetic, s.content_sha256 FROM youtube_analytics_snapshots s JOIN"
+                " youtube_connections c ON c.connection_id = s.connection_id WHERE s.tenant_id=:t AND c.account_id=:a"
+                " ORDER BY s.created_at DESC LIMIT :l"), {"t": p.scope.tenant_id, "a": account_id,
+                                                         "l": max(1, min(limit, 500))}).mappings().all()
+        return [{**dict(r), "snapshot_id": str(r["snapshot_id"]), "period_start": r["period_start"].isoformat(),
+                 "period_end": r["period_end"].isoformat()} for r in rows]
+
+    # ---- comparison, proposals, W16 export ------------------------------------------------------------
+    def compare(self, p: Principal, account_id: str, current: tuple[date, date],
+                previous: tuple[date, date]) -> dict[str, Any]:
+        snaps = [s for s in self.snapshots(p, account_id, 500) if s["level"] == "channel"]
+
+        def pick(a: date, b: date) -> dict[str, Any] | None:
+            return next((s for s in snaps if (s["period_start"], s["period_end"]) == (a.isoformat(), b.isoformat())),
+                        None)
+
+        cur, prev = pick(*current), pick(*previous)
+        rows = []
+        for k in [SNAKE[m] for m in ANALYTICS_METRICS]:
+            a = (cur or {}).get("metrics", {}).get(k)
+            b = (prev or {}).get("metrics", {}).get(k)
+            delta = None if a is None or b is None else a - b
+            pct = None if delta is None or not b else round(100.0 * delta / b, 2)
+            rows.append({"metric": k, "current": a, "previous": b, "delta": delta, "delta_pct": pct})
+        return {"account_id": account_id, "current": cur is not None, "previous": prev is not None,
+                "metrics": rows, "synthetic": bool((cur or {}).get("synthetic") or (prev or {}).get("synthetic"))}
+
+    def proposals(self, p: Principal, account_id: str, current: tuple[date, date],
+                  previous: tuple[date, date]) -> dict[str, Any]:
+        cmp_ = self.compare(p, account_id, current, previous)
+        out = []
+        by = {r["metric"]: r for r in cmp_["metrics"]}
+        if (v := by["views"]["delta_pct"]) is not None and v <= -20:
+            out.append({"kind": "content_review", "metric": "views", "evidence": by["views"],
+                        "proposal": "views fell by at least 20% versus the previous period: review topics and "
+                                    "posting times with the channel owner"})
+        if (v := by["average_view_duration_seconds"]["delta_pct"]) is not None and v <= -15:
+            out.append({"kind": "retention_review", "metric": "average_view_duration_seconds",
+                        "evidence": by["average_view_duration_seconds"],
+                        "proposal": "average view duration fell by at least 15%: review hooks and pacing"})
+        if (g := by["subscribers_gained"]["current"]) is not None and (lo := by["subscribers_lost"]["current"]) \
+                is not None and lo > g:
+            out.append({"kind": "audience_review", "metric": "subscribers_net", "evidence": {"gained": g, "lost": lo},
+                        "proposal": "more subscribers were lost than gained: review recent content fit"})
+        missing = [r["metric"] for r in cmp_["metrics"] if r["current"] is None]
+        return {"account_id": account_id, "status": "PROPOSED", "applied": False, "requires_human_approval": True,
+                "proposals": [{**x, "status": "PROPOSED", "applied": False} for x in out],
+                "not_reported": missing, "synthetic": cmp_["synthetic"],
+                "note": "proposals only: prompts, strategy and schedules are never changed automatically"}
+
+    def w16_observations(self, p: Principal, account_id: str) -> list[dict[str, Any]]:
+        """Stored channel snapshots as W16 ``MetricObservationIn`` (validated by that model)."""
+        from brain_nexus.agents.central_brain.contracts import MetricObservationIn
+
+        out = []
+        now = datetime.now(timezone.utc)
+        obs_at = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+        for s in self.snapshots(p, account_id, 100):
+            # W16's sources are recorded_export / manual_evidence / synthetic: a native-API snapshot is not yet a
+            # W16 source (contract extension PENDING), so only synthetic snapshots are exported today.
+            if s["level"] != "channel" or not s["synthetic"]:
+                continue
+            for m in ANALYTICS_METRICS:
+                k = SNAKE[m]
+                v = s["metrics"].get(k)
+                o = {"observation_id": f"yt-{s['snapshot_id'][:18]}-{k}"[:80], "platform": "youtube",
+                     "channel_id": account_id, "metric": k, "value": v, "unit": UNITS[m],
+                     "window_start_at": f"{s['period_start']}T00:00:00.000Z",
+                     "window_end_at": f"{s['period_end']}T23:59:59.000Z", "observed_at": obs_at,
+                     "source": "synthetic",
+                     "evidence_ref": f"youtube_analytics_snapshots:{s['snapshot_id']}", "synthetic": s["synthetic"],
+                     "missing_reason": None if v is not None else "not reported by the YouTube Analytics API"}
+                out.append(MetricObservationIn.model_validate(o).model_dump(mode="json"))
+        return out
+
+
+__all__ = ["YouTubeAnalytics", "parse_result_table", "ANALYTICS_METRICS", "REPORTING_ONLY", "REACH_REPORT"]

@@ -1,0 +1,137 @@
+# YouTube integration and universal publishing engine (Mission 39, lane YT)
+
+Status: **sandbox, pre-T00, AI-run, not gate evidence.** Live uploads are **OFF**. Every delivery in this
+repository goes to a mock Google transport and produces a receipt marked `"synthetic": true`. No real
+`publish_records` row and no real Google call exist. The universal engine and the multi-channel connection model are
+labelled **PROPOSED** wherever they go beyond the RC4 requirements. Production remains **HOLD**
+(T19 → T47 → T50 → T51).
+
+## 1. What exists
+
+| Area | Code | Behaviour |
+|---|---|---|
+| Universal engine | `apps/backend/src/brain_nexus/publishing/engine/` | Destination registry (`AdapterRegistry`; disabled platforms are refused before any adapter lookup). Declared capabilities, format/schedule/policy/budget checks, approval verification and idempotency, plus a billable key (asset sha256 + channel + content version) that blocks duplicate uploads. Manual-takeover fence (`core/takeover.py`), retry with backoff, and reconciliation before any retry of an AMBIGUOUS outcome. Also an audit history (`publication_job_events`, append-only) and an analytics ingestion hook. |
+| Sole gateway | `publishing/gate.py` | Extended, not bypassed: the engine passes a per-job sandbox delivery to `PublishGate.publish(..., delivery=)`. The gate refuses any sandbox receipt that is not `synthetic: true` (`NON_SYNTHETIC_SANDBOX_RECEIPT`). Live mode still returns DENY. |
+| OAuth + connections | `publishing/youtube/connections.py`, `vault.py`, `google_api.py` | CSRF state (only its SHA-256 is stored, single use, 600 s TTL, bound to actor, brand, account and redirect URI). Exact-match redirect allowlist, PKCE S256, and least-privilege scopes. Code exchange, refresh and revoke all go through the transport. Tokens are stored AES-256-GCM encrypted per tenant (`platform_token_vault`, AAD = tenant + ref + kind) and referenced by `vault://bn/<tenant>/youtube/<kind>/<id>`. Tokens are never returned or logged. Also: channel discovery (`channels.list mine=true`), ownership and reconnect-same-channel checks, one connection per physical channel platform-wide, health, revoke (provider revoke, vault destroyed, schedules paused) and audit. |
+| Transport | `publishing/youtube/transport.py`, `mock_transport.py` | `RealGoogleTransport` (stdlib urllib, https + Google host allowlist) is constructed only when `BN_YOUTUBE_REAL_TRANSPORT=1` **and** `BN_PROVIDER_REAL_ENABLED=1`, outside `BN_ENV=test` and outside pytest. Otherwise the process uses `MockGoogleTransport`. |
+| Upload | `publishing/youtube/upload.py`, `adapter.py` | Resumable protocol: session init, chunk PUT in multiples of 256 KiB, `308` + `Range`, status query, resume after interruption, 404 = session expired. Thumbnail via `thumbnails.set`. Processing poll and receipt verification (`videos.list`, channel match). An ambiguous final chunk → `AMBIGUOUS` → reconcile first (by video id, or by a session status query). |
+| Quota | `publishing/youtube/quota.py`, table `youtube_quota_ledger` | Append-only ledger. The project-wide daily total is read through the SECURITY DEFINER function `youtube_quota_project_usage` (numbers only, no cross-tenant rows). An advisory lock per day serialises reservations. |
+| Analytics | `publishing/youtube/analytics.py` | Analytics API reports and Reporting API `channel_reach_basic_a1` (job create/list/download), both mocked. Missing values stay `null` ("not reported"), never 0. Comparisons and **PROPOSALS** only (`applied: false`, `requires_human_approval: true`). W16 observations are exported for synthetic snapshots. |
+| Workflow | `workflows/publication.py` | `PublicationWorkflow` on the existing core queue (`proto-core`): a durable sleep until `not_before`, then attempts, a reconcile loop and retry sleeps. Activities: `publication_attempt`, `publication_reconcile`. |
+| Migration | `0032_youtube_publishing` (down_revision `0031_manual_takeover`) | 8 tables, all with forced RLS. `live_enabled` is pinned false by a CHECK. |
+
+### Routes (`/sandbox/v1`, development bearer tokens; client principals refused)
+
+See the table in `apps/backend/src/brain_nexus/sandbox/publishing_router.py`. Publishing: `GET /publishing/capabilities`;
+`POST|GET /publishing/jobs`; `GET /publishing/jobs/{job_id}` and `/history`;
+`POST /publishing/jobs/{job_id}/execute|reconcile|resolve|cancel`. YouTube: `GET /youtube/readiness|quota|connections`;
+`POST /youtube/accounts/{account_id}/oauth/start`; `POST /youtube/oauth/callback`; `POST /youtube/oauth/mock-consent`;
+`GET /youtube/accounts/{account_id}/health`; `POST /youtube/accounts/{account_id}/refresh|revoke`;
+`POST /youtube/accounts/{account_id}/analytics/ingest|reach`;
+`GET /youtube/accounts/{account_id}/analytics/snapshots|compare|proposals|w16-observations`.
+`packages/contracts/openapi.json` has **not** been regenerated in this lane. The central owner regenerates it.
+
+## 2. Redirect URI
+
+The redirect URI is the page that receives Google's `code` and `state` and posts them to
+`POST /sandbox/v1/youtube/oauth/callback`. It must be registered **exactly** (scheme, host, port, path) on the Google
+OAuth *Web application* client and set as `GOOGLE_REDIRECT_URI`. The backend allows only exact matches against
+`GOOGLE_REDIRECT_URI` plus the optional `BN_YOUTUBE_REDIRECT_URIS`.
+
+| Use | URI | Notes |
+|---|---|---|
+| Local development (frontend on port 3100) | `http://127.0.0.1:3100/oauth/youtube/callback` | Google allows `http` only for loopback addresses. This is also the built-in mock-only fallback when no URI is configured. |
+| Staging / production | `https://<your-host>/oauth/youtube/callback` | HTTPS required. Choose the host at T19. **PENDING** |
+
+The frontend page `/oauth/youtube/callback` is **not** implemented in this lane (no frontend changes). Until it
+exists, the sandbox flow is driven through `POST /youtube/oauth/mock-consent` (mock transport only).
+
+## 3. Google Cloud Console steps (owner)
+
+Project: the value you put in `GOOGLE_PROJECT_ID`. The owner reported `brain-nexus-production`; on this machine it is
+currently **not configured**, so readiness reports `NOT_READY` with the reasons listed below.
+
+1. **APIs & Services → Library**: confirm that *YouTube Data API v3*, *YouTube Analytics API* and *YouTube
+   Reporting API* are enabled. The owner reported them enabled; this has not been verified here.
+2. **OAuth consent screen**:
+   - User type *External*.
+   - App name, support email and developer contact.
+   - Authorised domain of the staging/production host.
+   - Add the scopes `.../auth/youtube.upload`, `.../auth/youtube.readonly` and `.../auth/yt-analytics.readonly`.
+     These are the only scopes the backend requests. `youtube`, `youtubepartner` and the monetary/partner scopes are
+     refused by `publishing/platforms/oauth.py`.
+   - While the app is in *Testing*, add every Google account that owns a channel to connect as a **test user**.
+3. **Credentials → Create credentials → OAuth client ID → Web application**:
+   - Add the redirect URI(s) from section 2 under *Authorised redirect URIs*.
+   - Put the client id in `GOOGLE_CLIENT_ID` and the secret in `GOOGLE_CLIENT_SECRET`, in the git-ignored `.env`,
+     using an editor. Never put them on a command line or in chat.
+4. **Credentials → API key**: restrict it to *YouTube Data API v3* (and an application restriction) and set
+   `YOUTUBE_API_KEY`. Uploads never use it. They always use OAuth.
+5. **Token-vault key**: generate 64 hex characters locally (`python -c "import secrets; print(secrets.token_hex(32))"`)
+   and set `BN_YOUTUBE_TOKEN_KEY`. Losing it forces every channel to reconnect. Rotation means changing
+   `BN_YOUTUBE_TOKEN_KEY_ID` and then reconnecting.
+6. **Verification**: `youtube.upload` and `yt-analytics.readonly` are sensitive scopes. Publishing outside *Testing*
+   needs Google's app verification. Per the Data API revision history (entry dated 2026-11-02), uploads from
+   unverified API projects are **no longer** restricted to private visibility. This reverses the 2020-07-28 rule.
+   The same entry notes that a missing privacy status now defaults to public. The backend always sends an explicit
+   `privacyStatus`. Google's API compliance audit / quota extension is needed for more than the default quota.
+7. **Check presence (no values printed)**: `./dev.sh config check` or `GET /sandbox/v1/youtube/readiness`. Readiness
+   `READY_FOR_SANDBOX` means configuration is present. It does **not** authorise any live upload.
+
+Live uploads additionally need `BN_YOUTUBE_REAL_TRANSPORT=1`, `BN_PROVIDER_REAL_ENABLED=1` and gate live mode. Gate
+live mode is permanently DENY in this codebase until T47/T50/T51: an independent gate, a named human GO and one
+exact canary.
+
+## 4. Verified against official documentation (accessed 2026-12-22)
+
+| Item | Source |
+|---|---|
+| `videos.insert` scopes (`youtube.upload` among them), max file 256 GB, MIME `video/*` or `application/octet-stream` | https://developers.google.com/youtube/v3/docs/videos/insert |
+| `snippet.title/description/tags/categoryId/defaultLanguage`, `status.privacyStatus`, `status.publishAt` (only with private), `status.selfDeclaredMadeForKids`, `status.containsSyntheticMedia` (realistic altered/synthetic content disclosure; set on insert/update), `status.uploadStatus` values `uploaded/processed/failed/rejected/deleted`, `processingDetails.processingStatus` values `processing/succeeded/failed/terminated` | https://developers.google.com/youtube/v3/docs/videos and https://developers.google.com/youtube/v3/revision_history (2024-10-30 entry, `containsSyntheticMedia`) |
+| Resumable protocol: `uploadType=resumable`, `X-Upload-Content-Length`, `X-Upload-Content-Type`, session URI in `Location`, chunks in multiples of 256 KB, `308 Resume Incomplete` + `Range`, status query `Content-Range: bytes */TOTAL`, retry on 500/502/503/504, 404 = session expired | https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol |
+| `thumbnails.set` (`videoId`, image media upload) | https://developers.google.com/youtube/v3/docs/thumbnails/set |
+| `channels.list` with `mine=true` | https://developers.google.com/youtube/v3/docs/channels/list |
+| Quota: default 10,000 units/day. `videos.insert` has its own bucket (1 unit per call, 100/day default, 100/min per project). `videos.list` 1, `channels.list` 1, `videos.update` 50, `thumbnails.set` 50 | https://developers.google.com/youtube/v3/determine_quota_cost and the revision history entries dated 2025-12-04 and 2026-06-01 |
+| Token endpoint `https://oauth2.googleapis.com/token`. Response fields `access_token`, `expires_in`, `refresh_token`, `refresh_token_expires_in`, `scope` (space-delimited; granular consent may grant fewer). Revoke `https://oauth2.googleapis.com/revoke`. `invalid_grant` for expired or revoked grants | https://developers.google.com/identity/protocols/oauth2/web-server |
+| PKCE S256 (`code_challenge`, `code_challenge_method=S256`, `code_verifier`) | https://developers.google.com/identity/protocols/oauth2/native-app |
+| Analytics metrics `views, estimatedMinutesWatched, averageViewDuration, subscribersGained, subscribersLost, likes, comments, shares`; no impressions/CTR metric | https://developers.google.com/youtube/analytics/metrics |
+| Reporting API `channel_reach_basic_a1` (`video_thumbnail_impressions`, `video_thumbnail_impressions_ctr`) and `channel_basic_a3` | https://developers.google.com/youtube/reporting/v1/reports/channel_reports |
+
+## 5. PENDING (not verified; do not rely on it)
+
+- Refresh-token lifetime for apps in *Testing* status. A 7-day expiry is commonly reported, but it was not verified
+  here. The code handles `invalid_grant` → `needs_reauth` whatever the cause.
+- No Shorts-specific `videos.insert` field is documented. Shorts vs long-form is decided by the existing format limits
+  (`short_video` ≤180 s in `publishing/platforms/formats.py`, citing Google Help answer 10059070). Google classifies the video itself.
+- Quotas for the Analytics API and the Reporting API are not counted in the ledger.
+- Whether `thumbnails.set` and Reporting API job creation accept exactly the requested scope set was not
+  re-verified; it is exercised only against the mock.
+- The OAuth consent configuration, test users, redirect URI registration, API enablement and channel ownership on
+  the real project are all owner-side and unverified.
+
+## 6. Security notes
+
+- No token, authorization code, PKCE verifier, client secret or upload-session URI appears in any response, log,
+  audit envelope or test fixture. `TokenSet.__repr__` hides the tokens.
+- The workers' environment guard refuses `*_KEY/_SECRET/_TOKEN` variables, so in queue mode a publication activity
+  stops with `CREDENTIALS_NOT_IN_WORKER`. A dedicated publisher worker role with vault access is **PROPOSED**.
+- Duplicate protection works in three layers: the engine idempotency key, the billable key (unique per tenant), and
+  the gate's sticky ALLOW per gate key. An AMBIGUOUS final chunk is never retried before reconciliation.
+- Disabled platforms (instagram, facebook, telegram, x, website) are denied by the registry and the gate; this is
+  tested per platform.
+
+## 7. Known gaps
+
+- The upload runs inside the gate's database transaction, so a long upload holds that transaction. Splitting it into
+  claim → deliver → settle phases is a follow-up.
+- No API route starts `PublicationWorkflow` yet. `/execute` runs one attempt synchronously; the workflow is tested
+  directly.
+- The WhatsApp adapter is not implemented. An enabled platform without an adapter returns `NO_ADAPTER`. The
+  `PlatformAdapter` protocol in `publishing/engine/contracts.py` is the plug-in point; register an adapter in
+  `publishing/engine/factory.py`.
+- The frontend OAuth callback page and the contract/frontend type regeneration are left to the central owner.
+
+## 8. Rollback
+
+Downgrade the migration (`alembic downgrade 0031_manual_takeover`; back up first with `./dev.sh sandbox backup`).
+Then revert the lane commits. The gate change is backward compatible: `delivery=None` keeps the old behaviour.
