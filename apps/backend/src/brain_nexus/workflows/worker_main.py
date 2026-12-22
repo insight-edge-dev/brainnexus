@@ -371,11 +371,11 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                    env: Mapping[str, str] | None = None) -> list[Any]:
     env = os.environ if env is None else env
     if role == "media":
-        from brain_nexus.media.render import remote
+        # media_job_execute binds the local-only flag in its own thread; the process-wide flag is set by _run
+        # (the dedicated worker process), never here, so an in-process build cannot change the API's dispatch.
         from brain_nexus.workflows.media_activities import media_job_execute, media_render_clip
         from brain_nexus.workflows.media_worker import MediaProbeWorkflow, media_worker_capabilities
 
-        remote.set_process_local_only()  # Mission 38 lane B: renders here run locally, never dispatch again
         return [_make_worker(role, client, executor, [MediaProbeWorkflow],
                              [media_worker_capabilities, media_render_clip, media_job_execute], env)]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
@@ -423,6 +423,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
     stop = stop or asyncio.Event()
     _install_signals(asyncio.get_running_loop(), stop)
     opts = worker_options(role, env)
+    if role == "media":
+        from brain_nexus.media.render import remote
+
+        remote.set_process_local_only()  # Mission 38 lane B: renders in this process run locally, never dispatch
     with ThreadPoolExecutor(max_workers=opts["max_concurrent_activities"],
                             thread_name_prefix=f"bn-{role}-activity") as ex:
         workers = _build_workers(role, client, ex, env)
