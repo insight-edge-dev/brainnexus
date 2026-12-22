@@ -168,7 +168,17 @@ const SIGNOFF_TS = /^\$\.(history|requirement\.signers)\[\d+\]\.(signed_at|expir
  * (e.g. YouTube `publish_at` as Google returns it); the console shows only named fields from them. The job envelope,
  * its states and timestamps are still checked. */
 const PUBLICATION_OPAQUE = /^\$(\.items\[\d+\])?\.(content|receipt|detail)$/;
+/** Mission 39 lane G, WhatsApp gateway (sandbox/whatsapp_router.py), narrow and documented wire gaps (reported):
+ * - GET whatsapp/readiness `credentials` is keyed by the secret NAME (BN_WA_GATEWAY_SECRET) → present/absent;
+ * - POST whatsapp/accounts/{id}/qr `expires_at` is the gateway's isoformat (microseconds, +00:00), passed through;
+ * - ledger / event `detail` are adapter and gateway payloads (e.g. observed_at isoformat), never rendered raw. */
+const WA_READINESS_OPAQUE = /^\$\.credentials$/;
+const WA_QR_OPAQUE = /^\$\.expires_at$/;
+const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
+  if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
+  if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
   if (path.startsWith("publishing/jobs")) return (p) => PUBLICATION_OPAQUE.test(p);
   if (path === "youtube/readiness") return (p) => YT_READINESS_OPAQUE.test(p);
   if (/^approvals\/[^/]+\/signoffs$/.test(path)) return (p) => SIGNOFF_TS.test(p);
