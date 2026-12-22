@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, ClientStore
+from brain_nexus.core.clients import ClientError, ClientStore, target_tenant
 from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
@@ -295,6 +295,20 @@ class PlanList(BaseModel):
     items: list[PlanOut]
 
 
+class PlanCatalogueOut(_Out):
+    """Mission 38: the non-sensitive shared catalogue a client may read (no prices exist; no audit fields)."""
+    plan_id: str
+    name: str
+    description: str | None
+    entitlements: dict[str, Any]
+    limits: dict[str, Any]
+    price_status: Literal["PENDING_OWNER"]
+
+
+class PlanCatalogue(BaseModel):
+    items: list[PlanCatalogueOut]
+
+
 class PlatformOverview(BaseModel):
     clients: dict[str, int]
     active_plans: int
@@ -506,6 +520,13 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @cl.get("/{tenant_id}/lifecycle", response_model=LifecycleList)
     def lifecycle(tenant_id: str, authorization: str | None = Header(default=None)):
         return {"items": call(clients.lifecycle_events, svc.principal(authorization), tenant_id)}
+
+    @cl.get("/{tenant_id}/plans", response_model=PlanCatalogue)
+    def plan_catalogue(tenant_id: str, authorization: str | None = Header(default=None)):
+        """Mission 38: active plans of the shared catalogue, readable by any principal of the client."""
+        p = svc.principal(authorization, client_ok=True)
+        call(target_tenant, p, tenant_id)
+        return {"items": call(clients.plan_catalogue, p)}
 
     @cl.get("/{tenant_id}/usage", response_model=UsageOut)
     def usage(tenant_id: str, month: str | None = None, authorization: str | None = Header(default=None)):

@@ -276,7 +276,7 @@ cmd_frontend() {
   port_busy "$FRONTEND_PORT" && die "port $FRONTEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   load_sandbox_env
   [ -f "$FRONTEND/.next/BUILD_ID" ] || cmd_build
-  BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
+  BN_ENV=dev BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
     BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"
   wait_http "http://127.0.0.1:$FRONTEND_PORT/" 60 || die "frontend did not come up; see .run/frontend.log"

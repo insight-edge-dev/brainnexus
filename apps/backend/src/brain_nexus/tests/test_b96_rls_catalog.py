@@ -34,9 +34,10 @@ POLICY_EXCEPTIONS = {
     ("subscription_plans", "subscription_plans_read"): ("SELECT", "{public}", "true"),
     ("subscription_plans", "subscription_plans_write"): ("INSERT", "{public}", "app.platform_admin"),
     ("subscription_plans", "subscription_plans_update"): ("UPDATE", "{public}", "app.platform_admin"),
-    # Mission 37 (0023): SELECT-only on tenant metadata rows for a platform-admin transaction (client list and
-    # overview). It never widens any other table; tenant data is still read per tenant under app.tenant_id.
-    ("tenants", "tenants_platform_read"): ("SELECT", "{public}", "app.platform_admin"),
+    # Mission 38 (0029, replaces 0023 tenants_platform_read): owner-role-only SELECT used solely inside the
+    # SECURITY DEFINER directory functions (admin fields only, gated on the platform-admin claim); the application
+    # role can never use it (same pattern as auth_sessions_digest_lookup).
+    ("tenants", "tenants_platform_directory"): ("SELECT", "{" + OWNER_ROLE + "}", "app.platform_directory"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

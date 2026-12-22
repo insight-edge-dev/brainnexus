@@ -140,11 +140,16 @@ jobs:
           docker build -f apps/frontend/Dockerfile -t brain-nexus-frontend:ci .
       - name: Images contain no env files or local state; run as non-root
         run: |
+          # The frontend runtime is distroless (no shell, Mission 37 A1): inspect both filesystems via `docker export`.
           for img in brain-nexus-backend:ci brain-nexus-frontend:ci; do
             test "$(docker image inspect -f '{{.Config.User}}' "$img")" != "" || { echo "$img runs as root"; exit 1; }
-            if docker run --rm --entrypoint sh "$img" -c 'find / -xdev \( -name ".env" -o -name "*.env" -o -path "*/.local/*" \) 2>/dev/null | grep -v "^/proc" | head -1' | grep -q .; then
-              echo "$img contains an env file or .local state"; exit 1; fi
+            cid="$(docker create "$img")"
+            if docker export "$cid" | tar -t | grep -E '(^|/)\.env$|\.env$|(^|/)\.local/' | grep -v '^proc/' | head -1 | grep -q .; then
+              docker rm "$cid" >/dev/null; echo "$img contains an env file or .local state"; exit 1; fi
+            docker rm "$cid" >/dev/null
           done
+      - name: Standalone images cannot re-enable development authentication (Mission 38, K-S1)
+        run: tools/ci/image_auth_check.sh brain-nexus-frontend:ci brain-nexus-backend:ci
       - name: Backend image imports every application module (container layout has no apps/ level; B9-6)
         run: |
           docker run --rm -e BN_ENV=staging --entrypoint python brain-nexus-backend:ci -c '

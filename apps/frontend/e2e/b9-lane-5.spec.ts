@@ -45,7 +45,8 @@ test.describe("B9-5 helpers", () => {
   });
 
   test("dev principals: labels map to server-only tokens; unknown or malformed labels fall back to the default", () => {
-    const env = { BN_SANDBOX_API_TOKEN: "t-default-0123456789", BN_SANDBOX_API_PRINCIPALS: JSON.stringify({ "demo-brand": "t-demo-0123456789abc", "Bad Label": "t-x-0123456789abcdef", short: "x", default: "t-override-0123456789" }) };
+    // Mission 38 (K-S1): dev principals need an explicit dev mode (unset BN_ENV fails closed; m38-auth-hardening.spec.ts).
+    const env = { BN_ENV: "dev", BN_SANDBOX_API_TOKEN: "t-default-0123456789", BN_SANDBOX_API_PRINCIPALS: JSON.stringify({ "demo-brand": "t-demo-0123456789abc", "Bad Label": "t-x-0123456789abcdef", short: "x", default: "t-override-0123456789" }) };
     expect([...configuredPrincipals(env).keys()]).toEqual(["default", "demo-brand"]);
     expect(tokenFor("demo-brand", env)).toEqual({ label: "demo-brand", token: "t-demo-0123456789abc" });
     expect(tokenFor("nope", env)?.label).toBe("default");
@@ -53,8 +54,8 @@ test.describe("B9-5 helpers", () => {
     expect(tokenFor(undefined, env)?.token).toBe("t-default-0123456789");
     expect(isValidLabel("demo-brand", env)).toBe(true);
     expect(isValidLabel("short", env)).toBe(false);
-    expect(tokenFor("demo-brand", { BN_SANDBOX_API_PRINCIPALS: "{not json" })).toBeNull();
-    expect([...configuredPrincipals({ BN_SANDBOX_API_PRINCIPALS: "[1,2]" }).keys()]).toEqual([]);
+    expect(tokenFor("demo-brand", { BN_ENV: "dev", BN_SANDBOX_API_PRINCIPALS: "{not json" })).toBeNull();
+    expect([...configuredPrincipals({ BN_ENV: "dev", BN_SANDBOX_API_PRINCIPALS: "[1,2]" }).keys()]).toEqual([]);
   });
 
   test("media helpers: preview URL, WAV preview kind, W10 design lookup, script segments", () => {
