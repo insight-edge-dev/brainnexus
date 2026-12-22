@@ -41,6 +41,9 @@ const root = workspaceRoot();
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Mission 38 (K-S1): inlined at build time; the Dockerfile builds with BN_BUILD_PROFILE=production so the image's
+  // auth guard cannot be relaxed by a runtime environment variable (src/lib/dev-principal.ts).
+  env: { BN_BUILD_PROFILE: process.env.BN_BUILD_PROFILE ?? "" },
   reactStrictMode: true,
   // Optional alternate build directory so a new build can be verified while another build is being served.
   distDir: process.env.BN_NEXT_DIST_DIR || ".next",

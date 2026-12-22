@@ -14,7 +14,10 @@ PROJECT="bn-topo-validate-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 case "$PROJECT" in brain-nexus-dev*|brain-nexus-staging*|brain-nexus-production*) echo "refused project name" >&2; exit 2 ;; esac
 F="$ROOT/infra/deploy/topology/compose.local-validate.yml"
 tmp="$(mktemp -d)"; w="$tmp"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$tmp")"
-PY="$(command -v python3 || command -v python)"
+# Mission 38 lane H: first interpreter that actually runs (Windows `python3` may be the Microsoft Store alias).
+PY=""; for _c in "${BN_PYTHON:-}" python3 python; do
+  [ -n "$_c" ] && command -v "$_c" >/dev/null 2>&1 && "$_c" -c 'import sys' >/dev/null 2>&1 && { PY="$_c"; break; }
+done; [ -n "$PY" ] || { echo "no working python (set BN_PYTHON)" >&2; exit 2; }
 pw="$("$PY" -I -c 'import secrets; print(secrets.token_urlsafe(24))')"
 printf 'POSTGRES_USER=bn_validate\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=bn_validate\n' "$pw" >"$tmp/pg.env"
 export BN_VALIDATE_BACKEND_IMAGE="$IMG" BN_VALIDATE_PG_IMAGE="$PG_IMAGE" BN_VALIDATE_TEMPORAL_IMAGE="$TEMPORAL_IMAGE" \

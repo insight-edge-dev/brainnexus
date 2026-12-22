@@ -1,0 +1,5 @@
+# K-S4 (Mission 38 lane H): compose-time allowlist for BN_DEPLOY_ENV. infra/deploy/compose.yml includes
+# env-guard/${BN_DEPLOY_ENV}.yml; only staging.yml and production.yml exist, so any other value (dev, development,
+# test, a typo) makes `docker compose config/up` fail before anything starts. Intentionally defines nothing.
+# Never add a dev/development/test file here: the deployed images would then run their development behaviour.
+services: {}

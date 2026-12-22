@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, ClientStore
+from brain_nexus.core.clients import ClientError, ClientStore, target_tenant
 from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
@@ -179,11 +179,12 @@ class CloneIn(_In):
 
 
 class ScheduleIn(_In):
-    kind: Literal["daily", "weekly", "interval"]
+    kind: Literal["daily", "weekly", "interval", "sandbox_interval"]  # sandbox_interval: Mission 38, dev/test only
     spec: dict[str, Any]
     timezone: str = Field(min_length=1, max_length=64)
     account_id: str | None = Field(default=None, max_length=64)
     missed_policy: Literal["skip", "run_once"] = "skip"
+    overlap_policy: Literal["skip", "buffer_one", "cancel_other"] = "skip"  # Mission 38 -> Temporal overlap policy
 
 
 class RunIn(_In):
@@ -293,6 +294,20 @@ class PlanOut(_Out):
 
 class PlanList(BaseModel):
     items: list[PlanOut]
+
+
+class PlanCatalogueOut(_Out):
+    """Mission 38: the non-sensitive shared catalogue a client may read (no prices exist; no audit fields)."""
+    plan_id: str
+    name: str
+    description: str | None
+    entitlements: dict[str, Any]
+    limits: dict[str, Any]
+    price_status: Literal["PENDING_OWNER"]
+
+
+class PlanCatalogue(BaseModel):
+    items: list[PlanCatalogueOut]
 
 
 class PlatformOverview(BaseModel):
@@ -427,24 +442,11 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
 
     def executor_for(request: Request):
-        from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
-                                                                     ProductionRunCreate)
         from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+        from brain_nexus.workflows.automation.execution import make_production_executor
 
-        def run(p: Principal, plan: dict[str, Any], run_row: dict[str, Any]) -> dict[str, Any]:
-            body = ProductionRunCreate(brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
-                                       pipeline=plan["pipeline"], ai_mode="mock",
-                                       max_microcredits=max(1, int(plan.get("budget_microcredits") or 1)),
-                                       **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
-            coord = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
-            try:
-                _, view = coord.start(p, body, f"automation:{run_row['run_id']}",
-                                      getattr(request.state, "correlation_id", run_row["run_id"]))
-            except ProductionError as e:
-                return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
-            return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
-                    "waiting_for": view.get("waiting_for"), "published": False}
-        return run
+        return make_production_executor(svc, request.app, forwarded_headers(request.headers),
+                                        getattr(request.state, "correlation_id", None))
 
     # ---- platform --------------------------------------------------------------------------------------------
     plat = APIRouter(prefix="/sandbox/v1/platform", tags=["platform-admin"])
@@ -506,6 +508,13 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @cl.get("/{tenant_id}/lifecycle", response_model=LifecycleList)
     def lifecycle(tenant_id: str, authorization: str | None = Header(default=None)):
         return {"items": call(clients.lifecycle_events, svc.principal(authorization), tenant_id)}
+
+    @cl.get("/{tenant_id}/plans", response_model=PlanCatalogue)
+    def plan_catalogue(tenant_id: str, authorization: str | None = Header(default=None)):
+        """Mission 38: active plans of the shared catalogue, readable by any principal of the client."""
+        p = svc.principal(authorization, client_ok=True)
+        call(target_tenant, p, tenant_id)
+        return {"items": call(clients.plan_catalogue, p)}
 
     @cl.get("/{tenant_id}/usage", response_model=UsageOut)
     def usage(tenant_id: str, month: str | None = None, authorization: str | None = Header(default=None)):
@@ -589,9 +598,10 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
 
     @au.get("/runs", response_model=RunList)
     def all_runs(tenant_id: str | None = None, brand_id: str | None = None, status: str | None = None,
-                 limit: int = 50, offset: int = 0, authorization: str | None = Header(default=None)):
+                 automation_id: str | None = None, limit: int = 50, offset: int = 0,
+                 authorization: str | None = Header(default=None)):
         return call(autos.runs, svc.principal(authorization, client_ok=True), tenant_id, status=status,
-                    brand_id=brand_id, limit=limit, offset=offset)
+                    brand_id=brand_id, automation_id=automation_id, limit=limit, offset=offset)
 
     @au.post("/runs/{run_id}/cancel", response_model=RunOut)
     def cancel(run_id: str, body: CancelIn, tenant_id: str | None = None,

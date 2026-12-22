@@ -192,3 +192,57 @@ export function cleanConfig(fields: ConfigField[], config: Record<string, unknow
   }
   return out;
 }
+
+// ---- Mission 38: version diff and settings checks (display only; the backend stays authoritative) --------------
+export interface DefinitionDiff {
+  nodesAdded: string[];
+  nodesRemoved: string[];
+  /** Node ids whose type or configuration changed (layout-only moves are not changes). */
+  nodesChanged: { id: string; keys: string[] }[];
+  edgesAdded: string[];
+  edgesRemoved: string[];
+  settingsChanged: { key: string; from: unknown; to: unknown }[];
+}
+
+const edgeKey = (e: DefEdge) => `${e.from} → ${e.to}`;
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** What changed from `a` (older) to `b` (newer). Positions are layout only and never count as a change. */
+export function diffDefinitions(a: Definition, b: Definition): DefinitionDiff {
+  const an = new Map(a.nodes.map((n) => [n.id, n]));
+  const bn = new Map(b.nodes.map((n) => [n.id, n]));
+  const nodesChanged: { id: string; keys: string[] }[] = [];
+  for (const [id, nb] of bn) {
+    const na = an.get(id);
+    if (!na) continue;
+    const keys = new Set<string>();
+    if (na.type !== nb.type) keys.add("type");
+    for (const k of new Set([...Object.keys(na.config ?? {}), ...Object.keys(nb.config ?? {})])) if (!same(na.config?.[k], nb.config?.[k])) keys.add(`config.${k}`);
+    if (keys.size) nodesChanged.push({ id, keys: [...keys].sort() });
+  }
+  const ae = new Set(a.edges.map(edgeKey));
+  const be = new Set(b.edges.map(edgeKey));
+  const sa = (a.settings ?? {}) as unknown as Record<string, unknown>;
+  const sb = (b.settings ?? {}) as unknown as Record<string, unknown>;
+  const settingsChanged = [...new Set([...Object.keys(sa), ...Object.keys(sb)])]
+    .sort()
+    .filter((k) => !same(sa[k], sb[k]))
+    .map((key) => ({ key, from: sa[key], to: sb[key] }));
+  return {
+    nodesAdded: [...bn.keys()].filter((id) => !an.has(id)).sort(),
+    nodesRemoved: [...an.keys()].filter((id) => !bn.has(id)).sort(),
+    nodesChanged: nodesChanged.sort((x, y) => x.id.localeCompare(y.id)),
+    edgesAdded: [...be].filter((k) => !ae.has(k)).sort(),
+    edgesRemoved: [...ae].filter((k) => !be.has(k)).sort(),
+    settingsChanged,
+  };
+}
+
+export function diffIsEmpty(d: DefinitionDiff): boolean {
+  return !d.nodesAdded.length && !d.nodesRemoved.length && !d.nodesChanged.length && !d.edgesAdded.length && !d.edgesRemoved.length && !d.settingsChanged.length;
+}
+
+/** Midpoint of an edge between two node boxes (for the on-canvas remove control). */
+export function edgeMidpoint(a: { x: number; y: number }, b: { x: number; y: number }): { x: number; y: number } {
+  return { x: (a.x + NODE_W + b.x) / 2, y: (a.y + b.y) / 2 + NODE_H / 2 };
+}

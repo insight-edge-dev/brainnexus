@@ -76,6 +76,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+    # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
+    from brain_nexus.config import logs as _bn_logs
+
+    _bn_logs.configure_logging(env_name=settings.env)
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
@@ -88,7 +92,16 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", cid):
             cid = str(uuid.uuid4())
         request.state.correlation_id = cid
-        response = await call_next(request)
+        import time as _t
+
+        _tok, _t0 = _bn_logs.begin_request(cid), _t.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            _bn_logs.log_request(request.method, request.url.path, status, (_t.perf_counter() - _t0) * 1000)
+            _bn_logs.end_request(_tok)
         response.headers["X-Correlation-ID"] = cid
         return response
 
@@ -103,6 +116,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     async def _sandbox_http_error(request: Request, exc: SandboxError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+
+    from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
+
+    @app.exception_handler(MediaJobUnavailable)
+    async def _media_worker_unavailable(request: Request, exc: MediaJobUnavailable):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(503, exc.code, exc.message, cid, True, {"job_id": exc.job_id, "state": exc.state})
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
@@ -120,6 +140,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                                   details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
+    # Mission 38 lane B: /sandbox/v1/media/jobs|workers (durable media jobs). Included BEFORE the core sandbox router so
+    # its literal paths win over GET /sandbox/v1/media/{asset_id} (asset ids are UUIDs, never "jobs" / "workers").
+    from brain_nexus.sandbox.media_jobs_router import build_media_jobs_router
+    app.include_router(build_media_jobs_router(sandbox))
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
@@ -158,6 +182,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
+    app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks

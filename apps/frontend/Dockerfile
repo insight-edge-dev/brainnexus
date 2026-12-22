@@ -17,14 +17,18 @@ COPY apps/frontend/package.json apps/frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS build
-ENV NEXT_TELEMETRY_DISABLED=1 BN_NEXT_OUTPUT=standalone
+# BN_BUILD_PROFILE=production is inlined into the server bundle (next.config.ts env): the image's auth guard can
+# never be relaxed at runtime (Mission 38, K-S1).
+ENV NEXT_TELEMETRY_DISABLED=1 BN_NEXT_OUTPUT=standalone BN_BUILD_PROFILE=production
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/frontend/ ./
 RUN npx next build
 
 FROM ${RUNTIME_IMAGE} AS runtime
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+# BN_ENV=production fails closed when the image is started outside infra/deploy/compose.yml (K-S1); the startup
+# guard (instrumentation.ts) exits if it is overridden to a development mode or dev credentials are injected.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 BN_ENV=production
 # Distroless ships only node (/nodejs/bin/node, the image ENTRYPOINT): there is no npm, npx, corepack or yarn to remove
 # (FM-7 removed them from the old Debian runtime) and no shell, so the image has no RUN step.
 WORKDIR /app

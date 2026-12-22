@@ -531,12 +531,16 @@ class CentralBrain:
                 execution_id=execution_id, correlation_id=row["correlation_id"], scope=scope, plan=plan, step=step,
                 inputs=inputs, attempt=attempt, worker_id=self.worker_id, inject=(inject or {}).get(step_id)))
         except StepFailure as f:
-            self.store.record(tenant_id, brand_id, execution_id, "step",
-                              {"attempt": attempt, "failure": f.failure.model_dump(mode="json")},
-                              step_view={"step_id": step_id, "role_id": step.role_id,
-                                         "capability_id": step.capability_id, "status": "FAILED",
-                                         "attempt": attempt, "failure": f.failure.model_dump(mode="json")},
-                              step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
+            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json")}
+            view: dict[str, Any] = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
+                                    "status": "FAILED", "attempt": attempt,
+                                    "failure": f.failure.model_dump(mode="json")}
+            detail = getattr(f, "detail", None)
+            if detail:  # Mission 38 lane C: every repair attempt of a held model task, in the step record + audit
+                payload["model_task"] = view["model_task"] = detail
+            self.store.record(tenant_id, brand_id, execution_id, "step", payload, step_view=view,
+                              step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
+                              audit_type="brain.model_task.held" if detail else None)
             raise
         r = out.result
         view = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,

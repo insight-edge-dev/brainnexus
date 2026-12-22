@@ -140,6 +140,13 @@ def _check_settings(settings: dict[str, Any]) -> dict[str, Any]:
     return settings
 
 
+# Mission 38: the only tenant fields a platform administrator's client listing exposes (no settings, no content).
+PLATFORM_LIST_FIELDS = ("tenant_id", "name", "display_name", "status", "status_reason", "plan_id", "version",
+                        "created_at", "updated_at")
+# Fields of the shared plan catalogue any authenticated principal may read (no prices exist; no audit fields).
+PLAN_CATALOGUE_FIELDS = ("plan_id", "name", "description", "entitlements", "limits", "price_status")
+
+
 @dataclass
 class ClientStore:
     db: Database
@@ -182,6 +189,8 @@ class ClientStore:
 
     def get(self, p: Principal, tenant_id: str) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
+        if is_platform_admin(p) and tid != operator_tenant():
+            self._audit_platform_read(p, "platform.client.viewed", {"client": tid})
         with self.db.scoped(tid) as conn:
             out = self._tenant(conn, tid)
             ent = conn.execute(text("SELECT * FROM client_entitlements WHERE tenant_id=:t"),
@@ -195,11 +204,16 @@ class ClientStore:
             return out
 
     def tenant_ids(self) -> list[str]:
+        """Internal: ids of all client organizations (Mission 38: only via the 0029 directory function)."""
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
-            return [r[0] for r in conn.execute(text(
-                "SELECT tenant_id FROM tenants WHERE tenant_id <> :op ORDER BY tenant_id"),
-                {"op": operator_tenant()})]
+            return [r[0] for r in conn.execute(text("SELECT * FROM platform_client_ids(:op)"),
+                                               {"op": operator_tenant()})]
+
+    def _audit_platform_read(self, p: Principal, event_type: str, detail: dict[str, Any]) -> None:
+        """Mission 38: every platform-administrator read of client data is recorded in the operator chain."""
+        with self.db.scoped(operator_tenant()) as conn:
+            self._audit(conn, operator_tenant(), p.actor_id, event_type, operator_tenant(), detail)
 
     def list_clients(self, p: Principal, *, status: str | None = None, q: str | None = None, limit: int = 50,
                      offset: int = 0) -> dict[str, Any]:
@@ -207,22 +221,23 @@ class ClientStore:
         if status is not None and status not in STATUSES:
             raise ClientError(422, "VALIDATION_FAILED", "unknown status")
         limit = max(1, min(limit, 200))
-        where, args = ["tenant_id <> :op"], {"op": operator_tenant(), "lim": limit, "off": max(0, offset)}
-        if status:
-            where.append("status = :s")
-            args["s"] = status
-        if q:
-            where.append("(tenant_id ILIKE :q OR coalesce(display_name, name) ILIKE :q)")
-            args["q"] = f"%{q[:100]}%"
-        w = " AND ".join(where)
+        # Mission 38: the 0029 directory function returns only the administration fields (PLATFORM_LIST_FIELDS);
+        # the app role can no longer read other clients' tenant rows directly.
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
-            total = conn.execute(text(f"SELECT count(*) FROM tenants WHERE {w}"), args).scalar_one()
-            rows = [row(r) for r in conn.execute(text(
-                f"SELECT tenant_id, name, display_name, status, status_reason, plan_id, version, created_at, updated_at"
-                f" FROM tenants WHERE {w} ORDER BY tenant_id LIMIT :lim OFFSET :off"), args).mappings()]
+            got = [dict(r) for r in conn.execute(text(
+                "SELECT * FROM platform_client_directory(:op, :q, :s, :lim, :off)"),
+                {"op": operator_tenant(), "q": q[:100] if q else None, "s": status, "lim": limit,
+                 "off": max(0, offset)}).mappings()]
+            total = got[0]["total"] if got else conn.execute(text(
+                "SELECT count(*) FROM platform_client_directory(:op, :q, :s, 1, 0)"),
+                {"op": operator_tenant(), "q": q[:100] if q else None, "s": status}).scalar_one()
+        rows = [row({k: r[k] for k in PLATFORM_LIST_FIELDS}) for r in got]
         for r in rows:  # per-client counts in the client's own RLS scope
             r["counts"] = self._counts(r["tenant_id"])
+        self._audit_platform_read(p, "platform.clients.listed", {"q": q[:100] if q else None, "status": status,
+                                                                  "limit": limit, "offset": max(0, offset),
+                                                                  "returned": len(rows)})
         return {"items": rows, "total": total, "limit": limit, "offset": max(0, offset)}
 
     def _counts(self, tenant_id: str) -> dict[str, Any]:
@@ -467,7 +482,16 @@ class ClientStore:
         return self.brand(p, tid, brand_id)
 
     # ---- plans -----------------------------------------------------------------------------------------------
+    def plan_catalogue(self, p: Principal) -> list[dict[str, Any]]:
+        """Mission 38: the non-sensitive shared catalogue (active plans, PLAN_CATALOGUE_FIELDS) for any principal."""
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            return [row(r) for r in conn.execute(text(
+                f"SELECT {', '.join(PLAN_CATALOGUE_FIELDS)} FROM subscription_plans WHERE active"
+                " ORDER BY plan_id")).mappings()]
+
     def plans(self, p: Principal) -> list[dict[str, Any]]:
+        """Full plan records (incl. inactive plans and versions) for platform administrators."""
+        require_platform_admin(p)
         with self.db.scoped(p.scope.tenant_id) as conn:
             return [row(r) for r in conn.execute(text(
                 "SELECT plan_id, name, description, entitlements, limits, price_status, active, version, created_at,"
@@ -576,11 +600,12 @@ class ClientStore:
     # ---- platform overview -----------------------------------------------------------------------------------
     def overview(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
+        self._audit_platform_read(p, "platform.overview.viewed", {})
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
             by_status = {s: 0 for s in STATUSES}
-            for s, n in conn.execute(text("SELECT status, count(*) FROM tenants WHERE tenant_id <> :op GROUP BY"
-                                          " status"), {"op": operator_tenant()}):
+            for s, n in conn.execute(text("SELECT status, n FROM platform_client_status_counts(:op)"),
+                                     {"op": operator_tenant()}):
                 by_status[s] = n
             plans = conn.execute(text("SELECT count(*) FROM subscription_plans WHERE active")).scalar_one()
         totals: dict[str, int] = {}

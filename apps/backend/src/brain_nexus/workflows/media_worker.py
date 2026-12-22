@@ -10,9 +10,13 @@ queue. It registers:
   ``task_queue=<media queue>``, so the render runs on the media worker and never on a core worker. Heartbeats while
   FFmpeg runs; idempotent per ``render_key`` (a retry after a worker crash reuses the durable output).
 
-Still NOT here (honest scope): the production render pipelines (W08/W09 timelines, presenter video, audio assembly)
-still run inside the API process; the render output stays on the media host (no object-store credential yet, I-3 /
-D-11), and the GPL FFmpeg build is sandbox-only (D-9). No database, no provider, no publish dependency.
+Mission 38 lane B: ``media_job_execute`` (``workflows/media_activities.py``) runs every durable media job type
+(W08/W09 cut, voiceover, subtitles, static image, carousel, presenter timeline, presenter clip processing, media
+validation, content package) scheduled by ``MediaJobWorkflow`` (``workflows/media_job.py``); with
+``BN_TEMPORAL_DISPATCH=queue`` the render pipelines no longer run inside the API process (residual exceptions:
+``docs/sandbox/M38_MEDIA_WORKERS.md`` section 1). Outputs go to the shared media volume ``BN_MEDIA_STORE_DIR`` (no
+object-store credential, I-3 / D-11); the GPL FFmpeg build is sandbox-only (D-9). No database, no provider, no publish
+dependency.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
 
 # Activity / workflow names the media role may register (worker_main's registration guard uses these).
-MEDIA_ACTIVITY_NAMES = frozenset({"media_worker_capabilities", "media_render_clip"})
+MEDIA_ACTIVITY_NAMES = frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"})
 MEDIA_WORKFLOW_NAMES = frozenset({"MediaProbeWorkflow"})
 
 

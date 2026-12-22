@@ -1,0 +1,50 @@
+"""Automation run executor onto the production-run pipeline (Mission 38 lane A; sandbox, pre-T00).
+
+One function builds the ``Executor`` that ``AutomationStore.execute`` calls, for both callers:
+
+* the API (``multiclient_router``): the caller's own forwarded credential headers;
+* the Temporal scheduler activity (``temporal_schedules``): the in-process ``automation_runner`` workload session
+  (``runner_identity.runner_session``), never a network credential.
+
+Either way ``ProductionCoordinator`` chains the existing endpoints in-process with exactly those headers, so every
+stage re-applies authentication, roles, scope, idempotency, the provider gateway (mock) and the publish block.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from brain_nexus.core.authz import Principal
+
+
+def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correlation_id: str | None = None):
+    from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
+                                                                 ProductionRunCreate)
+
+    def run(p: Principal, plan: dict[str, Any], run_row: dict[str, Any]) -> dict[str, Any]:
+        body = ProductionRunCreate(brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
+                                   pipeline=plan["pipeline"], ai_mode="mock",
+                                   max_microcredits=max(1, int(plan.get("budget_microcredits") or 1)),
+                                   **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
+        coord = ProductionCoordinator(svc, app, forward)
+        try:
+            _, view = coord.start(p, body, f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"]))
+        except ProductionError as e:
+            return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
+        return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
+                "waiting_for": view.get("waiting_for"), "published": False}
+    return run
+
+
+@contextmanager
+def runner_executor(svc: Any, app: Any, principal: Principal, correlation_id: str | None = None) -> Iterator[Any]:
+    """Executor bound to a live ``automation_runner`` workload session (worker side only)."""
+    from brain_nexus.workflows.automation.runner_identity import runner_session
+
+    with runner_session(principal) as authorization:
+        yield make_production_executor(svc, app, {"authorization": authorization}, correlation_id)
+
+
+__all__ = ["make_production_executor", "runner_executor"]

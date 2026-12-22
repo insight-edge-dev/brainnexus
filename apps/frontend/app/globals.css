@@ -402,3 +402,13 @@ a.tab { text-decoration: none; }
 .wf-node .wf-type { color: var(--text-3); font-size: 0.68rem; }
 .wf-port { margin-top: 0.35rem; display: flex; gap: 0.3rem; }
 .wf-port .btn { padding: 0.1rem 0.4rem; font-size: 0.68rem; }
+
+/* Mission 38: on-canvas connection removal, media grid, unread badge */
+.wf-edge-del { position: absolute; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2, var(--surface)); color: var(--text-3); font-size: 0.85rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; opacity: 0.75; z-index: 1; }
+.wf-edge-del:hover, .wf-edge-del:focus-visible { opacity: 1; color: #fca5a5; border-color: rgba(248, 113, 113, 0.6); outline: none; box-shadow: 0 0 0 2px var(--danger-soft); }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem; padding: 1rem 1.25rem; }
+.media-tile { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+.media-thumb { aspect-ratio: 16 / 10; background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 0.75rem; }
+.media-thumb img, .media-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-meta { padding: 0.5rem 0.6rem; font-size: 0.74rem; display: grid; gap: 0.15rem; }
+.unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--primary); margin-right: 0.35rem; vertical-align: middle; }

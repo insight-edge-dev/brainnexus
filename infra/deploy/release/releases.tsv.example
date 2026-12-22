@@ -3,4 +3,6 @@
 # passed its gate; append-only; never edit a past line. Columns:
 #   release_id  backend image digest  frontend image digest  alembic schema revision  approval reference (non-secret)
 # The digests below are ALL-ZERO PLACEHOLDERS (not real images). No release exists: production is on HOLD.
+# rollback.example.sh REFUSES this example line (all-zero digests, PENDING approval); tools/ci/recovery_evidence.py
+# --ledger binds rollback-readiness evidence (rollback_to release_id + both digests) to a real line of this ledger.
 example-0001	brain-nexus-backend@sha256:0000000000000000000000000000000000000000000000000000000000000000	brain-nexus-frontend@sha256:0000000000000000000000000000000000000000000000000000000000000000	0022_video_jobs	PENDING-T50-RECORD

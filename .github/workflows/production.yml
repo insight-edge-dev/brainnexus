@@ -44,27 +44,31 @@ jobs:
                 "container build verification (no push) and deploy template validation"
               ] | sort)'
   recovery:
+    # Mission 38 (K-S5): independent recovery evidence is verified by tools/ci/recovery_evidence.py against the
+    # reviewed issuer list committed at this SHA (infra/deploy/release/trusted_recovery_issuers.json). The GitHub
+    # Actions app and other GitHub-operated apps are always refused; evidence is bound to repository, environment,
+    # target, commit, artifact digest and freshness; ids are single-use; the dispatcher cannot attest. Fails closed.
     needs: verification
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    strategy:
-      matrix:
-        check: [backup-readiness, rollback-readiness]
     env:
       GH_TOKEN: ${{ github.token }}
-      CHECK_NAME: ${{ matrix.check }}
-      TRUSTED_APP: ${{ vars.PRODUCTION_RECOVERY_APP_ID }}
     steps:
       - name: Require current independent recovery evidence for the same commit
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$TRUSTED_APP" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$CHECK_NAME&filter=latest" |
-            jq -e --arg app "$TRUSTED_APP" --arg sha "$GITHUB_SHA" --arg name "$CHECK_NAME" '
-              [.check_runs[] | select((.app.id|tostring)==$app and .head_sha==$sha and .name==$name)]
-              | length==1 and .[0].conclusion=="success" and
-                (.[0].completed_at | fromdateiso8601) >= (now - 86400)'
+          repo="repos/$GITHUB_REPOSITORY"
+          work="$(mktemp -d)"
+          for f in tools/ci/recovery_evidence.py infra/deploy/release/trusted_recovery_issuers.json \
+                   infra/deploy/release/consumed_evidence.txt; do
+            gh api "$repo/contents/$f?ref=$GITHUB_SHA" --jq .content | base64 -d > "$work/$(basename "$f")"
+          done
+          gh api "$repo/commits/$GITHUB_SHA/check-runs?filter=latest&per_page=100" > "$work/runs.json"
+          python3 -I "$work/recovery_evidence.py" --check-runs "$work/runs.json" \
+            --issuers "$work/trusted_recovery_issuers.json" --consumed "$work/consumed_evidence.txt" \
+            --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --actor "$GITHUB_ACTOR" \
+            --check backup-readiness --check rollback-readiness
   production:
     # Locked pending independent gates and review of the in-place release procedure.
     if: ${{ false }}

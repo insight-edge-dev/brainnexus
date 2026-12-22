@@ -12,10 +12,46 @@ export const DEV_PRINCIPAL_COOKIE = "bn_dev_principal";
 export const DEFAULT_LABEL = "default";
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-/** A deployment must never inherit the private sandbox operator, even with stale secrets. */
-export function sessionOnly(env: Record<string, string | undefined> = process.env): boolean {
+/** Modes in which the private sandbox dev principals may exist. Anything else, including an unset BN_ENV, is deployed. */
+export const DEV_MODES: readonly string[] = ["dev", "development", "test"];
+
+/**
+ * Mission 38 (K-S1): the build profile is inlined at build time by next.config.ts (`env.BN_BUILD_PROFILE`; the
+ * Dockerfile builds with BN_BUILD_PROFILE=production). A runtime environment variable cannot change an inlined
+ * value, so a production image never re-enables development authentication, whatever BN_ENV it is started with.
+ */
+export const BUILD_PROFILE: string = process.env.BN_BUILD_PROFILE ?? "";
+
+/**
+ * A deployment must never inherit the private sandbox operator, even with stale secrets. Fails closed: dev
+ * principals exist only when BN_ENV is explicitly a development/test mode AND the build is not a production build.
+ */
+export function sessionOnly(env: Record<string, string | undefined> = process.env, buildProfile: string = BUILD_PROFILE): boolean {
+  if (buildProfile === "production") return true;
   const mode = env.BN_ENV;
-  return mode !== undefined && !["dev", "development", "test"].includes(mode);
+  return mode === undefined || !DEV_MODES.includes(mode);
+}
+
+/** Development-only authentication settings (names only are ever reported). */
+export const DEV_AUTH_SETTINGS: readonly string[] = [
+  "BN_SANDBOX_API_TOKEN", "BN_SANDBOX_API_PRINCIPALS", "BN_SANDBOX_DEMO_TOKEN", "BN_PROTO_DEV_TOKENS",
+];
+
+/**
+ * Startup check (instrumentation.ts). Returns the problems (setting NAMES, never values) that make this server's
+ * configuration unsafe: a production build started in a development mode, a non-deployed BN_ENV in a production
+ * build, or development credentials present where only sessions are allowed.
+ */
+export function unsafeAuthConfig(env: Record<string, string | undefined> = process.env, buildProfile: string = BUILD_PROFILE): string[] {
+  const problems: string[] = [];
+  const mode = env.BN_ENV;
+  if (buildProfile === "production" && !["production", "staging"].includes(mode ?? "")) {
+    problems.push(`production build requires BN_ENV=production or staging (got ${mode === undefined ? "unset" : JSON.stringify(mode.slice(0, 16))})`);
+  }
+  if (sessionOnly(env, buildProfile)) {
+    for (const k of DEV_AUTH_SETTINGS) if ((env[k] ?? "").trim() !== "") problems.push(`${k} is a development-only setting`);
+  }
+  return problems;
 }
 
 export function configuredPrincipals(env: Record<string, string | undefined> = process.env): Map<string, string> {

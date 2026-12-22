@@ -124,7 +124,7 @@ Each node's configuration is strict (`extra=forbid`). No node can run code or fe
 - Within a client: queued runs are taken round-robin across automations.
 - Retries are capped at 3 attempts; after that the run is escalated to a human (`RETRY_EXHAUSTED`).
 
-**Not yet done:** a Temporal Schedule that calls `POST /automations/scheduler/tick` for each brand runner. Today the tick is a server-side endpoint and does not depend on a browser. Wiring it to Temporal depends on the distributed-worker lane (A2). Production schedules stay disabled.
+**Temporal driver (Mission 38 lane A):** every schedule now has its own Temporal Schedule (`bn-auto-<tenant>-<schedule>`), fired on the core worker under a worker-only `automation_runner` identity, sharing the tick's guards and idempotency key. Design, identity model, enforcement, escalation and limitations: `docs/sandbox/AUTOMATION_SCHEDULER.md`. The API tick remains as a server-side fallback. Production schedules stay disabled.
 
 ## Knowledge base (`memory/knowledge_router.py`)
 
@@ -162,7 +162,7 @@ The contracts are in `packages/contracts/openapi.json`.
 
 ## Known limitations
 
-- The Temporal Schedule driver for the tick is not done yet (see above).
+- The Temporal Schedule driver is implemented in the sandbox (Mission 38 lane A); see `AUTOMATION_SCHEDULER.md` for its limitations.
 - Real provider execution is held by the existing activation gates.
 - WhatsApp connection is limited to the manual-administrator synthetic path.
 - YouTube OAuth exchange stays disabled.

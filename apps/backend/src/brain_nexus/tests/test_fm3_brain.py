@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +22,7 @@ from brain_nexus.agents.central_brain.intelligence.claims_tasks import CLAIM_MAP
 from brain_nexus.agents.central_brain.intelligence.guard import authority_free
 from brain_nexus.agents.central_brain.intelligence.mock_answers import SyntheticAnswerHandle, is_mock_synthetic
 from brain_nexus.agents.central_brain.intelligence.tasks import AgentSelectionOut
-from brain_nexus.agents.central_brain.model_tasks import TaskBinding
+from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld, TaskBinding
 from brain_nexus.agents.central_brain.production_b9c import (
     STAGES,
     STAGE_COMPONENTS,
@@ -31,7 +32,7 @@ from brain_nexus.agents.central_brain.production_b9c import (
 )
 from brain_nexus.agents.central_brain.production_b9c_ai import ALL_TASKS, ORIGIN, PRODUCTION_TASKS, StageAI
 from brain_nexus.agents.central_brain.service import default_registry
-from brain_nexus.connectors.mock_adapter import MockAdapter
+from brain_nexus.connectors.mock_adapter import MockAdapter, synthetic_rates
 from brain_nexus.connectors.provider_types import CancelToken, ProviderResponse, Usage
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.tests.test_b6b_brain_intelligence import CASES
@@ -68,6 +69,14 @@ class MockHandle:
         self.calls += 1
         return self.adapter.execute(request, timeout_s=5, cancel=cancel or CancelToken())
 
+    # Mission 38 lane C: the budget hooks of a real execute handle (gateway estimate + remaining ceiling); tasks with
+    # on_invalid="hold" reserve each attempt's own bound against them before sending.
+    def estimate_microcredits(self, request):
+        return 900
+
+    def remaining_microcredits(self):
+        return 1_000_000
+
 
 class ScriptedHandle:
     def __init__(self, answer, *, synthetic, provider_id, ref):
@@ -85,6 +94,14 @@ class ScriptedHandle:
                                 usage=Usage(input_units=30, output_units=10, cost_microcredits=900,
                                             cost_status="KNOWN"),
                                 provider_request_ref=self.ref, latency_ms=5, synthetic=self.synthetic)
+
+    # Mission 38 lane C: the budget hooks of a real execute handle (gateway estimate + remaining ceiling); tasks with
+    # on_invalid="hold" reserve each attempt's own bound against them before sending.
+    def estimate_microcredits(self, request):
+        return 900
+
+    def remaining_microcredits(self):
+        return 1_000_000
 
 
 def _rt(handle, provider_id="mock"):
@@ -107,11 +124,17 @@ def test_mock_adapter_answers_pass_the_real_validation_path(kind):
 
 
 def test_mock_answers_can_be_switched_off_and_then_fall_back_as_before():
+    # Mission 38 lane C: topic ideation now HOLDs (on_invalid="hold"); a fallback-policy task keeps the old behaviour
     h = MockHandle()
-    res = run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(h),
+    res = run_brain_task(BRAIN_TASKS["brain_optimization"], CASES["brain_optimization"][0], _rt(h),
                          registry=REG, mock_answers=False)
     assert res.provenance.fallback_used is True and res.provenance.answer_source == "deterministic_fallback"
     assert res.provenance.fallback_reason == "OUTPUT_INVALID_AFTER_REPAIRS" and h.calls == 2
+    h = MockHandle()
+    with pytest.raises(ModelTaskHeld) as ei:
+        run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(h),
+                       registry=REG, mock_answers=False)
+    assert ei.value.reason.startswith("OUTPUT_INVALID_AFTER_REPAIRS") and h.calls == 2
 
 
 def test_claims_tasks_mock_path_is_schema_valid():
@@ -130,15 +153,17 @@ def test_claims_tasks_mock_path_is_schema_valid():
 def test_real_answers_and_scripted_answers_are_never_substituted():
     bad = {"nope": 1}
     # a non-synthetic answer carrying a mock-looking reference: untouched -> invalid -> deterministic fallback
+    # (Mission 38 lane C: topic ideation HOLDs on an invalid answer instead of falling back; untouched either way)
     real = ScriptedHandle(bad, synthetic=False, provider_id="mock", ref="mock-req-0000")
-    res = run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(real),
-                         registry=REG)
-    assert res.provenance.fallback_used is True and res.provenance.answer_source == "deterministic_fallback"
+    with pytest.raises(ModelTaskHeld) as ei:
+        run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(real),
+                       registry=REG)
+    assert [a.outcome for a in ei.value.attempts] == ["invalid", "invalid"]
     # a synthetic answer from another provider: untouched
     other = ScriptedHandle(bad, synthetic=True, provider_id="openai", ref="mock-req-0001")
-    res = run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(other, "openai"),
-                         registry=REG)
-    assert res.provenance.fallback_used is True
+    with pytest.raises(ModelTaskHeld):
+        run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(other, "openai"),
+                       registry=REG)
     # a valid non-synthetic answer is reported as provider output (never as mock)
     good = ScriptedHandle(CASES["brain_topic_ideation"][1], synthetic=False, provider_id="openai", ref="req_1")
     res = run_brain_task(BRAIN_TASKS["brain_topic_ideation"], CASES["brain_topic_ideation"][0], _rt(good, "openai"),
@@ -161,11 +186,24 @@ def test_synthetic_answer_handle_only_rewrites_generic_mock_answers():
 
 
 # ---- StageAI: mock mode end to end through a reservation-bound handle ------------------------------------------------
+class _UnitRateDB:
+    """``BudgetedHandle._unit_rate`` reads the reservation's provider id; the fake answers ``mock``."""
+
+    @contextmanager
+    def scoped(self, *a):
+        yield SimpleNamespace(execute=lambda *q, **k: SimpleNamespace(scalar_one_or_none=lambda: "mock"))
+
+
 class MockGateway:
     """Stands in for ``ProviderGateway``: ALLOWs the synthetic mock reservation and answers with the MockAdapter."""
 
+    route_resolver = None  # Mission 38 lane C: what ``estimate_request`` and ``BudgetedHandle`` read from a gateway
+
     def __init__(self):
         self.adapter, self.reserved, self.settled = MockAdapter(), [], []
+        self.rates = synthetic_rates()
+        self.registry = {"mock": SimpleNamespace(kind="mock", rate_microcredits_per_unit=1)}
+        self.db = _UnitRateDB()
 
     def reserve(self, principal, scope, provider_id, units, key, meta):
         self.reserved.append((provider_id, units))
@@ -235,11 +273,13 @@ def test_model_output_cannot_approve_publish_spend_or_change_scope():
 def test_authority_directives_in_model_output_are_refused_never_ai_output(directive):
     ai, h = _real_ai({"opportunities": [{"title": "x", "rationale": directive, "evidence_ids": ["k1"]}],
                       "insufficient_evidence": False})
-    out, prov = ai.run("opportunity_discovery", STAGE_INPUTS["opportunity_discovery"])
+    # Mission 38 lane C: opportunity discovery HOLDs (was: deterministic fallback); nothing of the answer is output
+    with pytest.raises(ModelTaskHeld) as ei:
+        ai.run("opportunity_discovery", STAGE_INPUTS["opportunity_discovery"])
     assert len(h.requests) == 2  # initial + one repair, both refused by the guard
-    assert prov["kind"] == "deterministic" and prov["ai_generated"] is False and prov["synthetic"] is True
-    assert any(f.startswith("attempt0:refused_authority_instruction") for f in prov["guard_findings"])
-    assert directive not in str(out)
+    rec = ei.value.record()
+    assert any(f.startswith("attempt0:refused_authority_instruction") for f in rec["guard_findings"])
+    assert directive not in str(rec)
 
 
 def test_agent_selection_proposal_is_admitted_only_by_registry_policy():

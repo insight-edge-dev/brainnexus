@@ -26,6 +26,7 @@ from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, 
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import revocation
 from brain_nexus.sandbox.models import (
     AgentItem,
     ApprovalDecisionRequest,
@@ -230,7 +231,13 @@ class SandboxService:
         every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
         # ---- Batch 7 lane B: session-cookie principal resolution (staging/production: session only) ----
         from brain_nexus.sandbox.auth_router import session_principal
+        # Mission 38 lane A: in-process automation_runner workload session (worker activity only; an HTTP request
+        # never runs inside one, so this returns None for every network caller). See runner_identity.
+        from brain_nexus.workflows.automation.runner_identity import workload_principal
 
+        p = workload_principal(authorization)
+        if p is not None:
+            return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
         if p is None:
@@ -238,6 +245,10 @@ class SandboxService:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        # Mission 38 lane H: tenant/brand in the request's structured-log context (ids only; config/logs.py).
+        from brain_nexus.config.logs import bind as _bind_log_context
+
+        _bind_log_context(tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id)
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
         return p
@@ -438,6 +449,15 @@ class SandboxService:
             if row["decision"] == "REVOKED":
                 raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
                                                           "the content needs a new draft and review")
+            # M38 lane I: a tombstone outlives a restore that rolled this row back; a held derived package (built
+            # from a revoked memory source / approval / consent) cannot be approved either.
+            blocked = revocation.approval_block_db(self.db, row["tenant_id"], row["brand_id"], row["approval_id"])
+            if blocked == "APPROVAL_REVOKED":
+                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked (tombstoned); the content needs"
+                                                          " a new draft and review")
+            if blocked:
+                raise SandboxError(409, "DERIVED_FROM_REVOKED", "this content was built from a revoked source and is"
+                                                              " held; redraft it from current sources")
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
             # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the

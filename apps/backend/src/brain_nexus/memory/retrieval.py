@@ -44,6 +44,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import Embedder, SyntheticHashingEmbedder, normalize, sha256, vec_literal
 from brain_nexus.memory.intelligence import _EFFECTIVE, _LIVE, NEAR_DUPLICATE_DISTANCE
 from brain_nexus.memory.ranking import rank, verification
+from brain_nexus.memory.revocation import chunk_not_tombstoned
 from brain_nexus.memory.spaces import require_usable
 
 MIN_RELEVANCE = 0.10  # sandbox default for run context (candidates are already topic-tag gated); not owner policy
@@ -95,6 +96,7 @@ class BrainMemoryRetrieval:
                 " WHERE c.brand_id = :b AND c.source_kind = 'content'"
                 " AND (c.property_id IS NULL OR c.property_id = :prop)"
                 " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+                " AND " + chunk_not_tombstoned("c") +  # M38 lane I
                 " ORDER BY d, c.chunk_id LIMIT 20"),
                 {"q": vec_literal(qvec, len(qvec)), "s": self.embedder.embedder_id, "b": brand_id,
                  "prop": p.scope.property_id}).mappings().all()

@@ -128,6 +128,19 @@ def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
+def _style_evidence(eid: str, texts: tuple[str, ...], provenance: str, tenant: str, brand: str | None
+                    ) -> tuple[EvidenceItem, ...]:
+    """Mission 38 lane C: the brand's approved voice/guidelines as ONE trusted, non-citable style item (data, in the
+    approved-knowledge block; never instructions and never claim support). Empty guidelines -> no item."""
+    body = "\n".join(t.strip() for t in texts if t and t.strip())[:4000]
+    return (EvidenceItem(evidence_id=eid, text=body, provenance=provenance, trusted=True, tenant_id=tenant,
+                         brand_id=brand),) if body else ()
+
+
+def _style_ids(texts: tuple[str, ...], eid: str = "brand.guidelines") -> tuple[str, ...]:
+    return (eid,) if any(t and t.strip() for t in texts) else ()
+
+
 def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     rt.use_tool("editorial brief editor")
     rt.use_tool("claim registry")
@@ -158,7 +171,12 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
                                           "financial": inp.financial},
-        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + (
+        # Mission 38 lane C: owner-authorized bounded repair; the brief feeds the draft, so an answer still invalid
+        # after the repairs HOLDs (never the template); financial briefs get the financial claim gate.
+        on_invalid="hold", claim_gate="financial" if inp.financial else "standard",
+        style_ids=_style_ids(inp.guidelines),
+        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + _style_evidence(
+            "brand.guidelines", inp.guidelines, "db:memory_items guideline/tone (approved)", tenant, brand) + (
             EvidenceItem(evidence_id="request.selected_title", text=best.title, provenance="request:objective topic",
                          trusted=False, tenant_id=tenant, brand_id=brand),))
     mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
@@ -240,7 +258,10 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
         task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
-        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + tuple(
+        on_invalid="hold", claim_gate="standard",  # Mission 38 lane C: the copy feeds adaptation/review
+        style_ids=_style_ids(inp.tone, "brand.tone"),
+        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + _style_evidence(
+            "brand.tone", inp.tone, "db:memory_items tone (approved)", tenant, brand) + tuple(
             EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)
             for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
                                    ("request.topic", inp.topic, "request:objective topic")) if txt))

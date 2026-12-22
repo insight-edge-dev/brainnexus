@@ -11,12 +11,12 @@ import { useCallback, useId, useState } from "react";
 import type { BrandIn, ClientCreate, ClientList, PlanList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { CLIENT_STATUSES, SLUG, platformApi } from "../../lib/multiclient-client";
-import { countText } from "../../lib/reported";
+import { NOT_REPORTED, countText } from "../../lib/reported";
 import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ActionStatus, ConnectedOnly, Pager, useAction } from "./common";
+import { ActionStatus, ConnectedOnly, Pager, clientLabel, useAction } from "./common";
 import { PlatformTabs } from "./PlatformOverviewView";
 
 const LIMIT = 25;
@@ -138,24 +138,24 @@ function Connected({ mode }: { mode: ApiMode }) {
                         <tr key={c.tenant_id} data-testid="client-row" data-tenant={c.tenant_id} data-status={c.status}>
                           <td>
                             <Link href={`/platform/clients/${encodeURIComponent(c.tenant_id)}`} className="cell-title" data-testid="client-link">
-                              {c.display_name ?? c.name}
+                              {clientLabel(c)}
                             </Link>
                             <div className="cell-sub">
                               <code>{c.tenant_id}</code>
                             </div>
                           </td>
                           <td>
-                            <StatusBadge value={c.status} />
+                            {c.status ? <StatusBadge value={c.status} /> : NOT_REPORTED}
                             {c.status_reason ? <div className="cell-sub">{c.status_reason}</div> : null}
                           </td>
-                          <td>{c.plan_id ?? <span className="muted">no plan</span>}</td>
+                          <td data-testid="client-plan">{"plan_id" in c ? (c.plan_id ?? <span className="muted">no plan</span>) : NOT_REPORTED}</td>
                           <td className="num">{countText(c.counts?.brands)}</td>
                           <td className="num">
                             {countText(c.counts?.accounts)} <span className="muted small">({countText(c.counts?.connected_accounts)} connected)</span>
                           </td>
                           <td className="num">{countText(c.counts?.automations)}</td>
                           <td className="num">{countText(c.counts?.failed_runs)}</td>
-                          <td>{formatUtc(c.updated_at)}</td>
+                          <td>{c.updated_at ? formatUtc(c.updated_at) : NOT_REPORTED}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -163,7 +163,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                 </div>
               )}
               <div className="card-foot">
-                <Pager total={l.total} limit={l.limit || LIMIT} offset={l.offset} onChange={setOffset} testId="clients-pager" />
+                <Pager total={typeof l.total === "number" ? l.total : l.items.length} limit={l.limit || LIMIT} offset={typeof l.offset === "number" ? l.offset : offset} onChange={setOffset} testId="clients-pager" />
               </div>
             </section>
           </>

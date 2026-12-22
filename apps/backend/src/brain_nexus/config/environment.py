@@ -46,6 +46,27 @@ ALIASES = {"dev": DEVELOPMENT, "development": DEVELOPMENT, "staging": STAGING, "
            "test": TEST}
 DEPLOYED = frozenset({STAGING, PRODUCTION})
 
+# Mission 38 (K-S1): a deployment image is stamped at build time (apps/backend/Dockerfile writes this root-owned
+# file). A runtime BN_ENV cannot remove it, so a production image can never be switched into development/test
+# (where the dev-token authenticator and local files exist) by an environment override.
+IMAGE_PROFILE_FILE = Path("/etc/brain-nexus/image-profile")
+
+
+def image_profile(path: Path | None = None) -> str:
+    """``production`` for a stamped deployment image, else ``""`` (local checkouts, test runs)."""
+    f = IMAGE_PROFILE_FILE if path is None else path
+    try:
+        return f.read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return ""
+
+
+def refuse_dev_env_in_production_image(env: str, profile: str | None = None) -> None:
+    """Fail closed: a production-profile image only runs as staging or production."""
+    prof = image_profile() if profile is None else profile
+    if prof == "production" and env not in DEPLOYED:
+        raise ConfigError(f"this is a production image; BN_ENV={env} is refused (only staging or production)")
+
 ROOT_ENV_FILE = ".env"
 LEGACY_PROVIDER_ENV_FILE = ".local/provider.env"
 LEGACY_COMPOSE_ENV_FILE = "infra/compose/.env"
@@ -138,6 +159,7 @@ def resolve_sources(environ: Mapping[str, str] | None = None, root: Path | None 
     explicit_root = root is not None
     root = REPO_ROOT if root is None else root
     env = canonical_env(env_map.get("BN_ENV"))
+    refuse_dev_env_in_production_image(env)
     runtime = Layer("runtime", env_map)  # a live view: later changes to the process environment still win
     layers: list[Layer] = [runtime]
     files: list[str] = []

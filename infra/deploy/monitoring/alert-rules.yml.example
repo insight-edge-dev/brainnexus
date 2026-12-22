@@ -71,3 +71,30 @@ groups:
         for: 3m
         labels: { severity: P0 }
         annotations: { summary: "Temporal worker {{ $labels.instance }} not polling (worker_main /livez)" }
+      # Mission 38 lane H: alive but not polling (draining, stuck, or Temporal unreachable). Scheduled automations
+      # on proto-core and renders on proto-media do not run while this fires.
+      - alert: BrainNexusWorkerNotPolling
+        expr: probe_success{job="worker-ready"} == 0 and on(instance) label_replace(probe_success{job="worker-health"}, "instance", "$1/readyz", "instance", "(.*)/livez") == 1
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Worker {{ $labels.instance }} ({{ $labels.queue }}) is alive but not polling its task queue" }
+      - alert: BrainNexusTaskQueueWithoutWorker
+        expr: max by (queue) (probe_success{job="worker-ready"}) == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "No worker polls {{ $labels.queue }}: scheduled workflows / media renders are stalled" }
+      - alert: BrainNexusWorkerReadinessMetricMissing
+        expr: absent(probe_success{job="worker-ready"})
+        for: 15m
+        labels: { severity: P1 }
+        annotations: { summary: "Worker readiness probes absent: worker health unverified" }
+
+  - name: brain-nexus-watchdog
+    rules:
+      # Mission 38 lane H: the T22 watchdog's own status page (compose healthcheck probes the same :8090/). The
+      # external watchdog host (topology/compose.watchdog-host.yml) remains the independent alert path.
+      - alert: BrainNexusWatchdogDown
+        expr: probe_success{job="app-readiness", instance="http://watchdog:8090/"} == 0
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Application-host watchdog status page not answering (T22)" }

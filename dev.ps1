@@ -7,6 +7,10 @@
   .\dev.ps1 up
   .\dev.ps1 config check
   .\dev.ps1 test backend
+  .\dev.ps1 workers start          # local core + media Temporal workers (Mission 38 lane H)
+  .\dev.ps1 idp env --check        # validate .run/idp.env (names only)
+  .\dev.ps1 worktree setup         # lane worktree: backend .venv + node_modules junction
+  .\dev.ps1 selftest               # offline dev.sh self-test
 
   Requires Git for Windows (bash.exe). Never prints secrets (dev.sh does not).
 #>

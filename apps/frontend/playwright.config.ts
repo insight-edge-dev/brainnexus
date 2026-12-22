@@ -7,6 +7,10 @@ const DEMO_RUNS_DIR = `${process.cwd()}/.e2e-demo-runs/${PORT}`;
 const CONNECTED_PORT = Number(process.env.BN_E2E_CONNECTED_PORT ?? PORT + 50);
 const CONNECTED = /connected-.*\.spec\.ts$/;
 
+// Mission 38 (K-S1): an unset BN_ENV now fails closed (no dev principals). The test runner imports route modules
+// directly, so it declares its mode explicitly; tests that model deployments set BN_ENV themselves.
+process.env.BN_ENV ??= "test";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -29,7 +33,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       // Batch 8 lane F: /demo reads demonstration runs from this git-ignored directory (fixtures written by e2e/b8-lane-f).
-      env: { NEXT_TELEMETRY_DISABLED: "1", BN_API_MODE: "offline-demo", BN_PROTO_NAMED_APPROVER: "", BN_DEMO_RUNS_DIR: DEMO_RUNS_DIR },
+      env: { NEXT_TELEMETRY_DISABLED: "1", BN_ENV: "test", BN_API_MODE: "offline-demo", BN_PROTO_NAMED_APPROVER: "", BN_DEMO_RUNS_DIR: DEMO_RUNS_DIR },
     },
     {
       command: `npx next start -H 127.0.0.1 -p ${CONNECTED_PORT}`,
@@ -37,7 +41,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        NEXT_TELEMETRY_DISABLED: "1",
+        NEXT_TELEMETRY_DISABLED: "1", BN_ENV: "test",
         BN_API_MODE: "connected-sandbox",
         BN_SANDBOX_API_BASE: "http://127.0.0.1:9",
         BN_SANDBOX_API_TOKEN: "",
