@@ -41,6 +41,7 @@ from brain_nexus.memory.embeddings import (
     sha256,
     vec_literal,
 )
+from brain_nexus.memory import revocation
 from brain_nexus.memory.ranking import rank, verification
 from brain_nexus.memory.spaces import require_usable  # Batch 7 lane F: embedding spaces
 
@@ -57,6 +58,7 @@ _EFFECTIVE = """
 """
 _LIVE = ("c.brand_id = :b AND c.trust = 'trusted'"
          " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+         " AND " + revocation.chunk_not_tombstoned("c") +  # M38 lane I: restored / re-ingested copies stay revoked
          " AND (c.expires_at IS NULL OR c.expires_at > :now)"
          " AND (c.property_id IS NULL OR c.property_id = :prop)")
 
@@ -66,6 +68,7 @@ class IngestResult:
     chunk_ids: list[uuid.UUID]
     duplicates: list[dict[str, Any]]
     jobs: list[dict[str, Any]]
+    tombstoned: list[dict[str, Any]] = field(default_factory=list)  # M38 lane I: refused (revoked content hash)
 
 
 @dataclass
@@ -122,6 +125,7 @@ class MemoryIntelligence:
         expires = self.clock() + timedelta(seconds=ttl_s) if ttl_s else None
         chunk_ids: list[uuid.UUID] = []
         dups: list[dict[str, Any]] = []
+        tomb: list[dict[str, Any]] = []
         new: list[tuple[uuid.UUID, uuid.UUID, str]] = []
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             if prop is not None and conn.execute(text(
@@ -130,6 +134,12 @@ class MemoryIntelligence:
                 raise AuthError(ErrorCode.FORBIDDEN, "property does not belong to this brand")
             for i, piece in enumerate(pieces):
                 nh = sha256(normalize(piece))
+                # M38 lane I: re-ingesting revoked content (same normalized hash, e.g. a replayed import) stays
+                # revoked until an independent human reinstates the tombstone; nothing is stored for it.
+                ts = revocation.active(conn, brand_id, kind="memory_chunk", content_sha256=nh)
+                if ts:
+                    tomb.append({"chunk_index": i, "tombstone_id": ts[-1]["tombstone_id"], "reason": "TOMBSTONED"})
+                    continue
                 prior = conn.execute(text(
                     "SELECT c.chunk_id FROM memory_chunks c WHERE c.brand_id=:b AND c.normalized_sha256=:h"
                     " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
@@ -154,10 +164,11 @@ class MemoryIntelligence:
                 chunk_ids.append(cid)
                 new.append((cid, jid, piece))
             self._audit(conn, p, "memory.ingested", doc_hash[:32],
-                        {"chunks": len(chunk_ids), "exact_duplicates": len(dups), "origin": origin,
+                        {"chunks": len(chunk_ids), "exact_duplicates": len(dups), "tombstoned": len(tomb),
+                         "origin": origin,
                          "domain": domain, "trust": trust, "approval_state": approval, "synthetic": synthetic})
         jobs = self._embed(p, brand_id, new) if new else []
-        return IngestResult(chunk_ids, dups, jobs)
+        return IngestResult(chunk_ids, dups, jobs, tomb)
 
     def _embed(self, p: Principal, brand_id: str, new: list[tuple[uuid.UUID, uuid.UUID, str]]) -> list[dict]:
         try:
@@ -233,8 +244,19 @@ class MemoryIntelligence:
                 " VALUES (:r, :t, :b, :c, :why, :a) ON CONFLICT (chunk_id) DO NOTHING RETURNING revocation_id"),
                 {"r": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "why": reason[:500],
                  "a": p.actor_id}).first() is not None
-            self._audit(conn, p, "memory.revoked", str(chunk_id), {"reason": reason[:200], "new": done},
+            entries, held = [], []
+            if done:  # M38 lane I: tombstone (survives restore/replay/re-ingest) + hold derived artefacts
+                nh = conn.execute(text("SELECT normalized_sha256 FROM memory_chunks WHERE chunk_id=:c"),
+                                  {"c": chunk_id}).scalar_one()
+                entries.append(revocation.record(
+                    conn, tenant_id=p.scope.tenant_id, brand_id=brand_id, kind="memory_chunk", subject_id=str(chunk_id),
+                    content_sha256=nh, source_event="memory.revoked", reason=reason, actor_id=p.actor_id))
+                held = revocation.sweep_conn(conn, p.scope.tenant_id, brand_id, entries)
+            self._audit(conn, p, "memory.revoked", str(chunk_id),
+                        {"reason": reason[:200], "new": done, "holds": len(held),
+                         "tombstone_id": entries[0]["tombstone_id"] if entries else None},
                         EventStatus.accepted if done else EventStatus.duplicate)
+        revocation.publish(revocation.TombstoneLedger.from_settings(self.settings), entries)
         return done
 
     # ---- retrieval ----------------------------------------------------------------------------------------------
@@ -309,6 +331,7 @@ class MemoryIntelligence:
                 " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.embedder_id = :m"
                 " WHERE c.brand_id = :b AND (c.property_id IS NULL OR c.property_id = :prop)"
                 " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+                " AND " + revocation.chunk_not_tombstoned("c") +
                 " ORDER BY d, c.chunk_id LIMIT 50"),
                 {"q": vec_literal(qvec, len(qvec)), "m": self.embedder.embedder_id, "b": brand_id,
                  "prop": p.scope.property_id}).mappings().all()
