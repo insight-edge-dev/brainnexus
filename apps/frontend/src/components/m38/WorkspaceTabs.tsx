@@ -18,6 +18,7 @@ import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES, assetPrevie
 import {
   TEAM_ROLES,
   clientsApi,
+  monthValid,
   type AnalyticsCounts,
   type AuditList,
   type ClientAnalytics,
@@ -388,13 +389,13 @@ export function MediaTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
                     <Preview m={m} />
                     <div className="media-meta">
                       <div>
-                        <strong>{humanize(m.kind ?? "not reported")}</strong> {m.synthetic === true ? <span className="badge badge-neutral">synthetic</span> : null}
+                        <strong>{m.kind ? humanize(m.kind) : NOT_REPORTED}</strong> {m.synthetic === true ? <span className="badge badge-neutral">synthetic</span> : null}
                       </div>
                       <div className="muted">
                         {reported(m.mime)} · {bytesText(m.bytes)}
                       </div>
                       <div className="muted">
-                        {reported(m.brand_id)} · {humanize(m.source ?? "not reported")}
+                        {reported(m.brand_id)} · {m.source ? humanize(m.source) : NOT_REPORTED}
                       </div>
                       <div className="muted">
                         <code>{shortId(m.sha256, 12)}</code>
@@ -459,7 +460,7 @@ export function NotificationsTab({ mode, scope, onRead }: { mode: ApiMode; scope
                         </div>
                         <div className="list-sub">
                           {n.detail ? `${n.detail} · ` : ""}
-                          {humanize(n.kind ?? "not reported")} · {n.subject_type ? `${n.subject_type} ${n.subject_id ?? ""}` : "no subject"}
+                          {n.kind ? humanize(n.kind) : NOT_REPORTED} · {n.subject_type ? `${n.subject_type} ${n.subject_id ?? ""}` : "no subject"}
                           {n.brand_id ? ` · ${n.brand_id}` : ""} · {n.created_at ? formatUtc(n.created_at) : NOT_REPORTED}
                           {n.read_at ? ` · read ${formatUtc(n.read_at)}` : ""}
                         </div>
@@ -586,9 +587,6 @@ export function AuditTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
 }
 
 // ---- analytics --------------------------------------------------------------------------------------------------
-export function monthValid(m: string): boolean {
-  return m === "" || /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
-}
 
 function num(v: number | null | undefined): string {
   return typeof v === "number" && Number.isFinite(v) ? formatInt(v) : NOT_REPORTED;

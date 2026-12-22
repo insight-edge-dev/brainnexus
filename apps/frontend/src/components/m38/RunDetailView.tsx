@@ -10,11 +10,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import {
-  ACTIVE_RUN_STATUSES,
   CANCELLABLE_RUN_STATUSES,
   ERROR_TEXT,
   RETRYABLE_RUN_STATUSES,
   automationsApi,
+  isRunMoving,
   microcredits,
   type RunDetail,
   type RunStage,
@@ -56,11 +56,7 @@ export function RunDetailView({ mode, automationId, runId }: { mode: ApiMode; au
   return <Connected mode={mode} automationId={automationId} runId={runId} />;
 }
 
-export function isMoving(r: RunDetail | null | undefined): boolean {
-  if (!r) return false;
-  if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(r.status)) return true;
-  return (r.stages ?? []).some((s) => s.status === "running");
-}
+const isMoving = isRunMoving;
 
 function Connected({ mode, automationId, runId }: { mode: ApiMode; automationId: string; runId: string }) {
   const scope = useWorkspaceScope(mode);

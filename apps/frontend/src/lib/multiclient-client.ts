@@ -469,6 +469,18 @@ export const automationsApi = {
   tick: (tenantId: string | null) => sandboxPost<TickOut>(`automations/scheduler/tick${qs(T(tenantId))}`, { execute: true }, intentKey("tick")),
 };
 
+/** True while a run is still moving (a polling status, or any stage reported as running). */
+export function isRunMoving(r: { status: string; stages?: { status: string }[] | null } | null | undefined): boolean {
+  if (!r) return false;
+  if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(r.status)) return true;
+  return (r.stages ?? []).some((s) => s.status === "running");
+}
+
+/** YYYY-MM (or blank = current month). */
+export function monthValid(m: string): boolean {
+  return m === "" || /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+}
+
 /** Plain-language explanation of the backend refusal codes this surface returns (the backend message is shown too). */
 export const ERROR_TEXT: Record<string, string> = {
   CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",

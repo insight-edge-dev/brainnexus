@@ -146,7 +146,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "billing" && <Billing mode={mode} tenantId={scope.tenantId as string} />}
               {tab === "analytics" && <AnalyticsTab mode={mode} scope={scope} />}
               {tab === "team" && <TeamTab mode={mode} scope={scope} />}
-              {tab === "media" && <MediaTab mode={mode} scope={scope} />}
+              {tab === "media" && <MediaTab key={scope.brandId ?? "no-brand"} mode={mode} scope={scope} />}
               {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} />}
               {tab === "audit" && <AuditTab mode={mode} scope={scope} />}
             </div>

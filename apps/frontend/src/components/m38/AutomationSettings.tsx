@@ -272,7 +272,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       <dt>Format</dt>
       <dd>{humanize(s.content_format)}</dd>
       <dt>Instructions</dt>
-      <dd data-testid="settings-instructions">{s.content_instructions ? s.content_instructions : NOT_REPORTED}</dd>
+      <dd data-testid="settings-summary-instructions">{s.content_instructions ? s.content_instructions : NOT_REPORTED}</dd>
       <dt>Language · audience</dt>
       <dd>
         {reported(s.language)} · {reported(s.audience)}
