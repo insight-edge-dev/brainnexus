@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { callbackRedirectUri, comparePeriods, isGoogleConsentUrl, jobActions, parseCallback, scopeStatus } from "../src/lib/publishing-client";
 import { policyLabel, signoffInvalidation, signoffProgress, type RequirementView } from "../src/lib/onboarding-client";
-import { isConnected, safeQrImage, type WaConnection } from "../src/lib/whatsapp-client";
+import { connectBlock, isConnected, qrSecondsLeft, receiptErrors, safeQrImage, settingsErrors as waSettingsErrors, switchBlock, type WaAccount } from "../src/lib/whatsapp-client";
 import { approverPolicyText, cleanSettings, parseTopics, settingsErrors } from "../src/lib/automation-settings";
 import type { DefSettings } from "../src/lib/multiclient-client";
 import { opaqueFor } from "../src/lib/sandbox-client";
@@ -132,14 +132,59 @@ test.describe("Analytics and readiness formatting never invents values", () => {
 });
 
 test.describe("WhatsApp helpers", () => {
-  test("only a PNG data URL renders; only 'connected' is connected", () => {
+  const acct = (o: Partial<WaAccount>): WaAccount => ({ account_id: "fx-acc-wa", mode: "experimental", engine: "baileys", connection_state: "none", unresolved_ambiguous: [], ...o });
+
+  test("only a PNG data URL renders as an image; only the backend's 'connected' is connected", () => {
     expect(safeQrImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==")).not.toBeNull();
     expect(safeQrImage("https://example.test/qr.png")).toBeNull();
     expect(safeQrImage("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4AAAAAAAAA")).toBeNull();
     expect(safeQrImage(null)).toBeNull();
-    for (const s of ["init", "qr_pending", "disconnected", "revoked"]) expect(isConnected({ state: s } as WaConnection)).toBe(false);
-    expect(isConnected({ state: "connected" } as WaConnection)).toBe(true);
+    for (const s of ["none", "init", "qr_pending", "disconnected", "revoked"]) expect(isConnected({ connection_state: s })).toBe(false);
+    expect(isConnected({ connection_state: "connected" })).toBe(true);
     expect(isConnected(null)).toBe(false);
+  });
+
+  test("QR expiry: counted down; unparsable or past expiry counts as expired", () => {
+    const now = Date.parse("2026-12-21T10:00:00Z");
+    expect(qrSecondsLeft("2026-12-21T10:01:00.123456+00:00", now)).toBe(60);
+    expect(qrSecondsLeft("2026-12-21T09:59:00Z", now)).toBe(0);
+    expect(qrSecondsLeft("soon", now)).toBe(0);
+    expect(qrSecondsLeft(null, now)).toBe(0);
+  });
+
+  test("engine switch is never offered past an ambiguous send or an enforcement block", () => {
+    expect(switchBlock(acct({}))).toBeNull();
+    expect(switchBlock(acct({ unresolved_ambiguous: ["k"] }))).toContain("bypass an ambiguous send");
+    expect(switchBlock(acct({ blocked: "RATE_LIMITED" }))).toContain("never used to evade it");
+    expect(switchBlock(acct({ mode: "manual" }))).toContain("manual work-order path");
+  });
+
+  test("connect gating", () => {
+    const ok = { status: "X", experimental_allowed: true };
+    expect(connectBlock(acct({}), ok)).toBeNull();
+    expect(connectBlock(acct({}), { status: "X", experimental_allowed: false, experimental_reason: "HARD_DISABLED_IN_STAGING" })).toContain("HARD_DISABLED_IN_STAGING");
+    expect(connectBlock(acct({ mode: "manual" }), ok)).toContain("experimental mode");
+    expect(connectBlock(acct({ engine: null }), ok)).toContain("experimental mode");
+    expect(connectBlock(acct({ kill_switch: "KILL_SWITCH_TENANT" }), ok)).toContain("KILL_SWITCH_TENANT");
+    expect(connectBlock(acct({ blocked: "ENFORCEMENT_BANNED" }), ok)).toContain("ENFORCEMENT_BANNED");
+    expect(connectBlock(acct({ connection_state: "connected" }), ok)).toContain("Already connected");
+  });
+
+  test("settings and receipt validation mirror the backend", () => {
+    const base = { mode: "experimental", engine: "baileys", destType: "", destId: "", reason: "fine reason" };
+    expect(waSettingsErrors(base)).toEqual([]);
+    expect(waSettingsErrors({ ...base, engine: "" }).join()).toContain("Engine");
+    expect(waSettingsErrors({ ...base, mode: "manual", engine: "" })).toEqual([]);
+    expect(waSettingsErrors({ ...base, destType: "channel" }).join()).toContain("go together");
+    expect(waSettingsErrors({ ...base, destType: "group", destId: "120363000000000001@newsletter" }).join()).toContain("does not match");
+    expect(waSettingsErrors({ ...base, destType: "group", destId: "120363000000000001@g.us" })).toEqual([]);
+    expect(waSettingsErrors({ ...base, destType: "channel", destId: "+491234@s.whatsapp.net" }).join()).toContain("Destination id");
+    expect(waSettingsErrors({ ...base, reason: "ab" }).join()).toContain("Reason");
+    const now = Date.parse("2026-12-21T10:00:00Z");
+    expect(receiptErrors({ url: "https://whatsapp.com/channel/0029VaFixture00001", observedAt: "2026-12-21T09:00:00Z", note: "" }, now)).toEqual([]);
+    expect(receiptErrors({ url: "https://evil.test/channel/0029VaFixture00001", observedAt: "2026-12-21T09:00:00Z", note: "" }, now).join()).toContain("Placement URL");
+    expect(receiptErrors({ url: "https://whatsapp.com/channel/0029VaFixture00001", observedAt: "2026-12-21T11:00:00Z", note: "" }, now).join()).toContain("future");
+    expect(receiptErrors({ url: "https://whatsapp.com/channel/0029VaFixture00001", observedAt: "x", note: "" }, now).join()).toContain("date");
   });
 });
 
@@ -181,6 +226,17 @@ test.describe("Wire-contract exemptions stay narrow", () => {
     expect(validateWire(good, "$", op).ok).toBe(true);
     expect(validateWire({ history: [{ created_at: "2026-12-21T10:01:02.123456Z" }] }, "$", op).ok).toBe(false);
     expect(validateWire(good, "$", opaqueFor("approvals")).ok).toBe(false);
+  });
+
+  test("WhatsApp: readiness credentials, QR expires_at, ledger/event detail only", () => {
+    expect(validateWire({ status: "X", credentials: { BN_WA_GATEWAY_SECRET: "absent" } }, "$", opaqueFor("whatsapp/readiness")).ok).toBe(true);
+    expect(validateWire({ credentials: { BN_WA_GATEWAY_SECRET: "absent" } }, "$", opaqueFor("whatsapp/accounts")).ok).toBe(false);
+    const qr = { account_id: "a", qr: "x", expires_at: "2026-12-21T10:01:00.123456+00:00" };
+    expect(validateWire(qr, "$", opaqueFor("whatsapp/accounts/fx-acc-wa/qr")).ok).toBe(true);
+    expect(validateWire(qr, "$", opaqueFor("whatsapp/accounts/fx-acc-wa/status")).ok).toBe(false);
+    const led = { items: [{ seq: 1, detail: { observed_at: "2026-12-21T10:00:00+00:00", camelKey: 1 }, created_at: "2026-12-21T10:00:00.000Z" }] };
+    expect(validateWire(led, "$", opaqueFor("whatsapp/accounts/fx-acc-wa/ledger?limit=50")).ok).toBe(true);
+    expect(validateWire({ items: [{ created_at: "2026-12-21T10:00:00+00:00" }] }, "$", opaqueFor("whatsapp/accounts/fx-acc-wa/events?limit=50")).ok).toBe(false);
   });
 
   test("publication content/receipt/detail only; the job envelope is still checked", () => {

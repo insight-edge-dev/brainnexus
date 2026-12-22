@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             "tampered_reason": (t.stdout + t.stderr).strip().splitlines()[-1][:200] if (t.stdout + t.stderr).strip() else "",
         })
     finally:
-        _docker("rm", "-f", name, capture_output=True)
+        _docker("rm", "-f", "-v", name, capture_output=True)  # -v: also drop the anonymous PGDATA volume
         shutil.rmtree(work, ignore_errors=True)
     timings["total_s"] = round(time.monotonic() - t0, 1)
     report["timings"] = timings

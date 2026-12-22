@@ -370,7 +370,7 @@ ci_pg_start() {
   for _ in $(seq 1 60); do docker exec "$CI_PG_NAME" pg_isready -U bn_ci_admin >/dev/null 2>&1 && return 0; sleep 1; done
   die "throwaway Postgres did not become ready"
 }
-ci_pg_stop() { docker rm -f "$CI_PG_NAME" >/dev/null 2>&1 || true; rm -f "${CI_ENV_FILE:-}"; }
+ci_pg_stop() { docker rm -f -v "$CI_PG_NAME" >/dev/null 2>&1 || true; rm -f "${CI_ENV_FILE:-}"; }
 ci_temporal_start() {
   docker run -d --rm --name "$CI_TEMPORAL_NAME" -p "127.0.0.1:$CI_TEMPORAL_PORT:7233" "$TEMPORAL_IMAGE" \
     server start-dev --ip 0.0.0.0 --namespace brain-nexus-dev --headless >/dev/null
@@ -380,7 +380,7 @@ ci_temporal_start() {
   done
   die "throwaway Temporal did not become ready"
 }
-ci_temporal_stop() { docker rm -f "$CI_TEMPORAL_NAME" >/dev/null 2>&1 || true; }
+ci_temporal_stop() { docker rm -f -v "$CI_TEMPORAL_NAME" >/dev/null 2>&1 || true; }
 
 test_backend() {
   # The suite drops/recreates its disposable DB and resets that DB's app password. It runs only against a

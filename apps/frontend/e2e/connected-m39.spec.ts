@@ -1,7 +1,7 @@
 /**
  * Mission 39 lane G against the hermetic fixture backend (project "connected-fixtures"): channel connections (YouTube
  * OAuth start → SANDBOX MOCK consent → callback page → backend callback; scopes granted vs required; health,
- * refresh, revoke; capabilities; experimental WhatsApp disabled/served), publishing history (AMBIGUOUS shown
+ * refresh, revoke; capabilities; experimental WhatsApp gateway console), publishing history (AMBIGUOUS shown
  * honestly, human resolve only where allowed), YouTube analytics (nulls = not reported, proposals only), team
  * invitations + lifecycle, approval sign-offs ("1 of 2", financial reviewer, invalidation, revision), Super Admin
  * integration readiness, the 404 "not found" state, brand approval policy and Studio settings additions.
@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_EDITOR, CTX_VIEWER, CTX_APPROVER, automation, err, installM37, posts, type Call } from "./fixtures/m37-backend";
-import { JOBS, U, invitation, job, m39Gets, ytConn } from "./fixtures/m39-backend";
+import { JOBS, U, WA_ACCOUNTS, WA_JOB, WA_LEASE, invitation, job, m39Gets, ytConn } from "./fixtures/m39-backend";
 
 const START = (transport: "mock" | "real", url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=sandbox-mock") => ({
   session_id: "fx-oauth-session-1",
@@ -35,7 +35,7 @@ async function noOAuthInStorage(page: Page) {
 }
 
 test.describe("Channel connections: YouTube", () => {
-  test("lists channels with granted vs required scopes, capabilities and the WhatsApp experimental-disabled state", async ({ page }) => {
+  test("lists channels with granted vs required scopes, capabilities and the WhatsApp gateway readiness", async ({ page }) => {
     const log = await installM37(page, m39Gets(CTX_EDITOR));
     await page.goto("/workspace?tab=connections");
     const yt = page.getByTestId("yt-connections");
@@ -55,10 +55,9 @@ test.describe("Channel connections: YouTube", () => {
     await expect(yt.getByTestId("yt-account")).toHaveCount(3);
     await expect(page.locator('[data-testid=caps-row][data-platform="youtube"]')).toContainText("youtube_short");
     await expect(page.getByTestId("caps-disabled")).toContainText("instagram");
-    // WhatsApp: the gateway routes are absent → experimental, disabled, the needed contract named, never connected.
-    await expect(page.getByTestId("wa-disabled")).toBeVisible();
-    await expect(page.getByTestId("api-unavailable-contract").first()).toHaveText("GET /sandbox/v1/whatsapp/status");
-    await expect(page.getByTestId("wa-connect")).toHaveCount(0);
+    // WhatsApp: experimental, disabled by default; the manual admin work order is the default path.
+    await expect(page.getByTestId("wa-readiness")).toHaveAttribute("data-status", "EXPERIMENTAL_DISABLED_BY_DEFAULT");
+    await expect(page.getByTestId("wa-default-path")).toHaveText("Manual admin work order (RC4)");
     expect(log.external).toEqual([]);
     expect(log.calls.some((c) => c.path === "youtube/connections" && c.search.includes("brand_id=fx-brand-a"))).toBe(true);
   });
@@ -176,34 +175,187 @@ test.describe("OAuth callback page", () => {
 });
 
 test.describe("Channel connections: WhatsApp experimental", () => {
-  const served = (enabled: boolean, conn: Record<string, unknown> | null) => ({
-    "whatsapp/status": { enabled, experimental: true, engines: ["baileys", "wwebjs"], gateway_reachable: false, reasons: enabled ? [] : [{ code: "WHATSAPP_GATEWAY_DISABLED", detail: "ships disabled" }], live_enabled: false, synthetic: true },
-    "whatsapp/connections": { items: conn ? [conn] : [] },
-  });
+  const row = (page: Page, id: string) => page.locator(`[data-testid=wa-account][data-account="${id}"]`);
 
-  test("served but disabled: pairing not offered; nothing is connected", async ({ page }) => {
-    await installM37(page, { ...m39Gets(CTX_EDITOR), ...served(false, null) });
+  test("readiness route absent: experimental, disabled, the contract named, nothing connected", async ({ page }) => {
+    const gets = m39Gets(CTX_EDITOR);
+    delete gets["whatsapp/readiness"];
+    await installM37(page, gets);
     await page.goto("/workspace?tab=connections");
-    await expect(page.getByTestId("wa-served")).toHaveAttribute("data-enabled", "false");
-    await expect(page.getByTestId("wa-reasons")).toContainText("WHATSAPP_GATEWAY_DISABLED");
-    const row = page.locator('[data-testid=wa-account][data-account="fx-acc-wa"]');
-    await expect(row.getByTestId("wa-connect")).toBeDisabled();
-    await expect(row.getByTestId("wa-state")).toHaveText("no connection");
+    await expect(page.getByTestId("wa-disabled")).toBeVisible();
+    await expect(page.getByTestId("wa-panel").getByTestId("api-unavailable-contract")).toHaveText("GET /sandbox/v1/whatsapp/readiness");
+    await expect(page.getByTestId("wa-account")).toHaveCount(0);
   });
 
-  test("enabled: only a backend 'connected' state reads as connected; pairing posts the engine", async ({ page }) => {
-    const log = await installM37(page, { ...m39Gets(CTX_EDITOR), ...served(true, { connection_id: "fx-wa-1", account_id: "fx-acc-wa", engine: "baileys", state: "qr_pending", healthy: null, qr_image: "javascript:alert(1)", synthetic: true }) }, (c) =>
-      c.method === "POST" && c.path === "whatsapp/accounts/fx-acc-wa/connect" ? { body: { connection_id: "fx-wa-1", account_id: "fx-acc-wa", state: "qr_pending" } } : undefined,
+  test("readiness and accounts: manual default, only a backend 'connected' reads as connected; settings PUT body", async ({ page }) => {
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) =>
+      c.method === "PUT" && c.path === "whatsapp/accounts/fx-acc-wa/settings" ? { body: { ...WA_ACCOUNTS.items[0], mode: "experimental", engine: "wwebjs", version: 2 } } : undefined,
     );
     await page.goto("/workspace?tab=connections");
-    const row = page.locator('[data-testid=wa-account][data-account="fx-acc-wa"]');
-    await expect(row).toHaveAttribute("data-state", "qr_pending");
-    await expect(row.getByTestId("wa-state")).not.toContainText("Connected");
-    await expect(row.getByTestId("wa-qr")).toHaveCount(0); // a non-PNG pairing image is never rendered
-    await expect(row.getByTestId("wa-qr-missing")).toBeVisible();
-    await row.getByTestId("wa-engine").selectOption("wwebjs");
-    await row.getByTestId("wa-connect").click();
-    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa/connect")[0].body).toEqual({ engine: "wwebjs" });
+    await expect(page.getByTestId("wa-credentials")).toHaveText("BN_WA_GATEWAY_SECRET: absent");
+    await expect(page.getByTestId("wa-transport")).toContainText("SANDBOX MOCK");
+    const manual = row(page, "fx-acc-wa");
+    await expect(manual.getByTestId("wa-mode")).toContainText("Manual admin work order (default)");
+    await expect(manual.getByTestId("wa-state")).toHaveText("Not connected · None");
+    await expect(manual.getByTestId("wa-connect")).toBeDisabled(); // configure experimental mode first
+    await expect(row(page, "fx-acc-wa2").getByTestId("wa-state")).toHaveText("Not connected · Qr pending");
+    await expect(row(page, "fx-acc-wa3").getByTestId("wa-state")).toHaveText("Connected (as reported by the backend)");
+    await expect(page.locator("[data-testid=wa-state]", { hasText: /^Connected/ })).toHaveCount(1);
+    await manual.getByTestId("wa-settings-open").click();
+    await manual.getByTestId("wa-set-mode").selectOption("experimental");
+    await expect(manual.getByTestId("wa-set-errors")).toContainText("Engine");
+    await manual.getByTestId("wa-set-engine").selectOption("wwebjs");
+    await manual.getByTestId("wa-set-test").check();
+    await manual.getByTestId("wa-set-dest-type").selectOption("channel");
+    await manual.getByTestId("wa-set-dest-id").fill("120363000000000009@g.us");
+    await expect(manual.getByTestId("wa-set-errors")).toContainText("does not match its type");
+    await manual.getByTestId("wa-set-dest-id").fill("120363000000000009@newsletter");
+    await expect(manual.getByTestId("wa-set-errors")).toContainText("Reason");
+    await manual.getByTestId("wa-set-reason").fill("test account for the live procedure");
+    await manual.getByTestId("wa-set-save").click();
+    await expect(manual.getByTestId("wa-action-done")).toContainText("experimental, engine wwebjs");
+    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa/settings", "PUT")[0].body).toEqual({
+      mode: "experimental",
+      engine: "wwebjs",
+      test_account: true,
+      destination_id: "120363000000000009@newsletter",
+      destination_type: "channel",
+      reason: "test account for the live procedure",
+    });
+    expect(log.external).toEqual([]);
+  });
+
+  test("an unresolved ambiguous send is a HOLD: no engine switch is offered; the QR is shown from memory only and dropped at its expiry", async ({ page }) => {
+    const qr = "SYNTHETIC-QR-fixture-0001";
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) =>
+      c.method === "POST" && c.path === "whatsapp/accounts/fx-acc-wa2/qr"
+        ? { body: { account_id: "fx-acc-wa2", qr, expires_at: new Date(Date.now() + 3000).toISOString().replace("Z", "123+00:00"), synthetic: true } }
+        : undefined,
+    );
+    await page.goto("/workspace?tab=connections");
+    const r = row(page, "fx-acc-wa2");
+    await expect(r.getByTestId("wa-ambiguous")).toContainText("HOLD: 1 send(s)");
+    await expect(r.getByTestId("wa-switch-open")).toHaveCount(0);
+    await expect(r.getByTestId("wa-switch-blocked")).toContainText("never used to bypass an ambiguous send");
+    await r.getByTestId("wa-qr-show").click();
+    await expect(r.getByTestId("wa-qr-text")).toHaveText(qr);
+    await expect(r.getByTestId("wa-qr")).toHaveCount(0); // not a PNG data URL: shown as text, never as an image
+    await expect(r.getByTestId("wa-qr-ttl")).toContainText("never stored");
+    const stored = await page.evaluate(() => JSON.stringify({ l: { ...window.localStorage }, s: { ...window.sessionStorage }, c: document.cookie }));
+    expect(stored).not.toContain(qr);
+    await expect(r.getByTestId("wa-qr-box")).toHaveCount(0, { timeout: 8000 }); // expired → dropped
+    await expect(page.getByText(qr)).toHaveCount(0);
+    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa2/qr")).toHaveLength(1);
+  });
+
+  test("connected engine: capabilities exactly as returned (never supported), FENCE_STALE explained, audited switch needs 10+ characters", async ({ page }) => {
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) =>
+      c.method === "POST" && c.path === "whatsapp/accounts/fx-acc-wa3/lease/switch" ? { body: { ...WA_ACCOUNTS.items[2], engine: "baileys", connection_state: "none", lease: { ...WA_LEASE, fence: 4 } } } : undefined,
+    );
+    await page.goto("/workspace?tab=connections");
+    const r = row(page, "fx-acc-wa3");
+    await r.getByTestId("wa-details").click();
+    await expect(r.getByTestId("wa-cap-row")).toHaveCount(3);
+    await expect(r.locator('[data-testid=wa-cap-row][data-op="channel:send_text"] [data-testid=wa-cap-status]')).toHaveText("UNVERIFIED");
+    await expect(r.locator('[data-testid=wa-cap-row][data-op="direct:send_text"] [data-testid=wa-cap-status]')).toHaveText("UNSUPPORTED");
+    expect(await r.getByTestId("wa-cap-status").allTextContents()).not.toContain("SUPPORTED");
+    await expect(r.locator("[data-testid=wa-ledger-row][data-code=FENCE_STALE]")).toContainText("fenced this holder out");
+    await expect(r.locator("[data-testid=wa-ledger-row][data-state=AMBIGUOUS]")).toContainText("never resent before reconciliation");
+    await expect(r.getByTestId("wa-event")).toContainText("engine.switched");
+    await r.getByTestId("wa-switch-open").click();
+    await page.getByTestId("wa-switch-engine").selectOption("baileys");
+    await page.getByTestId("wa-switch-dialog-reason").fill("too short");
+    await expect(page.getByTestId("wa-switch-dialog-submit")).toBeDisabled();
+    await page.getByTestId("wa-switch-dialog-reason").fill("wwebjs session keeps crashing on the test phone");
+    await page.getByTestId("wa-switch-dialog-submit").click();
+    await expect(r.getByTestId("wa-action-done")).toContainText("fence is now 4");
+    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa3/lease/switch")[0].body).toEqual({ engine: "baileys", reason: "wwebjs session keeps crashing on the test phone" });
+  });
+
+  test("an enforcement block: shown honestly, switch not offered, cleared only with a reason; AMBIGUOUS_SEND_UNRESOLVED explained", async ({ page }) => {
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => {
+      if (c.path === "whatsapp/accounts/fx-acc-wa4/enforcement/clear") return { body: { ...WA_ACCOUNTS.items[3], enforcement_code: null, blocked: null } };
+      if (c.path === "whatsapp/accounts/fx-acc-wa2/connect") return err(409, "AMBIGUOUS_SEND_UNRESOLVED", "1 send(s) have an unknown outcome");
+      return undefined;
+    });
+    await page.goto("/workspace?tab=connections");
+    const r = row(page, "fx-acc-wa4");
+    await expect(r.getByTestId("wa-blocked")).toHaveAttribute("data-code", "ENFORCEMENT_RESTRICTED");
+    await expect(r.getByTestId("wa-switch-blocked")).toContainText("never used to evade it");
+    await expect(r.getByTestId("wa-connect")).toBeDisabled();
+    await r.getByTestId("wa-clear").click();
+    await expect(page.getByTestId("wa-close-dialog-submit")).toBeDisabled();
+    await page.getByTestId("wa-close-dialog-reason").fill("checked the phone: restriction lifted");
+    await page.getByTestId("wa-close-dialog-submit").click();
+    await expect(r.getByTestId("wa-action-done")).toContainText("cleared after human review");
+    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa4/enforcement/clear")[0].body).toEqual({ reason: "checked the phone: restriction lifted" });
+    const amb = row(page, "fx-acc-wa2");
+    await amb.getByTestId("wa-connect").click();
+    await expect(amb.getByTestId("wa-action-error")).toHaveAttribute("data-code", "AMBIGUOUS_SEND_UNRESOLVED");
+    await expect(amb.getByTestId("wa-action-error")).toContainText("never a blind engine switch");
+  });
+
+  test("kill switches and revoke send their documented bodies", async ({ page }) => {
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => {
+      if (c.path === "whatsapp/kill-switch") return { body: { scope: (c.body as { scope: string }).scope, key: "fx", engaged: true, pushed_to_gateway: ["fx-acc-wa2"] } };
+      if (c.path === "whatsapp/accounts/fx-acc-wa3/revoke") return { body: { ...WA_ACCOUNTS.items[2], connection_state: "revoked", mode: "manual", lease: null } };
+      return undefined;
+    });
+    await page.goto("/workspace?tab=connections");
+    await page.getByTestId("wa-kill-engage").click();
+    await page.getByTestId("wa-kill-dialog-reason").fill("pause all WhatsApp activity");
+    await page.getByTestId("wa-kill-dialog-submit").click();
+    await expect(page.getByTestId("wa-kill-done")).toContainText("engaged");
+    expect(posts(log.calls, "whatsapp/kill-switch")[0].body).toEqual({ scope: "tenant", engaged: true, reason: "pause all WhatsApp activity" });
+    const r = row(page, "fx-acc-wa3");
+    await r.getByTestId("wa-kill-account").click();
+    await page.getByTestId("wa-close-dialog-reason").fill("one account only");
+    await page.getByTestId("wa-close-dialog-submit").click();
+    await expect(r.getByTestId("wa-action-done")).toContainText("Account kill switch engaged");
+    expect(posts(log.calls, "whatsapp/kill-switch")[1].body).toEqual({ scope: "account", account_id: "fx-acc-wa3", engaged: true, reason: "one account only" });
+    await r.getByTestId("wa-revoke").click();
+    await page.getByTestId("wa-close-dialog-reason").fill("test phone returned");
+    await page.getByTestId("wa-close-dialog-submit").click();
+    await expect(r.getByTestId("wa-action-done")).toContainText("manual work order");
+    expect(posts(log.calls, "whatsapp/accounts/fx-acc-wa3/revoke")[0].body).toEqual({ reason: "test phone returned" });
+  });
+
+  test("a non-admin (sandbox approver) cannot manage WhatsApp accounts; the reason is shown", async ({ page }) => {
+    await installM37(page, m39Gets(CTX_APPROVER));
+    await page.goto("/workspace?tab=connections");
+    const r = row(page, "fx-acc-wa3");
+    for (const b of ["wa-settings-open", "wa-qr-show", "wa-switch-open", "wa-revoke", "wa-kill-account", "wa-release"]) await expect(r.getByTestId(b)).toBeDisabled();
+    await expect(page.getByTestId("wa-kill-engage")).toBeDisabled();
+    await expect(page.getByTestId("wa-role-note")).toContainText("tenant_admin");
+    await expect(r.getByTestId("wa-status")).toBeEnabled(); // reading status is open to internal principals
+  });
+
+  test("manual work order: a human publisher records a synthetic placement receipt on the WhatsApp job", async ({ page }) => {
+    const log = await installM37(page, { ...m39Gets(CTX_EDITOR), "publishing/jobs": { items: [WA_JOB] }, "publishing/jobs/fx-job-wa": WA_JOB, "publishing/jobs/fx-job-wa/history": { items: [] } }, (c) =>
+      c.method === "POST" && c.path === "whatsapp/jobs/fx-job-wa/manual-receipt" ? { body: { job_id: "fx-job-wa", state: "MANUAL_RECEIPT_RECORDED", placement_url: "x", synthetic: true, next: "reconcile" } } : undefined,
+    );
+    await page.goto("/workspace?tab=publishing");
+    await page.locator('[data-testid=pub-row][data-job="fx-job-wa"]').getByTestId("pub-open").click();
+    const f = page.getByTestId("wa-receipt");
+    await expect(f.getByTestId("wa-receipt-hash")).toContainText("synthetic: yes");
+    await f.getByTestId("wa-receipt-url").fill("https://example.test/channel/abc");
+    await expect(f.getByTestId("wa-receipt-errors")).toContainText("WhatsApp Channel update URL");
+    await expect(f.getByTestId("wa-receipt-submit")).toBeDisabled();
+    await f.getByTestId("wa-receipt-url").fill("https://whatsapp.com/channel/0029VaFixture00001/12");
+    await f.getByTestId("wa-receipt-at").fill("2026-12-21T09:30");
+    await f.getByTestId("wa-receipt-submit").click();
+    await expect(f.getByTestId("wa-receipt-done")).toContainText("Reconcile the job");
+    const body = posts(log.calls, "whatsapp/jobs/fx-job-wa/manual-receipt")[0].body as Record<string, unknown>;
+    expect(body).toMatchObject({ placement_url: "https://whatsapp.com/channel/0029VaFixture00001/12", asset_sha256: WA_JOB.asset_sha256, synthetic: true, note: null });
+    expect(String(body.observed_at)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  });
+
+  test("a non-publisher cannot record a receipt (the reason is shown)", async ({ page }) => {
+    await installM37(page, { ...m39Gets(CTX_APPROVER), "publishing/jobs": { items: [WA_JOB] }, "publishing/jobs/fx-job-wa": WA_JOB, "publishing/jobs/fx-job-wa/history": { items: [] } });
+    await page.goto("/workspace?tab=publishing");
+    await page.locator('[data-testid=pub-row][data-job="fx-job-wa"]').getByTestId("pub-open").click();
+    await expect(page.getByTestId("wa-receipt-submit")).toBeDisabled();
+    await expect(page.getByTestId("wa-receipt-role-note")).toContainText("publisher");
   });
 });
 
@@ -416,14 +568,23 @@ test.describe("Approvals: independent sign-offs", () => {
 });
 
 test.describe("Super Admin: integration readiness", () => {
-  test("providers, YouTube and infrastructure show NOT READY reasons; the ElevenLabs gap is named", async ({ page }) => {
+  test("providers, YouTube, ElevenLabs, WhatsApp and infrastructure show NOT READY reasons", async ({ page }) => {
     const log = await installM37(page, m39Gets(CTX_EDITOR));
     await page.goto("/platform/readiness");
     await expect(page.getByTestId("ir-safety")).toContainText("Live publishing OFF");
     await expect(page.locator('[data-testid=ir-provider][data-provider="openai"]')).toHaveAttribute("data-ready", "false");
     await expect(page.locator('[data-testid=ir-provider][data-provider="openai"] [data-testid=ir-provider-reasons]')).toContainText("adapter disabled");
     await expect(page.locator('[data-testid=ir-provider][data-provider="elevenlabs"]')).toContainText("not registered in the provider gateway (not reported)");
-    await expect(page.getByTestId("ir-elevenlabs-gap").getByTestId("api-unavailable-contract")).toHaveText("GET /sandbox/v1/elevenlabs/readiness");
+    const el = page.getByTestId("ir-el");
+    await expect(el).toHaveAttribute("data-ready", "false");
+    await expect(el).toContainText("NOT READY");
+    await expect(el.locator("[data-testid=ir-el-check][data-status=FAIL]")).toHaveCount(2);
+    await expect(el.locator("[data-testid=ir-el-check][data-status=NOT_CHECKED]")).toHaveCount(1);
+    await expect(el.getByTestId("ir-el-missing")).toContainText("VOICE_CONSENT_MISSING");
+    await expect(el.getByTestId("ir-el-voices")).toHaveText("Voices: EN fx-voice-en · HI fx-voice-hi");
+    await expect(el.getByTestId("ir-el-next").locator("li").first()).toContainText("put the key in .env"); // ordered by `order`
+    await expect(page.getByTestId("ir-wa")).toHaveAttribute("data-status", "EXPERIMENTAL_DISABLED_BY_DEFAULT");
+    await expect(page.getByTestId("ir-wa-credentials")).toHaveText("BN_WA_GATEWAY_SECRET: absent");
     await expect(page.getByTestId("ir-presenter-blockers")).toContainText("CONSENT_REGISTRY_ABSENT");
     await expect(page.getByTestId("ir-yt-status")).toHaveAttribute("data-status", "NOT_READY");
     await expect(page.getByTestId("ir-yt-reasons")).toContainText("GOOGLE_CLIENT_ID_ABSENT");
