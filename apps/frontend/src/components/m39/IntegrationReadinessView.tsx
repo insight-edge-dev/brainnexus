@@ -10,7 +10,7 @@
  * needs. READY_FOR_SANDBOX means configuration is present; it never authorizes a live call. Live/paid stay OFF.
  */
 import { useCallback } from "react";
-import type { HealthResponse, MediaWorkersOut, PresenterReadiness, ProviderHealthItem, ProviderHealthList } from "../../contracts/generated";
+import type { ElevenLabsReadiness, HealthResponse, MediaWorkersOut, PresenterReadiness, ProviderHealthItem, ProviderHealthList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { healthApi } from "../../lib/health-client";
 import { optionalGet } from "../../lib/optional";
@@ -21,7 +21,8 @@ import { formatInt, formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
-import { ApiUnavailable, SectionState } from "../ui/resource";
+import { SectionState } from "../ui/resource";
+import { whatsappApi, type WaReadiness } from "../../lib/whatsapp-client";
 import { ConnectedOnly } from "../m37/common";
 import { PlatformTabs } from "../m37/PlatformOverviewView";
 
@@ -58,6 +59,7 @@ export function IntegrationReadinessView({ mode }: { mode: ApiMode }) {
       <div className="grid grid-2 mt-2">
         <Providers mode={mode} />
         <YouTube mode={mode} />
+        <WhatsApp mode={mode} />
         <Infrastructure mode={mode} />
       </div>
     </>
@@ -83,6 +85,85 @@ const PROVIDERS = [
   { id: "heygen", label: "HeyGen (presenter video)" },
   { id: "elevenlabs", label: "ElevenLabs (narration EN/HI)" },
 ] as const;
+
+/** GET /sandbox/v1/providers/elevenlabs/readiness (local files only; zero network). Unavailable if the route is absent. */
+function ElevenLabs({ mode }: { mode: ApiMode }) {
+  const load = useCallback(() => optionalGet<ElevenLabsReadiness>("providers/elevenlabs/readiness", "ElevenLabs readiness"), []);
+  const el = useSandbox(mode, load);
+  return (
+    <div className="stack" data-testid="ir-elevenlabs">
+      <h3>ElevenLabs narration</h3>
+      <SectionState state={el.state} retry={el.retry} what="ElevenLabs readiness" contract="GET /sandbox/v1/providers/elevenlabs/readiness" testId="ir-el-state">
+        {(r: ElevenLabsReadiness) => (
+          <div className="stack" data-testid="ir-el" data-ready={String(r.ready === true)}>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="small">
+                Real execution <strong>{r.real_execution}</strong> · network calls {r.network_calls ?? NOT_REPORTED} · model <code>{reported(r.model_id)}</code> · checked {formatUtc(r.checked_at)}
+              </span>
+              {r.ready === true ? <span className="badge badge-ok">READY</span> : <span className="badge badge-hold">NOT READY</span>}
+            </div>
+            <p className="small" data-testid="ir-el-voices">
+              Voices:{" "}
+              {Object.keys(r.voices ?? {}).length
+                ? Object.entries(r.voices)
+                    .map(([lang, id]) => `${lang.toUpperCase()} ${id}`)
+                    .join(" · ")
+                : NOT_REPORTED}
+            </p>
+            <table className="table small" data-testid="ir-el-checks">
+              <caption className="sr-only">ElevenLabs readiness checks</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Check</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.checks.map((c) => (
+                  <tr key={c.check} data-testid="ir-el-check" data-status={c.status}>
+                    <td>{c.check}</td>
+                    <td>
+                      <span className={`badge ${c.status === "PASS" ? "badge-ok" : c.status === "FAIL" ? "badge-bad" : "badge-neutral"}`}>{c.status}</span>
+                      {c.code ? (
+                        <>
+                          {" "}
+                          <code>{c.code}</code>
+                        </>
+                      ) : null}
+                    </td>
+                    <td>{c.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {r.missing.length ? (
+              <ul className="small" data-testid="ir-el-missing">
+                {r.missing.map((m) => (
+                  <li key={m}>
+                    <code>{m}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {r.next_actions.length ? (
+              <ol className="small" data-testid="ir-el-next">
+                {[...r.next_actions]
+                  .sort((a, b) => a.order - b.order)
+                  .map((n) => (
+                    <li key={`${n.order}-${n.action}`}>
+                      <strong>{n.who}</strong>: {n.action}
+                    </li>
+                  ))}
+              </ol>
+            ) : null}
+            <p className="small muted">Activation records (purchase, rate, named approval) are checked only by the operator CLI with the database (./dev.sh elevenlabs readiness --db).</p>
+          </div>
+        )}
+      </SectionState>
+    </div>
+  );
+}
 
 function Providers({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => providersApi.health(), []);
@@ -131,12 +212,7 @@ function Providers({ mode }: { mode: ApiMode }) {
             </>
           )}
         </SectionState>
-        <ApiUnavailable
-          what="An ElevenLabs readiness endpoint"
-          reason="The backend reports ElevenLabs readiness (credential, purchase, voice check, consent, route, rate) only through the operator CLI (./dev.sh elevenlabs readiness); the gateway row above is all the HTTP API exposes"
-          contract="GET /sandbox/v1/elevenlabs/readiness"
-          testId="ir-elevenlabs-gap"
-        />
+        <ElevenLabs mode={mode} />
         <h3>HeyGen presenter</h3>
         <SectionState state={pres.state} retry={pres.retry} what="Presenter readiness" contract="GET /sandbox/v1/creative/video/presenter/readiness" testId="ir-presenter-state">
           {(p: PresenterReadiness) => (
@@ -157,6 +233,44 @@ function Providers({ mode }: { mode: ApiMode }) {
               </dd>
               <dt>Blockers</dt>
               <dd data-testid="ir-presenter-blockers">{p.blockers.length ? p.blockers.join(", ") : "none reported"}</dd>
+            </dl>
+          )}
+        </SectionState>
+      </div>
+    </section>
+  );
+}
+
+/** GET /sandbox/v1/whatsapp/readiness (EXPERIMENTAL; manual admin work order is the default path). */
+function WhatsApp({ mode }: { mode: ApiMode }) {
+  const load = useCallback(() => whatsappApi.readiness(), []);
+  const wa = useSandbox(mode, load);
+  return (
+    <section className="card" aria-labelledby="ir-wa-h" data-testid="ir-whatsapp">
+      <div className="card-head">
+        <h2 id="ir-wa-h">WhatsApp gateway (experimental)</h2>
+        <span className="badge badge-warn">EXPERIMENTAL · PROPOSED</span>
+      </div>
+      <div className="card-body stack">
+        <SectionState state={wa.state} retry={wa.retry} what="WhatsApp readiness" contract="GET /sandbox/v1/whatsapp/readiness" testId="ir-wa-state">
+          {(r: WaReadiness) => (
+            <dl className="kv" data-testid="ir-wa" data-status={r.status}>
+              <dt>Status</dt>
+              <dd>
+                <span className="badge badge-hold">{humanize(r.status)}</span>
+              </dd>
+              <dt>Default path</dt>
+              <dd>{r.default_path ?? NOT_REPORTED}</dd>
+              <dt>Experimental engines</dt>
+              <dd>
+                {r.experimental_allowed === true ? "allowed (sandbox, test accounts)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{reported(r.experimental_reason)}</code>
+              </dd>
+              <dt>Transport</dt>
+              <dd>{reported(r.transport)}</dd>
+              <dt>Gateway secret</dt>
+              <dd data-testid="ir-wa-credentials">{r.credentials ? Object.entries(r.credentials).map(([k, v]) => `${k}: ${v}`).join(" · ") || "none" : NOT_REPORTED}</dd>
+              <dt>Engine sends</dt>
+              <dd>{reported(r.engine_real_sends)}</dd>
             </dl>
           )}
         </SectionState>

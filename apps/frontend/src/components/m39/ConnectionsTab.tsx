@@ -7,7 +7,7 @@
  *            /oauth/youtube/callback page → POST /youtube/oauth/callback; (real transport) the browser goes to
  *            Google's consent URL only. GET /youtube/accounts/{id}/health · POST …/refresh · POST …/revoke {reason}.
  * - Capabilities  GET /publishing/capabilities (per platform: formats, scheduling, upload, thumbnails, analytics).
- * - WhatsApp  experimental; see WhatsAppPanel (inferred routes, disabled until the backend serves them).
+ * - WhatsApp  experimental gateway console; see WhatsAppPanel (sandbox/whatsapp_router.py; manual work order is the default).
  * The YouTube routes act in the principal's own tenant (no tenant_id parameter), so a platform administrator
  * addressing another client sees why they are not offered. Refresh tokens never reach the browser.
  */
