@@ -33,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
+from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, row, target_tenant
 from brain_nexus.core.contracts import EventStatus
@@ -72,6 +73,8 @@ EXPLAIN = {
     "SANDBOX_CADENCE_REFUSED": "the sandbox test cadence is refused in deployed environments",
     "DUPLICATE_SLOT": "this slot already has a run (duplicate fire); it never runs twice",
     "EXECUTION_ERROR": "the production pipeline raised an unexpected error; the run can be retried",
+    "TAKEOVER_ACTIVE": "a human has taken manual control of this brand; automation is blocked until hand-back",
+    "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
 }
@@ -703,6 +706,11 @@ class AutomationStore:
         bst = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": a["brand_id"]}).scalar()
         if bst != "active":
             raise ClientError(409, "BRAND_NOT_ACTIVE", f"brand is {bst}")
+        TK.ensure_row(conn, tid, a["brand_id"])  # Mission 38: manual takeover fence (QA501-Q01-02)
+        fence = TK.state(conn, tid, a["brand_id"])
+        if fence["active"]:
+            raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
+                              {"fence": int(fence["fence"])})
         if test:
             version = conn.execute(text("SELECT max(version) FROM automation_versions WHERE automation_id=:a AND"
                                         " state IN ('VALIDATED','APPROVED')"),
@@ -783,7 +791,8 @@ class AutomationStore:
             " CAST(:d AS jsonb), :u)"),
             {"r": rid, "t": tid, "b": a["brand_id"], "a": uuid.UUID(a["automation_id"]), "v": version,
              "s": schedule_id, "acc": account_id, "tr": trigger, "sf": scheduled_for, "k": idem, "st": status,
-             "e": ceiling, "at": attempt, "d": _json({"plan": plan, "warnings": res["warnings"]}), "u": p.actor_id})
+             "e": ceiling, "at": attempt, "u": p.actor_id,
+             "d": _json({"plan": plan, "warnings": res["warnings"], "takeover_fence": int(fence["fence"])})})
         self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.run_queued", str(rid),
                     {"automation_id": a["automation_id"], "version": version, "trigger": trigger,
                      "ceiling_microcredits": ceiling, "idempotency_key": idem})
@@ -826,6 +835,13 @@ class AutomationStore:
             if running >= lim["max_concurrent_runs"]:
                 return row(r)  # stays queued; the next tick takes it
             ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+            if TK.is_stale(conn, tid, r["brand_id"], dict(r), lock="share"):  # queued before a takeover: never runs
+                conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"
+                                  " WHERE run_id=:r"), {"e": TK.FENCED, "r": r["run_id"]})
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_fenced", str(r["run_id"]),
+                            {"at": "start", "run_fence": TK.run_fence(dict(r))})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
             conn.execute(text("UPDATE automation_runs SET status='running', started_at=now() WHERE run_id=:r"),
                          {"r": r["run_id"]})
             run = row(r)
@@ -842,6 +858,15 @@ class AutomationStore:
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed silently
             result, status, err = {"error": type(e).__name__}, "failed", "EXECUTION_ERROR"
         with self.db.scoped(tid) as conn:
+            # Mission 38 fence: a takeover that committed while this run was in flight (stale worker) voids its
+            # outcome and the approval it requested; FOR SHARE serializes with take()'s FOR UPDATE on the fence row.
+            if TK.is_stale(conn, tid, run["brand_id"], run, lock="share"):
+                TK.revoke_pending(conn, TK.waiting_approval_id({"result": result}), p.actor_id,
+                                  "manual takeover happened while the automated run was in flight")
+                result = {**result, "takeover": {"fenced": True, "outcome_was": status}}
+                status, err = "held", TK.FENCED
+                self._audit(conn, tid, run["brand_id"], p.actor_id, "automation.run_fenced", run_id,
+                            {"at": "finish", "run_fence": TK.run_fence(run)})
             conn.execute(text("UPDATE automation_runs SET status=:s, error_code=:e, actual_cost_microcredits=:c,"
                               " detail = detail || CAST(:d AS jsonb), finished_at = CASE WHEN :s IN"
                               " ('succeeded','failed','held','awaiting_approval') THEN now() END"

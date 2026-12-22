@@ -85,8 +85,37 @@ class ReconcileOut(_Out):
     items: list[dict[str, Any]]
 
 
+class TakeoverIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ReleaseIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_fence: int = Field(ge=0)
+
+
+class TakeoverOut(BaseModel):
+    tenant_id: str
+    brand_id: str
+    fence: int
+    active: bool
+    taken_by: str | None = None
+    reason: str | None = None
+    taken_at: str | None = None
+    released_by: str | None = None
+    released_at: str | None = None
+    version: int
+    runs_held: list[str] | None = None
+    approvals_revoked: list[str] | None = None
+
+
 def build_automation_router(svc: Any) -> APIRouter:
     autos = AutomationStore(svc.db, svc.settings)
+    from brain_nexus.core.clients import target_tenant
+    from brain_nexus.core.takeover import TakeoverStore
+
+    takeovers = TakeoverStore(svc.db, autos._audit)
     r = APIRouter(prefix="/sandbox/v1/automations", tags=["automation-studio"])
 
     def call(fn, *a, **kw):
@@ -140,6 +169,24 @@ def build_automation_router(svc: Any) -> APIRouter:
 
         return JSONResponse(status_code=202 if created else 200,
                             content=RunOut.model_validate(run).model_dump(mode="json"))
+
+    # ---- Mission 38 central: manual takeover fence (QA501-Q01-02, G46-11; PROPOSED) --------------------------
+    @r.get("/takeovers/{brand_id}", response_model=TakeoverOut)
+    def takeover_state(brand_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization, client_ok=True)
+        return call(lambda: takeovers.get(p, target_tenant(p, tenant_id), brand_id))
+
+    @r.post("/takeovers/{brand_id}/take", response_model=TakeoverOut)
+    def take_over(brand_id: str, body: TakeoverIn, tenant_id: str | None = None,
+                  authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return call(lambda: takeovers.take(p, target_tenant(p, tenant_id), brand_id, body.reason))
+
+    @r.post("/takeovers/{brand_id}/release", response_model=TakeoverOut)
+    def hand_back(brand_id: str, body: ReleaseIn, tenant_id: str | None = None,
+                  authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        return call(lambda: takeovers.release(p, target_tenant(p, tenant_id), brand_id, body.expected_fence))
 
     @r.post("/scheduler/reconcile", response_model=ReconcileOut)
     def reconcile(tenant_id: str | None = None, authorization: str | None = Header(default=None)):

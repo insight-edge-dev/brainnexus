@@ -466,6 +466,14 @@ class SandboxService:
             if blocked:
                 raise SandboxError(409, "DERIVED_FROM_REVOKED", "this content was built from a revoked source and is"
                                                               " held; redraft it from current sources")
+            # Mission 38 manual takeover fence (QA501-Q01-02): an approval an automated run requested before a takeover
+            # (or while one is active) is void, whatever the takeover transaction managed to revoke.
+            from brain_nexus.core import takeover as TK
+
+            arun = TK.automated_run_for_approval(conn, row["tenant_id"], str(row["approval_id"]))
+            if arun is not None and TK.is_stale(conn, row["tenant_id"], arun["brand_id"], arun, lock="share"):
+                raise SandboxError(409, "APPROVAL_FENCED", "a manual takeover voided this automated approval request;"
+                                                          " the content needs a new run or a human draft")
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
             # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the
