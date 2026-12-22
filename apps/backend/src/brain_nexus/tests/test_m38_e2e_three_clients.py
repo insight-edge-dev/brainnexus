@@ -49,7 +49,10 @@ SUSPENDED = "m38z"
 PLAN = {
     "m38x": [("m38x-one", "whatsapp", "whatsapp_text", "whatsapp_educational"),
              ("m38x-two", "youtube", "youtube_short", "youtube_short")],
-    "m38y": [("m38y-one", "whatsapp", "static_graphic", "static_graphic")],
+    "m38y": [("m38y-one", "whatsapp", "static_graphic", "static_graphic"),
+             # lane F: OpenAI (mock) script -> claim checks -> HeyGen (mock) presenter jobs -> polling -> retrieval ->
+             # timeline on the media worker -> render -> QC -> approval queue
+             ("m38y-two", "youtube", "presenter_video", "youtube_longform_presenter")],
     "m38z": [("m38z-one", "whatsapp", "carousel", "carousel")],
 }
 SUFFIX = uuid.uuid4().hex[:10]
@@ -308,6 +311,15 @@ def test_three_clients_run_scheduled_automations_on_temporal_and_media_workers(c
                     assert hit["workflow_id"].startswith(TS.temporal_schedule_id(cid, world["schedules"][b]["schedule_id"]))
                     first[b] = hit
 
+            # 1b. the presenter chain completed automatically and waits for approval
+            pb = "m38y-two"
+            det = _ok(c.get(f"/sandbox/v1/automations/runs/{first[pb]['run_id']}", headers=H(f"m38y:author@{pb}")))
+            prun = det["production_run_id"]
+            pp = _ok(c.get(f"/sandbox/v1/production/runs/{prun}/presenter-pipeline", headers=H(f"m38y:author@{pb}")))
+            assert pp["status"] == "READY_FOR_APPROVAL", pp
+            assert c.get(f"/sandbox/v1/production/runs/{prun}/presenter-pipeline",
+                         headers=H("m38x:admin")).status_code == 404
+
             # 2. renders ran on the media worker process (durable media jobs), per client, never in this process
             for cid, rows in PLAN.items():
                 for b, _p, fmt, _t in rows:
@@ -400,6 +412,9 @@ def test_three_clients_run_scheduled_automations_on_temporal_and_media_workers(c
     assert usage.get("m38x") and usage.get("m38y"), usage  # each running client has its own (mock) usage records
 
     # 7. nothing real, nothing published
-    assert _count(admin_engine, "SELECT count(*) FROM provider_requests WHERE provider_id <> 'mock'") == real_before == 0
+    # this demonstration adds none (other suite files seed fake-adapter rows, so the delta is what is asserted)
+    assert _count(admin_engine, "SELECT count(*) FROM provider_requests WHERE provider_id <> 'mock'") == real_before
+    assert _count(admin_engine, "SELECT count(*) FROM provider_requests WHERE provider_id <> 'mock'"
+                  " AND tenant_id = ANY(:t)", t=list(CLIENTS)) == 0
     assert _count(admin_engine, "SELECT count(*) FROM publish_records") == pub_before
     assert _count(admin_engine, "SELECT count(*) FROM publish_records WHERE tenant_id = ANY(:t)", t=list(CLIENTS)) == 0
