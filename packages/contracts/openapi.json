@@ -12701,6 +12701,160 @@
         "title": "DrillIn",
         "type": "object"
       },
+      "ElevenLabsNextAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order",
+          "who",
+          "action"
+        ],
+        "title": "ElevenLabsNextAction",
+        "type": "object"
+      },
+      "ElevenLabsReadiness": {
+        "additionalProperties": false,
+        "description": "Presence-only readiness: the credential is reported as present/absent, never its value. Voice ids and the\nmodel id are non-secret configuration. ``network_calls`` is always 0; nothing is approved or enabled here.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ElevenLabsReadinessCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "network_calls": {
+            "const": 0,
+            "default": 0,
+            "title": "Network Calls",
+            "type": "integer"
+          },
+          "next_actions": {
+            "items": {
+              "$ref": "#/components/schemas/ElevenLabsNextAction"
+            },
+            "title": "Next Actions",
+            "type": "array"
+          },
+          "provider": {
+            "const": "elevenlabs",
+            "default": "elevenlabs",
+            "title": "Provider",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "real_execution": {
+            "enum": [
+              "DISABLED",
+              "ENABLED"
+            ],
+            "title": "Real Execution",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "voices": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Voices",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ready",
+          "checks",
+          "missing",
+          "voices",
+          "next_actions",
+          "real_execution",
+          "checked_at"
+        ],
+        "title": "ElevenLabsReadiness",
+        "type": "object"
+      },
+      "ElevenLabsReadinessCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_CHECKED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "status",
+          "detail"
+        ],
+        "title": "ElevenLabsReadinessCheck",
+        "type": "object"
+      },
       "EncodingQABody": {
         "additionalProperties": false,
         "properties": {
@@ -60652,6 +60806,53 @@
           }
         },
         "summary": "Providers"
+      }
+    },
+    "/sandbox/v1/providers/elevenlabs/readiness": {
+      "get": {
+        "description": "Mission 39: what is still missing before one bounded ElevenLabs narration. Local files only (provider\nconfig, voice consent registry, human voice-check marker); activation records are NOT_CHECKED here (CLI\n``./dev.sh elevenlabs readiness --db``). Zero network; the key is reported as present/absent only.",
+        "operationId": "elevenlabs_readiness_sandbox_v1_providers_elevenlabs_readiness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElevenLabsReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Elevenlabs Readiness"
       }
     },
     "/sandbox/v1/publishing/capabilities": {

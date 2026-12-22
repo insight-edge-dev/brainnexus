@@ -16,7 +16,8 @@ from fastapi import APIRouter, Header
 
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.models import ProviderHealthList
+from brain_nexus.connectors.elevenlabs_readiness import local_readiness
+from brain_nexus.sandbox.models import ElevenLabsReadiness, ProviderHealthList
 from brain_nexus.sandbox.service import SandboxService
 
 
@@ -36,6 +37,19 @@ def build_providers_router(svc: SandboxService,
         return {"items": gw.health_report(p.scope.tenant_id),
                 "real_execution": "ENABLED" if gw.real_execution_enabled() else "DISABLED",
                 "checked_at": format_utc(utc_now_ms()), "synthetic": True}
+
+    @r.get("/elevenlabs/readiness", response_model=ElevenLabsReadiness)
+    def elevenlabs_readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 39: what is still missing before one bounded ElevenLabs narration. Local files only (provider
+        config, voice consent registry, human voice-check marker); activation records are NOT_CHECKED here (CLI
+        ``./dev.sh elevenlabs readiness --db``). Zero network; the key is reported as present/absent only."""
+        svc.principal(authorization)  # internal principals only (a client principal is refused)
+        out = local_readiness()
+        keep = ("ready", "checks", "missing", "voices", "model_id", "next_actions")
+        return {k: out[k] for k in keep} | {
+            "provider": "elevenlabs", "network_calls": 0,
+            "real_execution": "ENABLED" if _gw().real_execution_enabled() else "DISABLED",
+            "checked_at": format_utc(utc_now_ms()), "synthetic": True}
 
     return r
 
