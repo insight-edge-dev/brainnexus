@@ -13,6 +13,14 @@ custody exists, D-6) and without any persistent database:
      new ``--network none`` container and compares everything; HMAC checked with the ephemeral key);
   5. tampers with a copy of the backup and proves it is refused (checksum mismatch);
   6. removes the source container and the work directory; prints timings. Exit 0 only if every step passed.
+Mission 39 lane I (QA501-Q07-03), off-host tombstone ledger: before the backup, synthetic presenter-consent
+tombstones are written (2 per tenant) to the DB, the local HMAC ledger and an off-host copy (directory backend in
+the work dir: the same code path as the S3 backend minus the transport); ONE more tombstone is written AFTER the
+backup (so the backup lacks it). Step 4 then also runs ``--tombstone-ledger`` + ``--tombstone-offhost`` (expects
+exactly that one tombstone to re-apply). Step 7: the dump is restored IN PLACE into the source container (simulated
+host loss: the local ledger file is deleted, the off-host copy is restored with ``restore_local``), the post-restore
+reconcile is applied from the off-host copy (as ``deploy_db.py post-restore`` does), and every off-host tombstone
+must be present under forced RLS. A tampered off-host segment must then be refused.
 Never addresses bn_sandbox_dev or the brain-nexus-dev stack. The output is synthetic engineering evidence, never a W27
 restore receipt (that is a named human's record from a real drill).
 """
@@ -78,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         from brain_nexus.config.settings import TEST_DB_NAME, load_settings
         from brain_nexus.core import audit
         from brain_nexus.infra import bootstrap
+        from brain_nexus.infra.db import Database
+        from brain_nexus.memory import revocation, revocation_offhost
 
         s = load_settings()
         assert s.env == "test" and s.db.name == TEST_DB_NAME and s.pg_port == a.port
@@ -106,6 +116,16 @@ def main(argv: list[str] | None = None) -> int:
                                                correlation_id=str(uuid.uuid4()), idempotency_key=f"drill-{t}-{i}",
                                                payload_ref="drill:synthetic")
                     audit.append(c, audit_key, key_id, env, {"i": i, "synthetic": True})
+            # Mission 39 lane I: synthetic tombstones (admin connection; brand ids are free text)
+            entries = [revocation.record(c, tenant_id=t, brand_id="brand-drill", kind="presenter_consent",
+                                         subject_id=f"avatar-drill-{i}", content_sha256=None,
+                                         source_event="m39i.restore_drill", reason="synthetic drill",
+                                         actor_id="m39i-drill") for t in tenants for i in range(2)]
+        ledger = revocation.TombstoneLedger(work / "ledger" / "tombstones.jsonl", audit_key, key_id)
+        ledger.append(entries)
+        offdir = work / "offhost"
+        off = revocation_offhost.OffHostLedger(revocation_offhost.DirectoryStore(offdir), audit_key, key_id)
+        export_before = off.export(ledger)
         with admin.connect() as c:
             tables = {r[0]: {"rows": r[1], "digest": r[2]} for r in c.execute(text(rv.DIGEST_SQL)).all()}
             revision = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
@@ -130,10 +150,22 @@ def main(argv: list[str] | None = None) -> int:
         digest = hashlib.sha256(dump.read_bytes()).hexdigest()
         (backup / "SHA256SUMS").write_text(f"{digest}  ./{dump.name}\n", encoding="utf-8")
         timings["dump_s"] = round(time.monotonic() - t_dump, 1)
+        # Mission 39 lane I: one tombstone AFTER the backup (the restored copy lacks it; the ledgers carry it).
+        admin = create_engine(s.admin_dsn(TEST_DB_NAME))
+        with admin.begin() as c:
+            late = revocation.record(c, tenant_id=tenants[0], brand_id="brand-drill", kind="presenter_consent",
+                                     subject_id="avatar-drill-late", content_sha256=None,
+                                     source_event="m39i.restore_drill", reason="synthetic drill (post-backup)",
+                                     actor_id="m39i-drill")
+        admin.dispose()
+        ledger.append([late])
+        export_after = off.export(ledger)
+        os.environ.update({"BN_TOMBSTONE_OFFHOST_BACKEND": "dir", "BN_TOMBSTONE_OFFHOST_DIR": str(offdir)})
 
         t_restore = time.monotonic()
         r = subprocess.run([sys.executable, "-I", str(BACKEND / "scripts" / "restore_verify.py"), "--backup",
-                            str(backup), "--expect-status", str(work / "status.json"), "--json"],
+                            str(backup), "--expect-status", str(work / "status.json"), "--json",
+                            "--tombstone-ledger", str(ledger.path), "--tombstone-offhost"],
                            capture_output=True, text=True, timeout=900)
         timings["restore_verify_s"] = round(time.monotonic() - t_restore, 1)
         verify = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {"raw": r.stdout[-2000:]}
@@ -144,6 +176,56 @@ def main(argv: list[str] | None = None) -> int:
             f.write(b"\x00")
         t = subprocess.run([sys.executable, "-I", str(BACKEND / "scripts" / "restore_verify.py"), "--backup",
                             str(tampered), "--json"], capture_output=True, text=True, timeout=300)
+        # Mission 39 lane I, step 7: in-place restore + reconcile from the OFF-HOST copy after a simulated host loss.
+        t_inplace = time.monotonic()
+        with dump.open("rb") as f:
+            ip = _docker("exec", "-i", name, "pg_restore", "-U", "bn_drill_admin", "-d", "bn_drill_admin",
+                         "--clean", "--create", "--exit-on-error", stdin=f, capture_output=True)
+        ledger.path.unlink()  # host loss: the local ledger is gone with the host
+        local_path = work / "ledger-restored" / "tombstones.jsonl"
+        restored_records = off.restore_local(local_path)
+        db = Database(s.app_dsn())
+        try:
+            with db.scoped(tenants[0], "brand-drill") as conn:
+                late_before = conn.execute(text("SELECT count(*) FROM revocation_tombstones WHERE tombstone_id ="
+                                                " CAST(:i AS uuid)"), {"i": late["tombstone_id"]}).scalar_one()
+            off_rep = off.verify()
+            recon = revocation.reconcile_after_restore(db, s, off).as_dict()
+            missing = revocation_offhost.missing_after_reconcile(db, off_rep["entries"])
+            again = revocation.reconcile_after_restore(db, s, off).as_dict()  # idempotent
+            local_ok = revocation.TombstoneLedger(local_path, audit_key, key_id).records() == off.records()
+        finally:
+            db.dispose()
+        seg = sorted(offdir.rglob("*.jsonl"))[0]
+        seg.chmod(0o644)
+        seg.write_text(seg.read_text(encoding="utf-8").replace("avatar-drill-0", "avatar-drill-X", 1), encoding="utf-8")
+        try:
+            off.verify()
+            tamper_refused, tamper_reason = False, ""
+        except revocation.LedgerError as ex:
+            tamper_refused, tamper_reason = True, str(ex)[:200]
+        timings["inplace_restore_reconcile_s"] = round(time.monotonic() - t_inplace, 1)
+        report["tombstones_offhost"] = {
+            "tombstones_before_backup": len(entries), "tombstones_after_backup": 1,
+            "export_before_backup": {k: export_before.get(k) for k in ("exported", "total", "segment")
+                                     if k in export_before},
+            "export_after_backup": {k: export_after.get(k) for k in ("exported", "total", "segment")
+                                    if k in export_after},
+            "restore_verify_section": verify.get("tombstone_offhost"),
+            "restore_verify_local_section": verify.get("tombstone_ledger"),
+            "inplace_pg_restore_exit": ip.returncode,
+            "late_tombstone_present_after_restore": bool(late_before),
+            "offhost_records": off_rep["total"], "local_restored_from_offhost": restored_records,
+            "local_copy_matches_offhost": local_ok, "reconcile": recon,
+            "reconcile_again_tombstones_reapplied": again.get("tombstones_reapplied"),
+            "missing_after_reconcile": missing, "tampered_segment_refused": tamper_refused,
+            "tampered_reason": tamper_reason,
+        }
+        to = report["tombstones_offhost"]
+        rv_off = verify.get("tombstone_offhost") or {}
+        to["ok"] = bool(ip.returncode == 0 and not late_before and recon.get("tombstones_reapplied") == 1
+                        and not missing and again.get("tombstones_reapplied") == 0 and local_ok and tamper_refused
+                        and rv_off.get("verified") and len(rv_off.get("tombstones_to_reapply") or []) == 1)
         report.update({
             "revision": revision, "dump_bytes": dump.stat().st_size, "dump_sha256": digest,
             "tables_compared": len(tables), "audit_chains_source": len(chains),
@@ -166,7 +248,8 @@ def main(argv: list[str] | None = None) -> int:
     print(out)
     if a.json:
         Path(a.json).write_text(out + "\n", encoding="utf-8")
-    ok = report.get("verified") and report.get("tampered_refused") and report.get("source_container_removed")
+    ok = (report.get("verified") and report.get("tampered_refused") and report.get("source_container_removed")
+          and (report.get("tombstones_offhost") or {}).get("ok"))
     return 0 if ok else 1
 
 
