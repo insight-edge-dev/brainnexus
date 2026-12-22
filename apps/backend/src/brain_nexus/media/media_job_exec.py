@@ -42,11 +42,15 @@ class JobFailure(Exception):
 
 
 class StagedStore:
-    """Writes go to ``staging``; reads see staging first, then ``real``. ``commit`` publishes staged objects."""
+    """Writes go to ``staging``; reads see staging first, then ``real``. ``commit`` publishes staged objects.
 
-    def __init__(self, real: LocalAssetStore, staging: LocalAssetStore):
+    ``real`` is any media store (``LocalAssetStore`` or, Mission 39 lane F, ``S3AssetStore`` selected with
+    ``BN_MEDIA_STORE_BACKEND=s3``); ``staging`` is always a local per-job directory, so an S3 worker that dies mid-job
+    leaves nothing in the bucket either."""
+
+    def __init__(self, real: Any, staging: LocalAssetStore):
         self.real, self.staging = real, staging
-        self.root = real.root
+        self.root = getattr(real, "root", None)
 
     def put(self, tenant_id: str, brand_id: str, data: bytes, provenance: Any, *, label: str = "") -> StoredAsset:
         return self.staging.put(tenant_id, brand_id, data, provenance, label=label)
@@ -75,11 +79,16 @@ class StagedStore:
         return self.staging.list(tenant_id, brand_id)
 
     def commit(self, tenant_id: str, brand_id: str) -> list[str]:
+        """Copy every staged object into ``real``, then read each back and verify its hash (write + read checksum).
+
+        A mismatch raises ``AssetCorrupted`` before any commit record exists, so the job is not marked committed."""
         out = []
         for rec in self.staging.list(tenant_id, brand_id):
             data = self.staging.get(tenant_id, brand_id, rec.sha256)  # hash-verified
             self.real.put(tenant_id, brand_id, data, rec.provenance, label=rec.label)  # atomic, idempotent
             out.append(rec.sha256)
+        for sha in out:
+            self.real.get(tenant_id, brand_id, sha)  # raises AssetCorrupted on a mismatch
         return out
 
 
@@ -87,13 +96,22 @@ def commit_record_id(job_id: str, attempt: int) -> str:
     return f"mj-{job_id}-a{attempt}"
 
 
-def load_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: str, attempt: int) -> dict | None:
-    """A previous attempt's commit record, only if every output it names is present and hash-valid."""
-    p = real.journal_path(tenant_id, brand_id, commit_record_id(job_id, attempt))
+def _read_journal(real: Any, tenant_id: str, brand_id: str, rid: str) -> dict | None:
+    if hasattr(real, "read_journal"):
+        return real.read_journal(tenant_id, brand_id, rid)
+    p = real.journal_path(tenant_id, brand_id, rid)
     if not p.is_file():
         return None
+    obj = json.loads(p.read_text(encoding="utf-8"))
+    return obj if isinstance(obj, dict) else None
+
+
+def load_commit(real: Any, tenant_id: str, brand_id: str, job_id: str, attempt: int) -> dict | None:
+    """A previous attempt's commit record, only if every output it names is present and hash-valid."""
     try:
-        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec = _read_journal(real, tenant_id, brand_id, commit_record_id(job_id, attempt))
+        if rec is None:
+            return None
         for sha in rec.get("outputs") or []:
             real.get(tenant_id, brand_id, sha)  # verifies the hash
     except (OSError, ValueError, AssetNotFound, AssetCorrupted):
@@ -101,9 +119,13 @@ def load_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: st
     return rec
 
 
-def write_commit(real: LocalAssetStore, tenant_id: str, brand_id: str, job_id: str, attempt: int,
+def write_commit(real: Any, tenant_id: str, brand_id: str, job_id: str, attempt: int,
                  rec: dict[str, Any]) -> None:
-    write_json_atomic(real.journal_path(tenant_id, brand_id, commit_record_id(job_id, attempt)), rec)
+    rid = commit_record_id(job_id, attempt)
+    if hasattr(real, "write_journal"):
+        real.write_journal(tenant_id, brand_id, rid, rec)
+    else:
+        write_json_atomic(real.journal_path(tenant_id, brand_id, rid), rec)
 
 
 def dir_bytes(d: Path) -> int:

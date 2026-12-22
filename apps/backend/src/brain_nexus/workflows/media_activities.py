@@ -297,21 +297,25 @@ def media_job_execute(inp: MediaJobExecInput) -> MediaJobExecResult:
     from temporalio.exceptions import CancelledError
 
     from brain_nexus.media import media_job_exec as X
-    from brain_nexus.media.media_jobs import shared_store_root
+    from brain_nexus.media.media_jobs import job_store
     from brain_nexus.media.render import engine, remote
     from brain_nexus.media.render.pipelines import RenderContext
-    from brain_nexus.media.store import LocalAssetStore, StoreScopeError
+    from brain_nexus.media.s3_store import S3StoreError
+    from brain_nexus.media.store import LocalAssetStore, StoreScopeError, _check
 
     info = activity.info()
     ident = _identity()
     me = {"job_id": inp.job_id, "attempt": inp.attempt, "activity_attempt": info.attempt, "worker": ident}
-    root = shared_store_root()
-    if not root:
+    try:  # Mission 39 lane F: the shared local volume or (BN_MEDIA_STORE_BACKEND=s3) the S3-compatible store
+        real = job_store()
+    except S3StoreError as e:
+        raise ApplicationError(f"media store misconfigured: {str(e)[:200]}", type="MEDIA_STORE_NOT_CONFIGURED",
+                               non_retryable=False) from None
+    if real is None:
         raise ApplicationError("BN_MEDIA_STORE_DIR (the shared media volume) is not set on this media worker",
                                type="MEDIA_STORE_NOT_CONFIGURED", non_retryable=False)
-    real = LocalAssetStore(root)
     try:
-        real._base(inp.tenant_id, inp.brand_id)
+        _check(inp.tenant_id, inp.brand_id)
     except StoreScopeError as e:
         raise ApplicationError(str(e), type="INPUT_INVALID", non_retryable=True) from None
     hb = max(0.1, min(float(inp.heartbeat_s), 60.0))

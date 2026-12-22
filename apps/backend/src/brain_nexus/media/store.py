@@ -173,6 +173,26 @@ class LocalAssetStore:
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 
+    # -- job journals (Mission 39 lane F): the same interface on every backend
+    backend = "local"
+
+    def storage_key(self, tenant_id: str, brand_id: str, sha: str) -> str:
+        _check(tenant_id, brand_id)
+        return f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}"
+
+    def read_journal(self, tenant_id: str, brand_id: str, job_id: str) -> dict | None:
+        p = self.journal_path(tenant_id, brand_id, job_id)
+        if not p.is_file():
+            return None
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def write_journal(self, tenant_id: str, brand_id: str, job_id: str, obj: dict) -> None:
+        write_json_atomic(self.journal_path(tenant_id, brand_id, job_id), obj)
+
 
 def write_json_atomic(path: Path, obj: object) -> None:
     tmp = path.with_suffix(path.suffix + f".{uuid.uuid4().hex}.partial")

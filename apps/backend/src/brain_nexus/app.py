@@ -169,6 +169,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
     install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
+    from brain_nexus.sandbox.media_production_router import build_media_production_router  # Mission 39 lane F
+    app.include_router(build_media_production_router(sandbox))  # /sandbox/v1/creative/production
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)

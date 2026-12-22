@@ -8,6 +8,7 @@ Key layout (same scoping as the local store)::
 
     <prefix>/<tenant_id>/<brand_id>/objects/<sha256>        bytes
     <prefix>/<tenant_id>/<brand_id>/meta/<sha256>.json      StoredAsset JSON
+    <prefix>/<tenant_id>/<brand_id>/jobs/<job>.json         media-job commit record (Mission 39 lane F)
 
 * Content addressed + idempotent: a second ``put`` of the same bytes returns the existing record (``duplicate``).
 * Reads verify the sha256 (a mismatch raises ``AssetCorrupted``; never served). The object PUT also carries
@@ -23,6 +24,7 @@ import datetime as dt
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import xml.etree.ElementTree as ET  # noqa: S405 - parses only ListObjectsV2 responses of the configured store
 from typing import Any
@@ -35,6 +37,7 @@ from brain_nexus.connectors.provider_types import MediaAssetRef, MediaKind
 from brain_nexus.media.inspect import inspect_bytes
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import (
+    _SCOPE_ID as _JOB_ID,
     _SHA,
     MAX_ASSET_BYTES,
     AssetCorrupted,
@@ -259,7 +262,34 @@ class S3AssetStore:
                              request_id=rec.provenance.request_id, synthetic=rec.provenance.synthetic)
 
     def journal_path(self, tenant_id: str, brand_id: str, job_id: str) -> Any:
-        raise StoreScopeError("job journals are local-only (use the local store for resumable jobs)")
+        raise StoreScopeError("S3 journals have no local path; use read_journal / write_journal")
+
+    # -- job journals (Mission 39 lane F): ``<prefix>/<tenant>/<brand>/jobs/<job_id>.json``
+    backend = "s3"
+
+    def storage_key(self, tenant_id: str, brand_id: str, sha: str) -> str:
+        return self._obj_keys(tenant_id, brand_id, sha)[0]
+
+    def _journal_key(self, tenant_id: str, brand_id: str, job_id: str) -> str:
+        if not _JOB_ID.match(job_id):
+            raise StoreScopeError("invalid job id")
+        return self._key(tenant_id, brand_id, "jobs", f"{job_id}.json")
+
+    def read_journal(self, tenant_id: str, brand_id: str, job_id: str) -> dict | None:
+        r = self._req("GET", self._journal_key(tenant_id, brand_id, job_id))
+        if r.status_code == 404:
+            return None
+        try:
+            obj = json.loads(r.content)
+        except ValueError:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def write_journal(self, tenant_id: str, brand_id: str, job_id: str, obj: dict) -> None:
+        body = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        r = self._req("PUT", self._journal_key(tenant_id, brand_id, job_id), body=body, content_type="application/json")
+        if r.status_code not in (200, 201):
+            raise S3StoreError(f"journal PUT failed: HTTP {r.status_code}")
 
 
 def store_from_env(local_root: str | None, env: dict[str, str] | None = None) -> Any:

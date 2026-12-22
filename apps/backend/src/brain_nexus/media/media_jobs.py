@@ -448,8 +448,11 @@ def register_outputs(db: Any, store: Any, tenant_id: str, brand_id: str, shas: l
     n = 0
     for sha in dict.fromkeys(shas):
         rec = store.head(tenant_id, brand_id, sha)
-        reg.register(tenant_id, brand_id, rec, backend="local",
-                     storage_key=f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}", actor_id=actor_id[:120],
+        backend = getattr(store, "backend", "local")
+        key = store.storage_key(tenant_id, brand_id, sha) if hasattr(store, "storage_key") else \
+            f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}"
+        reg.register(tenant_id, brand_id, rec, backend=backend if backend in ("local", "s3") else "local",
+                     storage_key=key, actor_id=actor_id[:120],
                      actor_human=actor_human, use="any",
                      retention_days=pol.days_for(synthetic=rec.provenance.synthetic, source=rec.provenance.source))
         n += 1
@@ -460,6 +463,20 @@ def shared_store_root(get: Callable[[str], str | None] | None = None) -> str | N
     """The shared media volume (``BN_MEDIA_STORE_DIR``) both the API and the media workers mount. ``None`` = unset."""
     raw = ((get or os.environ.get)("BN_MEDIA_STORE_DIR") or "").strip()
     return raw or None
+
+
+def job_store(get: Callable[[str], str | None] | None = None) -> Any:
+    """The media store media jobs commit into (Mission 39 lane F): ``BN_MEDIA_STORE_BACKEND=s3`` selects the
+    S3-compatible store (every ``BN_MEDIA_S3_*`` name required; see ``media/s3_store.py``), otherwise the shared local
+    volume ``BN_MEDIA_STORE_DIR``. ``None`` = no store configured (the worker refuses jobs, retryably)."""
+    from brain_nexus.media import s3_store
+
+    g = get or os.environ.get
+    if ((g(s3_store.BACKEND_ENV) or "local").strip().lower()) == "s3":
+        env = {k: v for k in (s3_store.BACKEND_ENV, *s3_store.ENV.values()) if (v := g(k))}
+        return s3_store.store_from_env(None, env)
+    root = shared_store_root(get)
+    return s3_store.store_from_env(root, {}) if root else None
 
 
 def view(row: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -479,6 +496,6 @@ def view(row: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, A
 
 
 __all__ = ["DEFAULT_TIMEOUT_S", "JOB_TYPES", "MediaJobError", "MediaJobLimits", "MediaJobStore", "MediaJobUnavailable",
-           "NON_RETRYABLE", "PARAM_MODELS", "STATES", "TERMINAL", "TRANSITIONS", "canonical_sha256", "load_limits",
+           "NON_RETRYABLE", "PARAM_MODELS", "job_store", "STATES", "TERMINAL", "TRANSITIONS", "canonical_sha256", "load_limits",
            "register_outputs", "request_sha256", "shared_store_root", "validate_params", "view",
            "workflow_id_for_job"]

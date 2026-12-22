@@ -283,14 +283,17 @@ def cancel(db: Any, tenant_id: str, brand_id: str, job_id: str, *, wait_s: float
 
 # ---- pipeline hook (queue mode) ------------------------------------------------------------------------------------
 def _shared_store(ctx: Any) -> Any:
-    from brain_nexus.media.media_jobs import MediaJobUnavailable, shared_store_root
-    from brain_nexus.media.store import LocalAssetStore
+    from brain_nexus.media.media_jobs import MediaJobUnavailable, job_store
+    from brain_nexus.media.s3_store import S3StoreError
 
-    root = shared_store_root()
-    if not root:
+    try:  # Mission 39 lane F: the local shared volume or the S3-compatible store (BN_MEDIA_STORE_BACKEND=s3)
+        store = job_store()
+    except S3StoreError as e:
+        raise MediaJobUnavailable(f"media store misconfigured: {str(e)[:200]}") from None
+    if store is None:
         raise MediaJobUnavailable("queue dispatch needs BN_MEDIA_STORE_DIR (the media volume shared with the media "
                                   "workers)")
-    return LocalAssetStore(root)
+    return store
 
 
 def _same_store(a: Any, b: Any) -> bool:

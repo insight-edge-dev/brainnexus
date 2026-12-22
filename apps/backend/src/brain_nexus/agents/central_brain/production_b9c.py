@@ -1783,6 +1783,31 @@ def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
     return "heygen", "no-consented-avatar", "no-approved-voice"
 
 
+def _presenter_narration(ctx: Any) -> Any:
+    """Mission 39 lane F: per-chunk narration for the ``external_audio_lipsync`` route, through the existing voiceover
+    route (ElevenLabs via the sole gateway in a real run; the mock narrator otherwise). ``None`` result = hold."""
+    sel = ctx.st.get("provider_pipeline") or {}
+    narrator = str(sel.get("narration") or "mock")
+    if narrator not in ("elevenlabs", "mock"):
+        return None
+
+    def narration_for(i: int, text: str) -> dict[str, Any] | None:
+        body = {"brand_id": ctx.runner.brand_id, "task_id": f"prod-{ctx.runner.run_tag}-presenter-{i}-vo",
+                "segments": [{"text": text}], "workflow_id": ctx.spec.workflow_id, "provider_id": narrator,
+                "submit": True}
+        code, r = ctx.api.post("/sandbox/v1/creative/voiceover/prepare", ctx.who, body)
+        if code != 200 or not isinstance(r, dict) or r.get("status") not in ("RENDERED", "RENDERED_WITH_ISSUES"):
+            return None
+        audio = [a for a in r.get("assets") or [] if str(a.get("mime_type", "")).startswith("audio/")
+                 and a.get("duration_ms")]
+        if not audio:
+            return None
+        return {"audio_sha256": audio[0]["asset_sha256"], "audio_duration_ms": int(audio[0]["duration_ms"]),
+                "audio_provider": "elevenlabs" if narrator == "elevenlabs" else "mock"}
+
+    return narration_for
+
+
 def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
     """Mission 38 lane F: the automatic presenter pipeline of stage 14 (see ``production_b9c_presenter``). The state
     lives in ``ctx.st["presenter_pipeline"]`` (persisted in the run record) and is resumed on the next pass."""
@@ -1830,12 +1855,14 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
         spent = int((ctx.ai.summary() or {}).get("real_spent_microcredits") or 0)
     except Exception:  # noqa: BLE001
         spent = 0
+    narration_for = _presenter_narration(ctx) if (ctx.st.get("provider_pipeline") or {}).get("lip_sync") else None
+    out["audio_route"] = "external_audio_lipsync" if narration_for else "presenter_tts"
     pp.run_pipeline(pp.ApiOps(ctx.api, ctx.who), state, gate=gate, tenant_id=ctx.p.scope.tenant_id,
                     brand_id=ctx.runner.brand_id, run_tag=ctx.runner.run_tag, cost_of=cost_of,
                     consent_problems=consent_problems, ceiling=ctx.req.get("max_microcredits"),
                     spent_elsewhere=spent, checkpoint=getattr(ctx, "checkpoint", None), clips_out=clips,
                     consent_revoked=(lambda: ctx.consent_revoked(avatar)) if hasattr(ctx, "consent_revoked") else None,
-                    reuse_problem=getattr(ctx, "reuse_problem", None))
+                    reuse_problem=getattr(ctx, "reuse_problem", None), narration_for=narration_for)
     # legacy clip view: the latest submission response per chunk this pass, else the stored segment facts
     last = {c["index"]: c for c in clips}
     for seg in state.get("segments") or []:
