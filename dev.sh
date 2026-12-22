@@ -13,7 +13,12 @@
 #   ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
 #                                      T22 watchdog foundation (separate process, own state in .local/watchdog;
 #                                      monitoring only, mock notification sink, never restarts anything)
+#   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
+#                                      opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up
+#   ./dev.sh idp up|stop|status|env [--export|--check]|seed   dev-only loopback OIDC provider (.run/idp.env auto-loaded)
 #   ./dev.sh setup                     install backend (.venv via uv) and frontend (node_modules) from lockfiles
+#   ./dev.sh worktree setup [MAIN]     lane worktree: backend .venv + frontend node_modules junction to the main checkout
+#   ./dev.sh selftest                  offline self-test of dev.sh helpers (IdP env parser, worker env, dispatch mode)
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
@@ -35,7 +40,7 @@ BACKEND="$ROOT/apps/backend"
 FRONTEND="$ROOT/apps/frontend"
 RUN_DIR="$ROOT/.run"
 LOCAL_DIR="$ROOT/.local"
-SANDBOX_ENV="$LOCAL_DIR/sandbox.env"
+SANDBOX_ENV="${BN_SANDBOX_ENV_FILE:-$LOCAL_DIR/sandbox.env}"  # override: verification against throwaway clusters only
 STATE_FILE="${BN_SANDBOX_STATE_FILE:-$LOCAL_DIR/data/sandbox_state.json}"
 BACKUP_DIR="$LOCAL_DIR/backups"
 SANDBOX_DB="bn_sandbox_dev"
@@ -56,14 +61,18 @@ root_env_value() { # NAME -> value from the root .env, or empty
   [ -f "$ROOT/.env" ] || return 0
   sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
 }
-for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT; do
+# Mission 38 lane H: also the worker health ports and the (non-secret) dispatch mode.
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_TEMPORAL_DISPATCH; do
   [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
 done
 BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
 FRONTEND_PORT="${BN_FRONTEND_PORT:-3100}"
 WATCHDOG_PORT="${BN_WATCHDOG_PORT:-8090}"
-for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT"; do
+WORKER_CORE_PORT="${BN_WORKER_CORE_PORT:-8091}"
+WORKER_MEDIA_PORT="${BN_WORKER_MEDIA_PORT:-8092}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT"; do
   case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
+  [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || { printf 'port out of range: %s\n' "$_p" >&2; exit 1; }
 done
 WATCHDOG_CONFIG="$ROOT/infra/watchdog/dev.json"
 WATCHDOG_STATE="$LOCAL_DIR/watchdog/watchdog.sqlite"
@@ -86,7 +95,14 @@ compose_env() {
   echo "$f"
 }
 
-port_busy() { curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/" ; }
+# Mission 38 lane H: a port counts as busy when anything accepts a TCP connection on it (HTTP or not: a Postgres or
+# Temporal listener made the old curl-only check report "free"). Falls back to curl where /dev/tcp is unavailable.
+port_busy() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$1" 2>/dev/null && return 0
+  fi
+  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/"
+}
 
 # ---- local secrets ------------------------------------------------------------------------------
 load_sandbox_env() {
@@ -254,6 +270,11 @@ cmd_backend() {
   load_sandbox_env
   mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
   local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}" "${BN_SANDBOX_DEMO_TOKEN:-}")"  # Batch 5 lane E + Batch 9 demo
+  autoload_idp_env  # Mission 38 lane H: dev IdP settings from .run/idp.env (literal; only while the IdP is up)
+  if [ "$(dispatch_mode)" = queue ]; then
+    export BN_TEMPORAL_DISPATCH=queue
+    workers_ready || warn "BN_TEMPORAL_DISPATCH=queue but the dev workers are not ready: workflow requests return 503 until './dev.sh workers start'"
+  fi
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
@@ -309,6 +330,8 @@ cmd_up() {
   [ -f "$SANDBOX_ENV" ] || die "first run: ./dev.sh sandbox init (creates local secrets and the persistent DB)"
   sandbox_db migrate
   cmd_watchdog start
+  # Mission 38 lane H: opt-in distributed mode. Default (inprocess) is unchanged: no worker processes are started.
+  if [ "$(dispatch_mode)" = queue ]; then cmd_workers start all; fi
   cmd_backend
   cmd_frontend
   cmd_health
@@ -538,13 +561,279 @@ cmd_openai() {
   esac
 }
 # ---- end Batch 8 lane A --------------------------------------------------------------------------------------------
+# ---- Mission 38 lane H: dev IdP environment, local workers, worktree setup, self-test (development only) --------
+# Dev IdP settings: `./dev.sh idp up` writes .run/idp.env (the backend settings for the loopback provider, one literal
+# NAME=value per line; JSON values are NOT shell-quoted, so the file must never be `source`d or eval'ed).
+# `./dev.sh backend` / `up` load it automatically while the IdP answers on its issuer (BN_DEV_IDP_AUTOLOAD=0 turns that
+# off); a runtime variable that is already set always wins. `./dev.sh idp env --export` prints shell-quoted lines.
+IDP_ENV_FILE="${BN_DEV_IDP_ENV_FILE:-$RUN_DIR/idp.env}"
+IDP_ENV_KEYS=" BN_OIDC_ISSUER BN_OIDC_CLIENT_ID BN_OIDC_DISCOVERY BN_OIDC_REDIRECT_ALLOWLIST BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST BN_OIDC_ROLE_CLAIM BN_OIDC_ROLE_MAP BN_OIDC_CLIENT_ROLE_MAP "
+
+# Development-only helpers refuse unless the shell (or the root .env) says development. dev.sh itself only ever runs
+# local processes with BN_ENV=dev; this stops an operator shell with BN_ENV=staging|production from using them.
+require_dev() { # what
+  local e="${BN_ENV:-}"; [ -n "$e" ] || e="$(root_env_value BN_ENV)"
+  e="$(printf '%s' "$e" | tr '[:upper:]' '[:lower:]')"
+  case "$e" in ''|dev|development) ;; *) die "$1 is development-only; refused with BN_ENV=$e" ;; esac
+}
+
+# Parses a dev IdP env file literally (no eval, no expansion, no quote processing): prints "NAME<TAB>VALUE" lines.
+# Refuses unknown names, duplicates, malformed lines, control characters and a non-loopback issuer. Exit 2 on refusal.
+parse_idp_env() { # file
+  local f="$1" line k v n=0 seen=" "
+  [ -f "$f" ] || { printf 'idp env: %s not found\n' "$f" >&2; return 2; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1)); line="${line%$'\r'}"
+    case "$line" in ''|'#'*) continue ;; esac
+    case "$line" in *=*) ;; *) printf 'idp env: line %d: expected NAME=value\n' "$n" >&2; return 2 ;; esac
+    k="${line%%=*}"; v="${line#*=}"
+    case "$IDP_ENV_KEYS" in *" $k "*) ;; *) printf 'idp env: line %d: name not allowed (only BN_OIDC_* dev IdP settings)\n' "$n" >&2; return 2 ;; esac
+    case "$seen" in *" $k "*) printf 'idp env: line %d: duplicate %s\n' "$n" "$k" >&2; return 2 ;; esac
+    seen="$seen$k "
+    if printf '%s' "$v" | LC_ALL=C grep -q '[[:cntrl:]]'; then printf 'idp env: line %d: control character in %s\n' "$n" "$k" >&2; return 2; fi
+    if [ "$k" = BN_OIDC_ISSUER ]; then
+      printf '%s' "$v" | grep -Eq '^http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}$' \
+        || { printf 'idp env: BN_OIDC_ISSUER must be a loopback http://127.0.0.1:PORT issuer (dev IdP only)\n' >&2; return 2; }
+    fi
+    printf '%s\t%s\n' "$k" "$v"
+  done <"$f"
+  case "$seen" in *" BN_OIDC_ISSUER "*) ;; *) printf 'idp env: BN_OIDC_ISSUER missing\n' >&2; return 2 ;; esac
+}
+
+# Exports the parsed values into this shell; names already set in the environment are kept (runtime wins).
+load_idp_env() { # file
+  require_dev "loading the dev IdP environment"
+  local parsed k v
+  parsed="$(parse_idp_env "$1")" || die "refusing $1 (see above)"
+  while IFS=$'\t' read -r k v; do
+    [ -n "$k" ] || continue
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done <<<"$parsed"
+}
+
+shell_quote() { local s="$1"; printf "'%s'" "${s//\'/\'\\\'\'}"; }
+
+autoload_idp_env() {
+  [ "${BN_DEV_IDP_AUTOLOAD:-1}" != 0 ] || return 0
+  [ -f "$IDP_ENV_FILE" ] || return 0
+  local issuer; issuer="$(parse_idp_env "$IDP_ENV_FILE" 2>/dev/null | awk -F '\t' '$1=="BN_OIDC_ISSUER"{print $2}')"
+  if [ -z "$issuer" ]; then warn "ignoring $IDP_ENV_FILE: not a valid dev IdP env file (./dev.sh idp env --check)"; return 0; fi
+  if ! curl -fs -o /dev/null --max-time 2 "$issuer/.well-known/openid-configuration"; then
+    warn "dev IdP env file present but the IdP is not answering at $issuer: not loaded (./dev.sh idp up)"; return 0
+  fi
+  load_idp_env "$IDP_ENV_FILE"
+  say "dev IdP settings loaded from ${IDP_ENV_FILE#"$ROOT"/} (issuer $issuer; DEVELOPMENT ONLY)"
+}
+
+write_idp_env() { # print-env output -> .run/idp.env (atomic, 0600)
+  mkdir -p "$(dirname "$IDP_ENV_FILE")"
+  local tmp="$IDP_ENV_FILE.tmp.$$"
+  (umask 077; "$@" >"$tmp") || { rm -f "$tmp"; die "could not generate the dev IdP env"; }
+  parse_idp_env "$tmp" >/dev/null || { rm -f "$tmp"; die "generated dev IdP env failed validation"; }
+  mv -f "$tmp" "$IDP_ENV_FILE"
+}
+
+# ---- local Temporal workers (worker_main roles; docs/sandbox/M37_A2_DISTRIBUTED_WORKERS.md) ----
+#   ./dev.sh workers start [core|media|all]   ./dev.sh workers stop [core|media|all]   ./dev.sh workers status
+#   ./dev.sh workers check [core|media|all]   role/environment guard only (no network)
+# Each worker gets a CLEAN environment (env -i + an allowlist): never the root .env (BN_CONFIG_FILES=0), never a
+# provider/publish credential (the role guard would refuse with exit 3 anyway). core: sandbox DB app role + audit key
+# (from .local/sandbox.env); media: no DB, no audit key, no credentials. Temporal: BN_TEMPORAL_TARGET (default the
+# dev stack 127.0.0.1:7233) and BN_TEMPORAL_NAMESPACE (default brain-nexus-dev). Health :8091 (core) / :8092 (media).
+# Opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up   (starts both workers before the backend;
+# the default `inprocess` mode starts no worker and is unchanged).
+dispatch_mode() {
+  local m; m="$(printf '%s' "${BN_TEMPORAL_DISPATCH:-inprocess}" | tr '[:upper:]' '[:lower:]')"
+  case "$m" in inprocess|queue) printf '%s' "$m" ;; *) die "BN_TEMPORAL_DISPATCH must be inprocess or queue (got '$m')" ;; esac
+}
+worker_port() { [ "$1" = core ] && echo "$WORKER_CORE_PORT" || echo "$WORKER_MEDIA_PORT"; }
+worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media) echo "$1" ;; *) die "role must be core, media or all" ;; esac; }
+workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$(worker_port "$r")/readyz" || return 1; done; }
+
+# Prints NAME=value lines (one per line) for the role's environment. Values may be secrets: never printed by callers.
+worker_env_lines() { # role
+  local role="$1" v k
+  for k in PATH SYSTEMROOT SystemRoot WINDIR COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LOCALAPPDATA APPDATA LANG LC_ALL; do
+    [ -n "${!k:-}" ] && printf '%s=%s\n' "$k" "${!k}"
+  done
+  printf 'BN_ENV=dev\nBN_CONFIG_FILES=0\nPYTHONPATH=%s\nPYTHONUNBUFFERED=1\n' "$BACKEND/src"
+  printf 'BN_TEMPORAL_TARGET=%s\nBN_TEMPORAL_NAMESPACE=%s\n' "${BN_TEMPORAL_TARGET:-127.0.0.1:7233}" "${BN_TEMPORAL_NAMESPACE:-brain-nexus-dev}"
+  printf 'BN_PROVIDER_REAL_ENABLED=0\nBN_WORKER_STATUS_FILE=%s\n' "$RUN_DIR/worker-$role.status.json"
+  # Non-secret worker tuning / media tool settings pass through when the developer set them.
+  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
+           BN_WORKER_GRACEFUL_SHUTDOWN_S BN_WORKER_HEARTBEAT_S BN_WORKER_HEARTBEAT_TIMEOUT_S BN_FFMPEG_PATH \
+           BN_MEDIA_RENDERER BN_MEDIA_VIDEO_CODEC BN_MEDIA_FFMPEG_LICENSE_POLICY BN_MEDIA_SCRATCH_DIR BN_BRAND_FONTS_DIR \
+           BN_BRAND_TEMPLATES_FILE; do
+    [ -n "${!k:-}" ] && printf '%s=%s\n' "$k" "${!k}"
+  done
+  if [ "$role" = core ]; then
+    load_sandbox_env
+    printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
+      "$BN_SANDBOX_APP_PASSWORD" "$BN_SANDBOX_AUDIT_KEY" "$BN_SANDBOX_AUDIT_KEY_ID"
+    # POSTGRES_PORT/host come from the compose file layer (read, never exported, so the guard sees no admin value).
+    printf 'BN_COMPOSE_ENV_FILE=%s\nBN_SANDBOX_STATE_FILE=%s\nBN_MEDIA_STORE_DIR=%s\n' "$(compose_env)" "$STATE_FILE" \
+      "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
+  fi
+}
+# Runs a command in the role's clean environment.
+with_worker_env() { # role cmd...
+  local role="$1"; shift
+  local -a envs=(); local l
+  while IFS= read -r l; do [ -n "$l" ] && envs+=("$l"); done < <(worker_env_lines "$role")
+  env -i "${envs[@]}" "$@"
+}
+cmd_workers() {
+  require_dev "./dev.sh workers"
+  local sub="${1:-status}" r p; [ $# -gt 0 ] && shift
+  case "$sub" in
+    check)
+      p="$(py)"; local rc=0
+      for r in $(worker_roles "${1:-all}"); do
+        say "worker $r: role/environment guard (no network)"
+        (cd "$BACKEND" && with_worker_env "$r" "$p" -m brain_nexus.workflows.worker_main check --role "$r") || rc=$?
+      done; return $rc ;;
+    start)
+      p="$(py)"
+      for r in $(worker_roles "${1:-all}"); do
+        local port; port="$(worker_port "$r")"
+        if curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$port/livez"; then say "worker $r already serving on :$port (not restarted)"; continue; fi
+        port_busy "$port" && die "port $port (worker $r health) is in use by another process (set BN_WORKER_${r^^}_PORT)"
+        (cd "$BACKEND" && with_worker_env "$r" "$p" -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null) \
+          || die "worker $r refused by its role guard: ./dev.sh workers check $r (names only, never values)"
+        mkdir -p "$RUN_DIR"
+        ( cd "$BACKEND" && with_worker_env "$r" nohup "$p" -m brain_nexus.workflows.worker_main run --role "$r" \
+            --health-port "$port" --status-file "$RUN_DIR/worker-$r.status.json" >"$RUN_DIR/worker-$r.log" 2>&1 </dev/null &
+          echo $! >"$RUN_DIR/worker-$r.pid" )
+        say "worker $r starting (log: .run/worker-$r.log)"
+        wait_http "http://127.0.0.1:$port/readyz" 60 || die "worker $r did not become ready (Temporal reachable? see .run/worker-$r.log)"
+        record_listener "worker-$r" "$port"
+      done ;;
+    stop)
+      for r in $(worker_roles "${1:-all}"); do stop_pidfile "worker-$r"; done ;;
+    status)
+      for r in core media; do
+        local port body; port="$(worker_port "$r")"
+        body="$(curl -s --max-time 3 "http://127.0.0.1:$port/status" 2>/dev/null || true)"
+        if [ -n "$body" ]; then printf '  worker %-5s :%s  %s\n' "$r" "$port" "$body"
+        else printf '  worker %-5s :%s  not running\n' "$r" "$port"; fi
+      done
+      say "API dispatch mode for ./dev.sh backend: $(dispatch_mode)" ;;
+    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|all]" ;;
+  esac
+}
+stop_pidfile() { # name -> stops the process recorded in .run/<name>.pid (listener tree on Windows)
+  local f="$RUN_DIR/$1.pid" pid winpid
+  [ -f "$f" ] || { say "$1 is not running (no .run/$1.pid)"; return 0; }
+  read -r pid winpid <"$f" || true
+  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
+    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 && say "stopped $1 (listener PID $winpid)" || say "$1 was not running"
+  elif kill "$pid" 2>/dev/null; then say "stopped $1 (PID $pid; SIGTERM: in-flight activities drain)"
+  else say "$1 (PID $pid) was not running"; fi
+  rm -f "$f"
+}
+
+# ---- worktree setup (one lane per worktree; CLAUDE.md) ----
+#   ./dev.sh worktree setup [MAIN_CHECKOUT]   backend .venv via uv (from the lockfile), frontend node_modules linked
+#                                             from the main checkout (junction on Windows, symlink elsewhere)
+main_checkout() { # -> path of the main checkout (parent of the shared .git directory)
+  local common; common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  dirname "$common"
+}
+cmd_worktree() {
+  case "${1:-setup}" in
+    setup)
+      local main="${2:-}"; [ -n "$main" ] || main="$(main_checkout)" || die "not a git checkout"
+      [ -d "$main/apps/frontend" ] || die "main checkout not found at $main"
+      find_uv
+      if [ -x "$BACKEND/.venv/Scripts/python.exe" ] || [ -x "$BACKEND/.venv/bin/python" ]; then say "backend .venv present"
+      else say "backend: uv sync --frozen (uv: ${UV[*]})"; (cd "$BACKEND" && "${UV[@]}" sync --frozen); fi
+      if [ -e "$FRONTEND/node_modules" ]; then say "frontend node_modules present"
+      elif [ "$(cd "$main" && pwd)" = "$ROOT" ]; then die "this is the main checkout: run ./dev.sh setup"
+      else
+        [ -d "$main/apps/frontend/node_modules" ] || die "$main/apps/frontend/node_modules missing: run ./dev.sh setup in the main checkout first"
+        if command -v cygpath >/dev/null 2>&1; then
+          cmd //c mklink /J "$(cygpath -w "$FRONTEND/node_modules")" "$(cygpath -w "$main/apps/frontend/node_modules")" >/dev/null
+        else ln -s "$main/apps/frontend/node_modules" "$FRONTEND/node_modules"; fi
+        say "frontend node_modules linked from $main (do not run npm install in this worktree: it would write through the link)"
+      fi
+      say "run tests on lane-specific ports, e.g. BN_CI_PG_PORT=55561 BN_CI_TEMPORAL_PORT=57561 ./dev.sh test backend;"
+      say "BN_E2E_PORT=3221 BN_E2E_CONNECTED_PORT=3271 ./dev.sh test frontend" ;;
+    *) die "usage: ./dev.sh worktree setup [MAIN_CHECKOUT]" ;;
+  esac
+}
+
+# ---- self-test of the dev.sh helpers (no network, no docker, temp files only) ----
+cmd_selftest() {
+  local t fails=0 out; t="$(mktemp -d)"; trap 'rm -rf "$t"' RETURN
+  ok() { printf '  ok   %s\n' "$1"; }; bad() { printf '  FAIL %s\n' "$1"; fails=$((fails + 1)); }
+  # 1. the real print-env shape (JSON values, not shell-quoted), CRLF line endings, comment
+  printf '%s\r\n' '# dev IdP' 'BN_OIDC_ISSUER=http://127.0.0.1:8189' 'BN_OIDC_CLIENT_ID=bn-dev-console' \
+    'BN_OIDC_REDIRECT_ALLOWLIST=["http://127.0.0.1:3100/auth/callback"]' \
+    'BN_OIDC_ROLE_MAP={"bn-admin": ["admin"], "it'"'"'s": ["$(touch '"$t"'/pwned)"]}' >"$t/good.env"
+  if out="$(parse_idp_env "$t/good.env" 2>&1)"; then ok "parses the literal print-env format (CRLF tolerated)"; else bad "good file refused: $out"; fi
+  ( unset BN_OIDC_ROLE_MAP BN_OIDC_ISSUER BN_OIDC_CLIENT_ID BN_OIDC_REDIRECT_ALLOWLIST; BN_ENV=dev
+    load_idp_env "$t/good.env" >/dev/null
+    [ "$BN_OIDC_ROLE_MAP" = '{"bn-admin": ["admin"], "it'"'"'s": ["$(touch '"$t"'/pwned)"]}' ] \
+      && [ "$BN_OIDC_REDIRECT_ALLOWLIST" = '["http://127.0.0.1:3100/auth/callback"]' ] ) \
+    && ok "values exported byte-for-byte (quotes, \$( ), brackets kept literal)" || bad "values altered on load"
+  [ ! -e "$t/pwned" ] && ok "no command substitution executed" || bad "command substitution executed"
+  ( export BN_OIDC_CLIENT_ID=runtime-wins; BN_ENV=dev; load_idp_env "$t/good.env" >/dev/null; [ "$BN_OIDC_CLIENT_ID" = runtime-wins ] ) \
+    && ok "runtime environment wins over the file" || bad "file overrode the runtime environment"
+  ( BN_ENV=production; load_idp_env "$t/good.env" ) >/dev/null 2>&1 && bad "loaded with BN_ENV=production" || ok "refused with BN_ENV=production"
+  ( BN_ENV=staging; load_idp_env "$t/good.env" ) >/dev/null 2>&1 && bad "loaded with BN_ENV=staging" || ok "refused with BN_ENV=staging"
+  local -a cases=(
+    "unknown name|BN_OIDC_ISSUER=http://127.0.0.1:8189|BN_PROTO_DEV_TOKENS={}"
+    "provider key name|BN_OIDC_ISSUER=http://127.0.0.1:8189|OPENAI_API_KEY=x"
+    "duplicate name|BN_OIDC_ISSUER=http://127.0.0.1:8189|BN_OIDC_ISSUER=http://127.0.0.1:8190"
+    "non-loopback issuer|BN_OIDC_ISSUER=https://idp.example.com"
+    "missing issuer|BN_OIDC_CLIENT_ID=x"
+    "line without =|BN_OIDC_ISSUER=http://127.0.0.1:8189|garbage"
+    "export prefix (not the literal format)|export BN_OIDC_ISSUER=http://127.0.0.1:8189")
+  local c desc i
+  for c in "${cases[@]}"; do
+    IFS='|' read -r -a parts <<<"$c"; desc="${parts[0]}"; : >"$t/bad.env"
+    for ((i = 1; i < ${#parts[@]}; i++)); do printf '%s\n' "${parts[$i]}" >>"$t/bad.env"; done
+    parse_idp_env "$t/bad.env" >/dev/null 2>&1 && bad "accepted: $desc" || ok "refuses $desc"
+  done
+  printf 'BN_OIDC_ISSUER=http://127.0.0.1:8189\nBN_OIDC_CLIENT_ID=a\001b\n' >"$t/ctl.env"
+  parse_idp_env "$t/ctl.env" >/dev/null 2>&1 && bad "accepted a control character" || ok "refuses control characters"
+  # 2. --export output round-trips through a shell
+  local q; q="$(shell_quote 'a'"'"'b $(x) "c" [1]')"
+  [ "$(bash -c "printf '%s' $q")" = 'a'"'"'b $(x) "c" [1]' ] && ok "shell_quote round-trips" || bad "shell_quote"
+  # 3. dispatch mode parsing
+  [ "$(BN_TEMPORAL_DISPATCH= dispatch_mode)" = inprocess ] && ok "default dispatch mode is inprocess (up unchanged)" || bad "default dispatch mode"
+  [ "$(BN_TEMPORAL_DISPATCH=QUEUE dispatch_mode)" = queue ] && ok "BN_TEMPORAL_DISPATCH=queue opt-in" || bad "queue opt-in"
+  ( BN_TEMPORAL_DISPATCH=bogus dispatch_mode ) >/dev/null 2>&1 && bad "accepted a bogus dispatch mode" || ok "refuses a bogus dispatch mode"
+  # 4. worker environments carry no credential and media gets no DB/audit setting
+  printf 'BN_SANDBOX_APP_PASSWORD=p\nBN_SANDBOX_AUDIT_KEY=%s\nBN_SANDBOX_AUDIT_KEY_ID=sandbox-dev-x\nBN_SANDBOX_TOKEN=t\n' \
+    "$(printf '0%.0s' $(seq 1 64))" >"$t/sandbox.env"
+  printf 'POSTGRES_USER=u\nPOSTGRES_PASSWORD=p\n' >"$t/compose.env"
+  local media core
+  media="$(OPENAI_API_KEY=x HEYGEN_API_KEY=y BN_PROTO_DEV_TOKENS=z SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
+  core="$(OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core | cut -d= -f1 | tr '\n' ' ')"
+  case " $media $core " in *" OPENAI_API_KEY "*|*" HEYGEN_API_KEY "*|*" BN_PROTO_DEV_TOKENS "*|*" POSTGRES_"*) bad "credential leaked into a worker env" ;; *) ok "no provider/dev/admin credential reaches a worker env" ;; esac
+  case " $media " in *" BN_PROTO_APP_PASSWORD "*|*" BN_PROTO_AUDIT_HMAC_KEY "*|*" BN_COMPOSE_ENV_FILE "*) bad "media env holds DB/audit settings" ;; *) ok "media env holds no DB or audit setting" ;; esac
+  case " $core " in *" BN_PROTO_APP_PASSWORD "*) ok "core env gets the sandbox app role" ;; *) bad "core env lacks the app role" ;; esac
+  case " $media " in *" BN_CONFIG_FILES "*) ok "workers never read the root .env (BN_CONFIG_FILES=0)" ;; *) bad "BN_CONFIG_FILES missing" ;; esac
+  # 5. port check sees non-HTTP listeners as busy only when something listens: a closed high port is free
+  port_busy 1 && bad "port 1 reported busy" || ok "closed port reported free"
+  [ "$fails" -eq 0 ] || die "selftest: $fails failure(s)"
+  say "selftest: all checks passed"
+}
+# ---- end Mission 38 lane H ----
 # ---- Batch 8 lane D: development-only loopback OIDC provider (opt-in; default sandbox behaviour unchanged) ----
 #   ./dev.sh idp up|stop|status|env|seed   synthetic users, no passwords, 127.0.0.1 only, refused in staging/production
-#   Point the backend at it: copy `./dev.sh idp env` into the root .env, then restart the backend.
+#   `idp up` also writes .run/idp.env; `./dev.sh backend`/`up` load it while the IdP is up (Mission 38 lane H).
+#   `./dev.sh idp env` prints the literal lines (root .env format); `--export` prints shell-quoted `export` lines
+#   (eval "$(./dev.sh idp env --export)"); `--check` validates .run/idp.env. Development only.
 #   `./dev.sh idp seed` grants the synthetic users memberships in bn_sandbox_dev (needs migration 0017).
 IDP_PORT="${BN_DEV_IDP_PORT:-8189}"
 cmd_idp() {
   local p; p="$(py)"
+  case "${1:-status}" in up|env|seed) require_dev "./dev.sh idp $1" ;; esac
+  local idp_args=(-I "$BACKEND/scripts/dev_oidc_provider.py" --host 127.0.0.1 --port "$IDP_PORT"
+    --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback"
+    --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin")
   case "${1:-status}" in
     up)
       port_busy "$IDP_PORT" && die "port $IDP_PORT is already in use"
@@ -553,14 +842,16 @@ cmd_idp() {
         --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin"
       wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 20 || die "dev IdP did not start; see .run/dev-idp.log"
       record_listener dev-idp "$IDP_PORT"
-      say "backend env for the dev IdP: ./dev.sh idp env (add to the root .env, restart the backend)" ;;
+      write_idp_env "$p" "${idp_args[@]}" --print-env
+      say "dev IdP backend settings written to ${IDP_ENV_FILE#"$ROOT"/}; ./dev.sh backend loads them while the IdP is up"
+      say "(restart a running backend: ./dev.sh stop && ./dev.sh up; or eval \"\$(./dev.sh idp env --export)\")" ;;
     stop)
       local f="$RUN_DIR/dev-idp.pid" pid winpid
       [ -f "$f" ] || { say "dev IdP is not running"; return 0; }
       read -r pid winpid <"$f" || true
       if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
       else kill "$pid" 2>/dev/null || true; fi
-      rm -f "$f"; say "dev IdP stopped" ;;
+      rm -f "$f" "$IDP_ENV_FILE"; say "dev IdP stopped (${IDP_ENV_FILE#"$ROOT"/} removed)" ;;
     status)
       if curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration"; then
         say "dev IdP up at http://127.0.0.1:$IDP_PORT (DEVELOPMENT ONLY, synthetic users)"
@@ -568,9 +859,15 @@ cmd_idp() {
       curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/auth/v1/readiness" 2>/dev/null | sed 's/^/  backend readiness: /' || true
       echo ;;
     env)
-      "$p" -I "$BACKEND/scripts/dev_oidc_provider.py" --host 127.0.0.1 --port "$IDP_PORT" --print-env \
-        --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
-        --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin" ;;
+      case "${2:-}" in
+        '') "$p" "${idp_args[@]}" --print-env ;;
+        --export)
+          local tmp k v; tmp="$(mktemp)"; "$p" "${idp_args[@]}" --print-env >"$tmp"
+          parse_idp_env "$tmp" | while IFS=$'\t' read -r k v; do printf 'export %s=%s\n' "$k" "$(shell_quote "$v")"; done
+          rm -f "$tmp" ;;
+        --check) parse_idp_env "$IDP_ENV_FILE" >/dev/null && say "${IDP_ENV_FILE#"$ROOT"/}: valid dev IdP env (names: $(cut -d= -f1 "$IDP_ENV_FILE" | tr -d '\r' | grep -v '^#' | tr '\n' ' '))" ;;
+        *) die "usage: ./dev.sh idp env [--export|--check]" ;;
+      esac ;;
     seed) with_backend_env "$p" scripts/dev_identity_seed.py --issuer "http://127.0.0.1:$IDP_PORT" "${@:2}" ;;
     *) die "usage: ./dev.sh idp up|stop|status|env|seed" ;;
   esac
@@ -653,10 +950,13 @@ case "${1:-help}" in
   deploy) shift; cmd_deploy "$@" ;;
   health) cmd_health ;;
   status) cmd_health; sandbox_db status ;;
-  sandbox-db) shift; sandbox_db "$@" ;;   # low-level passthrough to apps/backend/scripts/sandbox_db.py
+  sandbox-db) shift; sandbox_db "$@" ;;
+  workers) shift; cmd_workers "$@" ;;     # Mission 38 lane H
+  worktree) shift; cmd_worktree "$@" ;;   # Mission 38 lane H
+  selftest) cmd_selftest ;;               # Mission 38 lane H   # low-level passthrough to apps/backend/scripts/sandbox_db.py
   stop) cmd_stop ;;
   demo) shift; cmd_demo "$@" ;;   # Batch 8 lane F
-  help|-h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   openai) shift; cmd_openai "$@" ;;   # Batch 8 lane A
   *) die "unknown command: $1 (see ./dev.sh help)" ;;
 esac
