@@ -68,6 +68,108 @@
         "title": "AcceptStartIn",
         "type": "object"
       },
+      "AcceptStartOut": {
+        "additionalProperties": true,
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url",
+          "state",
+          "expires_in_s"
+        ],
+        "title": "AcceptStartOut",
+        "type": "object"
+      },
+      "AccessBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "purpose": {
+            "default": "preview",
+            "enum": [
+              "preview",
+              "download"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "ttl_s": {
+            "default": 300,
+            "maximum": 900.0,
+            "minimum": 1.0,
+            "title": "Ttl S",
+            "type": "integer"
+          }
+        },
+        "title": "AccessBody",
+        "type": "object"
+      },
+      "AccessOut": {
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "content_path": {
+            "title": "Content Path",
+            "type": "string"
+          },
+          "expires_at_epoch": {
+            "title": "Expires At Epoch",
+            "type": "integer"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "ttl_s": {
+            "title": "Ttl S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at_epoch",
+          "ttl_s",
+          "purpose",
+          "content_path",
+          "asset_sha256",
+          "synthetic"
+        ],
+        "title": "AccessOut",
+        "type": "object"
+      },
       "AccessProbe": {
         "additionalProperties": false,
         "properties": {
@@ -14305,6 +14407,39 @@
         "title": "FireList",
         "type": "object"
       },
+      "FormatsOut": {
+        "properties": {
+          "formats": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "refused": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "formats",
+          "refused"
+        ],
+        "title": "FormatsOut",
+        "type": "object"
+      },
       "FunnelEvent": {
         "additionalProperties": false,
         "properties": {
@@ -15504,6 +15639,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "roles": {
             "items": {
               "type": "string"
@@ -15538,8 +15678,15 @@
             "type": "string"
           },
           "token": {
-            "title": "Token",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
           },
           "version": {
             "title": "Version",
@@ -18844,6 +18991,230 @@
           "note"
         ],
         "title": "MediaWorkersOut",
+        "type": "object"
+      },
+      "MemberEffects": {
+        "additionalProperties": true,
+        "properties": {
+          "revoked_invitations": {
+            "title": "Revoked Invitations",
+            "type": "integer"
+          },
+          "revoked_memberships": {
+            "title": "Revoked Memberships",
+            "type": "integer"
+          },
+          "revoked_sessions": {
+            "title": "Revoked Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revoked_sessions",
+          "revoked_memberships",
+          "revoked_invitations"
+        ],
+        "title": "MemberEffects",
+        "type": "object"
+      },
+      "MemberEventList": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MemberEventList",
+        "type": "object"
+      },
+      "MemberEventOut": {
+        "additionalProperties": true,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "changed_by": {
+            "title": "Changed By",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "member_version": {
+            "title": "Member Version",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "to_status": {
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "actor_id",
+          "from_status",
+          "to_status",
+          "member_version",
+          "changed_by",
+          "reason",
+          "detail",
+          "created_at"
+        ],
+        "title": "MemberEventOut",
+        "type": "object"
+      },
+      "MemberLifecycleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "account_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Ids"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "effects": {
+            "$ref": "#/components/schemas/MemberEffects"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "invited",
+              "active",
+              "suspended",
+              "removed",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "display_name",
+          "roles",
+          "brand_id",
+          "status",
+          "version",
+          "created_at",
+          "updated_at",
+          "effects"
+        ],
+        "title": "MemberLifecycleOut",
         "type": "object"
       },
       "MembershipCreate": {
@@ -27299,6 +27670,66 @@
         "title": "ProductionOriginCount",
         "type": "object"
       },
+      "ProductionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "assets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "kind": {
+            "default": "production",
+            "title": "Kind",
+            "type": "string"
+          },
+          "primary_sha256": {
+            "title": "Primary Sha256",
+            "type": "string"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "registered_assets": {
+            "title": "Registered Assets",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format",
+          "status",
+          "primary_sha256",
+          "assets",
+          "registered_assets",
+          "synthetic"
+        ],
+        "title": "ProductionOut",
+        "type": "object"
+      },
       "ProductionPipelineStage": {
         "additionalProperties": false,
         "description": "One of the fifteen content-pipeline stages (derived from the nineteen run stages + the package).",
@@ -27766,6 +28197,33 @@
               }
             ],
             "title": "Max Microcredits"
+          },
+          "narration_language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "hi"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration Language"
+          },
+          "narration_voice_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration Voice Id"
           },
           "pipeline": {
             "enum": [
@@ -30100,6 +30558,187 @@
         "title": "PublicationResolveBody",
         "type": "object"
       },
+      "PublicationStartOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "platform_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Ref"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "state",
+          "code",
+          "platform_ref",
+          "history"
+        ],
+        "title": "PublicationStartOutcome",
+        "type": "object"
+      },
+      "PublicationStartView": {
+        "additionalProperties": false,
+        "properties": {
+          "dispatch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queue",
+                  "inprocess"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PublicationJobView"
+          },
+          "live_publishing_enabled": {
+            "const": false,
+            "default": false,
+            "title": "Live Publishing Enabled",
+            "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicationStartOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "STARTED",
+              "COMPLETED",
+              "PENDING_WORKER",
+              "FAILED",
+              "HELD",
+              "ALREADY_PUBLISHED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "task_queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Queue"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "workflow_id",
+          "task_queue",
+          "dispatch",
+          "outcome",
+          "job"
+        ],
+        "title": "PublicationStartView",
+        "type": "object"
+      },
+      "PublishAuthorizationView": {
+        "additionalProperties": true,
+        "properties": {
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "authorized",
+          "reason"
+        ],
+        "title": "PublishAuthorizationView",
+        "type": "object"
+      },
       "PublishEligibility": {
         "additionalProperties": false,
         "properties": {
@@ -31673,6 +32312,33 @@
         "title": "ReleaseIn",
         "type": "object"
       },
+      "RenderBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "RenderBody",
+        "type": "object"
+      },
       "RenderBundle": {
         "additionalProperties": false,
         "properties": {
@@ -32469,6 +33135,37 @@
           "kind"
         ],
         "title": "RequestedAction",
+        "type": "object"
+      },
+      "RequirementSigner": {
+        "additionalProperties": true,
+        "properties": {
+          "approver_id": {
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "capacity": {
+            "title": "Capacity",
+            "type": "string"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          }
+        },
+        "required": [
+          "approver_id",
+          "capacity",
+          "signed_at"
+        ],
+        "title": "RequirementSigner",
         "type": "object"
       },
       "ResearchBackfillCreate": {
@@ -33344,6 +34041,57 @@
           "reason"
         ],
         "title": "RevisionIn",
+        "type": "object"
+      },
+      "RevisionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "asset_hash": {
+            "title": "Asset Hash",
+            "type": "string"
+          },
+          "content_version": {
+            "title": "Content Version",
+            "type": "integer"
+          },
+          "decision": {
+            "const": "PENDING",
+            "title": "Decision",
+            "type": "string"
+          },
+          "previous_content_version": {
+            "title": "Previous Content Version",
+            "type": "integer"
+          },
+          "previous_decision": {
+            "title": "Previous Decision",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "voided_signoffs": {
+            "title": "Voided Signoffs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "content_version",
+          "asset_hash",
+          "decision",
+          "previous_decision",
+          "voided_signoffs",
+          "previous_content_version",
+          "synthetic"
+        ],
+        "title": "RevisionOut",
         "type": "object"
       },
       "Revocation": {
@@ -35294,6 +36042,218 @@
         "title": "Shot",
         "type": "object"
       },
+      "SignoffEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "approver_id": {
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "asset_hash": {
+            "title": "Asset Hash",
+            "type": "string"
+          },
+          "capacity": {
+            "enum": [
+              "content",
+              "financial"
+            ],
+            "title": "Capacity",
+            "type": "string"
+          },
+          "content_version": {
+            "title": "Content Version",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "human": {
+            "title": "Human",
+            "type": "boolean"
+          },
+          "signed_at": {
+            "title": "Signed At",
+            "type": "string"
+          },
+          "signoff_id": {
+            "title": "Signoff Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signoff_id",
+          "approver_id",
+          "capacity",
+          "decision",
+          "content_version",
+          "asset_hash",
+          "human",
+          "signed_at",
+          "expires_at"
+        ],
+        "title": "SignoffEntry",
+        "type": "object"
+      },
+      "SignoffRequirement": {
+        "additionalProperties": true,
+        "properties": {
+          "client_regulated": {
+            "title": "Client Regulated",
+            "type": "boolean"
+          },
+          "collected": {
+            "title": "Collected",
+            "type": "integer"
+          },
+          "financial_collected": {
+            "title": "Financial Collected",
+            "type": "boolean"
+          },
+          "financial_review_required": {
+            "title": "Financial Review Required",
+            "type": "boolean"
+          },
+          "human_required": {
+            "title": "Human Required",
+            "type": "boolean"
+          },
+          "legacy_single_record": {
+            "title": "Legacy Single Record",
+            "type": "boolean"
+          },
+          "min_signers": {
+            "title": "Min Signers",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "policy_source": {
+            "title": "Policy Source",
+            "type": "string"
+          },
+          "regulated_content": {
+            "title": "Regulated Content",
+            "type": "boolean"
+          },
+          "run_min_approvers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Min Approvers"
+          },
+          "satisfied": {
+            "title": "Satisfied",
+            "type": "boolean"
+          },
+          "signers": {
+            "items": {
+              "$ref": "#/components/schemas/RequirementSigner"
+            },
+            "title": "Signers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "policy",
+          "policy_source",
+          "min_signers",
+          "financial_review_required",
+          "human_required",
+          "regulated_content",
+          "client_regulated",
+          "run_min_approvers",
+          "collected",
+          "financial_collected",
+          "signers",
+          "satisfied",
+          "missing",
+          "legacy_single_record"
+        ],
+        "title": "SignoffRequirement",
+        "type": "object"
+      },
+      "SignoffsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "asset_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Hash"
+          },
+          "content_version": {
+            "title": "Content Version",
+            "type": "integer"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/SignoffEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "publish_authorization": {
+            "$ref": "#/components/schemas/PublishAuthorizationView"
+          },
+          "requirement": {
+            "$ref": "#/components/schemas/SignoffRequirement"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approval_id",
+          "decision",
+          "content_version",
+          "asset_hash",
+          "requirement",
+          "history",
+          "publish_authorization",
+          "synthetic"
+        ],
+        "title": "SignoffsOut",
+        "type": "object"
+      },
       "SlideLayout": {
         "additionalProperties": false,
         "properties": {
@@ -36717,7 +37677,10 @@
               "presenter_timeline",
               "presenter_clip",
               "media_validation",
-              "content_package"
+              "content_package",
+              "production_render",
+              "voiced_video",
+              "delivery_transcode"
             ],
             "title": "Job Type",
             "type": "string"
@@ -37191,6 +38154,94 @@
           "synthetic"
         ],
         "title": "SubtitlesResponse",
+        "type": "object"
+      },
+      "SweepBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          }
+        },
+        "title": "SweepBody",
+        "type": "object"
+      },
+      "SweepOut": {
+        "properties": {
+          "direct_holds": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Direct Holds",
+            "type": "array"
+          },
+          "held_assets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Held Assets",
+            "type": "array"
+          },
+          "needs_human_purge": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Human Purge",
+            "type": "array"
+          },
+          "physical_delete": {
+            "const": "NEVER_BY_CODE",
+            "default": "NEVER_BY_CODE",
+            "title": "Physical Delete",
+            "type": "string"
+          },
+          "propagated_holds": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Propagated Holds",
+            "type": "array"
+          },
+          "purge_requested": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Purge Requested",
+            "type": "array"
+          },
+          "soft_deleted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Soft Deleted",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "direct_holds",
+          "propagated_holds",
+          "held_assets",
+          "soft_deleted",
+          "purge_requested",
+          "needs_human_purge"
+        ],
+        "title": "SweepOut",
         "type": "object"
       },
       "TagRequest": {
@@ -45492,7 +46543,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -45548,7 +46601,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SignoffsOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -50965,7 +52020,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemberEventList"
+                }
               }
             },
             "description": "Successful Response"
@@ -51040,7 +52097,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLifecycleOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -52934,6 +53993,266 @@
           }
         },
         "summary": "Localize"
+      }
+    },
+    "/sandbox/v1/creative/production/artifacts/content": {
+      "get": {
+        "operationId": "content_sandbox_v1_creative_production_artifacts_content_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 10,
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "artifact bytes; X-Content-SHA256 carries the verified hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Content"
+      }
+    },
+    "/sandbox/v1/creative/production/artifacts/revocation-sweep": {
+      "post": {
+        "operationId": "sweep_sandbox_v1_creative_production_artifacts_revocation_sweep_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SweepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SweepOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sweep"
+      }
+    },
+    "/sandbox/v1/creative/production/artifacts/{sha}/access": {
+      "post": {
+        "operationId": "access_sandbox_v1_creative_production_artifacts__sha__access_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Access"
+      }
+    },
+    "/sandbox/v1/creative/production/formats": {
+      "get": {
+        "operationId": "formats_sandbox_v1_creative_production_formats_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Formats"
+      }
+    },
+    "/sandbox/v1/creative/production/render": {
+      "post": {
+        "operationId": "render_sandbox_v1_creative_production_render_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render"
       }
     },
     "/sandbox/v1/creative/profiles": {
@@ -55685,7 +57004,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptStartOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -60975,6 +62296,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -61084,6 +62421,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -61136,6 +62489,22 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {
@@ -61256,6 +62625,22 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {
@@ -61418,6 +62803,62 @@
           }
         },
         "summary": "Resolve"
+      }
+    },
+    "/sandbox/v1/publishing/jobs/{job_id}/start": {
+      "post": {
+        "description": "Mission 39 lane J: preflight + approval decision, then PublicationWorkflow on Temporal (core queue).",
+        "operationId": "start_sandbox_v1_publishing_jobs__job_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationStartView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
       }
     },
     "/sandbox/v1/receipts": {
@@ -65912,6 +67353,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -66087,6 +67544,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -66156,6 +67629,22 @@
                 }
               ],
               "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {

@@ -190,13 +190,26 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
 
 function TokenOnce({ inv, onDismiss }: { inv: InvitationCreated; onDismiss: () => void }) {
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+  const token = inv.token;
+  if (token == null) {
+    // Idempotent replay of an earlier create: the backend never re-reveals a token (it keeps only its hash).
+    return (
+      <div className="notice warn" role="status" data-testid="inv-token-replayed">
+        <span>
+          This invitation for {inv.display_name} was already created by an earlier identical request. Its token was shown only
+          on that first response and cannot be shown again; revoke it and invite again if the token was lost.
+        </span>
+        <button type="button" className="btn btn-sm" onClick={onDismiss}>Dismiss</button>
+      </div>
+    );
+  }
   return (
     <div className="notice warn" role="region" aria-label="Invitation token, shown once" data-testid="inv-token-once">
       <div className="stack" style={{ gap: "0.5rem", width: "100%" }}>
         <strong>Shown once: hand this invitation token to {inv.display_name} through a trusted channel.</strong>
         <span className="small">The backend keeps only its hash; it cannot be shown again. It works only for the identity it is bound to, and expires {formatUtc(inv.expires_at)}.</span>
         <code className="mono" data-testid="inv-token" style={{ overflowWrap: "anywhere" }}>
-          {inv.token}
+          {token}
         </code>
         <div className="btn-row">
           <button
@@ -204,7 +217,7 @@ function TokenOnce({ inv, onDismiss }: { inv: InvitationCreated; onDismiss: () =
             className="btn btn-sm"
             data-testid="inv-token-copy"
             onClick={() => {
-              navigator.clipboard?.writeText(inv.token).then(
+              navigator.clipboard?.writeText(token).then(
                 () => setCopied("yes"),
                 () => setCopied("failed"),
               );

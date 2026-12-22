@@ -21,6 +21,28 @@ export interface AcceptStartIn {
   "tenant_id": string;
 }
 
+export interface AcceptStartOut {
+  "authorization_url": string;
+  "expires_in_s": number;
+  "state": string;
+}
+
+export interface AccessBody {
+  "brand_id"?: string | null;
+  "purpose"?: "preview" | "download";
+  "ttl_s"?: number;
+}
+
+export interface AccessOut {
+  "asset_sha256": string;
+  "content_path": string;
+  "expires_at_epoch": number;
+  "purpose": string;
+  "synthetic": boolean;
+  "token": string;
+  "ttl_s": number;
+}
+
 export interface AccessProbe {
   "actor_tenant": string;
   "observed": "DENIED" | "ALLOWED" | "NOT_RUN";
@@ -2189,6 +2211,12 @@ export interface FireList {
   "total": number;
 }
 
+export interface FormatsOut {
+  "formats": (Record<string, unknown>)[];
+  "refused": (Record<string, string>)[];
+  "synthetic"?: boolean;
+}
+
 export interface FunnelEvent {
   "count": number | null;
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
@@ -2393,11 +2421,12 @@ export interface InvitationCreated {
   "failed_attempts": number;
   "invitation_id": string;
   "kind": "internal" | "client";
+  "replayed"?: boolean;
   "roles": string[];
   "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
   "subject_binding": string | null;
   "tenant_id": string;
-  "token": string;
+  "token": string | null;
   "version": number;
 }
 
@@ -2871,6 +2900,43 @@ export interface MediaWorkersOut {
   "media_queue": string;
   "note": string;
   "synthetic"?: true;
+}
+
+export interface MemberEffects {
+  "revoked_invitations": number;
+  "revoked_memberships": number;
+  "revoked_sessions": number;
+}
+
+export interface MemberEventList {
+  "items": MemberEventOut[];
+  "total": number;
+}
+
+export interface MemberEventOut {
+  "actor_id": string;
+  "changed_by": string;
+  "created_at": string;
+  "detail": Record<string, unknown> | null;
+  "event_id": string | number;
+  "from_status": string | null;
+  "member_version": number;
+  "reason": string | null;
+  "to_status": string;
+}
+
+export interface MemberLifecycleOut {
+  "account_ids"?: string[] | null;
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "display_name": string;
+  "effects": MemberEffects;
+  "roles": string[];
+  "status": "invited" | "active" | "suspended" | "removed" | "disabled";
+  "status_reason"?: string | null;
+  "updated_at": string;
+  "version": number;
 }
 
 export interface MembershipCreate {
@@ -4170,6 +4236,18 @@ export interface ProductionOriginCount {
   "kind": string;
 }
 
+export interface ProductionOut {
+  "approval_effect"?: "NONE";
+  "assets": (Record<string, unknown>)[];
+  "format": string;
+  "kind"?: string;
+  "primary_sha256": string;
+  "publish"?: "BLOCKED";
+  "registered_assets": number;
+  "status": string;
+  "synthetic": boolean;
+}
+
 export interface ProductionPipelineStage {
   "duration_ms": number | null;
   "errors": (Record<string, unknown>)[];
@@ -4240,6 +4318,8 @@ export interface ProductionRunCreate {
   "automation_id"?: string | null;
   "brand_id": string;
   "max_microcredits"?: number | null;
+  "narration_language"?: "en" | "hi" | null;
+  "narration_voice_id"?: string | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "planned_date"?: string | null;
   "property_id"?: string | null;
@@ -4598,6 +4678,30 @@ export interface PublicationResolveBody {
   "reason": string;
 }
 
+export interface PublicationStartOutcome {
+  "code": string | null;
+  "history": (Record<string, unknown>)[];
+  "platform_ref": string | null;
+  "state": string | null;
+}
+
+export interface PublicationStartView {
+  "dispatch": "queue" | "inprocess" | null;
+  "job": PublicationJobView;
+  "live_publishing_enabled"?: false;
+  "outcome": PublicationStartOutcome | null;
+  "reason": string | null;
+  "status": "STARTED" | "COMPLETED" | "PENDING_WORKER" | "FAILED" | "HELD" | "ALREADY_PUBLISHED";
+  "synthetic"?: true;
+  "task_queue": string | null;
+  "workflow_id": string | null;
+}
+
+export interface PublishAuthorizationView {
+  "authorized": boolean;
+  "reason": string | null;
+}
+
 export interface PublishEligibility {
   "approval_effect": "NONE";
   "eligible": boolean;
@@ -4842,6 +4946,11 @@ export interface ReleaseIn {
   "expected_fence": number;
 }
 
+export interface RenderBody {
+  "brand_id"?: string | null;
+  "request": Record<string, unknown>;
+}
+
 export interface RenderBundle {
   "approval_effect"?: "NONE";
   "assets"?: RenderedAsset[];
@@ -4957,6 +5066,12 @@ export interface RendererStatusResponse {
 export interface RequestedAction {
   "action_id": string;
   "kind": "analysis" | "change_proposal" | "outreach_draft" | "deploy_to_site" | "publish" | "buy_traffic" | "bot_traffic" | "policy_circumvention";
+}
+
+export interface RequirementSigner {
+  "approver_id": string;
+  "capacity": string;
+  "signed_at": string | null;
 }
 
 export interface ResearchBackfillCreate {
@@ -5093,6 +5208,17 @@ export interface RevisionIn {
   "asset_hash": string;
   "expected_content_version": number;
   "reason": string;
+}
+
+export interface RevisionOut {
+  "approval_id": string;
+  "asset_hash": string;
+  "content_version": number;
+  "decision": "PENDING";
+  "previous_content_version": number;
+  "previous_decision": string;
+  "synthetic": true;
+  "voided_signoffs": number;
 }
 
 export interface Revocation {
@@ -5406,6 +5532,46 @@ export interface Shot {
   "visual": string;
 }
 
+export interface SignoffEntry {
+  "approver_id": string;
+  "asset_hash": string;
+  "capacity": "content" | "financial";
+  "content_version": number;
+  "decision": "approve" | "reject";
+  "expires_at": string;
+  "human": boolean;
+  "signed_at": string;
+  "signoff_id": string;
+}
+
+export interface SignoffRequirement {
+  "client_regulated": boolean;
+  "collected": number;
+  "financial_collected": boolean;
+  "financial_review_required": boolean;
+  "human_required": boolean;
+  "legacy_single_record": boolean;
+  "min_signers": number;
+  "missing": string[];
+  "policy": string;
+  "policy_source": string;
+  "regulated_content": boolean;
+  "run_min_approvers": number | null;
+  "satisfied": boolean;
+  "signers": RequirementSigner[];
+}
+
+export interface SignoffsOut {
+  "approval_id": string;
+  "asset_hash": string | null;
+  "content_version": number;
+  "decision": string;
+  "history": SignoffEntry[];
+  "publish_authorization": PublishAuthorizationView;
+  "requirement": SignoffRequirement;
+  "synthetic": true;
+}
+
 export interface SlideLayout {
   "background": string;
   "elements": LayoutElement[];
@@ -5642,7 +5808,7 @@ export interface StoryboardOutput {
 
 export interface SubmitBody {
   "brand_id"?: string | null;
-  "job_type": "video_render" | "audio_voiceover" | "subtitles" | "image_static" | "carousel" | "presenter_timeline" | "presenter_clip" | "media_validation" | "content_package";
+  "job_type": "video_render" | "audio_voiceover" | "subtitles" | "image_static" | "carousel" | "presenter_timeline" | "presenter_clip" | "media_validation" | "content_package" | "production_render" | "voiced_video" | "delivery_transcode";
   "params"?: Record<string, unknown>;
   "retry"?: boolean;
 }
@@ -5716,6 +5882,21 @@ export interface SubtitlesResponse {
   "srt": string;
   "synthetic": true;
   "vtt": string;
+}
+
+export interface SweepBody {
+  "brand_id"?: string | null;
+}
+
+export interface SweepOut {
+  "direct_holds": (Record<string, unknown>)[];
+  "held_assets": string[];
+  "needs_human_purge": string[];
+  "physical_delete"?: "NEVER_BY_CODE";
+  "propagated_holds": (Record<string, unknown>)[];
+  "purge_requested": string[];
+  "soft_deleted": string[];
+  "synthetic"?: boolean;
 }
 
 export interface TagRequest {
