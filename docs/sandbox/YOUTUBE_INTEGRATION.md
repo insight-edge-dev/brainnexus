@@ -124,8 +124,11 @@ exact canary.
 
 - The upload runs inside the gate's database transaction, so a long upload holds that transaction. Splitting it into
   claim → deliver → settle phases is a follow-up.
-- No API route starts `PublicationWorkflow` yet. `/execute` runs one attempt synchronously; the workflow is tested
-  directly.
+- Mission 39 lane J: `POST /sandbox/v1/publishing/jobs/{job_id}/start` (human `publisher`/`tenant_admin`,
+  Idempotency-Key) runs a preflight (destination, adapter capability, approval decision) and then starts
+  `PublicationWorkflow` on the core queue (`BN_TEMPORAL_DISPATCH=queue`) or on a short-lived in-process worker
+  (default). Without an independent approval the job is HELD and no workflow starts. `/execute` still runs one attempt
+  synchronously. See `docs/sandbox/RC4_GAPS_M39.md`.
 - The WhatsApp adapter is not implemented. An enabled platform without an adapter returns `NO_ADAPTER`. The
   `PlatformAdapter` protocol in `publishing/engine/contracts.py` is the plug-in point; register an adapter in
   `publishing/engine/factory.py`.

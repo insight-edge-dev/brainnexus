@@ -42,7 +42,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "pending_authorization": frozenset({"connected_synthetic", "draft", "disabled", "archived"}),
     "connected_synthetic": frozenset({"suspended", "disabled", "archived"}),
     # Mission 38 lane E: temporary suspension keeps the synthetic authorization; resuming needs a live client and an
-    # enabled platform again. Schedules of a suspended account are paused and are not resumed automatically.
+    # enabled platform again. Schedules of a suspended account are paused (cause ``CASCADE:ACCOUNT_SUSPENDED``);
+    # Mission 39 lane J: they resume automatically once every cascade cause has cleared (core.schedule_resume).
     "suspended": frozenset({"connected_synthetic", "disabled", "archived"}),
     "disabled": frozenset({"draft", "archived"}),
     "archived": frozenset(),
