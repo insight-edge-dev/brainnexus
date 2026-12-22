@@ -250,6 +250,8 @@ def upgrade() -> None:
         op.execute(f"GRANT SELECT, INSERT ON {t} TO {APP_ROLE}")
     op.execute(f"GRANT UPDATE (status, failed_attempts, accepted_at, accepted_user_id, accepted_subject_hash,"
                f" revoked_at, revoked_by, revoked_reason, version) ON client_invitations TO {APP_ROLE}")
+    # The roster's new lifecycle columns (0027 granted column-level UPDATE on the original ones only).
+    op.execute(f"GRANT UPDATE (account_ids, user_id, status_reason) ON client_team_members TO {APP_ROLE}")
 
 
 def downgrade() -> None:
