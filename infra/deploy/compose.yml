@@ -121,11 +121,10 @@ services:
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
     # Independent process (T22): monitoring only, mock sinks, never restarts anything. Probes only the
     # allow-listed internal hosts. Registers the expected services before running.
-    entrypoint: ["sh", "-c"]
-    command:
-      - >-
-        python -m brain_nexus.analytics.watchdog register --config infra/watchdog/deploy.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite
-        && exec python -m brain_nexus.analytics.watchdog run --config infra/watchdog/deploy.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite --host 0.0.0.0 --port 8090
+    # Mission 39 lane I: one Python process, no shell (`watchdog serve` = register, then run); works on a shell-less
+    # image. A config/registration error exits 2 before any probe runs.
+    command: ["python", "-m", "brain_nexus.analytics.watchdog", "serve", "--config", "infra/watchdog/deploy.json",
+              "--state", "/var/lib/brainnexus/watchdog/watchdog.sqlite", "--host", "0.0.0.0", "--port", "8090"]
     environment:
       BN_WATCHDOG_PROBE_HOSTS: backend,frontend
     volumes:

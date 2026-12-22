@@ -96,6 +96,33 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_COMPOSE_ENV_FILE` | | refused | Path of a compose env file (throwaway test cluster, or a non-default dev file) |
 | `BN_TEST_PG_DISPOSABLE` | | refused | `1` only on a throwaway test cluster (destructive test setup) |
 
+### Production hardening (Mission 39 lane I; sandbox, pre-T00)
+
+Checked by `./dev.sh config check` (`hardening` section; any refusal = invalid, exit 1). Names and states only.
+
+| Variable | S | Deployed | Meaning |
+|---|---|---|---|
+| `BN_TEMPORAL_TLS_CA_FILE` | | production | PEM CA of the Temporal frontend certificate. Path only (secret manager writes the file, e.g. `/run/brain-nexus/temporal-tls/ca.crt`). Used by the API-side client **and** the workers (`config/temporal_tls.py`) |
+| `BN_TEMPORAL_TLS_CERT_FILE` | | production | PEM client certificate of this process (one identity per service) |
+| `BN_TEMPORAL_TLS_KEY_FILE` | | production | PEM private key; must not be group/world readable (POSIX). All three files or none, everywhere; production requires them; staging/production check that each file exists and holds the expected PEM block. `vault:` values are refused (no vault client: the secret manager materialises files) |
+| `BN_TEMPORAL_TLS_SERVER_NAME` | | | Name verified in the frontend certificate (DNS name; no scheme/port/wildcard) |
+| `BN_METRICS_ENABLED` | | | `/metrics` on the backend: default `1` in development/test, `0` in staging/production |
+| `BN_METRICS_TOKEN` | S | when metrics on | Bearer token for the backend `/metrics` (≥ 32 chars; app secrets file). Staging/production refuse enabled metrics without it. Worker health ports serve `/metrics` unauthenticated on internal networks only |
+| `BN_METRICS_QUEUE_DEPTH` / `BN_METRICS_MEDIA_JOBS` / `BN_METRICS_CACHE_S` | | | Collectors on/off (default on) and their cache (default 30 s, 5–600) |
+| `BN_TOMBSTONE_LEDGER_PATH` | | production | Local HMAC-chained tombstone ledger outside the DB backup set (Mission 38 lane I). Production refuses its absence |
+| `BN_TOMBSTONE_OFFHOST_BACKEND` | | production | Off-host ledger copy: `off` (default), `dir` (development/tests; a mount of another host in a deployment) or `s3`. Production refuses `off` |
+| `BN_TOMBSTONE_OFFHOST_DIR` | | | Directory of the `dir` backend (development: `.local/tombstone-offhost`) |
+| `BN_TOMBSTONE_OFFHOST_PREFIX` / `BN_TOMBSTONE_OFFHOST_EXPORT_ON_WRITE` / `BN_TOMBSTONE_OFFHOST_MIN_RECORDS` | | | Key prefix (default `tombstones`); export right after each revocation (default `1`); records a restore must find off-host (independent count, default 0) |
+| `BN_TOMBSTONE_S3_ENDPOINT` | | s3 | S3-compatible endpoint (`https://`; plain http only on loopback, and never in staging/production) |
+| `BN_TOMBSTONE_S3_BUCKET` / `BN_TOMBSTONE_S3_REGION` | | s3 | Bucket (enable object lock / versioning: WORM) and region |
+| `BN_TOMBSTONE_S3_ACCESS_KEY_ID` | S | s3 | Write-once credential of the ledger bucket (secret manager only) |
+| `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | S | s3 | Its secret (secret manager only) |
+| `BN_LOG_FORMAT` / `BN_LOG_LEVEL` | | | `json` (default) or `text`; level (default `INFO`). API **and** workers (`worker_main run`, Mission 39) use the same JSON formatter and redaction |
+
+Provider credentials are reported as present/absent with their real-execution state ("present-or-disabled": a provider
+whose real execution is enabled must have its credential; production refuses real execution while on HOLD):
+`OPENAI_API_KEY`, `HEYGEN_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (YouTube).
+
 ### Provider gateway and OpenAI
 
 | Variable | S | Deployed | Meaning |

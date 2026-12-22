@@ -376,19 +376,25 @@ class TombstoneLedger:
         """All records, chain-verified. Raises ``LedgerError`` on any gap, reorder, edit or unknown key."""
         if not self.path.exists():
             return []
-        out, prev = [], LEDGER_GENESIS
-        for n, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), start=1):
+        return self.verify_lines(self.path.read_text(encoding="utf-8").splitlines())
+
+    def verify_lines(self, lines: Iterable[str], *, first_seq: int = 1, prev: str = LEDGER_GENESIS,
+                     where: str = "line") -> list[dict[str, Any]]:
+        """Chain-verify serialized records (this file, or an off-host copy: ``memory/revocation_offhost.py``).
+        ``first_seq``/``prev`` continue a chain from an already verified prefix."""
+        out: list[dict[str, Any]] = []
+        for n, line in enumerate(lines, start=1):
             if not line.strip():
                 continue
             try:
                 rec = json.loads(line)
                 seq, entry, key_id, mac = rec["seq"], rec["entry"], rec["key_id"], rec["mac"]
             except (ValueError, KeyError, TypeError) as e:
-                raise LedgerError(f"ledger line {n} is malformed") from e
-            if seq != len(out) + 1 or rec.get("prev") != prev:
-                raise LedgerError(f"ledger chain broken at line {n}")
+                raise LedgerError(f"ledger {where} {n} is malformed") from e
+            if seq != first_seq + len(out) or rec.get("prev") != prev:
+                raise LedgerError(f"ledger chain broken at {where} {n}")
             if key_id != self.key_id or not hmac.compare_digest(self._mac(seq, prev, entry, key_id), mac):
-                raise LedgerError(f"ledger signature invalid at line {n}")
+                raise LedgerError(f"ledger signature invalid at {where} {n}")
             out.append(rec)
             prev = mac
         return out
@@ -420,8 +426,17 @@ class TombstoneLedger:
 
 
 def publish(ledger: TombstoneLedger | None, entries: Iterable[dict[str, Any]]) -> int:
-    """Post-commit journal write. A crash between commit and this call is closed by ``sync_ledger``."""
-    return ledger.append(list(entries)) if ledger is not None else 0
+    """Post-commit journal write. A crash between commit and this call is closed by ``sync_ledger``.
+    Mission 39 lane I: when an off-host copy is configured (``BN_TOMBSTONE_OFFHOST_BACKEND``), the new records are
+    exported right away (best effort; ``memory/revocation_offhost.py``)."""
+    if ledger is None:
+        return 0
+    n = ledger.append(list(entries))
+    if n and (os.environ.get("BN_TOMBSTONE_OFFHOST_BACKEND") or "").strip().lower() not in ("", "off", "none", "0"):
+        from brain_nexus.memory.revocation_offhost import export_on_write
+
+        export_on_write(ledger)
+    return n
 
 
 def _reinstatement_entry(r: Any) -> dict[str, Any]:

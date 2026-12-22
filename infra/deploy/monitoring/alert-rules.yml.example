@@ -98,3 +98,45 @@ groups:
         for: 5m
         labels: { severity: P1 }
         annotations: { summary: "Application-host watchdog status page not answering (T22)" }
+
+  # Mission 39 lane I: metric-based rules from the backend /metrics, worker health-port /metrics and the watchdog
+  # /metrics (scraped by the `metrics-agent` profile of compose.monitoring.yml and remote-written to Prometheus).
+  # Labels are low-cardinality only (role, queue, provider, state): no client id is ever a label. Thresholds are
+  # PROPOSED starting points; tune after a measured baseline (T28).
+  - name: brain-nexus-m39-metrics
+    rules:
+      - alert: BrainNexusWorkerMetricsDown
+        expr: up{job="bn-workers"} == 0 or max by (role, queue) (bn_worker_up) == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "Worker {{ $labels.role }} ({{ $labels.queue }}) not polling or its /metrics is down" }
+      - alert: BrainNexusTaskQueueBacklog
+        expr: max by (queue, kind) (bn_temporal_task_queue_backlog) > 50
+        for: 10m
+        labels: { severity: P1 }
+        annotations: { summary: "Temporal {{ $labels.kind }} backlog on {{ $labels.queue }} above 50 for 10 min" }
+      - alert: BrainNexusTaskQueueStatsNotReported
+        expr: max by (queue, kind) (bn_temporal_task_queue_stats_reported) == 0
+        for: 1h
+        labels: { severity: P2 }
+        annotations: { summary: "Temporal does not report backlog stats for {{ $labels.queue }}: backlog is NOT REPORTED (not zero)" }
+      - alert: BrainNexusProviderCircuitOpen
+        expr: max by (provider) (bn_provider_circuit_open) == 1
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Provider {{ $labels.provider }} circuit OPEN for 5 min (gateway refuses its calls)" }
+      - alert: BrainNexusMediaJobFailures
+        expr: delta(bn_media_jobs{state="FAILED"}[30m]) > 3
+        for: 0m
+        labels: { severity: P1 }
+        annotations: { summary: "More than 3 media jobs FAILED in 30 min" }
+      - alert: BrainNexusWatchdogSilent
+        expr: (time() - bn_watchdog_last_tick_timestamp_seconds) > 120 or absent(bn_watchdog_last_tick_timestamp_seconds)
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "The T22 watchdog has not completed a tick for > 2 min (or its metrics are absent)" }
+      - alert: BrainNexusMetricNotReported
+        expr: max by (metric, reason) (bn_metric_unavailable) == 1
+        for: 30m
+        labels: { severity: P3 }
+        annotations: { summary: "{{ $labels.metric }} not reported for 30 min ({{ $labels.reason }})" }
