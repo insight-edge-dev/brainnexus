@@ -964,7 +964,12 @@ const ALL_PAGES = ["/", "/studio", "/calendar", "/production", "/media", "/demo"
   "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin",
   // Mission 38 closure: the Mission 37/38 Studio and multi-client pages were only covered against fixture backends;
   // the connected run had been served a stale build without them. Same checks against the real backend.
-  "/automations", "/workspace"];
+  "/automations", "/workspace",
+  // Mission 39 lane G: pages and workspace tabs whose backend routes exist (YouTube, publishing engine, invitations,
+  // member lifecycle, providers, workers). A section the principal may not read renders "not permitted" inline, never
+  // a connection error. The OAuth callback page without a state sends nothing.
+  "/platform/readiness", "/workspace?tab=connections", "/workspace?tab=publishing", "/workspace?tab=team",
+  "/workspace?tab=analytics", "/oauth/youtube/callback"];
 for (const path of ALL_PAGES) {
   test(`final mission: ${path} loads its panels from the backend with no connection or wire-contract error`, async ({ page }) => {
     test.setTimeout(60_000);

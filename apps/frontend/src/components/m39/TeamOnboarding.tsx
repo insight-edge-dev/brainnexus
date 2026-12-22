@@ -364,9 +364,10 @@ export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: 
                 const r = await memberLifecycleApi.transition(tid, m.actor_id, to, m.version as number, reason);
                 return `${m.actor_id} is now ${reported(r.status ?? null)}.`;
               })
-              .then(() => {
+              .then((ok) => {
+                // The dialog closes either way so a refusal (e.g. LAST_ADMIN) is visible in the row; reload only on success.
                 setTo(null);
-                onChanged();
+                if (ok) onChanged();
               })
           }
         >
