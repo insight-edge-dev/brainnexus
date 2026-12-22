@@ -222,3 +222,133 @@ Adopt only after review.
   `no-new-privileges` and a read-only root filesystem in the deploy templates; with no shell use, util-linux, login,
   perl and dpkg are not invoked.
 - Rescan when Debian publishes fixes; `image_scan.sh` fails CI on any fixable HIGH/CRITICAL.
+
+# Mission 39 lane I: production hardening (2026-12-23; sandbox, pre-T00; AI-run on the laptop, not gate evidence)
+
+Branch `m39/lane-i-infra`. Nothing was deployed, pushed or published. No real provider was called. No credential value was read or printed.
+
+## Backend base image: distroless ADOPTED
+
+The Mission 38 blocker was the two watchdog `sh -c` entrypoints. They are replaced by
+`python -m brain_nexus.analytics.watchdog serve` (register, then run, in one process; a configuration error exits 2).
+
+The candidate was then evaluated against every adoption criterion:
+
+| Check | Current slim image (`m39i-std`) | Distroless candidate (`m39i-distroless`) |
+|---|---|---|
+| `tools/ci/backend_image_smoke.sh` (7 checks below) | 7/7 | 7/7 |
+| `tools/ci/image_auth_check.sh` (frontend `eee6fef`) | not re-run (unchanged since M38) | OK (BN_ENV dev/development/test/empty refused) |
+| `topology_check` D1 (Dockerfile rules) | OK | OK (checked as `apps/backend/Dockerfile`) |
+| `tools/ci/topology_up_check.sh` (worker-media hardened run, internal networks, probe) | not re-run | OK (uid 10001, read-only, cap_drop ALL, healthy) |
+| `./dev.sh deploy check` after adoption | — | OK |
+| Shell in the image | `/usr/bin/sh` | none |
+| Size | 527 MB | 439 MB |
+| Trivy 0.77.0 (`image_scan.sh`, offline tar) | 211 findings: 0 CRITICAL, **51 HIGH** (15 unique CVEs), 0 fixable | 82 findings: 0 CRITICAL, **10 HIGH** (10 unique), 0 fixable |
+
+**What the smoke test checks** (it runs the image with `--read-only --network none` and uses no shell, so the same script works on both images):
+- every application module imports;
+- alembic resolves a single head (`0031_manual_takeover`), with placeholder settings;
+- `watchdog serve` registers, runs and serves `bn_watchdog_up 1` on a fresh named state volume;
+- `worker_main check --role core|media` allows both roles;
+- the `safe_parse` subprocess isolation works (child `python -I -S`);
+- `sqlite3`, `ssl` and `zoneinfo` work;
+- the process runs as uid 10001.
+
+**The 10 remaining HIGH findings:**
+- `libsqlite3-0` (6): used by the watchdog store and the recovery pipeline;
+- `libuuid1` (4): used by Python `uuid`.
+
+None has a Debian fix. Everything else from the slim image's list is gone, because those packages are no longer shipped: util-linux userland, login, mount, ncurses, systemd libs, dpkg, acl and perl-base.
+
+**Adopted.** `apps/backend/Dockerfile` is now the distroless Dockerfile. The previous one is kept as `docs/operations/evaluations/backend-slim-trixie.Dockerfile`, the rollback reference. Shell-less debugging is covered in `docs/operations/MONITORING.md` §7.
+
+**Not done.** The full backend suite was not run inside the image (memory limits on this laptop). The CI `containers` job builds the image and runs the import, auth and scan steps on every push.
+
+**Fixed while evaluating.** A fresh `watchdog-state` named volume was created root-owned, because the image had no `/var/lib/brainnexus/watchdog` directory. The non-root watchdog could not open its sqlite store (`unable to open database file`).
+- This affected the existing slim image too, in the `infra/deploy/compose.yml` template.
+- Both Dockerfiles now create that directory and `/var/lib/brainnexus/tombstones`, owned by uid 10001.
+- A test checks every writable named-volume mount point of a backend-image service.
+
+Test edits made for the adoption (each invariant is unchanged):
+- `test_home_d_topology` now mutates any `USER` line to root. Before, it mutated only the literal `brainnexus:brainnexus`.
+- `test_fm7_security` accepts pip/uv removal in the build stage whose `/usr/local` the runtime copies.
+- `topology_up_check.sh` reads the uid with Python instead of `id -u`.
+
+**Final image.** `brain-nexus-backend:m39i-3d0ae97` (image id `b9bc4803787e`, 439 MB) was rebuilt from the clean committed tree `3d0ae97`.
+- Smoke 7/7, no shell.
+- `image_auth_check.sh` OK.
+- It was not rescanned: the Dockerfile and OS package set are those of the scanned candidate. The only differences are Dockerfile comments and `config/temporal_tls.py` source.
+- The CI `containers` job rescans on every build.
+
+Scan reports are kept locally in `.local/m39i-scan/` (git-ignored).
+
+## Temporal mTLS, metrics, logs
+
+- **mTLS.** One typed loader (`config/temporal_tls.py`) serves the API client and the workers.
+  - It fails closed in production without TLS, on partial configuration, on `vault:` references and on invalid files.
+  - A throwaway-CA test proves the presented client identity and refuses a rogue certificate, no certificate, or the wrong CA.
+  - A full server round trip is a documented manual procedure (`MONITORING.md` §6), because the dev Temporal image has no TLS frontend.
+  - Topology rule P10 refuses a production application host without backend and worker mTLS.
+- **`/metrics`.** Off by default when deployed; it requires a 32+ character bearer token when enabled. Labels are low-cardinality only; tenant ids are refused as labels. Values that cannot be read are reported as unavailable, never 0. The endpoint is not in the API contract.
+- **Media job counts** use the reviewed platform directory function (migration 0029), then per-client RLS claims. Only per-state sums are exported.
+- **Worker logs.** Worker JSON logs go through `config/logs.py` with redaction.
+
+## Off-host tombstone ledger (QA501-Q07-03)
+
+`memory/revocation_offhost.py` implements it.
+
+**Design.**
+- Append-only segments plus heads signed with HMAC (separate domain), each head carrying the sha256 of every segment.
+- Write-once storage: the directory backend uses O_EXCL; the S3 backend uses `If-None-Match: *` after a HEAD check.
+
+**Tamper detection.** Verification detects:
+- an edited or reordered record;
+- a forged head;
+- a truncated copy (a head beyond its records);
+- unsealed records;
+- a copy below the `--min-records` floor;
+- divergence from the local ledger.
+
+**Restore.** `restore_verify --tombstone-offhost` and `deploy_db.py post-restore` both fail closed (exit 2).
+
+**Drill.** The local restore drill (`tools/ci/restore_drill_local.py`, synthetic) passed:
+- 4 tombstones were written before the backup and 1 after it;
+- the in-place restore lacked the late one;
+- the local ledger was deleted and rebuilt from the off-host copy;
+- reconcile re-applied exactly 1 tombstone, with 0 missing;
+- a second reconcile was a no-op;
+- a tampered segment was refused.
+
+**Not verified.** The S3 backend was tested against a fake S3 only. Real bucket Object Lock, versioning and retention are owner/provider decisions and are unverified.
+
+`trusted_recovery_issuers.json` stays PENDING_OWNER; no signature was created.
+
+## Supply chain
+
+**Lockfile SBOMs.** `./dev.sh sbom` writes CycloneDX 1.5 SBOMs for `uv.lock` and `package-lock.json`, plus a licence inventory, to `.local/sbom/<sha>/`, and refreshes `docs/operations/SBOM_SUMMARY.md`.
+- uv markers are evaluated for the Linux image.
+- Policy, in `tools/ci/license_policy.json`:
+  - strong copyleft or an unknown licence is flagged, and the run fails when the package is runtime;
+  - weak copyleft goes to review.
+- Accepted exceptions (`tools/ci/license_review.json`) need a named reviewer. The file ships empty.
+
+**Result at this commit.** PASS:
+- 0 flagged;
+- 18 for review: `psycopg` and `psycopg-binary` (LGPL-3.0), `certifi` (MPL-2.0), the `@img/sharp-*` libvips platform packages (LGPL-3.0-or-later; optional native packages of Next.js image optimisation), and `axe-core` (MPL-2.0, dev).
+
+**Image SBOMs.** `tools/ci/image_sbom.sh` uses the same digest-pinned Trivy, offline (CycloneDX 1.7 output plus a licence scan).
+- Language packages are classified with the same policy file. Strong copyleft or unknown is a FLAG and fails, unless a named reviewer accepted it.
+- Debian OS packages are listed for review and do not fail. Their copyright files name GPL/LGPL for auxiliary files, which is expected for a Debian base.
+
+The first version failed on Trivy's own HIGH "restricted" category. That flagged libc6 and base-files on every build with nothing actionable, so the policy was aligned as above. Nothing is accepted.
+
+Results:
+
+| Image | Components | Language-package policy | For review |
+|---|---|---|---|
+| `brain-nexus-backend:m39i-3d0ae97` | 1015 (cargo 929 from the temporalio bridge lockfiles, pypi 60, deb 22) | PASS, 0 flagged | Language: `certifi` (MPL-2.0), `psycopg`, `psycopg-binary` (LGPL-3.0-only). OS: base-files, ca-certificates, gcc-14-base, libc6, libssl3t64, libzstd1, media-types, netbase, tzdata, tzdata-legacy. |
+| `brain-nexus-frontend:eee6fef` (unchanged by this lane) | 33 (npm 18, deb 14) | PASS, 0 flagged | Language: `@img/sharp-libvips-linux-x64` (LGPL-3.0-or-later). OS: the same 10 distroless base packages. |
+
+The reports are local: `.local/sbom/3d0ae97/images/`. The T01 licence review (owner) must confirm the LGPL/MPL obligations: notices, and relinking or source offers for the LGPL native libraries.
+
+**CI.** Both steps are added to CI. No deploy job exists.

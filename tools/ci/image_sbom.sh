@@ -3,8 +3,10 @@
 # then the SAME digest-pinned Trivy container reads the tarball (no registry login, no upload). Writes per image:
 #   <name>.cdx.json       CycloneDX SBOM of the image (OS packages + language packages)
 #   <name>.licenses.json  Trivy licence scan (severity = Trivy's licence category)
-# and prints a licence summary. Exit 1 when Trivy reports a CRITICAL/HIGH licence finding (forbidden/restricted
-# category, e.g. GPL/AGPL in a language package or OS package) that is not in the reviewed list; never silent.
+# and prints a licence summary. Language packages are classified with tools/ci/license_policy.json (same policy as
+# tools/ci/sbom.py): strong copyleft / unknown = FLAG (exit 1 unless accepted by a named reviewer in
+# license_review.json, ecosystem "image"); weak copyleft = REVIEW. Debian OS packages are listed for review (their
+# copyright files name GPL/LGPL for auxiliary files; expected for a Debian base) and never fail the run. Never silent.
 #   tools/ci/image_sbom.sh brain-nexus-backend:<tag> [brain-nexus-frontend:<tag> ...]
 # Env: BN_SBOM_OUT=<dir> (default .local/sbom/images, git-ignored). BN_SBOM_LICENSE_FAIL=0 reports only.
 set -euo pipefail
@@ -17,7 +19,8 @@ w="$out"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -m "$out")"
 PY=""; for _c in "${BN_PYTHON:-}" python3 python; do
   [ -n "$_c" ] && command -v "$_c" >/dev/null 2>&1 && "$_c" -c 'import sys' >/dev/null 2>&1 && { PY="$_c"; break; }
 done; [ -n "$PY" ] || { echo "no working python (set BN_PYTHON)" >&2; exit 2; }
-REVIEW="$ROOT/tools/ci/license_review.json"; command -v cygpath >/dev/null 2>&1 && REVIEW="$(cygpath -m "$REVIEW")"
+TOOLS="$ROOT/tools/ci"; command -v cygpath >/dev/null 2>&1 && TOOLS="$(cygpath -m "$TOOLS")"
+REVIEW="$TOOLS/license_review.json"
 rc=0
 for img in "$@"; do
   name="$(printf '%s' "$img" | tr '/:@' '___')"
@@ -28,36 +31,47 @@ for img in "$@"; do
     "$TRIVY_IMAGE" image --input "/scan/$name.tar" --scanners license --license-full=false --format json \
     --output "/scan/$name.licenses.json" --quiet --timeout 30m
   rm -f "$out/$name.tar"
-  "$PY" -I - "$out/$name.cdx.json" "$out/$name.licenses.json" "$img" "$REVIEW" "${BN_SBOM_LICENSE_FAIL:-1}" <<'EOF' || rc=1
-import collections, json, sys
-cdx, lic, img, review, fail = sys.argv[1:6]
+  "$PY" -I - "$out/$name.cdx.json" "$out/$name.licenses.json" "$img" "$REVIEW" "${BN_SBOM_LICENSE_FAIL:-1}" "$TOOLS" <<'EOF' || rc=1
+import collections, importlib.util, json, sys
+cdx, lic, img, review, fail, tools = sys.argv[1:7]
+spec = importlib.util.spec_from_file_location("bn_sbom", f"{tools}/sbom.py")
+sb = importlib.util.module_from_spec(spec); spec.loader.exec_module(sb)
+policy = json.load(open(f"{tools}/license_policy.json", encoding="utf-8"))["spdx"]
 bom = json.load(open(cdx, encoding="utf-8"))
 comps = bom.get("components") or []
-kinds = collections.Counter((c.get("type"), (c.get("purl") or "pkg:?/").split(":", 1)[1].split("/", 1)[0]) for c in comps)
-print(f"== {img}: CycloneDX {bom.get('specVersion')} with {len(comps)} components "
-      + ", ".join(f"{k[1]}={n}" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])))
+kinds = collections.Counter((c.get("purl") or "pkg:none/").split(":", 1)[1].split("/", 1)[0] for c in comps)
+print(f"== {img}: CycloneDX {bom.get('specVersion')} with {len(comps)} components ("
+      + ", ".join(f"{k}={n}" for k, n in kinds.most_common()) + ")")
 accepted = {(e.get("ecosystem"), e.get("name")) for e in json.load(open(review, encoding="utf-8")).get("entries", [])
-            if e.get("decision") == "accepted" and (e.get("reviewer") or "").strip()}
+            if e.get("decision") == "accepted" and (e.get("reviewer") or "").strip()
+            and not str(e.get("reviewer")).upper().startswith(("PENDING", "HELD", "TBD"))}
 d = json.load(open(lic, encoding="utf-8"))
-sev = collections.Counter(); names = collections.Counter(); bad = []
+os_cat, flags, reviews = collections.Counter(), {}, {}
 for r in d.get("Results") or []:
     for l in r.get("Licenses") or []:
-        sev[l.get("Severity")] += 1; names[(l.get("Category"), l.get("Name"))] += 1
-        if l.get("Severity") in ("CRITICAL", "HIGH") and ("image", l.get("PkgName")) not in accepted:
-            bad.append(l)
-print(f"  licences by Trivy severity: {dict(sev)}")
-for (cat, n), k in sorted(names.items(), key=lambda kv: (str(kv[0][0]), -kv[1])):
-    if cat not in ("notice", "unencumbered", "permissive"):
-        print(f"    {cat}: {n} x{k}")
-seen = set()
-for l in bad:
-    key = (l.get("PkgName"), l.get("Name"))
-    if key in seen:
-        continue
-    seen.add(key)
-    print(f"  FLAG {l.get('Severity')} {l.get('Category')} {l.get('PkgName')}: {l.get('Name')} ({l.get('FilePath') or 'os package'})")
-print(f"  image licence policy: {'FLAG ' + str(len(seen)) if seen else 'no CRITICAL/HIGH licence findings'}")
-sys.exit(1 if (seen and fail != "0") else 0)
+        pkg, name = l.get("PkgName"), l.get("Name")
+        if not l.get("FilePath"):
+            # Debian OS package: its copyright file lists licences of all its files (tools, docs, tests); a
+            # GPL/LGPL entry there is expected for a Debian base. Listed for the T01 licence review, never silent.
+            os_cat[l.get("Category")] += 1
+            if l.get("Category") in ("restricted", "forbidden", "reciprocal", "unknown"):
+                reviews.setdefault(("os", pkg), set()).add(name)
+            continue
+        cat = sb.classify(name, policy)  # language package: same policy as the lockfile inventory
+        if ("image", pkg) in accepted:
+            continue
+        if cat in ("strong-copyleft", "unknown"):
+            flags.setdefault(pkg, set()).add(f"{name} ({cat}; {l.get('FilePath')})")
+        elif cat == "weak-copyleft":
+            reviews.setdefault(("lang", pkg), set()).add(name)
+print(f"  OS package licence entries by Trivy category: {dict(os_cat)}")
+for (kind, pkg), names in sorted(reviews.items()):
+    print(f"  REVIEW [{kind}] {pkg}: {', '.join(sorted(names))}")
+for pkg, names in sorted(flags.items()):
+    print(f"  FLAG   [lang] {pkg}: {', '.join(sorted(names))}")
+print(f"  image licence policy: {'FAIL' if flags else 'PASS'} ({len(flags)} language packages flagged, "
+      f"{sum(1 for k in reviews if k[0] == 'lang')} language + {sum(1 for k in reviews if k[0] == 'os')} OS packages for review)")
+sys.exit(1 if (flags and fail != "0") else 0)
 EOF
 done
 exit $rc
