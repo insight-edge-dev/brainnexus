@@ -38,6 +38,11 @@ POLICY_EXCEPTIONS = {
     # SECURITY DEFINER directory functions (admin fields only, gated on the platform-admin claim); the application
     # role can never use it (same pattern as auth_sessions_digest_lookup).
     ("tenants", "tenants_platform_directory"): ("SELECT", "{" + OWNER_ROLE + "}", "app.platform_directory"),
+    # Mission 39 (0032): the YouTube quota is per Google Cloud project, so the daily total spans tenants. Owner-role
+    # only SELECT used solely inside the SECURITY DEFINER function youtube_quota_project_usage (returns sums, never
+    # rows); the application role can never use it (same pattern as tenants_platform_directory).
+    ("youtube_quota_ledger", "youtube_quota_ledger_project_total"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                    "app.quota_project_total"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

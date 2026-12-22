@@ -27,6 +27,10 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_PROVIDER_REAL_ENABLED": False, "BN_PROVIDER_CONFIG": False, "BN_PROVIDER_GATEWAY_CONFIG": False,
     "OPENAI_API_KEY": True, "HEYGEN_API_KEY": True, "HEYGEN_WEBHOOK_SECRET": True,
     "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
+    # YouTube / Google (Mission 39 lane YT): presence only.
+    "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
+    "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
+    "BN_YOUTUBE_REAL_TRANSPORT": False,
 }
 
 
@@ -63,7 +67,9 @@ def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
         pid: {"credential_env": var, "credential": "present" if env.get(var) else "absent",
               "credential_source": sources.source(var)}
         for pid, var in (("openai", "OPENAI_API_KEY"), ("heygen", "HEYGEN_API_KEY"),
-                         ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"))
+                         ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"), ("google_client_id", "GOOGLE_CLIENT_ID"),
+                         ("google_client_secret", "GOOGLE_CLIENT_SECRET"), ("youtube_api_key", "YOUTUBE_API_KEY"),
+                         ("youtube_token_key", "BN_YOUTUBE_TOKEN_KEY"))
     }
     return result, code
 

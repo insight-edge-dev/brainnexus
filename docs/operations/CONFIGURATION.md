@@ -103,6 +103,18 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
 | `HEYGEN_API_KEY` | S | when approved | HeyGen API key (P06 SCOPE_AFTER_APPROVAL). Read only by the HeyGen adapter by reference (`SecretRef`), after every gateway gate passes; the human-only free catalog reads also use it. Never sent to the frontend. |
 | `HEYGEN_WEBHOOK_SECRET` | S | when a public HTTPS ingress exists | HeyGen webhook signing secret (HMAC-SHA256 of the raw body). Read only by the webhook verifier. |
+| `GOOGLE_CLIENT_ID` | S | when approved | Google OAuth Web client id (YouTube). Read on demand by the YouTube connection store; never returned by any route. See `docs/sandbox/YOUTUBE_INTEGRATION.md`. |
+| `GOOGLE_CLIENT_SECRET` | S | when approved | Google OAuth Web client secret. Read only for the token exchange/refresh. Absent means YouTube readiness `NOT_READY`. |
+| `YOUTUBE_API_KEY` | S | when approved | YouTube Data API key (public read calls only). Presence is reported by readiness; uploads always use OAuth. |
+| `BN_YOUTUBE_TOKEN_KEY` | S | when approved | 64 hex characters (32-byte AES-256-GCM key) encrypting stored refresh/access tokens (`platform_token_vault`). Refused in worker env. |
+| `BN_YOUTUBE_TOKEN_KEY_ID` | | | Identifier stored with each ciphertext (key rotation). |
+| `GOOGLE_PROJECT_ID` | | | Google Cloud project id (non-secret; readiness and audit). |
+| `GOOGLE_REDIRECT_URI` | | | OAuth redirect URI registered on the Web client; always allowlisted, exact match. |
+| `BN_YOUTUBE_REDIRECT_URIS` | | | Additional allowlisted redirect URIs, comma-separated, exact match. |
+| `BN_YOUTUBE_REAL_TRANSPORT` | | | `0` (default). `1` permits the real Google transport only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests. Live publishing stays HELD by the gate regardless. |
+| `BN_YOUTUBE_UPLOAD_CHUNK_BYTES` | | | Resumable upload chunk size, a multiple of 262144 (default 8388608). |
+| `BN_YOUTUBE_DAILY_UNITS` | | | Project-wide daily Data API unit budget enforced locally (default 10000). |
+| `BN_YOUTUBE_DAILY_UPLOADS` | | | Project-wide daily `videos.insert` budget enforced locally (default 100). |
 | `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else. Changing it alone never spends. |
 | `BN_PROVIDER_CONFIG` | | | Model routes and owner-verified rates, non-secret JSON (default `.local/providers.json`; template `apps/backend/config/providers.example.json`) |
 | `BN_PROVIDER_GATEWAY_CONFIG` | | | Gateway policy and registry-decision overrides, non-secret JSON (default `.local/provider_gateway.json`) |
