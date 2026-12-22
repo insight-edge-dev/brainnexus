@@ -78,7 +78,8 @@ ACCOUNT_DISABLED = "ACCOUNT_DISABLED"
 MAX_HTTP_BYTES = 64 * 1024
 DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner",
                                       "tenant_admin",  # batch 8 lane D: tenant_admin needs MFA too
-                                      "platform_admin"})  # Mission 37: platform administration needs MFA
+                                      "platform_admin",  # Mission 37: platform administration needs MFA
+                                      "financial_reviewer"})  # Mission 39 lane H: financial sign-off needs MFA
 DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).
@@ -94,7 +95,8 @@ LOGIN_TTL_S = 600  # a login transaction lives at most 10 minutes and is single-
 # Internal vs client roles (names already used by the sandbox routers / cockpit).
 INTERNAL_ROLES = frozenset({"founder", "publisher", "brand_editor", "sandbox_approver", "sandbox_reviewer",
                             "viewer", "agent",
-                            "tenant_admin"})  # batch 8 lane D: tenant identity administration (privileged)
+                            "tenant_admin",  # batch 8 lane D: tenant identity administration (privileged)
+                            "financial_reviewer"})  # Mission 39 lane H: financial/regulated sign-off (privileged)
 
 
 class OidcError(AuthError):
@@ -759,6 +761,25 @@ class OidcAuthenticator:
             e.login_subject = sub if isinstance(sub, str) else None  # type: ignore[attr-defined]
             raise
         return res, claims
+
+    def complete_identity(self, *, state: str, code: str, redirect_uri: str) -> tuple[dict[str, Any], Scope]:
+        """Mission 39 lane H (invitation acceptance): the same single-use state, PKCE code exchange and ID-token
+        validation as ``complete_login_detail``, WITHOUT the membership resolution (the invitee has no membership
+        yet). Returns the validated claims and the scope the login transaction was started for."""
+        tx = self._take_transaction(state)
+        if redirect_uri != tx.redirect_uri:
+            raise OidcError(REDIRECT_NOT_ALLOWED, "redirect URI differs from the login transaction",
+                            ErrorCode.VALIDATION_FAILED)
+        if not isinstance(code, str) or not code or len(code) > 2048:
+            raise OidcError(MALFORMED_TOKEN, "authorization code missing")
+        tokens = self.exchanger.exchange(token_endpoint=self.config.token_endpoint, code=code,
+                                         redirect_uri=tx.redirect_uri, code_verifier=tx.code_verifier,
+                                         client_id=self.config.client_id)
+        claims = self.tokens.validate_id_token(tokens.id_token, nonce=tx.nonce)
+        sub = claims.get("sub")
+        if not isinstance(sub, str) or not sub:
+            raise OidcError(MISSING_CLAIM, "token must carry a subject")
+        return claims, tx.requested
 
     # -- bearer access tokens (API clients) -------------------------------------------------------------
     def authenticate_access_token(self, authorization: str | None, requested: Scope) -> Principal:

@@ -135,6 +135,9 @@ class AccountStore:
         if q:
             where.append("(handle ILIKE :q OR display_name ILIKE :q)")
             args["q"] = f"%{q[:100]}%"
+        if p.accounts is not None:  # Mission 39 lane H: an account-scoped member sees only its accounts
+            where.append("account_id = ANY(:mine)")
+            args["mine"] = sorted(p.accounts)
         w = " AND ".join(where)
         with self.db.scoped(tid, b) as conn:
             total = conn.execute(text(f"SELECT count(*) FROM social_accounts WHERE {w}"), args).scalar_one()
@@ -147,7 +150,7 @@ class AccountStore:
         tid = target_tenant(p, tenant_id)
         with self.db.scoped(tid) as conn:
             a = self._get(conn, tid, account_id)
-        if p.scope.brand_id not in (None, a["brand_id"]):
+        if p.scope.brand_id not in (None, a["brand_id"]) or (p.accounts is not None and account_id not in p.accounts):
             raise ClientError(404, "NOT_FOUND", "account not found")
         return a
 
@@ -155,6 +158,8 @@ class AccountStore:
         tid = target_tenant(p, tenant_id)
         brand = body["brand_id"]
         _authorize(p, tid, brand)
+        if p.accounts is not None:  # Mission 39 lane H: an account-scoped member cannot add accounts
+            raise ClientError(403, "ACCOUNT_SCOPE_DENIED", "an account-scoped member cannot register new accounts")
         _validate(body)
         platform = body["platform"]
         if platform not in DESCRIPTORS:
@@ -220,7 +225,7 @@ class AccountStore:
         with self.db.scoped(tid) as conn:
             cur = conn.execute(text("SELECT * FROM social_accounts WHERE tenant_id=:t AND account_id=:a FOR UPDATE"),
                                {"t": tid, "a": account_id}).mappings().first()
-            if cur is None:
+            if cur is None or (p.accounts is not None and account_id not in p.accounts):  # Mission 39 lane H
                 raise ClientError(404, "NOT_FOUND", "account not found")
             _authorize(p, tid, cur["brand_id"])
             if cur["status"] == "archived":
@@ -255,7 +260,7 @@ class AccountStore:
         with self.db.scoped(tid) as conn:
             cur = conn.execute(text("SELECT * FROM social_accounts WHERE tenant_id=:t AND account_id=:a FOR UPDATE"),
                                {"t": tid, "a": account_id}).mappings().first()
-            if cur is None:
+            if cur is None or (p.accounts is not None and account_id not in p.accounts):  # Mission 39 lane H
                 raise ClientError(404, "NOT_FOUND", "account not found")
             _authorize(p, tid, cur["brand_id"])
             if cur["version"] != expected_version:

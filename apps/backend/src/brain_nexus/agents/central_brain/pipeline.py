@@ -213,15 +213,25 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
 def _approval_facts(brain: CentralBrain, tenant: str, brand: str, approval_id: str | None) -> dict[str, Any] | None:
     if not approval_id:
         return None
+    from brain_nexus.core import approval_decision as AD
+
     with brain.db.scoped(tenant, brand) as conn:
         r = conn.execute(text(
             "SELECT approval_id, decision, asset_sha256, level, approver_human, approver_kind, approver_id, author_id,"
             " created_at, expires_at FROM approvals WHERE approval_id=:a"), {"a": uuid.UUID(approval_id)}
         ).mappings().first()
+        # Mission 39 lane H: a GO is only usable for scheduling when the single publish-authorization decision
+        # (core.approval_decision) still holds: independent-approval requirement (e.g. two distinct humans for
+        # dual_independent), content version, takeover fence. Otherwise the preflight sees a non-GO decision.
+        decision = r["decision"] if r is not None else None
+        if decision == "GO":
+            why = AD.publish_authorization(conn, AD.load(conn, r["approval_id"]), None)
+            if why is not None:
+                decision = f"HELD:{why}"
     if r is None:
         return None
     now = datetime.now(timezone.utc)
-    return {"approval_id": str(r["approval_id"]), "decision": r["decision"], "asset_sha256": r["asset_sha256"] or "",
+    return {"approval_id": str(r["approval_id"]), "decision": decision, "asset_sha256": r["asset_sha256"] or "",
             "level": r["level"], "approver_human": bool(r["approver_human"]), "approver_kind": r["approver_kind"],
             "approver_id": r["approver_id"], "author_id": r["author_id"],
             "age_days": round((now - r["created_at"]).total_seconds() / 86400, 3),

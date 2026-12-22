@@ -82,6 +82,14 @@ class SandboxError(Exception):
         self.details = details
 
 
+class _DecisionRefusedAudited(Exception):
+    """Internal (Mission 39 lane H): a ``core.approval_decision`` refusal, audited after the rollback."""
+
+    def __init__(self, row: dict[str, Any], refusal: Any):
+        super().__init__(refusal.code)
+        self.row, self.refusal = row, refusal
+
+
 class _SelfDecisionRefused(Exception):
     """Internal: raised inside the decision transaction (rolled back, so the row is unchanged); the refusal is then
     audited in its own transaction, as the W24 claim conflict is."""
@@ -406,6 +414,7 @@ class SandboxService:
             "revoked_reason": row.get("revoked_reason"),
             # Batch 4 lane A: read-time separation-of-duties view (R16-02); stored rows are never changed.
             "separation_of_duties": separation_state(row.get("author_id"), row["approver_id"]),
+            "content_version": int(row.get("content_version") or 1),  # Mission 39 lane H
             "synthetic": True,
         }
 
@@ -415,7 +424,7 @@ class SandboxService:
             rows = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
                 " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
-                " expires_at, created_at, approver_kind, decision_note, revoked_reason FROM approvals"
+                " expires_at, created_at, approver_kind, decision_note, revoked_reason, content_version FROM approvals"
                 " ORDER BY created_at, approval_id"
             )).mappings().all()
             for r in rows:
@@ -433,22 +442,26 @@ class SandboxService:
         """The one place a human approval decision is recorded (every subject kind: legacy sandbox content,
         workflow ``task:`` approvals and Central Brain ``brain:`` outputs). The author can never decide its own
         submission (R16-02, ``core.separation``); the refusal changes nothing and is audited."""
-        try:
-            require_role(p, "sandbox_approver")
-        except AuthError as e:
-            raise SandboxError(403, "FORBIDDEN", e.message) from e
+        from brain_nexus.core import approval_decision as AD
+
+        if not p.roles & AD.DECIDER_ROLES:  # Mission 39 lane H: sandbox_approver or financial_reviewer
+            raise SandboxError(403, "FORBIDDEN", "role 'sandbox_approver' or 'financial_reviewer' required")
         try:
             return self._decide_approval(p, approval_id, body)
         except _SelfDecisionRefused as e:
             self._audit_decision_refused(p, e.row, SELF_APPROVAL, body, correlation_id)
             raise SandboxError(409, SELF_APPROVAL, SELF_APPROVAL_MESSAGE) from None
+        except _DecisionRefusedAudited as e:  # Mission 39 lane H: every independent-approval refusal is audited
+            self._audit_decision_refused(p, e.row, e.refusal.code, body, correlation_id)
+            raise SandboxError(e.refusal.status, e.refusal.code, e.refusal.message, details=e.refusal.details) from None
 
     def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             row = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
                 " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
-                " expires_at, created_at, approver_kind, decision_note FROM approvals WHERE approval_id=:a FOR UPDATE"
+                " expires_at, created_at, approver_kind, decision_note, content_version FROM approvals"
+                " WHERE approval_id=:a FOR UPDATE"
             ), {"a": uuid.UUID(approval_id)} if _is_uuid(approval_id) else {"a": approval_id}).mappings().first()
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "approval not found")
@@ -492,11 +505,25 @@ class SandboxService:
                 raise SandboxError(409, "SIGNAL_HOLD", "buy/sell signal content stays HOLD and cannot be approved")
             if row["asset_sha256"] != body.asset_hash:
                 raise SandboxError(409, "ASSET_HASH_MISMATCH", "asset_hash does not match the approval asset")
-            decision = "GO" if body.decision == "approve" else "REJECTED"
-            conn.execute(text(
-                "UPDATE approvals SET decision=:d, approver_id=:ap, approver_role='sandbox_approver',"
-                " approver_human=:h, approver_kind='SANDBOX_SYNTHETIC', decision_note=:n WHERE approval_id=:a"
-            ), {"d": decision, "ap": p.actor_id, "h": p.human, "n": body.note, "a": row["approval_id"]})
+            # Mission 39 lane H: the single deterministic decision function (core.approval_decision) records the
+            # individual sign-off and decides GO only when the independent-approval requirement is satisfied
+            # (dual_independent = two distinct humans; financial reviewer; expiry; content version binding).
+            from brain_nexus.core import approval_decision as AD
+
+            try:
+                out = AD.decide(conn, p, dict(row), body.decision, asset_hash=body.asset_hash,
+                                content_version=body.content_version, note=body.note,
+                                regulated_slugs=self.settings.regulated_properties)
+            except AD.DecisionRefused as e:
+                if e.code == SELF_APPROVAL:
+                    raise _SelfDecisionRefused(dict(row)) from None
+                raise _DecisionRefusedAudited(dict(row), e) from None
+            decision = out.decision
+        signoffs = out.state.view()
+        if decision == "PENDING":  # a sign-off was recorded; more independent approval is required
+            return {"approval_id": str(row["approval_id"]), "decision": "PENDING", "approver_id": p.actor_id,
+                    "approver_kind": "SANDBOX_SYNTHETIC", "receipt": None, "synthetic": True,
+                    "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs}
         if subject.startswith("brain:"):  # Central Brain output: record the human decision in brand memory
             self.brain.on_approval_decision(p, str(row["approval_id"]), decision, body.note)
         receipt = None
@@ -509,6 +536,7 @@ class SandboxService:
         return {
             "approval_id": str(row["approval_id"]), "decision": decision, "approver_id": p.actor_id,
             "approver_kind": "SANDBOX_SYNTHETIC", "receipt": receipt, "synthetic": True,
+            "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs,  # Mission 39 lane H
         }
 
     def _audit_decision_refused(self, p: Principal, row: dict[str, Any], error_code: str,

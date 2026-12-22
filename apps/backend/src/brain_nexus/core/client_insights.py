@@ -281,7 +281,7 @@ class ClientInsights:
                 eff[k], src[k] = default, "default" if default is not None else "not_set"
         return {"brand_id": brand_id, **eff, "source": src, "brand_version": r["version"],
                 "approval_policies": list(APPROVAL_POLICIES),
-                "enforcement": {"approval_policy": "RECORDED_NOT_ENFORCED"}}
+                "enforcement": {"approval_policy": "ENFORCED"}}  # Mission 39 lane H (core.approval_decision)
 
 
 __all__ = ["ClientInsights"]
