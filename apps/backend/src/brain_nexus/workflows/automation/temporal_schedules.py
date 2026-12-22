@@ -283,13 +283,15 @@ class TemporalScheduleSync:
         d = await self._describe(tsid)
         if d is None:
             return {"temporal_schedule_id": tsid, "state": "absent", "next_action_times": [], "recent_actions": []}
+        from brain_nexus.core.contracts import format_utc
+
         info, sch = d.info, d.schedule
         return {"temporal_schedule_id": tsid, "state": "paused" if sch.state.paused else "present",
                 "note": sch.state.note, "overlap_policy": sch.policy.overlap.name.lower(),
                 "catchup_window_s": sch.policy.catchup_window.total_seconds() if sch.policy.catchup_window else None,
                 "task_queue": getattr(sch.action, "task_queue", None),
-                "next_action_times": [t.isoformat() for t in info.next_action_times],
-                "recent_actions": [{"scheduled_at": a.scheduled_at.isoformat(), "started_at": a.started_at.isoformat(),
+                "next_action_times": [format_utc(t) for t in info.next_action_times],
+                "recent_actions": [{"scheduled_at": format_utc(a.scheduled_at), "started_at": format_utc(a.started_at),
                                     "workflow_id": getattr(a.action, "workflow_id", None)}
                                    for a in info.recent_actions],
                 "running_actions": [getattr(r, "workflow_id", None) for r in info.running_actions],

@@ -168,26 +168,23 @@ class Edge(BaseModel):
 class ProviderPreferences(_Cfg):
     """Requested provider per operation (Mission 38). Closed values; a real provider is **always compiled to mock**
     while paid execution is OFF (``compile_plan`` records requested vs effective)."""
-    text: Literal["mock", "openai"] = "mock"
-    image: Literal["mock", "openai"] = "mock"
-    speech: Literal["mock", "openai"] = "mock"
-    video: Literal["mock", "heygen"] = "mock"
+    script: Literal["mock", "openai"] = "mock"  # text generation (script / copy)
+    presenter: Literal["mock", "heygen"] = "mock"  # AI presenter video
 
 
 APPROVAL_STAGES = ("content", "compliance", "final")
-MANDATORY_APPROVAL = {"approvers_required": 1, "stages": ("content",)}
+MANDATORY_APPROVAL = {"min_approvers": 1, "stages": ("content",)}
 
 
 class ApprovalRequirements(_Cfg):
     """At least the mandatory independent content approval; it can be raised, never lowered."""
-    approvers_required: int = Field(default=1, ge=1, le=3)
+    min_approvers: int = Field(default=1, ge=1, le=3)
     stages: list[Literal["content", "compliance", "final"]] = Field(default_factory=lambda: ["content"],
                                                                      min_length=1, max_length=3)
 
 
 class BudgetLimits(_Cfg):
-    """Automation-level limits on top of the per-run ``budget_microcredits`` ceiling (enforced at run creation)."""
-    monthly_microcredits: int | None = Field(default=None, ge=0, le=10**12)
+    """Further automation-level limit (enforced at run creation). Optional; the Studio UI does not send it yet."""
     max_runs_per_day: int | None = Field(default=None, ge=1, le=96)
 
 
@@ -208,6 +205,10 @@ class AutomationSettings(BaseModel):
     content_instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
     creative_profile_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_.-]{2,119}$")
     provider_preferences: ProviderPreferences = Field(default_factory=ProviderPreferences)
+    monthly_budget_microcredits: int | None = Field(default=None, ge=0, le=10**12)
+    # Recurring runs: the calendar allows one active entry per topic per channel, so a fixed topic holds every run
+    # after the first (TOPIC_ALREADY_PLANNED). A rotation gives each run the next topic (deterministic, by run count).
+    topic_rotation: list[str] = Field(default_factory=list, max_length=20)
     budget_limits: BudgetLimits = Field(default_factory=BudgetLimits)
     approval_requirements: ApprovalRequirements = Field(default_factory=ApprovalRequirements)
 
@@ -405,15 +406,18 @@ def _settings_issues(d: Definition, allowed: set[str], present: set[str]) -> lis
             out.append(_issue("CREATIVE_PROFILE_FORMAT_MISMATCH",
                               f"creative profile {st.creative_profile_id!r} is for {prof['format']}, not"
                               f" {st.content_format}"))
+    if any(not (3 <= len(t.strip()) <= 200) for t in st.topic_rotation):
+        out.append(_issue("TOPIC_ROTATION_INVALID", "each rotation topic must be 3..200 characters"))
+    if len({t.strip().lower() for t in st.topic_rotation}) != len(st.topic_rotation):
+        out.append(_issue("TOPIC_ROTATION_INVALID", "rotation topics must be unique"))
     ar = st.approval_requirements
     missing = [x for x in MANDATORY_APPROVAL["stages"] if x not in ar.stages]
-    if missing or ar.approvers_required < MANDATORY_APPROVAL["approvers_required"]:
+    if missing or ar.min_approvers < MANDATORY_APPROVAL["min_approvers"]:
         out.append(_issue("APPROVAL_BELOW_MANDATORY", f"approval requirements cannot drop the mandatory {missing or ''}"
                           " independent approval"))
     if len(set(ar.stages)) != len(ar.stages):
         out.append(_issue("APPROVAL_STAGES_DUPLICATE", "approval stages must be unique"))
-    bl = st.budget_limits
-    if bl.monthly_microcredits is not None and bl.monthly_microcredits < st.budget_microcredits:
+    if st.monthly_budget_microcredits is not None and st.monthly_budget_microcredits < st.budget_microcredits:
         out.append(_issue("BUDGET_LIMITS_INCONSISTENT", "the monthly limit is below the per-run budget"))
     return out
 
@@ -466,7 +470,7 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
     steps = [{"node": i, "type": nodes[i].type, "category": CATALOG[nodes[i].type].category,
               "execution": _binding(nodes[i].type)} for i in validation["order"]]
     st = d.settings
-    approvals = max([st.approval_requirements.approvers_required]
+    approvals = max([st.approval_requirements.min_approvers]
                     + [int(n.config.get("approvers_required", 1)) for n in d.nodes if n.type == "human_approval"])
     prefs = st.provider_preferences.model_dump()
     return {"engine": "production_run", "pipeline": FORMAT_PIPELINE[st.content_format],
@@ -476,6 +480,7 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
             # Mission 38: what the pipeline consumes vs what is recorded as context only (honest about support)
             "pipeline_inputs": {"pipeline": FORMAT_PIPELINE[st.content_format], "ai_mode": "mock",
                                 "topic": st.topic_hint, "max_microcredits": st.budget_microcredits},
+            "topic_rotation": [t.strip() for t in st.topic_rotation],
             "context_only": {"language": st.language, "audience": st.audience,
                              "creative_profile_id": st.creative_profile_id,
                              "content_categories": list(st.content_categories),
@@ -484,11 +489,12 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
             "providers": {"requested": prefs, "effective": {k: "mock" for k in prefs},
                           "held": sorted(f"{k}:{v}" for k, v in prefs.items() if v != "mock"),
                           "reason": "paid provider execution is OFF: every operation runs on the mock provider"},
-            "approval": {"approvers_required": approvals,
+            "approval": {"min_approvers": approvals,
                          "stages": list(dict.fromkeys(list(MANDATORY_APPROVAL["stages"])
                                                       + list(st.approval_requirements.stages))),
-                         "independent": True, "mandatory_minimum": {"approvers_required": 1, "stages": ["content"]}},
-            "budget_limits": st.budget_limits.model_dump()}
+                         "independent": True, "mandatory_minimum": {"min_approvers": 1, "stages": ["content"]}},
+            "budget_limits": {"monthly_budget_microcredits": st.monthly_budget_microcredits,
+                              **st.budget_limits.model_dump()}}
 
 
 def _binding(t: str) -> str:

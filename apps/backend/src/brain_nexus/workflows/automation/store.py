@@ -426,11 +426,11 @@ class AutomationStore:
         try:
             suid = uuid.UUID(sid)
         except ValueError:
-            raise ClientError(404, "NOT_FOUND", "schedule not found") from None
+            raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found") from None
         s = conn.execute(text("SELECT * FROM automation_schedules WHERE tenant_id=:t AND schedule_id=:s FOR UPDATE"),
                          {"t": tid, "s": suid}).mappings().first()
         if s is None:
-            raise ClientError(404, "NOT_FOUND", "schedule not found")
+            raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found")
         return s
 
     # ---- Mission 38: Temporal sync ----------------------------------------------------------------------------
@@ -465,8 +465,8 @@ class AutomationStore:
     def _record_sync(self, tid: str, res: list[dict[str, Any]]) -> None:
         with self.db.scoped(tid) as conn:
             for x in res:
-                conn.execute(text("UPDATE automation_schedules SET temporal_state=:st, temporal_error=:e,"
-                                  " temporal_synced_at = CASE WHEN :e IS NULL THEN now() ELSE temporal_synced_at END"
+                conn.execute(text("UPDATE automation_schedules SET temporal_state=:st, temporal_error=CAST(:e AS text),"
+                                  " temporal_synced_at = CASE WHEN CAST(:e AS text) IS NULL THEN now() ELSE temporal_synced_at END"
                                   " WHERE tenant_id=:t AND schedule_id=:s"),
                              {"st": x["state"], "e": x["error"], "t": tid, "s": uuid.UUID(x["schedule_id"])})
 
@@ -483,7 +483,7 @@ class AutomationStore:
         try:
             rep = TS.reconcile(tid, rows)
         except Exception as e:  # noqa: BLE001 - Temporal unreachable: nothing changed, reported as such
-            raise ClientError(503, "SCHEDULER_UNAVAILABLE", f"Temporal is not reachable ({type(e).__name__})"
+            raise ClientError(503, "TEMPORAL_UNAVAILABLE", f"Temporal is not reachable ({type(e).__name__})"
                               ) from None
         self._record_sync(tid, [x for x in rep["items"] if x["schedule_id"] in {str(r["schedule_id"]) for r, _ in rows}])
         with self.db.scoped(tid) as conn:
@@ -503,7 +503,7 @@ class AutomationStore:
             except ValueError:
                 s = None
             if s is None or p.scope.brand_id not in (None, s["brand_id"]):
-                raise ClientError(404, "NOT_FOUND", "schedule not found")
+                raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found")
             db = row(s)
         cfg = TS.scheduler_config()
         temporal = (TS.describe_schedule(tid, sid) if cfg.sync_enabled else
@@ -524,7 +524,7 @@ class AutomationStore:
             except ValueError:
                 s = None
             if s is None or p.scope.brand_id not in (None, s["brand_id"]):
-                raise ClientError(404, "NOT_FOUND", "schedule not found")
+                raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found")
             args = {"t": tid, "s": uuid.UUID(sid), "lim": max(1, min(limit, 200)), "off": max(0, offset)}
             total = conn.execute(text("SELECT count(*) FROM automation_schedule_fires WHERE tenant_id=:t AND"
                                       " schedule_id=:s"), args).scalar_one()
@@ -587,8 +587,8 @@ class AutomationStore:
                                  {"t": tid, "s": uuid.UUID(sid)}).mappings().first()
             except ValueError:
                 s = None
-            if s is None:
-                raise ClientError(404, "NOT_FOUND", "schedule not found")
+            if s is None or p.scope.brand_id not in (None, s["brand_id"]):
+                raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found")
             if s["status"] == "archived":
                 raise ClientError(409, "SCHEDULE_ARCHIVED", "an archived schedule is terminal")
         run, created = self.start_run(p, tid, str(s["automation_id"]),
@@ -616,7 +616,12 @@ class AutomationStore:
             " run_id = coalesce(EXCLUDED.run_id, automation_schedule_fires.run_id),"
             " run_status = coalesce(EXCLUDED.run_status, automation_schedule_fires.run_status),"
             " workflow_id = coalesce(EXCLUDED.workflow_id, automation_schedule_fires.workflow_id),"
-            " detail = automation_schedule_fires.detail || EXCLUDED.detail, updated_at = now()"),
+            " detail = jsonb_set(automation_schedule_fires.detail || EXCLUDED.detail, '{history}',"
+            "   (coalesce(automation_schedule_fires.detail->'history', '[]'::jsonb) || jsonb_build_array("
+            "     jsonb_build_object('outcome', automation_schedule_fires.outcome,"
+            "                        'reason', automation_schedule_fires.reason,"
+            "                        'at', automation_schedule_fires.updated_at)))),"
+            " updated_at = now()"),
             {"f": uuid.uuid4(), "t": tid, "b": s["brand_id"], "s": s["schedule_id"], "a": s["automation_id"],
              "sl": slot, "src": source, "o": outcome, "r": reason, "run": uuid.UUID(str(run_id)) if run_id else None,
              "rs": run_status, "w": workflow_id, "d": _json(detail or {})})
@@ -726,7 +731,8 @@ class AutomationStore:
                 if used + ceiling > acc["budget_microcredits"]:
                     raise ClientError(402, "ACCOUNT_BUDGET_EXCEEDED", "the account's monthly budget would be exceeded",
                                       {"used": int(used), "ceiling": ceiling, "budget": acc["budget_microcredits"]})
-        bl = ((v["definition"].get("settings") or {}).get("budget_limits") or {}) if not test else {}
+        dset = (v["definition"].get("settings") or {}) if not test else {}
+        bl = {**(dset.get("budget_limits") or {}), "monthly_microcredits": dset.get("monthly_budget_microcredits")}
         if bl.get("monthly_microcredits") is not None:
             used = conn.execute(text(
                 "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
@@ -762,6 +768,13 @@ class AutomationStore:
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
         plan = D.compile_plan(v["definition"], res)
+        if plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
+            n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
+                                  " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
+            rot = plan["topic_rotation"]
+            plan["topic_hint"] = rot[int(n) % len(rot)]
+            plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
+            plan["topic_rotation_index"] = int(n) % len(rot)
         conn.execute(text(
             "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, schedule_id,"
             " account_id, trigger, scheduled_for, idempotency_key, status, estimated_cost_microcredits, attempt,"
@@ -1136,7 +1149,7 @@ class AutomationStore:
             except ValueError:
                 r = None
             if r is None or p.scope.brand_id not in (None, r["brand_id"]):
-                raise ClientError(404, "NOT_FOUND", "run not found")
+                raise ClientError(404, "RUN_NOT_FOUND", "run not found")
             run = row(r)
             fire = conn.execute(text("SELECT slot, source, outcome, reason, workflow_id, attempts, escalated FROM"
                                      " automation_schedule_fires WHERE tenant_id=:t AND run_id=:r ORDER BY created_at"
@@ -1155,11 +1168,8 @@ class AutomationStore:
                     view = ProductionCoordinator.view(prow)
                     client = is_client(p)
                     progress["run_status"] = view.get("run_status")
-                    progress["stages"] = [
-                        {k: st.get(k) for k in (("index", "key", "name", "status") if client else
-                                                ("index", "key", "name", "status", "reason", "started_at",
-                                                 "finished_at", "duration_ms", "error"))}
-                        for st in view.get("stages") or []]
+                    finished = view.get("run_status") not in (None, "RUNNING")
+                    progress["stages"] = [_stage_view(st, finished, client) for st in view.get("stages") or []]
                     for st in progress["stages"]:
                         progress["counts"][st["status"]] = progress["counts"].get(st["status"], 0) + 1
             except Exception as e:  # noqa: BLE001 - progress is reported as unavailable, never invented
@@ -1180,8 +1190,20 @@ class AutomationStore:
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
-        return {"run": run, "progress": progress, "failure": failure, "controls": controls,
+        return {"run": run, "status": run["status"], "production_run_id": prod_id, "stages": progress["stages"],
+                "progress": progress, "failure": failure, "controls": controls,
                 "fire": row(fire) if fire else None, "synthetic": True, "published": False}
+
+    def version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
+        """One version row with its full definition (Studio version diff)."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._scoped_check(p, a)
+            v = self._version(conn, aid, version)
+        return {k: v[k] for k in ("automation_id", "version", "state", "definition", "definition_sha256", "validation",
+                                  "estimated_cost_microcredits", "created_by", "created_at", "approved_by",
+                                  "approved_at") if k in v}
 
 
 def _fire_outcome(status: str | None) -> str:
@@ -1192,3 +1214,27 @@ def _fire_outcome(status: str | None) -> str:
     if status == "queued":
         return "queued"
     return "duplicate" if status in ("running",) else "skipped"
+
+
+# Production stage state -> Studio stage status (lane D contract): running | succeeded | completed | skipped |
+# awaiting_approval | held | failed. The raw state stays in ``production_status``.
+_STAGE_STATUS = {"PASS": "succeeded", "HELD": "held", "BLOCKED": "held", "FAILED": "failed",
+                 "WAITING": "awaiting_approval", "NOT_APPLICABLE": "skipped"}
+_STAGE_EXPLAIN = {"held": "held by a deterministic gate (see the reason); a human or owner decision is needed",
+                  "failed": "the stage failed; the run can be retried within the attempt limit",
+                  "awaiting_approval": "waiting for an independent human approval",
+                  "skipped": "not applicable to this pipeline, or not reached"}
+
+
+def _stage_view(st: dict[str, Any], finished: bool, client: bool) -> dict[str, Any]:
+    raw = st.get("status") or "PENDING"
+    status = _STAGE_STATUS.get(raw) or ("skipped" if finished else "running")
+    err = st.get("error") or {}
+    code = err.get("code") or err.get("error_code") if isinstance(err, dict) else None
+    out = {"stage": st.get("key"), "index": st.get("index"), "name": st.get("name"), "status": status,
+           "production_status": raw, "started_at": st.get("started_at"), "finished_at": st.get("finished_at"),
+           "error_code": code if status in ("failed", "held") else None,
+           "explanation": (EXPLAIN.get(code or "") or _STAGE_EXPLAIN.get(status)) if status != "succeeded" else None}
+    if not client:
+        out.update(reason=st.get("reason"), duration_ms=st.get("duration_ms"))
+    return out

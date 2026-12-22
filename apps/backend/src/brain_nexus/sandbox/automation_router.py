@@ -4,6 +4,7 @@ Mounted next to ``multiclient_router`` under the same prefix ``/sandbox/v1/autom
 
 | Method + path | What | Who |
 |---|---|---|
+| ``GET /{automation_id}/versions/{version}`` | one version row + full ``definition`` (Studio version diff) | brand scope |
 | ``GET /runs/{run_id}`` | run + stage-level production progress, failure explanation, retry/cancel controls | brand scope (client viewers: stage status only) |
 | ``GET /schedules/{schedule_id}`` | DB state + Temporal state (present/paused/absent, next action times, recent actions) + recent fires | brand scope |
 | ``PATCH /schedules/{schedule_id}`` | versioned update (``expected_version``), re-synced to Temporal | human author |
@@ -48,6 +49,9 @@ class SchedulePatch(_In):
 
 class RunDetailOut(_Out):
     run: dict[str, Any]
+    status: str
+    production_run_id: str | None
+    stages: list[dict[str, Any]]
     progress: dict[str, Any]
     failure: dict[str, Any] | None
     controls: dict[str, Any]
@@ -101,6 +105,11 @@ def build_automation_router(svc: Any) -> APIRouter:
     @r.get("/runs/{run_id}", response_model=RunDetailOut)
     def run_detail(run_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
         return call(autos.run_detail, svc.principal(authorization, client_ok=True), tenant_id, run_id)
+
+    @r.get("/{automation_id}/versions/{version}")
+    def get_version(automation_id: str, version: int, tenant_id: str | None = None,
+                    authorization: str | None = Header(default=None)):
+        return call(autos.version, svc.principal(authorization, client_ok=True), tenant_id, automation_id, version)
 
     @r.get("/schedules/{schedule_id}", response_model=ScheduleStateOut)
     def schedule_state(schedule_id: str, tenant_id: str | None = None,
