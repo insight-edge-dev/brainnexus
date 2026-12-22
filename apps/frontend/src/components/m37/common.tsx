@@ -215,6 +215,14 @@ export interface ScopeOption {
 
 const STORE = "bn_m37_scope";
 
+/**
+ * A client's display label from a possibly narrowed admin list row (Mission 38: the platform list may expose only the
+ * admin-required fields): display name, then name, then the id.
+ */
+export function clientLabel(c: { tenant_id: string; display_name?: string | null; name?: string | null }): string {
+  return c.display_name || c.name || c.tenant_id;
+}
+
 export function isPlatformAdmin(ctx: ContextResponse | null): boolean {
   return !!ctx && ctx.roles.includes("platform_admin") && ctx.scopes.some((s) => s.brand_id === null);
 }
@@ -256,7 +264,7 @@ export function useWorkspaceScope(mode: ApiMode) {
       const k = `${c.tenant_id}|`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ tenant_id: c.tenant_id, brand_id: null, label: `${c.display_name ?? c.name} (platform admin)` });
+      out.push({ tenant_id: c.tenant_id, brand_id: null, label: `${clientLabel(c)} (platform admin)` });
     }
     return out;
   }, [ctx.state.data, adminClients.state.data]);

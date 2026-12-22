@@ -11,10 +11,13 @@
  * - Activity        GET /clients/{tenant_id}/lifecycle, GET /automations/runs?brand_id
  * - Billing & Credits GET /clients/{tenant_id}/usage?month (reserved ceilings, wallets, alerts; supplier costs only when
  *                   the backend marks them visible; prices PENDING_OWNER: no price is ever shown)
+ * Mission 38 (lane E routes, hand-typed): Team, Media library, Notifications (unread badge), Audit history and
+ * Analytics tabs (src/components/m38/WorkspaceTabs.tsx); the tab is addressable as /workspace?tab=<key>; accounts
+ * gain explicit Suspend (→ disabled) and Resume (→ draft) actions with a reason and the record version.
  * Credentials are vault:// references only: the console never asks for or shows a raw token.
  */
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { UsageOut } from "../../contracts/generated";
 import type { AccountCreate, AccountTransition, AccountUpdate, BrandOut, ClientOut, LifecycleList, PlatformConnectorList, PlatformConnectorView } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
@@ -40,6 +43,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header() {
@@ -65,17 +69,40 @@ export function WorkspaceView({ mode }: { mode: ApiMode }) {
 
 const TABS = [
   ["overview", "Overview"],
+  ["analytics", "Analytics"],
   ["brand", "Brand settings"],
   ["accounts", "Connected accounts"],
+  ["team", "Team"],
+  ["media", "Media library"],
   ["knowledge", "Knowledge base"],
   ["activity", "Activity"],
-  ["billing", "Billing & Credits"],
+  ["notifications", "Notifications"],
+  ["audit", "Audit history"],
+  ["billing", "Usage & Credits"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
+/** The tab named by ?tab= (client only; nothing renders from it before the context loads, so SSR output matches). */
+function initialTab(): Tab {
+  if (typeof window === "undefined") return "overview";
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return (TABS.find(([k]) => k === t)?.[0] ?? "overview") as Tab;
+}
+
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const unread = useUnreadCount(scope.ctx.state.status === "ok" ? mode : "offline-demo", scope.tenantId);
+  useEffect(() => {
+    try {
+      const u = new URL(window.location.href);
+      if (tab === "overview") u.searchParams.delete("tab");
+      else u.searchParams.set("tab", tab);
+      window.history.replaceState(null, "", u.pathname + u.search);
+    } catch {
+      /* ignore */
+    }
+  }, [tab]);
   if (scope.ctx.state.status === "ok" && scope.options.length === 0)
     return (
       <>
@@ -98,10 +125,15 @@ function Connected({ mode }: { mode: ApiMode }) {
                 <DevPrincipalSwitch mode={mode} />
               </div>
             </section>
-            <div className="tabs mt-2" role="tablist" aria-label="Workspace sections">
+            <div className="tabs mt-2" role="tablist" aria-label="Workspace sections" style={{ flexWrap: "wrap" }}>
               {TABS.map(([k, label]) => (
                 <button key={k} type="button" role="tab" id={`ws-tab-${k}`} aria-controls={`ws-panel-${k}`} className="tab" aria-selected={tab === k} data-testid={`ws-tab-${k}`} onClick={() => setTab(k)}>
                   {label}
+                  {k === "notifications" && unread.count !== null && unread.count > 0 ? (
+                    <span className="tab-count" data-testid="ntf-unread-badge" aria-label={`${unread.count} unread`}>
+                      {unread.count}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -112,6 +144,11 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
               {tab === "billing" && <Billing mode={mode} tenantId={scope.tenantId as string} />}
+              {tab === "analytics" && <AnalyticsTab mode={mode} scope={scope} />}
+              {tab === "team" && <TeamTab mode={mode} scope={scope} />}
+              {tab === "media" && <MediaTab mode={mode} scope={scope} />}
+              {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} />}
+              {tab === "audit" && <AuditTab mode={mode} scope={scope} />}
             </div>
           </>
         );
@@ -373,6 +410,16 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                               <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => setEditing(a)}>
                                 Edit
                               </button>
+                              {(ACCOUNT_TRANSITIONS[a.status] ?? []).includes("disabled") ? (
+                                <button type="button" className="btn btn-sm btn-danger" data-testid="acc-suspend" disabled={!!block} onClick={() => setTransition({ a, to: "disabled" })}>
+                                  Suspend
+                                </button>
+                              ) : null}
+                              {a.status === "disabled" && (ACCOUNT_TRANSITIONS.disabled ?? []).includes("draft") ? (
+                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-resume" disabled={!!block || a.platform_state !== "ENABLED_PLANNING"} title={a.platform_state !== "ENABLED_PLANNING" ? "The platform is disabled by the client scope." : undefined} onClick={() => setTransition({ a, to: "draft" })}>
+                                  Resume
+                                </button>
+                              ) : null}
                               <select
                                 aria-label={`Change status of ${a.display_name}`}
                                 className="select"
@@ -430,7 +477,11 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
           <p>
             {transition.to === "connected_synthetic"
               ? "A synthetic connection only: no real platform authorization is made and live publishing stays OFF."
-              : "The change is versioned and audited."}
+              : transition.to === "disabled"
+                ? "Suspending the account stops every automation from targeting it; its history stays readable."
+                : transition.to === "draft" && transition.a.status === "disabled"
+                  ? "Resuming returns the account to draft: it must be authorized again (synthetic) before automations can target it."
+                  : "The change is versioned and audited."}
           </p>
         </ReasonDialog>
       ) : null}
