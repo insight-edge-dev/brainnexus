@@ -399,6 +399,9 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     acts = ContentActivities(ProviderGateway(db, settings))
     brain = BrainActivities(CentralBrain(db, settings))
     sched = AutomationSchedulerActivities()  # builds its in-process app lazily (no bearer token is ever accepted)
+    from brain_nexus.core.notifications import register_escalation_hook
+
+    register_escalation_hook()  # Mission 38 lane E: escalations raised in this worker notify the client too
     return [_make_worker(role, client, executor,
                          [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
                           AutomationScheduleWorkflow, MediaJobWorkflow],

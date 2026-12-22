@@ -160,6 +160,66 @@ The contracts are in `packages/contracts/openapi.json`.
 - `test_m37_knowledge.py` (DB): the knowledge-base flow, ending with a scheduled run reaching `awaiting_approval`.
 - `test_m37_schedule_unit.py` (pure): schedule kinds, daylight saving, missed-run policies and validation.
 
+## Mission 38 lane E: client maturity (migration `0027_client_maturity`, PROPOSED beyond RC4)
+
+AI-run sandbox work, pre-T00. Not gate evidence. Each item needs a named independent reviewer. The migration is chained to `0023_multi_client` in the lane and is re-chained centrally.
+
+### Data (forced RLS with the tenant predicate; no cross-tenant policy added)
+
+| Table / change | Purpose | Guards |
+|---|---|---|
+| `client_team_members` | Client team roster: `(tenant, actor_id)` → display name, roles, optional brand, `active`/`disabled`, version | Roles CHECK-pinned to the closed allowlist; `client_viewer` alone; `tenant_admin` tenant-wide and never with an approval power; identity immutable; version +1 per change (trigger) |
+| `client_notifications` | In-app notification records (no email, SMS or push) | Content immutable; `read_at`/`read_by` set once; no DELETE/TRUNCATE; `UNIQUE (tenant, dedup_key)` |
+| `social_accounts.status` | Gains `suspended` | Downgrade turns `suspended` into `disabled` before restoring the old CHECK |
+| Trigger `automation_runs_notify` | Notifies run `failed` / `held`, and budget alerts when month-to-date reserved ceilings reach 80 % / 100 % of the spending limit | Runs as the invoking role under RLS (no SECURITY DEFINER); deduplicated per run+status and per month+threshold |
+
+### Team roster and authorization
+
+The roster is separate from `tenant_memberships`. A membership is bound to an IdP identity (issuer + subject), keeps its roles immutable and can only be changed by an MFA-proven OIDC `tenant_admin` session. The dashboard manages people by actor id. So the roster can only **narrow**: `core.team.overlay` runs on every OIDC-session request (`SandboxService.principal`).
+- A `disabled` row is refused (`TEAM_MEMBER_DISABLED`).
+- Effective roles are session roles AND roster roles; if nothing is left the request is refused (`TEAM_ROLES_EXCLUDED`).
+- A roster brand pins a tenant-wide session to that brand; a session for another brand is refused (`TEAM_SCOPE_MISMATCH`).
+- No row leaves the session unchanged, unless the client setting `team_roster_required` is true (`TEAM_MEMBER_REQUIRED`).
+- Dev bearer tokens (development/test only) are not overlaid.
+
+Write rules: human tenant-wide `tenant_admin` of the client, or a platform admin. Roles must come from `tenant_admin, brand_editor, publisher, sandbox_reviewer, sandbox_approver, billing_approver, viewer, client_viewer` (`ROLE_NOT_ALLOWED` otherwise); `platform_admin`, `agent` and `automation_runner` are never assignable, and `tenant_admin` is never combined with `sandbox_approver` or `billing_approver`. No self-escalation (`SELF_ESCALATION`): a caller may only remove roles from, narrow or disable its own row. The last active `tenant_admin` of a roster cannot be removed, demoted or disabled (`LAST_ADMIN`), not even by a platform admin. A suspended client may narrow or disable members but not add, widen or re-enable them (`CLIENT_SUSPENDED`). An archived client refuses every change.
+
+### Notifications
+
+`core.notifications.notify(conn, tenant, kind, severity, title, detail="", subject_type=None, subject_id=None, brand_id=None, *, dedup_key=None) -> str | None`. The transaction must already carry the same tenant claim, otherwise `NotificationError` is raised (fail closed). Title and detail are redacted for credential-like text. Emitters: client suspended / reactivated / activated / archived (`ClientStore.transition`), every account status change (`AccountStore.transition`), run failed / held and budget thresholds (DB trigger). Lane A calls `notify()` for schedule escalations. Read state is per client organization, not per user.
+
+Lane A integration: `core.notifications.escalation_hook(conn, tenant_id, brand_id, schedule_id, detail)` matches lane A's `ESCALATION_HOOKS` call (`hook(conn, tid, brand_id, schedule_id, detail)`) and writes one critical `schedule.escalated` notification per escalation (deduplicated by schedule + last run). `register_escalation_hook()` appends it once, and is called when the API routers are built. The scheduler worker process must call it too (central, at merge). Cascades that change schedules outside the automation store call `core.schedule_sync.sync_after_cascade` **after commit**: account suspend/disable/archive, brand pause/archive, and every client transition (all of the client's schedules). It calls lane A's `AutomationStore._sync` when present, skips when absent, and logs a failure without ever raising. Fire-time guards and `reconcile` repair any drift.
+
+### API (all under `/sandbox/v1/clients/{tenant_id}`; human principals; brand-scoped principals see only their brand plus client-wide rows)
+
+| Route | Who |
+|---|---|
+| `GET /team` → `{items: TeamMember[], total}` | any human of the client (client viewers too) |
+| `POST /team` → 201 `TeamMember` · `PATCH /team/{actor_id}` | `tenant_admin` / platform admin |
+| `GET /notifications?limit&offset&unread` · `POST /notifications/{id}/read` | read: any human of the client; mark read: internal humans only (client viewers never write) |
+| `GET /audit?limit&offset&action` (exact event type, or a prefix ending in `.`) | any human of the client; from the client's own HMAC chain; no payload details |
+| `GET /media?brand_id&kind&limit&offset` (`kind`: image, video, audio, subtitle, document) | any human of the client; metadata only |
+| `GET /analytics?month=YYYY-MM` | any human of the client |
+| `GET /brands/{brand_id}/policies` (effective approval policy, language, tone, timezone with their source) | any human of the client |
+
+Analytics "held" counts `held` plus `awaiting_approval` runs. `content_packages` counts runs that produced a production run. A field is `null` when its source table holds no row for that brand and month: it is never 0.
+
+### Dashboard lifecycle audit (create organization → monitor results)
+
+| Step | State after Mission 38 lane E | Gap |
+|---|---|---|
+| Create organization | Platform admin API (M37) | — |
+| Add brand | M37; brand settings validated (M38: `approval_policy`, `language`, `tone`, `timezone`, `audience`, `brand_voice`, `content_pillars`; `""` clears) | — |
+| Configure knowledge and policies | Knowledge API (M37); effective brand policies endpoint (M38) | `dual_independent` approval policy is **recorded, not enforced** by the approval gates. Not verified that Central Brain prompts consume brand tone/language. |
+| Add social accounts | Multiple accounts per brand (tested); temporary account suspension with resume (M38) | Real OAuth / WhatsApp connection stays disabled (governance). Schedules paused by a suspension are not resumed automatically. |
+| Assign users | Team roster + session overlay (M38) | The roster is not identity provisioning: a real login still needs an IdP membership granted through `/sandbox/v1/admin/memberships` (MFA session). No invitation flow, no email. |
+| Configure automation / set synthetic schedule | M37 | Temporal Schedule driver: lane A |
+| Generate content | Production pipeline in mock mode | Real providers held by activation gates |
+| Review content | Existing approval routes; `approvals_pending` in analytics | No client-scoped review endpoint under `/clients/{tenant_id}` |
+| Monitor results | Notifications, audit history, media library, analytics (M38) | Media `run_id` is always `null`: no stored link between media assets and automation runs. Assets only in the file store show the meta-file time as `created_at` (local) or `null` (S3). No real platform analytics (publishing OFF). Read state is per client, not per user. |
+
+Tests: `test_m38_client_maturity.py` (DB).
+
 ## Known limitations
 
 - The Temporal Schedule driver is implemented in the sandbox (Mission 38 lane A); see `AUTOMATION_SCHEDULER.md` for its limitations.
