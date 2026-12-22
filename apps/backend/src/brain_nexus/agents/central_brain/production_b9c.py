@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
@@ -474,7 +475,8 @@ def _trim(v: Any, depth: int = 0) -> Any:
 # Persisted cross-stage state (ids only; everything else is re-read through the API).
 _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_sha256", "w16", "schedule",
                "knowledge", "spend_baseline", "title", "storyboard_ready",
-               "package", "image_asset", "image_request")  # home lane C
+               "package", "image_asset", "image_request",  # home lane C
+               "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
 class ProductionCoordinator:
@@ -663,6 +665,17 @@ class ProductionCoordinator:
                              max_microcredits=req.get("max_microcredits"),
                              registry=getattr(self.svc.brain, "registry", None))
         ctx = _Ctx(self, p, api, who, runner, spec, st, ai, adv, req)
+
+        def checkpoint(pipeline_state: dict[str, Any]) -> None:
+            # Mission 38 lane F: persist the presenter pipeline mid-stage so a restarted API/worker resumes it
+            res.setdefault("state", {})["presenter_pipeline"] = pipeline_state
+            self._save(row, res)
+
+        ctx.checkpoint = checkpoint
+        # M38 lane I hook: a resumed run reuses its generation execution (a derived artefact); refuse the reuse when
+        # it is held by a revocation (every remaining stage HOLDs; nothing is forced).
+        reuse_hold = ctx.reuse_problem("brain_execution", str((st.get("run") or {}).get("execution_id") or "")) \
+            if st.get("run") else None
         waiting: dict[str, Any] | None = None
         for s in stages:
             if s.status in FINAL:
@@ -672,7 +685,10 @@ class ProductionCoordinator:
             t0 = time.perf_counter()
             s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
             missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
-            if missing:
+            if reuse_hold and "full" in getattr(fn, "needs", ()):
+                s.status, s.reason = "HELD", reuse_hold
+                s.provenance = dict(DETERMINISTIC)
+            elif missing:
                 s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
                 s.provenance = dict(DETERMINISTIC)
             else:
@@ -688,6 +704,11 @@ class ProductionCoordinator:
                 except _Held as h:
                     s.status, s.reason = "HELD", h.reason
                     rec.evidence.update(h.evidence)
+                except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
+                    cancelled = isinstance(e, ModelTaskCancelled)
+                    s.status = "HELD"
+                    s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
+                    rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
                 except ApiError as e:
                     s.status, s.reason = "FAILED", str(e)
                 except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
@@ -871,7 +892,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     by_key = {s["key"]: s for s in stages}
     cur = by_key.get(waiting["stage"]) if waiting else next((s for s in stages if s["status"] == "PENDING"), None)
     finished = res.get("run_status") not in (None, "RUNNING") and not waiting and cur is None
-    if waiting:
+    if waiting and waiting.get("kind") == "presenter_pipeline":
+        phase = "running"  # Mission 38 lane F: presenter segments still rendering; no human action required
+    elif waiting:
         phase = "waiting_for_evidence" if waiting.get("run_status") == "AWAITING_EVIDENCE" else "waiting_for_human"
     else:
         phase = "finished" if finished or cur is None else "running"
@@ -879,7 +902,7 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     last = done[-1] if done else None
     roles = ((by_key.get("agent_delegation") or {}).get("evidence") or {}).get("plan_steps") or []
     action = None
-    if waiting:
+    if waiting and waiting.get("kind") != "presenter_pipeline":
         aid = waiting.get("approval_id")
         if aid:
             action = {"kind": "independent_approval", "stage_key": waiting["stage"], "approval_id": aid,
@@ -917,7 +940,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     for s in stages:
         counts[s["status"]] = counts.get(s["status"], 0) + 1
     comp, task_kind = STAGE_COMPONENTS.get(cur["key"], ("", None)) if cur else ("none (run finished)", None)
-    if waiting and action:
+    if waiting and waiting.get("kind") == "presenter_pipeline" and cur is not None:
+        headline = f"Stage {cur['index']} of {len(STAGES)}: {cur['name']} (presenter segments rendering)"
+    elif waiting and action:
         headline = (f"Waiting for {action['kind'].replace('_', ' ')} at stage {cur['index']} ({cur['name']})"
                     if cur else "Waiting")
     elif cur is not None:
@@ -1018,6 +1043,29 @@ class _Ctx:
         self.ai, self.adv, self.req = ai, adv, req
 
     # helpers
+    def reuse_problem(self, kind: str, artifact_id: str) -> str | None:
+        """M38 lane I hook: ``None`` if the derived artefact may be reused, else a coded hold reason."""
+        if not artifact_id:
+            return None
+        from brain_nexus.memory import revocation
+
+        try:
+            with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+                revocation.assert_reusable(conn, self.runner.brand_id, kind, artifact_id)
+        except revocation.TombstoneRefused as e:
+            return f"DERIVED_ARTIFACT_HELD: {e} (tombstone {e.tombstone_id})"[:400]
+        return None
+
+    def consent_revoked(self, avatar_id: str) -> bool:
+        """M38 lane I hook: an active presenter-consent tombstone for this avatar (fails closed on error)."""
+        from brain_nexus.memory import revocation
+
+        try:
+            return revocation.presenter_consent_revoked(self.co.svc.db, self.p.scope.tenant_id, self.runner.brand_id,
+                                                        avatar_id)
+        except Exception:  # noqa: BLE001 - an unreadable revocation state is treated as revoked
+            return True
+
     def _payload(self) -> str:
         return str(((self.st.get("full") or {}).get("result") or {}).get("payload") or "")
 
@@ -1375,12 +1423,28 @@ class _Ctx:
                                   for f in composed]
             # home lane B: W08/W09 presenter segment (see presenter_segment_b), only after a successful render; it
             # runs before the package so lane C's optional presenter slot reflects it.
+            # Mission 38 lane F: the automatic presenter pipeline (gate -> consent -> reservation -> jobs -> polling
+            # -> assets -> timeline -> render -> QC -> package) replaces the operator call.
             if rendered and self.spec.key in ("longform", "shorts"):
-                presenter_segment_b(self, rec.evidence)
+                presenter_pipeline_b(self, rec.evidence)
                 self.st["presenter"] = rec.evidence.get("presenter_segment")
             self.st["package"] = self._package(rec, composed)
+            if rendered and self.spec.key in ("longform", "shorts"):
+                presenter_package_items(self.st["package"], self.st.get("presenter_pipeline"))
             rec.evidence["package"] = {k: self.st["package"].get(k) for k in ("content_type", "complete", "missing",
                                                                               "failing")}
+        pp = self.st.get("presenter_pipeline") if rendered and self.spec.key in ("longform", "shorts") else None
+        if pp and pp.get("status") == "WAITING":
+            raise _Waiting(f"{pp.get('code')}: {pp.get('reason')}",
+                           {"kind": "presenter_pipeline", "code": pp.get("code"),
+                            "resume": "POST /sandbox/v1/production/runs/{run_id}/advance (or the queue-mode activity); "
+                                      "in-flight segments are reconciled by id, never re-submitted"})
+        if pp and pp.get("status") == "HELD":
+            raise _Held(f"{pp.get('code')}: {pp.get('reason')}", {**rec.evidence,
+                                                                 "_provenance": {**DETERMINISTIC,
+                                                                                 "renderer": rec.evidence.get("renderer")}})
+        if pp and pp.get("status") == "READY_FOR_APPROVAL":
+            rec.reason = (rec.reason + "; " if rec.reason else "") + str(pp.get("reason"))
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
                 "note": "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
 
@@ -1599,53 +1663,71 @@ class _Ctx:
 # Content Studio endpoint (durable, idempotent video job) with the MOCK provider only: a production run never selects
 # a paid provider by itself (HeyGen needs consent naming the use + every activation record + a human's request).
 # A problem here is recorded as evidence and never fails, holds or changes the stage verdict.
-def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
+def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
+    """The stage-14 presenter script gate on exactly the run's script (home lane B). Fills ``out`` (script_gate,
+    validated_chunks, claims_source) and returns the gate (with its chunks) when READY, else None (status REFUSED)."""
     from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
     from brain_nexus.agents.central_brain.compliance import claim_ledger
     from brain_nexus.media.presenter_script import presenter_script_gate
     from brain_nexus.scenarios import claims_adapter
 
     shorts = ctx.spec.key == "shorts"
+    script = ctx._payload()
+    # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
+    # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
+    run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")
+                                         for s in ctx._steps().values()]) if r), None)
+    material = [c.statement for c in claim_ledger(script) if c.status != "NO_MATERIAL_CLAIM"]
+    texts = {c.get("text") for c in (run_rep or {}).get("claims", [])}
+    covered = bool(run_rep) and all(m in texts for m in material)
+    if covered:
+        rep, out["claims_source"] = run_rep, "run_report"
+    else:
+        ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
+               "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in ctx._kn_full()]
+        rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
+                                  {"text": " ".join(script.split())[:20_000] or "(empty)", "evidence": ev},
+                                  role_id="A16", capability_id="C038").model_dump(mode="json")
+        out["claims_source"] = "presenter_recheck" + ("" if run_rep is None else " (run report incomplete)")
+    if rep.get("decision_effect") == "BLOCK":
+        rep = {**rep, "claims": [*rep.get("claims", []), {"verdict": "PROHIBITED"}]}
+    comp_path = ctx.st["dir"] / "artifacts" / "compliance.json"
+    review = (json.loads(comp_path.read_text(encoding="utf-8")).get("review") or {}) if comp_path.is_file() else {}
+    from brain_nexus.agents.central_brain.production_b9c_presenter import max_clip_s, max_segments
+
+    gate = presenter_script_gate(script, claims_report=rep, validated_text=" ".join(script.split())[:20_000],
+                                 policy_findings=claims_adapter.policy_findings(script),
+                                 review_decision=review.get("decision"),
+                                 max_clips=max_segments("W09" if shorts else "W08"), max_clip_s=max_clip_s())
+    out["script_gate"] = {k: gate[k] for k in ("decision", "reasons", "script_sha256", "chars",
+                                               "chunk_limit_chars", "claim_verdicts", "claims_pending_human",
+                                               "claims_report_sha256", "source", "blocking_claims")}
+    if gate["decision"] != "READY":
+        out["status"] = "REFUSED"
+        return None
+    # home integration: the validated chunks themselves (bounded: <= 3 x chunk limit; stored as <= 1,500-char parts
+    # because run evidence trims strings over 2,000 chars) so a human-run real HeyGen
+    # job can be built from exactly what the gate approved (GET /production/runs/{id}/presenter-script).
+    out["validated_chunks"] = [{"index": i, "parts": [c[j:j + 1500] for j in range(0, len(c), 1500)], "chars": len(c),
+                                "sha256": hashlib.sha256(c.encode("utf-8")).hexdigest()}
+                               for i, c in enumerate(gate["chunks"])]
+    return gate
+
+
+def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
+    """Home lane B hook (kept for direct callers): gate, then one MOCK clip per validated chunk through the Content
+    Studio endpoint. A problem here is recorded as evidence and never fails the stage. Production runs use
+    ``presenter_pipeline_b`` (Mission 38), which adds consent, reservation, polling, recovery, timeline, QC."""
+    from brain_nexus.agents.central_brain.production_b9c_presenter import _legacy_clip
+
+    shorts = ctx.spec.key == "shorts"
     out: dict[str, Any] = {"workflow_id": "W09" if shorts else "W08", "provider_id": "mock", "publish": "BLOCKED",
                            "synthetic": True, "used_in_render": False, "clips": []}
     evidence["presenter_segment"] = out
     try:
-        script = ctx._payload()
-        # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
-        # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
-        run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")
-                                             for s in ctx._steps().values()]) if r), None)
-        material = [c.statement for c in claim_ledger(script) if c.status != "NO_MATERIAL_CLAIM"]
-        texts = {c.get("text") for c in (run_rep or {}).get("claims", [])}
-        covered = bool(run_rep) and all(m in texts for m in material)
-        if covered:
-            rep, out["claims_source"] = run_rep, "run_report"
-        else:
-            ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
-                   "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in ctx._kn_full()]
-            rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
-                                      {"text": " ".join(script.split())[:20_000] or "(empty)", "evidence": ev},
-                                      role_id="A16", capability_id="C038").model_dump(mode="json")
-            out["claims_source"] = "presenter_recheck" + ("" if run_rep is None else " (run report incomplete)")
-        if rep.get("decision_effect") == "BLOCK":
-            rep = {**rep, "claims": [*rep.get("claims", []), {"verdict": "PROHIBITED"}]}
-        comp_path = ctx.st["dir"] / "artifacts" / "compliance.json"
-        review = (json.loads(comp_path.read_text(encoding="utf-8")).get("review") or {}) if comp_path.is_file() else {}
-        gate = presenter_script_gate(script, claims_report=rep, validated_text=" ".join(script.split())[:20_000],
-                                     policy_findings=claims_adapter.policy_findings(script),
-                                     review_decision=review.get("decision"), max_clips=1 if shorts else 3)
-        out["script_gate"] = {k: gate[k] for k in ("decision", "reasons", "script_sha256", "chars",
-                                                   "chunk_limit_chars", "claim_verdicts", "claims_pending_human",
-                                                   "claims_report_sha256", "source", "blocking_claims")}
-        if gate["decision"] != "READY":
-            out["status"] = "REFUSED"
+        gate = _presenter_gate(ctx, out)
+        if gate is None:
             return
-        # home integration: the validated chunks themselves (bounded: <= 3 x chunk limit; stored as <= 1,500-char parts
-        # because run evidence trims strings over 2,000 chars) so a human-run real HeyGen
-        # job can be built from exactly what the gate approved (GET /production/runs/{id}/presenter-script).
-        out["validated_chunks"] = [{"index": i, "parts": [c[j:j + 1500] for j in range(0, len(c), 1500)], "chars": len(c),
-                                    "sha256": hashlib.sha256(c.encode("utf-8")).hexdigest()}
-                                   for i, c in enumerate(gate["chunks"])]
         for i, chunk in enumerate(gate["chunks"]):
             body = {"brand_id": ctx.runner.brand_id, "provider_id": "mock", "submit": True,
                     "workflow_id": out["workflow_id"], "run_id": f"prod-{ctx.runner.run_tag}",
@@ -1654,20 +1736,10 @@ def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
                               "aspect_ratio": "9:16" if shorts else "16:9",
                               "use": "short_presenter" if shorts else "long_form_intro"}}
             code, r = ctx.api.post("/sandbox/v1/creative/video/presenter", ctx.who, body)
-            job = (r or {}).get("job") or {}
-            qa = {"video": bool(job.get("asset_sha256")), "captions": bool(job.get("captions_sha256")),
-                  "thumbnail": bool(job.get("thumbnail_sha256")), "publish_blocked": job.get("publish_status") ==
-                  "BLOCKED", "rights_unknown": job.get("rights_status") == "UNKNOWN"}
-            out["clips"].append({"index": i, "chars": len(chunk), "http_status": code,
-                                 "status": job.get("state") or (r or {}).get("decision") or f"HTTP_{code}",
-                                 "job_id": job.get("job_id"), "asset_sha256": job.get("asset_sha256"),
-                                 "thumbnail_sha256": job.get("thumbnail_sha256"),
-                                 "captions_sha256": job.get("captions_sha256"),
-                                 "duplicate": (r or {}).get("duplicate"),
-                                 "cost_estimate": (r or {}).get("cost_estimate"), "qa": qa,
-                                 "qa_pass": all(qa.values())})
-            if job.get("state") == "COMPLETED" and job.get("asset_sha256"):
-                ctx.st.setdefault("_media", []).append({"asset_sha256": job["asset_sha256"], "mime_type": "video/mp4",
+            clip = _legacy_clip(i, len(chunk), code, r)
+            out["clips"].append(clip)
+            if clip["status"] == "COMPLETED" and clip["asset_sha256"]:
+                ctx.st.setdefault("_media", []).append({"asset_sha256": clip["asset_sha256"], "mime_type": "video/mp4",
                                                         "role": "presenter_segment", "synthetic": True,
                                                         "publish": "BLOCKED"})
         done = [c for c in out["clips"] if c["status"] == "COMPLETED" and c["qa_pass"]]
@@ -1676,6 +1748,149 @@ def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
                        "composited manually in the sandbox; the run's human approval still decides")
     except Exception as e:  # noqa: BLE001 - evidence only
         out["status"], out["reason"] = "ERROR", f"{type(e).__name__}"[:120]
+
+
+def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
+    """(provider, avatar, voice). A ``real`` run asks for HeyGen with an owner-consented avatar (deterministic: the
+    first consent covering this brand and use); every gate still applies. Otherwise the mock."""
+    from brain_nexus.media import video_tasks
+    from brain_nexus.media.render import presenter_video as pv
+
+    if getattr(ctx.ai, "requested_mode", "mock") != "real":
+        return "mock", video_tasks.MOCK_AVATAR, video_tasks.MOCK_VOICE
+    use = "short_presenter" if ctx.spec.key == "shorts" else "long_form_intro"
+    cons = pv.load_consents_safe("heygen", None)
+    for aid in sorted(cons):
+        c = cons[aid]
+        if ctx.runner.brand_id in c.brands and use in c.allowed_uses and c.voice_ids:
+            return "heygen", aid, sorted(c.voice_ids)[0]
+    return "heygen", "no-consented-avatar", "no-approved-voice"
+
+
+def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
+    """Mission 38 lane F: the automatic presenter pipeline of stage 14 (see ``production_b9c_presenter``). The state
+    lives in ``ctx.st["presenter_pipeline"]`` (persisted in the run record) and is resumed on the next pass."""
+    from brain_nexus.agents.central_brain import production_b9c_presenter as pp
+    from brain_nexus.media import video_tasks
+    from brain_nexus.media.render import presenter_video as pv
+
+    shorts = ctx.spec.key == "shorts"
+    wf = "W09" if shorts else "W08"
+    provider, avatar, voice = _presenter_identity(ctx)
+    out: dict[str, Any] = {"workflow_id": wf, "provider_id": provider, "publish": "BLOCKED",
+                           "synthetic": provider == "mock", "used_in_render": False, "clips": []}
+    evidence["presenter_segment"] = out
+    state = ctx.st.get("presenter_pipeline")
+    if not state or (state.get("provider_id"), state.get("avatar_id"), state.get("voice_id")) != (provider, avatar,
+                                                                                                 voice):
+        state = pp.new_state(workflow_id=wf, provider_id=provider, avatar_id=avatar, voice_id=voice)
+    ctx.st["presenter_pipeline"] = state
+    try:
+        gate = _presenter_gate(ctx, out) or {"decision": "REFUSED", "reasons": out["script_gate"]["reasons"],
+                                             "blocking_claims": out["script_gate"].get("blocking_claims")}
+    except Exception as e:  # noqa: BLE001 - a gate defect holds the presenter, never passes it
+        gate = {"decision": "REFUSED", "reasons": [f"GATE_ERROR {type(e).__name__}"]}
+        out["status"] = "ERROR"
+    probe: dict[str, Any] = {}
+
+    def cost_of(script: str, bound: int) -> dict[str, Any]:
+        if "gw" not in probe:
+            try:
+                from brain_nexus.connectors.provider_gateway import ProviderGateway
+                from brain_nexus.connectors.provider_setup import configure_gateway
+
+                probe["gw"] = configure_gateway(ProviderGateway(ctx.co.svc.db, ctx.co.svc.settings))  # read-only rate
+            except Exception:  # noqa: BLE001 - no rate source => unknown cost (fails closed for a real provider)
+                probe["gw"] = None
+        return pv.cost_bound(probe["gw"], ctx.p.scope.tenant_id, ctx.runner.brand_id, provider, bound)
+
+    def consent_problems(items: list[dict[str, Any]]) -> list[str]:
+        cons = pv.load_consents_safe(provider, None)
+        return [f"segment {it['index']}: {prob[0]}" for it in items
+                if (prob := video_tasks.consent_problem(it["task"], ctx.runner.brand_id, cons)) is not None]
+
+    clips: list[dict[str, Any]] = []
+    try:
+        spent = int((ctx.ai.summary() or {}).get("real_spent_microcredits") or 0)
+    except Exception:  # noqa: BLE001
+        spent = 0
+    pp.run_pipeline(pp.ApiOps(ctx.api, ctx.who), state, gate=gate, tenant_id=ctx.p.scope.tenant_id,
+                    brand_id=ctx.runner.brand_id, run_tag=ctx.runner.run_tag, cost_of=cost_of,
+                    consent_problems=consent_problems, ceiling=ctx.req.get("max_microcredits"),
+                    spent_elsewhere=spent, checkpoint=getattr(ctx, "checkpoint", None), clips_out=clips,
+                    consent_revoked=(lambda: ctx.consent_revoked(avatar)) if hasattr(ctx, "consent_revoked") else None,
+                    reuse_problem=getattr(ctx, "reuse_problem", None))
+    # legacy clip view: the latest submission response per chunk this pass, else the stored segment facts
+    last = {c["index"]: c for c in clips}
+    for seg in state.get("segments") or []:
+        i = int(seg["index"])
+        c = last.get(i) or {"index": i, "chars": seg.get("chars"), "http_status": None,
+                            "status": seg.get("state") or "NOT_SUBMITTED", "job_id": seg.get("job_id"),
+                            "asset_sha256": seg.get("clip_sha256"), "thumbnail_sha256": seg.get("thumbnail_sha256"),
+                            "captions_sha256": seg.get("captions_sha256"), "duplicate": True, "cost_estimate": None,
+                            "qa": {"video": bool(seg.get("clip_sha256")), "captions": bool(seg.get("captions_sha256")),
+                                   "thumbnail": bool(seg.get("thumbnail_sha256")), "publish_blocked": True,
+                                   "rights_unknown": provider != "mock"}}
+        c["status"] = seg.get("state") or c["status"]
+        c.setdefault("qa_pass", all((c.get("qa") or {}).values()))
+        out["clips"].append(c)
+        if seg.get("state") == "COMPLETED" and seg.get("clip_sha256"):
+            ctx.st.setdefault("_media", []).append({"asset_sha256": seg["clip_sha256"], "mime_type": "video/mp4",
+                                                    "role": "presenter_segment", "synthetic": provider == "mock",
+                                                    "publish": "BLOCKED"})
+    if out.get("status") not in ("REFUSED", "ERROR"):
+        done = [c for c in out["clips"] if c["status"] == "COMPLETED" and c["qa_pass"]]
+        out["status"] = "COMPLETED" if out["clips"] and len(done) == len(out["clips"]) else "INCOMPLETE"
+    tl = state.get("timeline") or {}
+    if state.get("status") == "READY_FOR_APPROVAL":
+        out["used_in_render"] = True
+        for role, sha, mime in (("presenter_timeline", tl.get("video_sha256"), "video/mp4"),
+                                ("presenter_timeline_srt", tl.get("srt_sha256"), "application/x-subrip"),
+                                ("presenter_timeline_vtt", tl.get("vtt_sha256"), "text/vtt"),
+                                ("presenter_timeline_manifest", tl.get("manifest_sha256"), "application/json")):
+            if sha:
+                ctx.st.setdefault("_media", []).append({"asset_sha256": sha, "mime_type": mime, "role": role,
+                                                        "synthetic": bool(tl.get("synthetic", True)),
+                                                        "publish": "BLOCKED"})
+    out["note"] = ("automatic presenter pipeline (Mission 38): " + str(state.get("status")) +
+                   ("; SYNTHETIC mock placeholders (no avatar, no AI video)" if provider == "mock" else ""))
+    evidence["presenter_pipeline"] = pp.progress_view("-", ctx.spec.key, state)
+
+
+def presenter_package_items(package: dict[str, Any], state: dict[str, Any] | None) -> None:
+    """Mission 38 lane F: the presenter deliverables as REQUIRED package items (video, captions, manifest, QC); an
+    incomplete presenter pipeline makes the package incomplete (visible, never hidden)."""
+    if not isinstance(package, dict) or not isinstance(package.get("items"), list):
+        return
+    st = state or {}
+    tl = st.get("timeline") or {}
+    qc = st.get("qc") or {}
+    ready = st.get("status") == "READY_FOR_APPROVAL"
+    why = f"{st.get('status')}: {st.get('code') or ''} {st.get('reason') or ''}".strip()[:300]
+
+    def item(key: str, present: bool, ok: bool, detail: str, refs: list[str]) -> dict[str, Any]:
+        return {"key": key, "group": "presenter", "required": True, "present": bool(present),
+                "ok": bool(present and ok), "detail": detail[:400], "refs": [r for r in refs if r][:12]}
+
+    failing_qc = [k for k, v in (qc.get("checks") or {}).items() if not v.get("ok")]
+    new = [item("presenter_video", bool(tl.get("video_sha256")), ready,
+                f"presenter timeline {tl.get('frame')} {tl.get('duration_ms')} ms" if tl else why,
+                [tl.get("video_sha256")]),
+           item("presenter_captions", bool(tl.get("srt_sha256") and tl.get("vtt_sha256")), ready, "SRT + WebVTT",
+                [tl.get("srt_sha256"), tl.get("vtt_sha256")]),
+           item("presenter_manifest", bool(tl.get("manifest_sha256")), ready, "bn.presenter_timeline.v1 provenance",
+                [tl.get("manifest_sha256")]),
+           item("presenter_qc", bool(qc), ready and not failing_qc,
+                f"failing {failing_qc}" if failing_qc else ("QC passed" if qc else why), [])]
+    keys = {i["key"] for i in new}
+    package["items"] = [i for i in package["items"] if i.get("key") not in keys] + new
+    if st.get("provenance"):
+        package["presenter_provenance"] = st["provenance"]
+    required = [i for i in package["items"] if i.get("required")]
+    package["missing"] = [i["key"] for i in required if not i["present"]]
+    package["failing"] = [i["key"] for i in required if i["present"] and not i["ok"]]
+    package["complete"] = not package["missing"] and not package["failing"]
+
 
 # Stage method names are derived from the stage keys.
 for _i, _k, _n in STAGES:

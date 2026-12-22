@@ -429,3 +429,164 @@ Write routes need the publisher or brand_editor role, and a client principal is 
 - **Assets and assembly:**
   - A reused job whose clip bytes are not in the current media store is refused with `SEGMENT_ASSET_MISSING`. It is not re-rendered, because that would be a second billable request.
   - Assembly runs synchronously in the request. A long real W08 timeline (3 × up to 300 s) should move to a Temporal activity. The worker and task queues belong to another lane.
+
+## 9. Automatic orchestration (M38) (Mission 38 lane F, 2026-12-22; AI-built, not gate evidence)
+
+Sandbox only, **mock provider only**. No HeyGen or OpenAI request was sent, no key was read, nothing was spent or
+published. Nothing here is real HeyGen or OpenAI validation: a real clip has still never passed through this path.
+
+### 9.1 What changed
+
+Before M38, stage 14 of a `shorts`/`longform` production run submitted mock clips, and the timeline was assembled only
+when an operator called `POST /production/runs/{id}/presenter-video`. Now stage 14 runs the whole presenter pipeline
+itself (`agents/central_brain/production_b9c_presenter.py`, called by `presenter_pipeline_b` in `production_b9c.py`).
+A scheduled automation that starts a production run (lane A) needs no operator call until the independent approval.
+
+### 9.2 Stage diagram (inside run stage 14)
+
+```
+approved knowledge -> Central Brain stages 1-13 (script by the mock provider)
+  -> 14 video composition
+       1 script_gate        presenter_script_gate: structured validation, claim checks, policy, review,
+                            chunking; chunks re-hashed (verify_chunks)        REFUSED -> HELD PRESENTER_SCRIPT_REFUSED
+       2 consent            mock: NOT_APPLICABLE; real: every chunk          -> HELD PRESENTER_CONSENT_NOT_IN_FORCE
+       3 cost_reservation   per segment, all-or-nothing, within the run ceiling
+                                                                             -> HELD PRESENTER_COST_UNKNOWN /
+                                                                                PRESENTER_NO_RUN_CEILING /
+                                                                                PRESENTER_BUDGET_EXCEEDED
+       4 submission         POST /creative/video/presenter per chunk (billable-key idempotent; consent re-checked)
+                                                                             -> HELD PRESENTER_SUBMISSION_REFUSED/HELD
+       5 polling            POST /creative/video/presenter/orchestrate (assemble off): reconcile by id, stale-claim
+                            recovery, bounded new attempts after a DEFINITE failure
+                                                                             -> WAITING PRESENTER_SEGMENTS_IN_FLIGHT
+                                                                             -> HELD PRESENTER_SEGMENT_UNCERTAIN /
+                                                                                PRESENTER_RETRY_EXHAUSTED
+       6 asset_retrieval    clip + captions stored, duration within the chunk's bound
+       7 timeline_assembly  presenter_timeline.plan_timeline   } through the orchestrate route (assemble on),
+       8 media_render       presenter_timeline.assemble_timeline } so the media lane can move them to a worker
+       9 quality_checks     segment + total duration, resolution/aspect, audio sync, subtitle sync, loudness,
+                            provenance                                       -> HELD PRESENTER_QC_FAILED
+      10 package            presenter video, SRT, WebVTT, manifest added to the package; provenance recorded
+  -> 15 evaluation -> 16 independent approval (AWAITING_APPROVAL; nothing is decided by the run)
+```
+
+### 9.3 State (run record)
+
+`brain_executions.result.state.presenter_pipeline` (no migration). It is saved after each reservation, submission
+round and poll, and at the end of each pass. Fields:
+
+- `version`, `workflow_id`, `provider_id`, `avatar_id`, `voice_id`
+- `status` (`PENDING`, `WAITING`, `HELD`, `READY_FOR_APPROVAL`), `code`, `reason`, `passes`, `polls`
+- `stages[]`: the ten sub-stages, each with status, reason and timestamps
+- `script_sha256`, `chunks[]`
+- `segments[]`: job id, state, attempt, clip/captions/thumbnail hashes, duration, bound, failure code, next step
+- `reservations[]`: index, attempt, bound, cost bound, billable key, status (`RESERVED`, `CONSUMED`, `RELEASED`, `HELD_UNCERTAIN`)
+- `ceiling`, `submissions[]` (last 30), `last_reconciliation`
+- `timeline`: video, manifest, SRT and VTT hashes, segments hash, duration, frame
+- `qc`, `provenance`: script hash, chunk hashes, clip hashes, caption hashes, job ids, timeline video/manifest/segments
+  hashes
+
+Stage 14's evidence carries the same view as `presenter_pipeline`, so `ProductionRunOut` exposes it with no schema
+change. The legacy `presenter_segment` keeps its shape: `script_gate`, `validated_chunks`, `clips`, `status`.
+
+**Read-only route (new):** `GET /sandbox/v1/production/runs/{run_id}/presenter-pipeline` → `PresenterPipelineOut`.
+It is scope-checked (404 outside the scope). It needs a contract regeneration by the coordinator.
+
+### 9.4 Recovery
+
+Every pass re-evaluates every sub-stage. Re-running is safe for these reasons:
+
+- **Resume / re-run:** the billable key returns the existing job, so the gateway is never reached again. Tested:
+  0 extra `provider_requests` after a simulated crash before stages 14-16 were recorded.
+- **Definite failure:** a segment that is FAILED because the provider or gateway reported a failure (documented
+  as not charged) gets a new attempt key (`:r2`, `:r3`), with a new reservation. The limit is `MAX_ATTEMPTS = 3`.
+  After that the segment is HELD with `PRESENTER_RETRY_EXHAUSTED`. A FAILED segment whose render was produced and
+  then refused (`INGEST_REFUSED`, `MIDFLIGHT_*`, `ASSET_READER_MISSING`) is never retried automatically:
+  `PRESENTER_SEGMENT_REJECTED_NEEDS_HUMAN`.
+- **In-flight segments:** SUBMITTED, PROCESSING and UNCERTAIN segments with a provider video id are reconciled by id
+  only, using free status reads. They are never re-submitted.
+  - The poll is bounded: `BN_PRESENTER_POLL_ATTEMPTS` (default 4), with backoff from `BN_PRESENTER_POLL_BASE_S`
+    (0.5 s) capped at `BN_PRESENTER_POLL_CAP_S` (4 s).
+  - If a segment is still rendering after the poll, stage 14 is WAITING. The run status stays RUNNING, with activity
+    phase `running` and no human action.
+  - `POST …/advance`, or a queue-mode activity calling `run_pipeline` with the same state, resumes it.
+- **Uncertain without a video id:** HELD with `PRESENTER_SEGMENT_UNCERTAIN`. It is never re-sent, and the billing
+  approver reconciles it.
+- **Crash between the gateway call and the job record:** this leaves a PREPARED claim.
+  - Once the claim is older than `BN_PRESENTER_CLAIM_LEASE_S` (300 s), `presenter_orchestration.recover_stale_claim`
+    reads the gateway ledger (`provider_requests`) by the idempotency key:
+    - no row: nothing was sent; the job goes to REFUSED and is re-claimed with the same key;
+    - SUCCEEDED: the gateway replays the stored response (`DUPLICATE_SUCCEEDED`: no provider call, no new row) and
+      the job completes;
+    - UNCERTAIN: the job goes to UNCERTAIN;
+    - FAILED: the job goes to FAILED;
+    - PENDING or SENT: the job is left in flight.
+  - Tested: 1 provider request in total.
+- **Concurrent double advance:** the in-process run lock returns 409 `RUN_BUSY`. Across processes, the
+  `ON CONFLICT DO NOTHING` job claim allows only one submission. Tested with the run lock bypassed: one job, one
+  request.
+- **Real provider:** an `ai_mode=real` run asks for `heygen` with the first owner-consented avatar for the brand and
+  use.
+  - No consent: HELD at `consent` before any job (`PRESENTER_CONSENT_NOT_IN_FORCE`).
+  - Consent but no verified rate: HELD at `cost_reservation` (`PRESENTER_COST_UNKNOWN`).
+  - A forced test bound: the gateway refuses (paid execution OFF, no approvals, no GO) and the result is
+    `PRESENTER_SUBMISSION_REFUSED`.
+  - Every case: 0 non-mock `provider_requests` rows and no socket.
+- **Suspended client:** the orchestrate route refuses (Mission 37 guard), so the pipeline is HELD.
+
+A HELD presenter makes stage 14 HELD and the package incomplete. The `presenter_*` items are required, and the
+`quality_checks` pipeline stage shows HELD. The approval of the generated text payload stays pending. The run can
+only finish `COMPLETED_WITH_HOLDS`, and nothing is published.
+
+### 9.5 Limits (honest)
+
+- Mock clips only: synthetic 640×360 (16:9) or 360×640 (9:16) placeholders, at most 30 s each. QC records
+  "below the delivery profile" as a warning for synthetic clips. A real clip must meet the 1920×1080 / 1080×1920
+  profile.
+- Shorts take one presenter clip. Long-form takes `BN_PRESENTER_MAX_SEGMENTS` clips (default 3, at most 8).
+  `BN_PRESENTER_MAX_CLIP_S` (default 300) sets the chunk size. Only the format maximum applies to a W08 presenter
+  timeline, because it is the long-form intro segment.
+- The timeline is presenter-only. It is not interleaved with the W08 scene cards.
+- The in-process poll blocks the request for up to about 7.5 s by default. In queue mode the activity should call
+  `run_pipeline` with its own `PresenterOps`; the media worker dispatch of `assemble_timeline` belongs to lane B. A
+  render status other than RENDERED, FAILED or RENDERER_UNAVAILABLE is treated as in progress (WAITING).
+- There is no mock status reader. `presenter_orchestration.STATUS_READERS` is an injection point, used by the tests
+  and available to a worker. A real reader exists only for HeyGen, with real execution enabled.
+- The run-level reservation is a deterministic pre-check on top of the gateway's own per-request reservation. It is
+  not a ledger entry.
+
+### 9.6 Provider readiness (unchanged; nothing activated)
+
+OpenAI and HeyGen are both NOT READY. Before a human-run real smoke test, the following must exist (see
+`ACTIVATION_SMOKE_TESTS.md`):
+
+- owner-recorded avatar consent naming the use;
+- a verified per-second rate;
+- provider approval, independent billing approval, a named-human GO and a positive cap;
+- `BN_PROVIDER_REAL_ENABLED=1`;
+- an enabled `heygen` config section for status reads.
+
+Then a single `ai_mode=real` W09 run, with a positive `max_microcredits`, would exercise this path end to end.
+
+### 9.7 Integration hooks (after the lane B/C/H/I merge)
+
+- **Lane B (media workers):** the chain renders only through `presenter_timeline.assemble_timeline`, reached through
+  the orchestrate route.
+  - With `BN_TEMPORAL_DISPATCH=queue`, lane B's entry point runs it as a durable `presenter_timeline` media job
+    (`MediaJobWorkflow` → `media_job_execute` on the media queue).
+  - With `inprocess`, it stays local. That local path is what the tests without workers use.
+  - If no worker takes the job, the route answers 5xx. The pipeline then goes WAITING (`PRESENTER_ASSEMBLY_UNAVAILABLE`)
+    and retries on the next pass, never re-submitting a clip.
+  - Lane F adds no second dispatch path.
+- **Lane C (structured tasks):** in the production stage loop, `ModelTaskHeld` makes the stage HELD with reason
+  `MODEL_TASK_HELD: <reason>` and evidence `model_task` = `e.record()`. `ModelTaskCancelled` makes it HELD with
+  `MODEL_TASK_CANCELLED`. Before this, both were recorded as FAILED (`STAGE_ERROR`).
+- **Lane I (revocation):**
+  - `presenter_consent_revoked` is checked before presenter preparation (consent sub-stage) and before every
+    submission → `PRESENTER_CONSENT_REVOKED`. A read error counts as revoked.
+  - `assert_reusable` is checked in two places:
+    - for the run's generation execution (`brain_execution`) when a run resumes: every remaining stage that needs it
+      HOLDs with `DERIVED_ARTIFACT_HELD`;
+    - for every presenter clip and caption asset (`media_asset`) before the timeline reuses it:
+      `PRESENTER_ASSET_HELD`.
+  - Approved knowledge is already filtered by lane I in `brand_memory` (`item_not_tombstoned`).

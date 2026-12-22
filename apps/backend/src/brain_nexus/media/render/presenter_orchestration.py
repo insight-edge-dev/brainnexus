@@ -27,8 +27,12 @@ timeline, using only existing paths:
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
 from typing import Any
+
+from sqlalchemy import text
 
 from brain_nexus.media import video_jobs as vj
 from brain_nexus.media import video_tasks
@@ -36,6 +40,90 @@ from brain_nexus.media.render import presenter_timeline as ptl
 from brain_nexus.media.render import presenter_video as pv
 
 WORKFLOW_FORMAT = {"W08": ("16:9", "long_form_intro"), "W09": ("9:16", "short_presenter")}
+# Mission 38 lane F: provider status readers registered in-process (e.g. by a queue-mode media worker); consulted only
+# when the route binds no reader for a provider. Empty by default: no reader exists for the mock provider.
+STATUS_READERS: dict[str, Callable[[Mapping[str, Any]], vj.Observation]] = {}
+
+
+def claim_lease_s() -> float:
+    """A PREPARED claim older than this is stale (the holder crashed between submission and record)."""
+    try:
+        return max(5.0, min(3600.0, float(os.environ.get("BN_PRESENTER_CLAIM_LEASE_S", 300))))
+    except ValueError:
+        return 300.0
+
+
+def _stale(job: Mapping[str, Any]) -> bool:
+    ts = job.get("updated_at")
+    if job.get("state") != "PREPARED" or not isinstance(ts, datetime):
+        return False
+    ts = ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - ts).total_seconds() > claim_lease_s()
+
+
+def recover_stale_claim(ctx: Any, db: Any, job: Mapping[str, Any], task: video_tasks.AvatarVideoTask, *,
+                        provider_id: str, workflow_id: str, consents: dict[str, video_tasks.AvatarConsent],
+                        increment: int, actor_id: str, run_id: str | None) -> dict[str, Any]:
+    """Mission 38 lane F: a stale PREPARED claim (crash between the gateway call and the job record) is reconciled
+    against the gateway ledger by its idempotency key, NEVER re-submitted:
+
+    * no ``provider_requests`` row: nothing was sent -> REFUSED (the same key is re-claimed by the normal path);
+    * SUCCEEDED: the gateway replays the stored response for that key (``DUPLICATE_SUCCEEDED``: no provider call, no
+      new row) and the job is completed from it (consent re-checked for a real provider);
+    * UNCERTAIN -> UNCERTAIN (billing approver); FAILED / RECONCILED -> FAILED; PENDING / SENT -> left in flight."""
+    key = str(job["idempotency_key"])
+    store = vj.VideoJobStore(db)
+    with db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+        row = conn.execute(text("SELECT state, request_id FROM provider_requests WHERE idempotency_key = :k"),
+                           {"k": key}).mappings().first()
+    gw_state = str(row["state"]) if row else None
+    out: dict[str, Any] = {"job_id": str(job["job_id"]), "gateway_state": gw_state, "resubmitted": 0}
+
+    def move(to: str, cause: str, **cols: Any) -> None:
+        with db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
+            cur = conn.execute(pv._select(lock=True), {"k": key}).mappings().first()  # noqa: SLF001
+            if cur is None or cur["state"] != "PREPARED":
+                out["result"] = "ALREADY_RESOLVED"
+                return
+            store.transition(conn, dict(cur), to, cause=cause[:300], actor_id=actor_id, **cols)
+            out["result"] = f"STALE_CLAIM_{to}"
+
+    if gw_state is None:
+        move("REFUSED", "stale claim: no gateway record (crash before send); nothing was sent",
+             failure_code="STALE_CLAIM_NOT_SENT")
+    elif gw_state in ("PENDING", "SENT"):
+        out["result"] = "STALE_CLAIM_GATEWAY_IN_FLIGHT"
+    elif gw_state == "UNCERTAIN":
+        move("UNCERTAIN", "stale claim: the gateway outcome is uncertain", failure_code="STALE_CLAIM_GATEWAY_UNCERTAIN")
+    elif gw_state != "SUCCEEDED":
+        move("FAILED", f"stale claim: gateway request {gw_state}", failure_code=f"STALE_CLAIM_GATEWAY_{gw_state}"[:200])
+    else:
+        prep = video_tasks.prepare_avatar_video(task, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id,
+                                                correlation_id=ctx.correlation_id, provider_id=provider_id,
+                                                consents=consents, billing_increment_s=increment, run_id=run_id,
+                                                attempt=int(job["attempt"]))
+        if prep.request is None or prep.request.idempotency_key != key or ctx.gateway is None:
+            out["result"] = "STALE_CLAIM_NOT_REPLAYABLE"
+            return out
+        res = pv._execute(ctx, prep)  # noqa: SLF001 - the single gateway; SUCCEEDED key => stored response replayed
+        out["gateway_reason"] = res["reason"]
+        if res["reason"] != "DUPLICATE_SUCCEEDED" or not res["asset"]:
+            move("UNCERTAIN", f"stale claim: replay returned {res['reason']}",
+                 failure_code=f"STALE_CLAIM_REPLAY_{res['reason']}"[:200])
+            return out
+        if provider_id != "mock" and (prob := video_tasks.consent_problem(task, ctx.brand_id, consents)):
+            move("HELD", "consent no longer in force when the render was recovered", hold_reason=f"MIDFLIGHT_{prob[0]}"[:300])
+            return out
+        got = pv.mock_assets(ctx, task, res["asset"].get("duration_ms")) if res["synthetic"] else \
+            pv.ingest_real(ctx, provider_id, res["asset"], res["sidecars"])
+        if got.get("_uncertain"):
+            move("UNCERTAIN", "stale claim: asset not retrievable", failure_code=got["_uncertain"][:200])
+        elif got.get("failure_code"):
+            move("FAILED", "stale claim: asset refused", failure_code=got["failure_code"][:200])
+        else:
+            move("COMPLETED", "stale claim completed from the gateway ledger (replay by idempotency key; no "
+                              "re-submission)", gateway_reason="DUPLICATE_SUCCEEDED", **got)
+    return out
 
 
 class OrchestrationRefused(Exception):
@@ -124,9 +212,15 @@ def orchestrate(ctx: Any, db: Any, *, chunks: Sequence[Mapping[str, Any]], scrip
     segs: list[dict[str, Any]] = []
     jobs: dict[int, dict[str, Any] | None] = {}
     stop = False
+    stale: list[dict[str, Any]] = []
     for c, t in zip(expected, tasks):
         key = video_tasks.billable_key(ctx.tenant_id, ctx.brand_id, provider_id, t)
         prior = _latest(db, ctx.tenant_id, ctx.brand_id, key)
+        if prior is not None and not dry_run and not stop and _stale(prior):
+            stale.append({"index": c.index, **recover_stale_claim(
+                ctx, db, prior, t, provider_id=provider_id, workflow_id=workflow_id, consents=cons,
+                increment=increment, actor_id=actor_id, run_id=run_id)})
+            prior = _latest(db, ctx.tenant_id, ctx.brand_id, key)
         seg: dict[str, Any] = {"index": c.index, "chunk_sha256": c.sha256, "chars": c.chars, "task_id": t.task_id,
                                "prior_state": prior["state"] if prior else None}
         if dry_run or stop:
@@ -154,10 +248,13 @@ def orchestrate(ctx: Any, db: Any, *, chunks: Sequence[Mapping[str, Any]], scrip
     inflight = {str(j["job_id"]) for j in jobs.values() if j is not None and j.get("state") in vj.RECONCILABLE}
     recon: dict[str, Any] | None = None
     if inflight and not dry_run:
+        bound = reader_for or (lambda _pid: None)
         recon = vj.reconcile(vj.VideoJobStore(db), ctx.tenant_id, ctx.brand_id,
-                             reader_for=reader_for or (lambda _pid: None),
+                             reader_for=lambda pid: bound(pid) or STATUS_READERS.get(pid),
                              ingest=ingest or (lambda _j, _g: {"failure_code": "NO_INGEST_BOUND"}),
                              consent_check=vj.consent_checker(cons), actor_id=actor_id, limit=200, only=inflight)
+    if stale:
+        recon = {**(recon or {"items": [], "count": 0, "resubmitted": 0}), "stale_claims": stale}
     for seg in segs:
         j = _refresh(db, ctx.tenant_id, ctx.brand_id, jobs.get(seg["index"]))
         jobs[seg["index"]] = j
@@ -206,4 +303,5 @@ def _next_step(job: Mapping[str, Any] | None) -> str:
                                                                                          "UNKNOWN")
 
 
-__all__ = ["OrchestrationRefused", "WORKFLOW_FORMAT", "chunk_task", "orchestrate", "verify_chunks"]
+__all__ = ["OrchestrationRefused", "STATUS_READERS", "WORKFLOW_FORMAT", "chunk_task", "claim_lease_s", "orchestrate",
+           "recover_stale_claim", "verify_chunks"]

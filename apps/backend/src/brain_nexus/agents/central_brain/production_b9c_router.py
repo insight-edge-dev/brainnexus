@@ -6,6 +6,7 @@
 * ``GET  /runs/{run_id}``             one run: stages with status, reason, provenance, evidence, media references
 * ``POST /runs/{run_id}/advance``     resume after an independent decision / with recorded observations (requester)
 * ``POST /runs/{run_id}/recovery``    W24 bounded-recovery assessment of a FAILED/HELD run's generation execution
+* ``GET  /runs/{run_id}/presenter-pipeline``  Mission 38: read-only progress of the automatic presenter pipeline
 
 Internal principals only (a client principal is refused by ``svc.principal``). Tenant/brand/property scope comes
 from the principal; every stage calls the existing endpoints with the caller's own credentials. Nothing is approved,
@@ -196,6 +197,21 @@ def build_production_router(svc: Any) -> APIRouter:
         except ValueError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "invalid provider/avatar/voice id") from e
         return _orchestrate(request, authorization, run_id, body, dry_run=True)
+
+    # ---- Mission 38 lane F: read-only progress of the automatic presenter pipeline (stage 14) --------------------
+    from brain_nexus.agents.central_brain import production_b9c_presenter as PP
+
+    @r.get("/runs/{run_id}/presenter-pipeline", response_model=PP.PresenterPipelineOut)
+    def presenter_pipeline(run_id: str, request: Request, authorization: str | None = Header(default=None)
+                           ) -> dict[str, Any]:
+        """The stored sub-stage progress (gate, consent, reservation, submission, polling, assets, timeline, render,
+        QC, package), per-segment state, reservations and provenance. Read-only: nothing is submitted, reconciled
+        or rendered; the run itself drives the pipeline (``advance`` resumes a WAITING one)."""
+        p = svc.principal(authorization)
+        co = coordinator(request)
+        row = guarded(lambda: co._row(p, run_id))  # noqa: SLF001 - scope-checked read (404 outside the scope)
+        state = ((row.get("result") or {}).get("state") or {}).get("presenter_pipeline")
+        return PP.progress_view(str(row["execution_id"]), row["objective"]["pipeline"], state)
 
     @r.post("/runs/{run_id}/advance", response_model=ProductionRunOut)
     def advance(run_id: str, body: ProductionAdvance, request: Request,
