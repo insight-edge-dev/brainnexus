@@ -229,7 +229,8 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                  cost_of: Callable[[str, int], dict[str, Any]], consent_problems: Callable[[list[dict[str, Any]]],
                                                                                           list[str]],
                  ceiling: int | None, spent_elsewhere: int, checkpoint: Callable[[dict[str, Any]], None] | None = None,
-                 clips_out: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                 clips_out: list[dict[str, Any]] | None = None, consent_revoked: Callable[[], bool] | None = None,
+                 reuse_problem: Callable[[str, str], str | None] | None = None) -> dict[str, Any]:
     """One pass of the pipeline (see module docstring). Returns ``state`` (also mutated in place)."""
     from brain_nexus.media import video_tasks
     from brain_nexus.media.render import presenter_orchestration as po
@@ -270,6 +271,10 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                                                avatar_id=av, voice_id=vo, aspect_ratio=aspect, use=use)
 
         # 2 consent -------------------------------------------------------------------------------------------------
+        revoked = consent_revoked or (lambda: False)
+        if revoked():  # M38 lane I: a revoked presenter consent holds the run (any provider, before any prep)
+            raise _Hold("consent", "PRESENTER_CONSENT_REVOKED", f"the presenter consent of avatar {av} was revoked "
+                        "(active tombstone); nothing was submitted")
         if prov == "mock":
             _set(state, "consent", "NOT_APPLICABLE", "mock provider: synthetic placeholder, no likeness, no consent")
         else:
@@ -323,6 +328,9 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                 save(state)
                 _set(state, "submission", "RUNNING", "")
                 for i, retry, attempt in todo:
+                    if revoked():  # re-checked before EVERY submission
+                        raise _Hold("submission", "PRESENTER_CONSENT_REVOKED", f"the presenter consent of avatar {av} "
+                                    f"was revoked before segment {i} was submitted; nothing else was sent")
                     body = {"brand_id": brand_id, "provider_id": prov, "submit": True, "workflow_id": wf,
                             "run_id": f"prod-{run_tag}", "retry": retry,
                             "video": {"task_id": f"prod-{run_tag}-presenter-{i}", "script": texts[i], "avatar_id": av,
@@ -374,6 +382,11 @@ def run_pipeline(ops: PresenterOps, state: dict[str, Any], *, gate: Mapping[str,
                 bad.append(f"{i}: duration {s.get('duration_ms')} ms outside its {bound} s bound")
         if bad:
             raise _Hold("asset_retrieval", "PRESENTER_SEGMENT_ASSET_INVALID", "; ".join(bad)[:400])
+        if reuse_problem is not None:  # M38 lane I: a clip derived from a revoked source is never reused
+            held = [(i, p) for i, s in segs.items() for sha in (s.get("clip_sha256"), s.get("captions_sha256"))
+                    if sha and (p := reuse_problem("media_asset", str(sha)))]
+            if held:
+                raise _Hold("asset_retrieval", "PRESENTER_ASSET_HELD", f"segment {held[0][0]}: {held[0][1]}")
         _set(state, "asset_retrieval", "PASS", f"{len(segs)} clip(s) + captions stored; every segment within its bound")
         # 7 + 8 timeline assembly + render ----------------------------------------------------------------------
         _set(state, "timeline_assembly", "RUNNING", "")

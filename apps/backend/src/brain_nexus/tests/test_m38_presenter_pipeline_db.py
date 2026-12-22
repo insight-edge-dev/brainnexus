@@ -62,7 +62,7 @@ def env(db, settings, admin_engine, tmp_path_factory):
     ox = inprocess.principals(T2, BX, PX, "tm38x")
     inprocess.seed_brand(settings, db, tenant_id=T2, brand_id=BX, property_id=PX)
     with inprocess.build_client(settings, db, {**pr.table, **ox.table}) as c:
-        yield {"c": c, "pr": pr, "ox": ox, "admin": admin_engine, "n": [0]}
+        yield {"c": c, "pr": pr, "ox": ox, "admin": admin_engine, "db": db, "n": [0]}
     mp.undo()
 
 
@@ -521,3 +521,47 @@ def test_run_and_segments_are_tenant_isolated(env):
         r = env["c"].get(f"{MEDIA}/video/presenter/jobs/{j['job_id']}?brand_id={BP}", headers=other)
         assert r.status_code in (403, 404), r.text
     assert progress(env, rid)["applicable"] is True
+
+
+# ---- integration hooks (lanes C and I) -------------------------------------------------------------------------------
+def test_a_held_model_task_holds_its_stage_instead_of_failing_it(env, monkeypatch):
+    """Lane C hook: ``ModelTaskHeld`` (on_invalid="hold") raised by a stage task HOLDs the stage with its reason and
+    attempt record; ``ModelTaskCancelled`` is recorded as cancelled. The run is never FAILED by it."""
+    from brain_nexus.agents.central_brain import model_tasks as mt
+    from brain_nexus.agents.central_brain.production_b9c_ai import StageAI
+
+    real = StageAI.run
+
+    def held(self, key, inp):
+        if key == "evaluation":
+            raise mt.ModelTaskHeld("INVALID_STRUCTURED_OUTPUT after 3 attempts", (), mt.UsageTotal(),
+                                   task_kind="brain_evaluation")
+        if key == "content_strategy":
+            raise mt.ModelTaskCancelled("RUN_CANCELLED between attempts", (), mt.UsageTotal(),
+                                        task_kind="brain_content_strategy")
+        return real(self, key, inp)
+
+    monkeypatch.setattr(StageAI, "run", held)
+    v = start(env, "whatsapp", tag="wa-modelheld", topic="Budget tracking basics for beginners")
+    st = {s["index"]: s for s in v["stages"]}
+    assert st[15]["status"] == "HELD" and st[15]["reason"].startswith("MODEL_TASK_HELD: INVALID_STRUCTURED_OUTPUT")
+    assert st[15]["evidence"]["model_task"]["task_kind"] == "brain_evaluation"
+    assert st[4]["status"] == "HELD" and st[4]["reason"].startswith("MODEL_TASK_CANCELLED")
+    assert st[4]["evidence"]["model_task"]["cancelled"] is True
+    assert not [s for s in v["stages"] if s["status"] == "FAILED"], [(s["index"], s["reason"]) for s in v["stages"]]
+
+
+@needs_ffmpeg
+def test_revoked_presenter_consent_holds_the_presenter_before_any_submission(env, settings):
+    """Lane I hook: a recorded presenter-consent revocation (active tombstone) for the avatar holds the pipeline
+    before preparation and before every submission. Runs last in this module (the mock avatar stays revoked)."""
+    from brain_nexus.memory import revocation
+    from brain_nexus.tests.conftest import principal
+
+    ed = principal(actor="m38-human-editor", roles=("brand_editor",), tenant=T1, brand=BP, prop=PP_, human=True)
+    revocation.revoke_presenter_consent(env["db"], settings, ed, BP, "mock-avatar", "consent withdrawn (test)")
+    v = start(env, "shorts", tag="shorts-revoked", topic="Investing glossary basics for beginners")
+    require_ready(v)
+    st = s14(v)
+    assert st["status"] == "HELD" and st["reason"].startswith("PRESENTER_CONSENT_REVOKED"), st["reason"]
+    assert run_jobs(env, v["run_id"]) == []

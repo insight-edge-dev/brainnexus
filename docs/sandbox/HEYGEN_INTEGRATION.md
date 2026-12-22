@@ -567,3 +567,26 @@ OpenAI and HeyGen are both NOT READY. Before a human-run real smoke test, the fo
 - an enabled `heygen` config section for status reads.
 
 Then a single `ai_mode=real` W09 run, with a positive `max_microcredits`, would exercise this path end to end.
+
+### 9.7 Integration hooks (after the lane B/C/H/I merge)
+
+- **Lane B (media workers):** the chain renders only through `presenter_timeline.assemble_timeline`, reached through
+  the orchestrate route.
+  - With `BN_TEMPORAL_DISPATCH=queue`, lane B's entry point runs it as a durable `presenter_timeline` media job
+    (`MediaJobWorkflow` → `media_job_execute` on the media queue).
+  - With `inprocess`, it stays local. That local path is what the tests without workers use.
+  - If no worker takes the job, the route answers 5xx. The pipeline then goes WAITING (`PRESENTER_ASSEMBLY_UNAVAILABLE`)
+    and retries on the next pass, never re-submitting a clip.
+  - Lane F adds no second dispatch path.
+- **Lane C (structured tasks):** in the production stage loop, `ModelTaskHeld` makes the stage HELD with reason
+  `MODEL_TASK_HELD: <reason>` and evidence `model_task` = `e.record()`. `ModelTaskCancelled` makes it HELD with
+  `MODEL_TASK_CANCELLED`. Before this, both were recorded as FAILED (`STAGE_ERROR`).
+- **Lane I (revocation):**
+  - `presenter_consent_revoked` is checked before presenter preparation (consent sub-stage) and before every
+    submission → `PRESENTER_CONSENT_REVOKED`. A read error counts as revoked.
+  - `assert_reusable` is checked in two places:
+    - for the run's generation execution (`brain_execution`) when a run resumes: every remaining stage that needs it
+      HOLDs with `DERIVED_ARTIFACT_HELD`;
+    - for every presenter clip and caption asset (`media_asset`) before the timeline reuses it:
+      `PRESENTER_ASSET_HELD`.
+  - Approved knowledge is already filtered by lane I in `brand_memory` (`item_not_tombstoned`).

@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
@@ -671,6 +672,10 @@ class ProductionCoordinator:
             self._save(row, res)
 
         ctx.checkpoint = checkpoint
+        # M38 lane I hook: a resumed run reuses its generation execution (a derived artefact); refuse the reuse when
+        # it is held by a revocation (every remaining stage HOLDs; nothing is forced).
+        reuse_hold = ctx.reuse_problem("brain_execution", str((st.get("run") or {}).get("execution_id") or "")) \
+            if st.get("run") else None
         waiting: dict[str, Any] | None = None
         for s in stages:
             if s.status in FINAL:
@@ -680,7 +685,10 @@ class ProductionCoordinator:
             t0 = time.perf_counter()
             s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
             missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
-            if missing:
+            if reuse_hold and "full" in getattr(fn, "needs", ()):
+                s.status, s.reason = "HELD", reuse_hold
+                s.provenance = dict(DETERMINISTIC)
+            elif missing:
                 s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
                 s.provenance = dict(DETERMINISTIC)
             else:
@@ -696,6 +704,11 @@ class ProductionCoordinator:
                 except _Held as h:
                     s.status, s.reason = "HELD", h.reason
                     rec.evidence.update(h.evidence)
+                except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
+                    cancelled = isinstance(e, ModelTaskCancelled)
+                    s.status = "HELD"
+                    s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
+                    rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
                 except ApiError as e:
                     s.status, s.reason = "FAILED", str(e)
                 except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
@@ -1030,6 +1043,29 @@ class _Ctx:
         self.ai, self.adv, self.req = ai, adv, req
 
     # helpers
+    def reuse_problem(self, kind: str, artifact_id: str) -> str | None:
+        """M38 lane I hook: ``None`` if the derived artefact may be reused, else a coded hold reason."""
+        if not artifact_id:
+            return None
+        from brain_nexus.memory import revocation
+
+        try:
+            with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+                revocation.assert_reusable(conn, self.runner.brand_id, kind, artifact_id)
+        except revocation.TombstoneRefused as e:
+            return f"DERIVED_ARTIFACT_HELD: {e} (tombstone {e.tombstone_id})"[:400]
+        return None
+
+    def consent_revoked(self, avatar_id: str) -> bool:
+        """M38 lane I hook: an active presenter-consent tombstone for this avatar (fails closed on error)."""
+        from brain_nexus.memory import revocation
+
+        try:
+            return revocation.presenter_consent_revoked(self.co.svc.db, self.p.scope.tenant_id, self.runner.brand_id,
+                                                        avatar_id)
+        except Exception:  # noqa: BLE001 - an unreadable revocation state is treated as revoked
+            return True
+
     def _payload(self) -> str:
         return str(((self.st.get("full") or {}).get("result") or {}).get("payload") or "")
 
@@ -1781,7 +1817,9 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
     pp.run_pipeline(pp.ApiOps(ctx.api, ctx.who), state, gate=gate, tenant_id=ctx.p.scope.tenant_id,
                     brand_id=ctx.runner.brand_id, run_tag=ctx.runner.run_tag, cost_of=cost_of,
                     consent_problems=consent_problems, ceiling=ctx.req.get("max_microcredits"),
-                    spent_elsewhere=spent, checkpoint=getattr(ctx, "checkpoint", None), clips_out=clips)
+                    spent_elsewhere=spent, checkpoint=getattr(ctx, "checkpoint", None), clips_out=clips,
+                    consent_revoked=(lambda: ctx.consent_revoked(avatar)) if hasattr(ctx, "consent_revoked") else None,
+                    reuse_problem=getattr(ctx, "reuse_problem", None))
     # legacy clip view: the latest submission response per chunk this pass, else the stored segment facts
     last = {c["index"]: c for c in clips}
     for seg in state.get("segments") or []:
