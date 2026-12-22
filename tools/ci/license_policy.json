@@ -1,0 +1,20 @@
+{
+  "_doc": "Licence policy for tools/ci/sbom.py (Mission 39 lane I; sandbox). permissive = ALLOW; weak-copyleft = REVIEW (obligations to confirm, not a failure); strong-copyleft = FLAG; any id not listed = unknown = FLAG. Not legal advice; a named human reviewer decides (tools/ci/license_review.json).",
+  "spdx": {
+    "MIT": "permissive", "MIT-0": "permissive", "MIT-CMU": "permissive", "Apache-2.0": "permissive",
+    "BSD-2-Clause": "permissive", "BSD-3-Clause": "permissive", "BSD-3-Clause-Clear": "permissive", "0BSD": "permissive",
+    "ISC": "permissive", "PSF-2.0": "permissive", "Python-2.0": "permissive", "Zlib": "permissive", "HPND": "permissive",
+    "Unlicense": "permissive", "CC0-1.0": "permissive", "CC-BY-4.0": "permissive", "BlueOak-1.0.0": "permissive",
+    "BSL-1.0": "permissive", "ZPL-2.1": "permissive", "WTFPL": "permissive", "X11": "permissive",
+    "LicenseRef-Public-Domain": "permissive",
+    "LGPL-2.0-only": "weak-copyleft", "LGPL-2.0-or-later": "weak-copyleft", "LGPL-2.1-only": "weak-copyleft",
+    "LGPL-2.1-or-later": "weak-copyleft", "LGPL-3.0-only": "weak-copyleft", "LGPL-3.0-or-later": "weak-copyleft",
+    "LGPL-2.1": "weak-copyleft", "LGPL-3.0": "weak-copyleft",
+    "MPL-2.0": "weak-copyleft", "EPL-1.0": "weak-copyleft", "EPL-2.0": "weak-copyleft", "CDDL-1.0": "weak-copyleft",
+    "GPL-2.0-only": "strong-copyleft", "GPL-2.0-or-later": "strong-copyleft", "GPL-3.0-only": "strong-copyleft",
+    "GPL-3.0-or-later": "strong-copyleft", "GPL-2.0": "strong-copyleft", "GPL-3.0": "strong-copyleft",
+    "AGPL-3.0-only": "strong-copyleft", "AGPL-3.0-or-later": "strong-copyleft", "AGPL-3.0": "strong-copyleft",
+    "SSPL-1.0": "strong-copyleft", "BUSL-1.1": "strong-copyleft", "CC-BY-NC-4.0": "strong-copyleft",
+    "CC-BY-SA-4.0": "strong-copyleft"
+  }
+}
