@@ -91,3 +91,65 @@ LangGraph remote client (unused). **Mitigation option (owner decision):** Trail 
 `uv lock` resolves it (orjson removed) only with a per-package `exclude-newer-package` override (published
 2026-12-09, younger than the ADR-0014 14-day rule) and the fork is maintained only until 2027-05-31. Runtime
 behaviour of the shim was NOT verified in this lane.
+
+# Mission 38 lane H update (2026-12-22; sandbox, pre-T00; AI-run on the home laptop, not gate evidence)
+
+Nothing deployed, pushed or logged in to a registry; no provider called. Images built locally only.
+
+## Images and standalone authentication check (K-S1)
+| Image | Source | Result |
+|---|---|---|
+| `brain-nexus-backend:m38h-b041208` | built from lane H commit `b041208` (`docker build -f apps/backend/Dockerfile`, 53 s) | — |
+| `brain-nexus-frontend:m38-ks1` | built by central from `5391220` (+ `2688cc3` is a CI-script fix only); `git diff 5391220 b041208 -- apps/frontend` is empty, so the inputs are identical and the image was **reused, not rebuilt** | — |
+
+`bash tools/ci/image_auth_check.sh brain-nexus-frontend:m38-ks1 brain-nexus-backend:m38h-b041208` → **image auth
+check: OK** (75 s): frontend refused (exit 78) all 8 unsafe configurations (`BN_ENV=dev|test|development|<empty>`,
+`BN_SANDBOX_API_TOKEN`, `BN_ENV=dev`+token, `BN_SANDBOX_API_PRINCIPALS`, `BN_PROTO_DEV_TOKENS`); the ready image
+served no dev principal, demo files or token fallback; backend refused `BN_ENV=dev|development|test|<empty>`.
+
+## Trivy 0.77.0 (`tools/ci/image_scan.sh`, offline image tar, public DB of 2026-12-22): exit 0, 9 min 17 s
+| Image | OS (Debian 13.8) | Language packages | Fixable HIGH/CRITICAL |
+|---|---|---|---|
+| backend `m38h-b041208` | 211: 0 CRITICAL, **51 HIGH**, 73 MEDIUM, 68 LOW, 19 UNKNOWN; status 50 `affected` + 1 `fix_deferred` | Python 0; temporalio Cargo.lock 0 (CVE-2026-18140 accepted in `tools/ci/trivyignore`, review by 2027-01-31) | **0** |
+| frontend `m38-ks1` | 41: 0 CRITICAL, 0 HIGH, 29 MEDIUM, 12 LOW | Node 0 | **0** |
+
+Backend HIGH by package (no Debian fix published for any): util-linux family (`util-linux`, `mount`, `libmount1`,
+`libblkid1`, `libuuid1`, `libsmartcols1`, `bsdutils`, `login`, `liblastlog2-2`: 4 each), `libsqlite3-0` 6,
+`libncursesw6`/`libtinfo6`/`ncurses-base`/`ncurses-bin` 1 each, `perl-base` 1, `dpkg` 1, `libacl1` 1, `libsystemd0` 1,
+`libudev1` 1. **Fixable now: none** (no upgrade exists; the digest pins are unchanged). Exposure: no shell login,
+mount or ncurses use at runtime; SQLite only in the watchdog with fixed queries. **Proposal (not done, needs review):**
+a distroless/minimal Python runtime would drop most of these packages (as A1 did for the frontend: 50 HIGH → 0), but
+the deploy compose watchdog uses `entrypoint: ["sh", "-c"]` (register && run), which a shell-less image cannot run;
+that needs a watchdog `run --register` mode first (watchdog module owner) and a full image smoke test.
+
+## Dependency audits
+| Audit | Command | Result |
+|---|---|---|
+| npm (frontend, npm 11.6.2, Node 24.11.0) | `cd apps/frontend && NODE_OPTIONS=--use-system-ca npm audit --json` (and `--omit=dev`) | **0 vulnerabilities** (info/low/moderate/high/critical all 0); 413 packages in the lock (19 prod, 344 dev, 72 optional) |
+| PyPI (backend lock) | `python -m uv export --frozen --no-hashes --no-emit-project --format requirements-txt > req.txt`; `python -m uv tool run --system-certs pip-audit@2.10.0 -r req.txt --no-deps --disable-pip --format json` (temporary uv tool environment; nothing added to `pyproject.toml`/`uv.lock`) | 67 packages audited (68 pinned lines; `httpx2-jsfetch` is emscripten-only and was not reported); **9 entries in 2 packages**: `orjson 3.13.0` PYSEC-2026-4403/4404/4405/4406 (each reported twice, from two advisory sources; no fixed release; see the orjson section above) and `pillow 13.0.0` **CVE-2026-137940** (GHSA-rr9w-vmjp-9cg9: `ImageMath` INT32_MIN ÷ −1 crash on a crafted TIFF; no fixed version listed) |
+
+Pillow exposure: BRAIN NEXUS never calls `ImageMath` (repository grep); `Image.open` is used on rendered or provider
+assets (`media/provider_assets.py`, `media/render/*`). Action: upgrade Pillow when a fixed release exists (reviewed
+lock change); meanwhile no `ImageMath` use may be added on untrusted images. Not fixable today without a release.
+
+## Deployment guards added (validated by `./dev.sh deploy check`, all OK)
+- **K-S4 closed in compose:** `infra/deploy/compose.yml` includes `env-guard/${BN_DEPLOY_ENV}.yml`; only
+  `staging.yml`/`production.yml` exist, so `dev`, `development`, `test`, `prod`, `staging-x` and an empty value are
+  refused at `config`/`up` time (6 cases × 2 templates). Case variants (`Staging`) resolve on case-insensitive
+  filesystems; every consumer lowercases `BN_ENV`, so they mean staging, not development.
+- **K-S6 (partial → ledger-bound):** `tools/ci/recovery_evidence.py --ledger <releases.tsv>` binds the
+  rollback-readiness evidence (`rollback_to` release id + both digests) to exactly one ledger line with a real
+  approval reference; `--self-test` proves 12 adversarial cases offline (GitHub Actions issuer, untrusted app, other
+  commit, stale, wrong target, reused id, replay, self-attestation, ledger digest mismatch, release missing, PENDING
+  approval, tag-reference ledger). `production.yml` is unchanged (the ledger lives outside the repository; wiring it
+  into the release job is part of the T47 deploy-step design). Backup archive ↔ ledger binding: still open (the
+  ledger has no archive column yet).
+- Rollback template: placeholders refused in dry runs too (all-zero digests, `PENDING*`/`HELD*`/`EXAMPLE*`
+  approvals), malformed approval references, identical backend/frontend digests, CRLF normalised; live mode refuses
+  a group/world-writable ledger. `deploy_check.sh` now exercises 17 refusal cases + 3 acceptance cases.
+- Backup / restore-drill templates no longer `source` their env file (code execution risk next to secret paths):
+  literal `BN_NAME=value` parsing, command substitution refused (5 refusal cases in `deploy_check.sh`).
+- `infra/deploy/secrets/frontend.env.example`: documents that the deployed frontend needs no secret and that
+  `BN_SANDBOX_API_TOKEN` must stay empty (the K-S1 image refuses it).
+- Resource limits: `migrate` `{cpus 1.0, memory 1g, pids 256}`; `pids` 512 backend, 256 frontend, 128 watchdog.
+- Structured JSON logs with redaction (`config/logs.py`; tests in `test_m38_h_infra_devex.py`).

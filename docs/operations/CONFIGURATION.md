@@ -130,7 +130,7 @@ Ordinary configuration needs no source change. Everything is injected from files
 | `infra/deploy/backend.config.env.example` | `BN_BACKEND_CONFIG_FILE` | Non-secret backend settings: `BN_OIDC_*`, `BN_AUTH_*`, `BN_BACKUP_DIR`, `BN_PROTO_REGULATED_PROPERTIES` |
 | `infra/deploy/secrets/app.env.example` | `BN_APP_SECRETS_FILE` | `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, the OIDC client secret named by `BN_OIDC_CLIENT_SECRET_REF`, later `OPENAI_API_KEY` |
 | `infra/deploy/secrets/migration.env.example` | `BN_MIGRATION_SECRETS_FILE` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only) |
-| `infra/deploy/secrets/frontend.env.example` | `BN_FRONTEND_SECRETS_FILE` | `BN_SANDBOX_API_TOKEN` |
+| `infra/deploy/secrets/frontend.env.example` | `BN_FRONTEND_SECRETS_FILE` | none today (`BN_SANDBOX_API_TOKEN` must stay empty: refused by the production image, K-S1) |
 | `infra/deploy/secrets/db-server.env.example`, `temporal.env.example` | bundled profiles only | server bootstrap / persistence settings |
 
 The compose `environment:` block always wins over these files (addresses, `BN_PROVIDER_REAL_ENABLED=0`, tracing off).

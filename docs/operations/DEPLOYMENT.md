@@ -53,7 +53,7 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
 4. **Secret files:** the secret manager writes the env files named there, mode 0600, outside the repository. Names are in CONFIGURATION.md §3.
    - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, and later `OPENAI_API_KEY`.
    - `migration.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only).
-   - `frontend.env`: `BN_SANDBOX_API_TOKEN`.
+   - `frontend.env`: no secret (keep `BN_SANDBOX_API_TOKEN` empty: the production image refuses a development token, K-S1).
 5. **Validate:**
    ```bash
    docker compose -f infra/deploy/compose.yml --env-file /etc/brain-nexus/deploy.env config --quiet

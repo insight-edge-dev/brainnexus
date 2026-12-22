@@ -131,3 +131,25 @@ echo "rollback template: dry run valid (staging, production with approval ref, C
 # Mission 38 lane H (K-S6): recovery evidence bound to the release ledger (tools/ci/recovery_evidence.py --ledger);
 # offline adversarial self-test of the verifier, no network.
 "${PY[@]}" -I "$ROOT/tools/ci/recovery_evidence.py" --self-test
+
+# Mission 38 lane H: backup + restore-drill templates. Dry runs only (no docker, rclone or age call); the env file is
+# read literally, so a file that tries to run code, or names a development environment, is refused (exit 2).
+BK="$ROOT/infra/deploy/backup"
+bash -n "$BK/backup.example.sh"; bash -n "$BK/restore_drill.example.sh"
+{ tr -d '\r' <"$BK/backup.env.example"
+  printf 'BN_RESTORE_DRILL_ROOT=/var/backups/brain-nexus-drill\nBN_RESTORE_DRILL_REPO=/srv/brain-nexus/release\n'; } >"$tmp/backup.env"
+bash "$BK/backup.example.sh" "$tmp/backup.env" >/dev/null
+bash "$BK/restore_drill.example.sh" "$tmp/backup.env" >/dev/null
+printf 'BN_DEPLOY_ENV=staging\nBN_BACKUP_ROOT=$(touch %s/ran)\n' "$w" >"$tmp/code.env"
+printf 'export PATH=/nonexistent\n' >"$tmp/export.env"
+sed 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=dev/' "$tmp/backup.env" >"$tmp/devbk.env"
+sed 's#^BN_BACKUP_ROOT=.*#BN_BACKUP_ROOT=/tmp/bk#' "$tmp/backup.env" >"$tmp/rootbk.env"
+for s in backup.example.sh restore_drill.example.sh; do
+  expect_refusal "$s: command substitution in the env file" bash "$BK/$s" "$tmp/code.env"
+  expect_refusal "$s: a non-BN_ line in the env file" bash "$BK/$s" "$tmp/export.env"
+  expect_refusal "$s: BN_DEPLOY_ENV=dev" bash "$BK/$s" "$tmp/devbk.env"
+done
+expect_refusal "backup.example.sh: a backup root outside /var/backups|/srv/backups" bash "$BK/backup.example.sh" "$tmp/rootbk.env"
+expect_refusal "restore_drill.example.sh: a malformed archive name" bash "$BK/restore_drill.example.sh" "$tmp/backup.env" "../x.tar.age"
+[ ! -e "$tmp/ran" ] || { echo "backup templates: an env file executed code"; exit 1; }
+echo "backup templates: dry runs valid; env files read literally (code, non-BN_ lines, BN_DEPLOY_ENV=dev, bad backup root, bad archive name refused)"
