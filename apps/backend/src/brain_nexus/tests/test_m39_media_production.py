@@ -520,3 +520,68 @@ def test_presenter_pipeline_without_route_is_unchanged_and_missing_narration_hol
     st2 = pp.new_state(workflow_id="W09", provider_id="mock", avatar_id="avatar-demo", voice_id="voice-demo")
     _run(st2, ops2, lambda i, t: None)
     assert ops2.bodies == [] and st2["code"] == "PRESENTER_NARRATION_UNAVAILABLE"
+
+
+# ---- the new media job handlers (what the media worker runs) --------------------------------------------------------
+def _staged_ctx(work: Path):
+    from brain_nexus.media import media_job_exec as X
+
+    real = LocalAssetStore(work / "store")
+    st = X.StagedStore(real, LocalAssetStore(work / "stage"))
+    return RenderContext(store=st, tenant_id=T, brand_id=B, as_of="2026-12-23T00:00:00Z", workdir=work / "w",
+                         recorded_by="test"), real, st
+
+
+def _handler(ctx, jt, p):
+    from brain_nexus.media import media_job_exec as X
+    from brain_nexus.media import media_jobs as mj
+
+    return X.run_handler(jt, mj.validate_params(jt, p), {}, ctx, lambda *_: None)
+
+
+def test_production_render_handler_stages_outputs_and_maps_refusals(work):
+    from brain_nexus.media import media_job_exec as X
+
+    ctx, real, st = _staged_ctx(work)
+    out, primary = _handler(ctx, "production_render", {"format": "whatsapp_static",
+                                                       "script": _script(1).model_dump(mode="json"), "scale": 8})
+    assert primary == out["primary_sha256"] and real.list(T, B) == []  # staged only, until the activity commits
+    assert {a.sha256 for a in st.staged(T, B)} >= {a["asset_sha256"] for a in out["assets"]}
+    with pytest.raises(X.JobFailure) as e:
+        _handler(ctx, "production_render", {"format": "youtube_long", "script": _script(1).model_dump(mode="json"),
+                                            "scale": 16})
+    assert e.value.code == "INPUT_INVALID" and e.value.details["code"] == "SCRIPT_TOO_SHORT_FOR_FORMAT"
+    with pytest.raises(X.JobFailure) as e:
+        _handler(ctx, "production_render", {"format": "youtube_short", "script": _script(1).model_dump(mode="json"),
+                                            "narration": [{"section_index": 0, "asset_sha256": "e" * 64}]})
+    assert e.value.code == "INPUT_ASSET_NOT_FOUND"
+
+
+@needs_ffmpeg
+def test_delivery_transcode_and_voiced_video_handlers(work):
+    from brain_nexus.media.render import samples
+
+    ctx, real, st = _staged_ctx(work)
+    clip = real.put(T, B, _clip(work, 1000), SYN, label="master")
+    from brain_nexus.media import media_job_exec as X
+
+    with pytest.raises(X.JobFailure) as e:  # the primary profile needs no transcode: a deterministic refusal
+        _handler(ctx, "delivery_transcode", {"asset_sha256": clip.sha256, "profile_id": "h264_aac_mp4"})
+    assert e.value.code == "INPUT_INVALID"
+    try:
+        out, primary = _handler(ctx, "delivery_transcode", {"asset_sha256": clip.sha256,
+                                                            "profile_id": "vp9_opus_webm"})
+    except X.JobFailure as f:  # this FFmpeg build has no libvpx: reported, never faked
+        assert f.code == "RENDERER_UNAVAILABLE"
+    else:
+        assert out["kind"] == "delivery_transcode" and out["asset"]["asset_sha256"] == primary
+        assert out["asset"]["mime_type"] == "video/webm" and out["status"] in ("RENDERED", "RENDERED_WITH_ISSUES")
+    mock_voice = Provenance(source="provider_generated", license_status="SYNTHETIC", synthetic=True,
+                            provider_id="mock", request_id="mock-voice-1", recorded_by="test")  # mock provider answer
+    wav = real.put(T, B, _tone(3000), mock_voice, label="mock provider voice")
+    sb = samples.w09_outputs()[0]
+    out, primary = _handler(ctx, "voiced_video", {"format": "short_video", "storyboard": sb.model_dump(mode="json"),
+                                                  "voice_wav_sha256": wav.sha256, "width": 136, "height": 240,
+                                                  "fps": 8, "burn_in": False, "preview": False})
+    vid = next(a for a in out["bundle"]["assets"] if a["role"] == "video")
+    assert primary == vid["asset_sha256"] and (vid["width"], vid["height"]) == (136, 240)
