@@ -15,6 +15,10 @@
  * Analytics tabs (src/components/m38/WorkspaceTabs.tsx); the tab is addressable as /workspace?tab=<key>; accounts
  * gain explicit Suspend (→ disabled) and Resume (→ draft) actions with a reason and the record version.
  * Credentials are vault:// references only: the console never asks for or shows a raw token.
+ * Mission 39 lane G: Channel connections (YouTube OAuth connect/reconnect/refresh/revoke/health with granted vs required
+ * scopes, publishing capabilities, experimental WhatsApp), Publishing history (universal engine jobs, history,
+ * reconcile/resolve/cancel) and YouTube channel analytics under Analytics; brand settings gain the approval policy
+ * (single / dual independent, enforced by the backend's single decision function) and the brand voice.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -44,6 +48,9 @@ import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
+import { ConnectionsTab } from "../m39/ConnectionsTab";
+import { PublishingTab } from "../m39/PublishingTab";
+import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header() {
@@ -72,6 +79,8 @@ const TABS = [
   ["analytics", "Analytics"],
   ["brand", "Brand settings"],
   ["accounts", "Connected accounts"],
+  ["connections", "Channel connections"],
+  ["publishing", "Publishing history"],
   ["team", "Team"],
   ["media", "Media library"],
   ["knowledge", "Knowledge base"],
@@ -144,7 +153,14 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
               {tab === "billing" && <Billing mode={mode} tenantId={scope.tenantId as string} />}
-              {tab === "analytics" && <AnalyticsTab mode={mode} scope={scope} />}
+              {tab === "analytics" && (
+                <>
+                  <AnalyticsTab mode={mode} scope={scope} />
+                  {scope.brandId ? <YouTubeAnalyticsPanel key={scope.brandId} mode={mode} scope={scope} brandId={scope.brandId} /> : null}
+                </>
+              )}
+              {tab === "connections" && (scope.brandId ? <ConnectionsTab key={scope.brandId} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "publishing" && (scope.brandId ? <PublishingTab key={scope.brandId} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "team" && <TeamTab mode={mode} scope={scope} />}
               {tab === "media" && <MediaTab key={scope.brandId ?? "no-brand"} mode={mode} scope={scope} />}
               {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} />}
@@ -199,7 +215,13 @@ function Overview({ c }: { c: ClientOut }) {
 }
 
 // ---- brand settings -------------------------------------------------------------------------------------------
-const SETTING_KEYS = ["language", "timezone", "audience", "tone"] as const;
+// Mission 39 lane G: brand_voice and approval_policy (core/clients.py BRAND_SETTINGS_KEYS; "" clears a key).
+const SETTING_KEYS = ["language", "timezone", "audience", "tone", "brand_voice", "approval_policy"] as const;
+const APPROVAL_POLICY_TEXT: Record<string, string> = {
+  "": "Inherit (client setting, else single independent)",
+  single_independent: "Single independent approver",
+  dual_independent: "Dual independent (two distinct humans)",
+};
 
 function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
   const tid = scope.tenantId as string;
@@ -261,12 +283,28 @@ function BrandForm({ tid, b, roles, onSaved }: { tid: string; b: BrandOut; roles
             ))}
           </select>
         </div>
-        {SETTING_KEYS.map((k) => (
-          <div className="field" key={k}>
-            <label htmlFor={`${id}-${k}`}>{humanize(k)}</label>
-            <input id={`${id}-${k}`} className="input" data-testid={`brand-setting-${k}`} value={settings[k]} maxLength={200} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} />
-          </div>
-        ))}
+        {SETTING_KEYS.map((k) =>
+          k === "approval_policy" ? (
+            <div className="field" key={k}>
+              <label htmlFor={`${id}-${k}`}>Approval policy</label>
+              <select id={`${id}-${k}`} className="select" data-testid="brand-setting-approval_policy" value={settings[k]} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} aria-describedby={`${id}-ap-h`}>
+                {Object.entries(APPROVAL_POLICY_TEXT).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span id={`${id}-ap-h`} className="field-hint">
+                Enforced at the sole publish gate: dual independent needs two different humans; regulated content may also need a financial reviewer.
+              </span>
+            </div>
+          ) : (
+            <div className="field" key={k}>
+              <label htmlFor={`${id}-${k}`}>{humanize(k)}</label>
+              <input id={`${id}-${k}`} className="input" data-testid={`brand-setting-${k}`} value={settings[k]} maxLength={k === "brand_voice" ? 500 : 200} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} />
+            </div>
+          ),
+        )}
       </div>
       <RoleNote reason={block} testId="brand-role-note" />
       <div>

@@ -69,7 +69,9 @@ test.describe("M38 helpers", () => {
     expect(settingsErrors({ ...base, monthly_budget_microcredits: 100 }).join()).toMatch(/below the per-run budget/);
     expect(settingsErrors(base, { spendLimit: 10000 }).join()).toMatch(/spending limit/);
     expect(settingsErrors({ ...base, approval_requirements: { stages: ["final"] } }).join()).toMatch(/mandatory/);
-    expect(settingsErrors({ ...base, approval_requirements: { stages: ["content"], min_approvers: 0 } }).join()).toMatch(/1 to 5/);
+    // Mission 39 lane G: the bound now mirrors the backend (ApprovalRequirements.min_approvers le=3; it said 5).
+    expect(settingsErrors({ ...base, approval_requirements: { stages: ["content"], min_approvers: 0 } }).join()).toMatch(/1 to 3/);
+    expect(settingsErrors({ ...base, approval_requirements: { stages: ["content"], min_approvers: 4 } }).join()).toMatch(/1 to 3/);
     expect(settingsErrors({ ...base, approval_requirements: { stages: ["content", "publish"] } }).join()).toMatch(/unknown stage/);
     expect(cleanSettings({ ...base, audience: "", language: undefined, provider_preferences: {}, topic_hint: null })).toEqual(base);
   });

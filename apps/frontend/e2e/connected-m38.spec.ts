@@ -230,7 +230,10 @@ test.describe("Automation Studio: runs", () => {
     await expect(page.getByTestId("run-production-id")).toHaveText("not reported");
     await expect(page.getByTestId("run-cost")).toContainText("actual not reported");
     await page.goto("/automations/fx-auto-1/runs/fx-run-gone");
-    await expect(page.getByTestId("connection-error")).toBeVisible();
+    // Mission 39 lane G (deliberate change): a 404 is the backend answering "no such record", not a connection
+    // failure, so it now renders the "not found" state (no Retry) instead of `connection-error`, mirroring 403.
+    await expect(page.getByTestId("not-found")).toBeVisible();
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
   });
 });
 

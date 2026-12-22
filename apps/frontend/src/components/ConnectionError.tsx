@@ -33,6 +33,27 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
       </section>
     );
   }
+  // Mission 39 lane G: an HTTP 404 is not a connection problem either. The backend answered: the record does not exist
+  // in this principal's scope (structured NOT_FOUND / *_NOT_FOUND), or the route itself is absent (plain HTTP_404).
+  // Shown as "not found" with the code; no Retry (retrying cannot make it exist) and nothing shown in its place.
+  if (error.status === 404) {
+    const routeAbsent = error.error_code === "HTTP_404";
+    return (
+      <section role="alert" data-testid="not-found" data-state="NOT_FOUND" className="connection-error">
+        <h2>
+          <Icon name="search" size={18} /> Not found
+        </h2>
+        <p>
+          {routeAbsent
+            ? "The backend has no such resource or endpoint in this build."
+            : "The backend reports that this record does not exist, or it is outside this principal's scope."}{" "}
+          <strong>{error.message}</strong>
+        </p>
+        {code}
+        <p className="small">Nothing is shown in its place. Check the link, or choose another organization or brand.</p>
+      </section>
+    );
+  }
   return (
     <section role="alert" data-testid="connection-error" className="connection-error">
       <h2>

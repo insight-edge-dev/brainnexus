@@ -98,6 +98,7 @@ export function ReasonDialog({
   minLength = 3,
   onConfirm,
   onCancel,
+  confirmDisabled = false,
   testId = "reason-dialog",
 }: {
   title: string;
@@ -109,6 +110,8 @@ export function ReasonDialog({
   minLength?: number;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
+  /** Mission 39: extra form fields in `children` may block confirming (Cancel stays available). */
+  confirmDisabled?: boolean;
   testId?: string;
 }) {
   const id = useId();
@@ -136,7 +139,7 @@ export function ReasonDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && !short) onConfirm(reason.trim());
+          if (!busy && !short && !confirmDisabled) onConfirm(reason.trim());
         }}
       >
         <div className="modal-head">
@@ -166,7 +169,7 @@ export function ReasonDialog({
           <button type="button" className="btn" onClick={onCancel} disabled={busy} data-testid={`${testId}-cancel`}>
             Cancel
           </button>
-          <button type="submit" className={`btn btn-${tone}`} disabled={busy || short} data-testid={`${testId}-submit`}>
+          <button type="submit" className={`btn btn-${tone}`} disabled={busy || short || confirmDisabled} data-testid={`${testId}-submit`}>
             {busy ? "Working…" : confirmLabel}
           </button>
         </div>

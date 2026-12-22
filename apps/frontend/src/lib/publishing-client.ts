@@ -1,0 +1,232 @@
+/**
+ * Mission 39 lane G (PROPOSED beyond RC4 where the backend docs say so; sandbox, pre-T00): typed client for the
+ * universal publishing engine (/sandbox/v1/publishing/*) and the YouTube connection, OAuth and analytics routes
+ * (/sandbox/v1/youtube/*), through the same-origin BFF. Every type is the generated contract type.
+ *
+ * - The backend decides every authorization, approval, budget and delivery outcome. Live publishing is OFF: every
+ *   delivery goes to the mock Google transport and returns a receipt marked `synthetic: true`.
+ * - No token, authorization code, PKCE verifier or upload-session URI ever reaches this module: the backend never
+ *   returns them (docs/sandbox/YOUTUBE_INTEGRATION.md §6). The OAuth `state` is single-use and only its hash is stored
+ *   by the backend; the browser keeps nothing (no localStorage/sessionStorage for OAuth).
+ * - The YouTube routes take no tenant_id: they act in the principal's own tenant.
+ */
+import type {
+  PublicationEventList,
+  PublicationJobList,
+  PublicationJobView,
+  PublishingCapabilityList,
+  YouTubeCompareView,
+  YouTubeConnectionList,
+  YouTubeConnectionView,
+  YouTubeHealthView,
+  YouTubeMockConsentView,
+  YouTubeOAuthStartView,
+  YouTubeProposalList,
+  YouTubeQuotaView,
+  YouTubeReachView,
+  YouTubeReadinessView,
+  YouTubeSnapshotList,
+  YouTubeSnapshotView,
+} from "../contracts/generated";
+import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
+
+export type {
+  PublicationEventView,
+  PublicationJobView,
+  PublishingCapabilityView,
+  YouTubeCompareRow,
+  YouTubeConnectionView,
+  YouTubeHealthView,
+  YouTubeReadinessView,
+  YouTubeSnapshotView,
+} from "../contracts/generated";
+
+export const PUBLICATION_STATES = ["PENDING", "DELIVERING", "PUBLISHED", "FAILED_RETRYABLE", "FAILED_TERMINAL", "RECONCILE_REQUIRED", "DENIED", "HELD", "CANCELLED"] as const;
+export type PublicationState = (typeof PUBLICATION_STATES)[number];
+
+/** Mirrors publishing/engine/service.py (display only; the backend refuses anything else). */
+const CLOSED: readonly string[] = ["PUBLISHED", "FAILED_TERMINAL", "CANCELLED", "DENIED"];
+const EXECUTABLE: readonly string[] = ["PENDING", "FAILED_RETRYABLE", "HELD"];
+/** SUBMIT_ROLES / resolve rule in publishing/engine/service.py. */
+export const PUBLISH_ROLES = {
+  execute: ["publisher"],
+  cancel: ["publisher", "brand_editor"],
+  resolve: ["publisher"],
+  ytManage: ["tenant_admin", "publisher"],
+  ytAnalyst: ["publisher", "brand_editor"],
+} as const;
+
+/** What a human can do with a publication job now (null = allowed as far as the UI can tell; the backend decides). */
+export function jobActions(job: Pick<PublicationJobView, "state">): { execute: string | null; reconcile: string | null; resolve: string | null; cancel: string | null } {
+  const s = job.state;
+  return {
+    execute: EXECUTABLE.includes(s) ? null : s === "RECONCILE_REQUIRED" ? "Reconcile first: the last attempt may have reached the platform." : `A ${s} job is not executed again.`,
+    reconcile: s === "RECONCILE_REQUIRED" || s === "DELIVERING" ? null : "Only an ambiguous or stale delivery is reconciled.",
+    resolve: s === "RECONCILE_REQUIRED" ? null : "Only a job whose reconciliation is unresolved can be resolved by a human.",
+    cancel: CLOSED.includes(s) || s === "DELIVERING" || s === "RECONCILE_REQUIRED" ? `A ${s} job cannot be cancelled.` : null,
+  };
+}
+
+/** Plain-language meaning of each engine state; AMBIGUOUS outcomes are never shown as published or failed. */
+export const STATE_TEXT: Record<string, string> = {
+  PENDING: "Queued; not yet attempted.",
+  DELIVERING: "An attempt is in progress (or stalled; reconcile checks it).",
+  PUBLISHED: "Delivered and the receipt was verified (sandbox: synthetic receipt, mock transport).",
+  FAILED_RETRYABLE: "Failed; a new attempt is allowed after the backoff.",
+  FAILED_TERMINAL: "Failed permanently; no further attempts.",
+  RECONCILE_REQUIRED: "Outcome unknown (AMBIGUOUS): the platform may or may not have the item. It is never retried before reconciliation.",
+  DENIED: "Refused by the sole delivery gateway (scope, role, platform allowlist, approval or live OFF).",
+  HELD: "Held by a control (approval, takeover fence, account authorization or budget).",
+  CANCELLED: "Cancelled by a person.",
+};
+
+export const YT_SCOPE_PREFIX = "https://www.googleapis.com/auth/";
+/** publishing/youtube/connections.py REQUIRED_SCOPES + DEFAULT_SCOPES (analytics is optional for publishing). */
+export const YT_REQUIRED_SCOPES = [`${YT_SCOPE_PREFIX}youtube.upload`, `${YT_SCOPE_PREFIX}youtube.readonly`] as const;
+export const YT_OPTIONAL_SCOPES = [`${YT_SCOPE_PREFIX}yt-analytics.readonly`] as const;
+
+export interface ScopeRow {
+  scope: string;
+  short: string;
+  required: boolean;
+  granted: boolean | null;
+}
+
+/** Granted vs required scopes. `granted` null = the backend did not report granted scopes (never assumed). */
+export function scopeStatus(granted: readonly string[] | null | undefined): { rows: ScopeRow[]; missingRequired: string[]; complete: boolean | null } {
+  const have = Array.isArray(granted) ? new Set(granted) : null;
+  const known = [...YT_REQUIRED_SCOPES, ...YT_OPTIONAL_SCOPES] as string[];
+  const extra = have ? [...have].filter((s) => !known.includes(s)) : [];
+  const rows: ScopeRow[] = [...known, ...extra].map((s) => ({
+    scope: s,
+    short: s.startsWith(YT_SCOPE_PREFIX) ? s.slice(YT_SCOPE_PREFIX.length) : s,
+    required: (YT_REQUIRED_SCOPES as readonly string[]).includes(s),
+    granted: have ? have.has(s) : null,
+  }));
+  const missingRequired = have ? YT_REQUIRED_SCOPES.filter((s) => !have.has(s)).map((s) => s.slice(YT_SCOPE_PREFIX.length)) : [];
+  return { rows, missingRequired, complete: have ? missingRequired.length === 0 : null };
+}
+
+/** The OAuth redirect path served by this frontend (must be registered exactly on the Google OAuth client). */
+export const YT_CALLBACK_PATH = "/oauth/youtube/callback";
+
+export function callbackRedirectUri(origin: string): string {
+  return `${origin.replace(/\/+$/, "")}${YT_CALLBACK_PATH}`;
+}
+
+/**
+ * Only Google's authorization endpoint may receive the browser for a real consent. Anything else (a mock or a
+ * tampered URL) is refused before navigation.
+ */
+export function isGoogleConsentUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname === "accounts.google.com" && u.pathname === "/o/oauth2/v2/auth";
+  } catch {
+    return false;
+  }
+}
+
+/** The callback query (Google appends `code` + `state`, or `error` + `state`). */
+export function parseCallback(search: string): { state: string | null; code: string | null; error: string | null; mock: boolean } {
+  const p = new URLSearchParams(search);
+  const clean = (v: string | null, max: number) => (v && v.length <= max && /^[A-Za-z0-9._~/+=-]+$/.test(v) ? v : null);
+  return { state: clean(p.get("state"), 512), code: clean(p.get("code"), 2048), error: clean(p.get("error"), 128), mock: p.get("bn_mock") === "1" };
+}
+
+function iso(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Two adjacent periods of `days` days ending yesterday (UTC): current and the one before it. */
+export function comparePeriods(days: number, today: Date = new Date()): { current_start: string; current_end: string; previous_start: string; previous_end: string } {
+  const n = Math.max(1, Math.min(365, Math.trunc(days)));
+  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1));
+  const start = new Date(end.getTime() - (n - 1) * 86_400_000);
+  const pEnd = new Date(start.getTime() - 86_400_000);
+  const pStart = new Date(pEnd.getTime() - (n - 1) * 86_400_000);
+  return { current_start: iso(start), current_end: iso(end), previous_start: iso(pStart), previous_end: iso(pEnd) };
+}
+
+/** Metric display names (snake_case keys as the backend reports them). */
+export const YT_METRIC_LABEL: Record<string, string> = {
+  views: "Views",
+  estimated_minutes_watched: "Minutes watched (estimated)",
+  average_view_duration_seconds: "Average view duration (s)",
+  subscribers_gained: "Subscribers gained",
+  subscribers_lost: "Subscribers lost",
+  likes: "Likes",
+  comments: "Comments",
+  shares: "Shares",
+  video_thumbnail_impressions: "Thumbnail impressions",
+  video_thumbnail_impressions_ctr: "Thumbnail CTR",
+};
+
+export const publishingApi = {
+  capabilities: () => sandboxGet<PublishingCapabilityList>("publishing/capabilities"),
+  jobs: (p: { brand_id?: string | null; account_id?: string | null; state?: string | null; limit?: number }) =>
+    sandboxGet<PublicationJobList>(`publishing/jobs${qs({ brand_id: p.brand_id, account_id: p.account_id, state: p.state, limit: p.limit ?? 100 })}`),
+  job: (id: string) => sandboxGet<PublicationJobView>(`publishing/jobs/${seg(id)}`),
+  history: (id: string) => sandboxGet<PublicationEventList>(`publishing/jobs/${seg(id)}/history`),
+  execute: (id: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/execute`, {}, intentKey("pub-execute")),
+  reconcile: (id: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/reconcile`, {}, intentKey("pub-reconcile")),
+  resolve: (id: string, body: { published: boolean; platform_ref?: string | null; reason: string }) =>
+    sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/resolve`, body, intentKey("pub-resolve")),
+  cancel: (id: string, reason: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/cancel`, { reason }, intentKey("pub-cancel")),
+};
+
+export const youtubeApi = {
+  readiness: () => sandboxGet<YouTubeReadinessView>("youtube/readiness"),
+  quota: (day?: string | null) => sandboxGet<YouTubeQuotaView>(`youtube/quota${qs({ day })}`),
+  connections: (brandId?: string | null) => sandboxGet<YouTubeConnectionList>(`youtube/connections${qs({ brand_id: brandId })}`),
+  health: (accountId: string) => sandboxGet<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/health`),
+  /** The backend validates the redirect URI against its exact-match allowlist (REDIRECT_URI_NOT_ALLOWED otherwise). */
+  startOAuth: (accountId: string, redirectUri: string) =>
+    sandboxPost<YouTubeOAuthStartView>(`youtube/accounts/${seg(accountId)}/oauth/start`, { redirect_uri: redirectUri }, intentKey("yt-oauth-start")),
+  /** Sandbox only: simulates Google's consent screen for a started session (mock transport; 409 otherwise). */
+  mockConsent: (state: string) => sandboxPost<YouTubeMockConsentView>("youtube/oauth/mock-consent", { state }, intentKey("yt-mock-consent")),
+  callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }) =>
+    sandboxPost<YouTubeConnectionView>("youtube/oauth/callback", body, intentKey("yt-oauth-callback")),
+  refresh: (accountId: string) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh`, {}, intentKey("yt-refresh")),
+  revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
+  ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
+    sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
+  reach: (accountId: string) => sandboxPost<YouTubeReachView>(`youtube/accounts/${seg(accountId)}/analytics/reach`, {}, intentKey("yt-reach")),
+  snapshots: (accountId: string, limit = 50) => sandboxGet<YouTubeSnapshotList>(`youtube/accounts/${seg(accountId)}/analytics/snapshots${qs({ limit })}`),
+  compare: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeCompareView>(`youtube/accounts/${seg(accountId)}/analytics/compare${qs(p)}`),
+  proposals: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeProposalList>(`youtube/accounts/${seg(accountId)}/analytics/proposals${qs(p)}`),
+};
+
+/** Plain-language hints for the publishing / YouTube refusal codes (the backend message is shown too). */
+export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
+  HUMAN_PUBLISHER_REQUIRED: "Only a human with the publisher role can resolve a reconciliation.",
+  NOT_RECONCILABLE: "This job is not waiting for reconciliation.",
+  NOT_CANCELLABLE: "This job can no longer be cancelled.",
+  RECONCILIATION_REQUIRED: "The last attempt may have reached the platform: reconcile before any new attempt.",
+  PLATFORM_REF_NOT_CONFIRMED: "The platform does not confirm that reference; nothing was marked published.",
+  CONCURRENT_UPDATE: "The job changed meanwhile. Reload and review it.",
+  DUPLICATE_PUBLICATION: "This exact asset and content version is already queued or published for the account.",
+  OAUTH_STATE_INVALID: "The sign-in link is unknown, expired or already used. Start the connection again.",
+  MOCK_CONSENT_UNAVAILABLE: "Consent simulation exists only with the sandbox mock transport.",
+  REDIRECT_URI_NOT_ALLOWLISTED: "This page's callback address is not on the backend's exact-match redirect allowlist (GOOGLE_REDIRECT_URI / BN_YOUTUBE_REDIRECT_URIS).",
+  REDIRECT_URI_MISMATCH: "The callback address differs from the one the connection was started with.",
+  OAUTH_STATE_EXPIRED: "The sign-in link expired (10 minutes). Start the connection again.",
+  OAUTH_STATE_REPLAYED: "That sign-in link was already used. Start the connection again.",
+  OAUTH_ACTOR_MISMATCH: "The connection was started by another person: the same person must finish it.",
+  OAUTH_DENIED: "Consent was declined on the provider's screen; nothing was connected.",
+  OAUTH_EXCHANGE_DISABLED: "The real Google token exchange is disabled in this build (mock transport only).",
+  CHANNEL_MISMATCH: "A reconnect must authorize the same YouTube channel as before.",
+  NOT_A_YOUTUBE_ACCOUNT: "This account is not a YouTube account.",
+  ACCOUNT_NOT_CONNECTABLE: "The account cannot be connected in its current status.",
+  ANALYTICS_SCOPE_NOT_GRANTED: "The grant does not include yt-analytics.readonly: reconnect to allow analytics.",
+  LIVE_PUBLISHING_OFF: "Live publishing is OFF in this build.",
+  QUOTA_EXCEEDED: "The project's YouTube quota for the day is used up.",
+  SCOPES_INSUFFICIENT: "The grant lacks a required scope (youtube.upload and youtube.readonly).",
+  ACCOUNT_NEEDS_REAUTH: "The grant expired or was revoked: reconnect the channel.",
+  CHANNEL_ALREADY_CONNECTED: "That YouTube channel is already connected to another account.",
+  APPROVAL_REQUIRED: "Publication needs an independent approval on the exact asset.",
+  TAKEOVER_ACTIVE: "A manual takeover is active for this brand: automated publication is held.",
+};
+
+registerErrorText(PUBLISHING_ERROR_TEXT);

@@ -63,8 +63,15 @@ export function settingsErrors(s: DefSettings, opts: { spendLimit?: number | nul
   if (ar) {
     if (ar.stages && !ar.stages.includes(MANDATORY_APPROVAL_STAGE)) e.push("Approval: the content approval stage is mandatory");
     if (ar.stages && ar.stages.some((x) => !(APPROVAL_STAGES as readonly string[]).includes(x))) e.push("Approval: unknown stage");
-    if (ar.min_approvers !== undefined && (!isInt(ar.min_approvers) || ar.min_approvers < 1 || ar.min_approvers > 5)) e.push("Approval: 1 to 5 independent approvers");
+    // Mission 39 lane G: the backend bound is 1..3 (ApprovalRequirements.min_approvers le=3); this said 5.
+    if (ar.min_approvers !== undefined && (!isInt(ar.min_approvers) || ar.min_approvers < 1 || ar.min_approvers > 3)) e.push("Approval: 1 to 3 independent approvers");
   }
+  const tr = s.topic_rotation ?? [];
+  if (tr.length > 20) e.push("Topic rotation: at most 20 topics");
+  if (tr.some((t) => t.trim().length < 3 || t.length > 200)) e.push("Topic rotation: each topic 3–200 characters");
+  if (new Set(tr.map((t) => t.trim().toLowerCase())).size !== tr.length) e.push("Topic rotation: topics must be different");
+  const mr = s.budget_limits?.max_runs_per_day;
+  if (mr !== undefined && mr !== null && (!isInt(mr) || mr < 1 || mr > 96)) e.push("Runs per day: a whole number from 1 to 96");
   if ((s.account_ids ?? []).length > 50) e.push("Accounts: at most 50");
   return e;
 }
@@ -75,7 +82,23 @@ export function cleanSettings(s: DefSettings): DefSettings {
   for (const [k, v] of Object.entries(s)) {
     if (v === undefined || v === null || v === "") continue;
     if (k === "provider_preferences" && typeof v === "object" && v && Object.keys(v).length === 0) continue;
+    if (k === "topic_rotation" && Array.isArray(v) && v.length === 0) continue;
+    if (k === "budget_limits" && typeof v === "object" && v && Object.values(v).every((x) => x === undefined || x === null)) continue;
     out[k] = v;
   }
   return out as unknown as DefSettings;
+}
+
+/** Mission 39 lane G: "single" / "dual independent" wording for the approver count (the backend enforces it). */
+export function approverPolicyText(n: number | null | undefined): string {
+  const k = typeof n === "number" && Number.isInteger(n) ? n : 1;
+  return k <= 1 ? "Single independent approver" : k === 2 ? "Dual independent (two distinct humans)" : `${k} distinct independent humans`;
+}
+
+/** One topic per line → the rotation list (trimmed, blanks dropped). */
+export function parseTopics(v: string): string[] {
+  return v
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
 }

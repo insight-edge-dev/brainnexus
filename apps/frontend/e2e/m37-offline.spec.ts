@@ -32,7 +32,9 @@ test.describe("M37 pages offline", () => {
 
   test("nav: one Clients & Automation group; longest prefix is active", () => {
     const g = NAV_GROUPS.find((x) => x.label === "Clients & Automation");
-    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/plans", "/workspace", "/automations"]);
+    // Mission 39 lane G: the Super Admin integration-readiness page joined the group (deliberate change).
+    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/workspace", "/automations"]);
+    expect(findNav("/platform/readiness")?.entry.href).toBe("/platform/readiness");
     expect(findNav("/platform/clients/fx-client-a")?.entry.href).toBe("/platform/clients");
     expect(findNav("/platform")?.entry.href).toBe("/platform");
     expect(findNav("/platforms")?.entry.href).toBe("/platforms");

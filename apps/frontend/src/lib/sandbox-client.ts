@@ -156,7 +156,22 @@ const CREATIVE_OPAQUE = /\.(runs|capability_runs)\[\d+\]\.output$|^\$\.(manifest
 /** Mission 37: the node catalogue's config_schema is a JSON Schema document (keys such as "$defs", "maxLength") and a run's
  * detail is the production pipeline's payload; neither is a wire envelope. Everything else is still checked. */
 const AUTOMATION_OPAQUE = /\.config_schema$|\.detail$/;
+/** Mission 39 lane G, narrow and documented backend wire gaps (reported to central; remove once fixed):
+ * - GET /youtube/readiness `credentials` is keyed by environment-variable NAMES (GOOGLE_CLIENT_ID …) with values
+ *   "present"/"absent" (publishing/youtube/config.py), so its keys are not snake_case. Only that object is exempt; it
+ *   is rendered as name → present/absent, never as a value.
+ * - GET /approvals/{id}/signoffs formats signed_at/expires_at with Python isoformat (microseconds, not ms-Z;
+ *   sandbox/access_router.py). Only those two timestamp fields are exempt; every other key is still checked. */
+const YT_READINESS_OPAQUE = /^\$\.credentials$/;
+const SIGNOFF_TS = /^\$\.(history|requirement\.signers)\[\d+\]\.(signed_at|expires_at)$/;
+/** Publication `content` is the submitter's platform payload and `receipt` / event `detail` are adapter payloads
+ * (e.g. YouTube `publish_at` as Google returns it); the console shows only named fields from them. The job envelope,
+ * its states and timestamps are still checked. */
+const PUBLICATION_OPAQUE = /^\$(\.items\[\d+\])?\.(content|receipt|detail)$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("publishing/jobs")) return (p) => PUBLICATION_OPAQUE.test(p);
+  if (path === "youtube/readiness") return (p) => YT_READINESS_OPAQUE.test(p);
+  if (/^approvals\/[^/]+\/signoffs$/.test(path)) return (p) => SIGNOFF_TS.test(p);
   if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
