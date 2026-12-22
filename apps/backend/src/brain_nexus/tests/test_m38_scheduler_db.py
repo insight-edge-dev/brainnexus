@@ -474,9 +474,11 @@ def _core_worker(c):
         async def main():
             client = await connect()
             with ThreadPoolExecutor(max_workers=4, thread_name_prefix="m38-core") as ex:
-                w = Worker(client, task_queue=QUEUE, workflows=[TS.AutomationScheduleWorkflow],
+                # the workflow on the core queue, the fire activity on its own scheduler queue (as worker_main does)
+                w = Worker(client, task_queue=QUEUE, workflows=[TS.AutomationScheduleWorkflow])
+                f = Worker(client, task_queue=TS.scheduler_queue_for(QUEUE),
                            activities=[TS.AutomationSchedulerActivities(lambda: host).fire], activity_executor=ex)
-                async with w:
+                async with w, f:
                     ready.set()
                     while not stop.is_set():
                         await asyncio.sleep(0.2)

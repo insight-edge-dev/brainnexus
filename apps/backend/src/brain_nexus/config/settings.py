@@ -294,6 +294,10 @@ class WorkerConfig:
     dispatch_timeout_s: float = 120.0  # API wait for a queue-dispatched result; the workflow keeps running after
     max_concurrent_activities: int = 4
     max_concurrent_workflow_tasks: int = 8
+    # Mission 38: scheduler fires run on their own queue ("<core>-scheduler") with their own slots and threads. A fire
+    # blocks for the whole automation run while the pipeline's own activities (Central Brain, media finalize) run on
+    # the core queue; sharing one slot pool deadlocks once fires >= slots.
+    max_scheduler_fires: int = 2
     graceful_shutdown_s: float = 30.0  # SIGTERM/SIGINT: in-flight activities get this long to finish
     media_heartbeat_s: float = 2.0  # media activity heartbeat interval
     media_heartbeat_timeout_s: float = 30.0  # missed heartbeats -> Temporal retries the activity elsewhere
@@ -338,6 +342,7 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
         dispatch_timeout_s=_bounded(get, "BN_TEMPORAL_DISPATCH_TIMEOUT_S", 120.0, 1, 3600),
         max_concurrent_activities=acts,
         max_concurrent_workflow_tasks=int(_bounded(get, "BN_WORKER_MAX_WORKFLOW_TASKS", 8, 2, 256, integer=True)),
+        max_scheduler_fires=int(_bounded(get, "BN_WORKER_MAX_SCHEDULER_FIRES", 2, 1, 64, integer=True)),
         graceful_shutdown_s=_bounded(get, "BN_WORKER_GRACEFUL_SHUTDOWN_S", 30.0, 0, 600),
         media_heartbeat_s=_bounded(get, "BN_WORKER_HEARTBEAT_S", 2.0, 0.1, 60),
         media_heartbeat_timeout_s=_bounded(get, "BN_WORKER_HEARTBEAT_TIMEOUT_S", 30.0, 1, 600),
