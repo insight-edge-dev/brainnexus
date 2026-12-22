@@ -137,7 +137,7 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
             tomb_ids = json.loads(_psql(name, "SELECT coalesce(json_agg(tombstone_id::text), '[]'::json)"
                                               " FROM revocation_tombstones").strip() or "[]")
     finally:
-        _docker("rm", "-f", name, check=False)
+        _docker("rm", "-f", "-v", name, check=False)  # -v: also drop the anonymous PGDATA volume
     chains: dict[str, list[dict]] = {}
     for r in rows:
         chains.setdefault(r["tenant_id"], []).append(r)
