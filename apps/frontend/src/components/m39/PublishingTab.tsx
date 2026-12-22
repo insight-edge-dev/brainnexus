@@ -10,6 +10,8 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
+import { ERROR_TEXT } from "../../lib/multiclient-client";
+import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
@@ -218,6 +220,17 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                       ? `${receipt.synthetic === true ? "synthetic" : receipt.synthetic === false ? "NOT synthetic" : "synthetic flag not reported"}${typeof receipt.delivery_ref === "string" ? ` · ${receipt.delivery_ref}` : ""}${typeof receipt.resolved_by === "string" ? ` · resolved by ${receipt.resolved_by}` : ""}`
                       : NOT_REPORTED}
                   </dd>
+                  <dt>Last code</dt>
+                  <dd data-testid="pub-last-code" data-code={j.last_code ?? ""}>
+                    {j.last_code ? (
+                      <>
+                        <code>{j.last_code}</code>
+                        {ERROR_TEXT[j.last_code] ? ` — ${ERROR_TEXT[j.last_code]}` : ""}
+                      </>
+                    ) : (
+                      NOT_REPORTED
+                    )}
+                  </dd>
                   <dt>Takeover fence</dt>
                   <dd>{j.takeover_fence}</dd>
                   <dt>Created</dt>
@@ -256,6 +269,9 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                   >
                     <p>A cancelled job is closed; queue a new one to publish later.</p>
                   </ReasonDialog>
+                ) : null}
+                {j.platform === "whatsapp" && j.state === "RECONCILE_REQUIRED" ? (
+                  <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}
                 {dialog === "resolve" ? (
                   <ResolveDialog

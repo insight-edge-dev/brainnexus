@@ -1,49 +1,58 @@
 "use client";
 
 /**
- * Experimental WhatsApp connection interface (Mission 39 lane G; EXPERIMENTAL, PROPOSED beyond RC4; sandbox).
- * Built against the explicit, INFERRED routes in src/lib/whatsapp-client.ts. While the backend does not serve them
- * (route-level 404), the panel says "Experimental, disabled" and names the needed contract. A connection is shown as
- * connected only when the backend reports `state: "connected"` for it; there is never a fake connected state.
- * WhatsApp does not allow unofficial clients; the RC4 path for WhatsApp Channels stays the manual admin work order.
+ * Experimental WhatsApp gateway console (Mission 39 lane G; EXPERIMENTAL, PROPOSED beyond RC4; sandbox, pre-T00).
+ * Backed by sandbox/whatsapp_router.py: GET readiness, GET accounts?brand_id, POST kill-switch, and per account
+ * (WhatsAppAccount.tsx) settings, connect, QR, status, capabilities, destinations, lease switch/release, revoke,
+ * enforcement clear, ledger and events. The RC4 manual admin work order stays the default path; nothing reads as
+ * connected unless the backend reports it; WhatsApp does not allow unofficial clients.
  */
 import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { accountsApi, type AccountRow } from "../../lib/multiclient-client";
-import { WA_CONTRACT, WA_ENGINES, isConnected, safeQrImage, whatsappApi, type WaConnection, type WaEngine, type WaStatus } from "../../lib/whatsapp-client";
-import { formatUtc, humanize } from "../../lib/format";
-import { reported } from "../../lib/reported";
-import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { WA_CONTRACT, WA_ROLES, whatsappApi, type WaReadiness } from "../../lib/whatsapp-client";
+import { humanize } from "../../lib/format";
+import { NOT_REPORTED, flagText } from "../../lib/reported";
+import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ApiUnavailable, SectionState } from "../ui/resource";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { WhatsAppAccount } from "./WhatsAppAccount";
+
+function avail<T>(p: Promise<T>) {
+  return p.then((data) => ({ available: true as const, data }));
+}
 
 export function WhatsAppPanel({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
-  const loadStatus = useCallback(() => whatsappApi.status(), []);
-  const status = useSandbox(mode, loadStatus);
+  const loadReady = useCallback(() => whatsappApi.readiness(), []);
+  const ready = useSandbox(mode, loadReady);
   return (
     <section className="card" aria-labelledby="wa-h" data-testid="wa-panel">
       <div className="card-head">
         <div>
           <h2 id="wa-h">WhatsApp (experimental)</h2>
-          <p>Unofficial-client gateway for test accounts only. WhatsApp does not allow unofficial clients; the supported path for Channels is the manual admin work order.</p>
+          <p>
+            Unofficial-client gateway for declared test accounts only. WhatsApp does not allow unofficial clients; the default path for Channels is the manual admin work order
+            (a human posts and records the receipt).
+          </p>
         </div>
-        <span className="badge badge-warn" data-testid="wa-experimental">EXPERIMENTAL · PROPOSED</span>
+        <div className="chip-row">
+          <span className="badge badge-warn" data-testid="wa-experimental">
+            EXPERIMENTAL · PROPOSED
+          </span>
+          <span className="badge badge-hold" data-testid="wa-live-off">
+            Live publishing OFF
+          </span>
+        </div>
       </div>
       <div className="card-body stack">
-        {status.state.status === "ok" && status.state.data && !status.state.data.available ? (
+        {ready.state.status === "ok" && ready.state.data && !ready.state.data.available ? (
           <div data-testid="wa-disabled" data-state="EXPERIMENTAL_DISABLED">
-            <ApiUnavailable what="The experimental WhatsApp connection" reason={`Experimental, disabled: ${status.state.data.reason}`} contract={WA_CONTRACT.status} testId="wa-unavailable">
-              <span className="small">
-                {" "}The UI also needs <code>{WA_CONTRACT.connections}</code>, <code>{WA_CONTRACT.connect}</code>, <code>{WA_CONTRACT.disconnect}</code>, <code>{WA_CONTRACT.revoke}</code> and{" "}
-                <code>{WA_CONTRACT.capabilities}</code>.
-              </span>
-            </ApiUnavailable>
+            <ApiUnavailable what="The experimental WhatsApp gateway" reason={`Experimental, disabled: ${ready.state.data.reason}`} contract={WA_CONTRACT.readiness} testId="wa-unavailable" />
           </div>
         ) : (
-          <SectionState state={status.state} retry={status.retry} what="WhatsApp gateway status" contract={WA_CONTRACT.status} testId="wa-status-state">
-            {(s: WaStatus) => <Served mode={mode} scope={scope} brandId={brandId} s={s} />}
+          <SectionState state={ready.state} retry={ready.retry} what="WhatsApp gateway readiness" contract={WA_CONTRACT.readiness} testId="wa-readiness-state">
+            {(r: WaReadiness) => <Served mode={mode} scope={scope} brandId={brandId} r={r} />}
           </SectionState>
         )}
       </div>
@@ -51,154 +60,112 @@ export function WhatsAppPanel({ mode, scope, brandId }: { mode: ApiMode; scope: 
   );
 }
 
-function Served({ mode, scope, brandId, s }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; s: WaStatus }) {
-  const loadConns = useCallback(() => whatsappApi.connections(brandId), [brandId]);
-  const conns = useSandbox(mode, loadConns);
-  const loadAccounts = useCallback(() => accountsApi.list(scope.tenantParam, { brand_id: brandId, platform: "whatsapp", limit: 100 }).then((data) => ({ available: true as const, data })), [scope.tenantParam, brandId]);
-  const accounts = useSandbox(mode, loadAccounts);
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.accountWriter);
-  const enabled = s.enabled === true;
+function Readiness({ r }: { r: WaReadiness }) {
+  const creds = r.credentials ? Object.entries(r.credentials) : null;
   return (
-    <div className="stack" data-testid="wa-served" data-enabled={String(enabled)}>
-      <dl className="kv">
-        <dt>Gateway</dt>
-        <dd data-testid="wa-enabled">{enabled ? <span className="badge badge-warn">enabled (experimental, test accounts only)</span> : <span className="badge badge-hold">Experimental, disabled</span>}</dd>
-        <dt>Engines</dt>
-        <dd>{Array.isArray(s.engines) ? s.engines.join(", ") || "none" : "not reported"}</dd>
-        <dt>Gateway reachable</dt>
-        <dd>{s.gateway_reachable === true ? "yes" : s.gateway_reachable === false ? "no" : "not reported"}</dd>
-        <dt>Live delivery</dt>
-        <dd>
-          <span className="badge badge-hold">OFF</span>
-        </dd>
-      </dl>
-      {s.reasons?.length ? (
-        <ul className="small" data-testid="wa-reasons">
-          {s.reasons.map((r) => (
-            <li key={r.code}>
-              <code>{r.code}</code>
-              {r.detail ? ` — ${r.detail}` : ""}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <SectionState state={accounts.state} retry={accounts.retry} what="WhatsApp accounts" contract="GET /sandbox/v1/accounts?platform=whatsapp" testId="wa-accounts-state">
-        {(a) => (
-          <SectionState state={conns.state} retry={conns.retry} what="WhatsApp connections" contract={WA_CONTRACT.connections} testId="wa-conns-state">
-            {(c) => {
-              const rows = (a.items as AccountRow[]).filter((x) => x.platform === "whatsapp");
-              if (!rows.length) return <EmptyState title="No WhatsApp account for this brand" testId="wa-empty" />;
-              return (
-                <ul className="list" data-testid="wa-account-list">
-                  {rows.map((acc) => (
-                    <WaRow key={acc.account_id} acc={acc} conn={c.items.find((x) => x.account_id === acc.account_id) ?? null} enabled={enabled} block={block} onChanged={conns.refresh} />
-                  ))}
-                </ul>
-              );
-            }}
-          </SectionState>
-        )}
+    <dl className="kv" data-testid="wa-readiness" data-status={r.status}>
+      <dt>Status</dt>
+      <dd>
+        <span className="badge badge-hold" data-testid="wa-status">
+          {humanize(r.status)}
+        </span>
+      </dd>
+      <dt>Default path</dt>
+      <dd data-testid="wa-default-path">{r.default_path === "MANUAL_ADMIN_WORK_ORDER" ? "Manual admin work order (RC4)" : (r.default_path ?? NOT_REPORTED)}</dd>
+      <dt>Experimental engines</dt>
+      <dd data-testid="wa-exp-allowed" data-allowed={String(r.experimental_allowed === true)}>
+        {r.experimental_allowed === true ? "allowed in this sandbox (test accounts only)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{r.experimental_reason ?? NOT_REPORTED}</code>
+      </dd>
+      <dt>Gateway flag · transport</dt>
+      <dd data-testid="wa-transport">
+        {flagText(r.gateway_flag)} · {r.transport ?? NOT_REPORTED}
+        {r.transport === "mock" ? <span className="badge badge-warn"> SANDBOX MOCK</span> : null}
+      </dd>
+      <dt>Gateway secret</dt>
+      <dd data-testid="wa-credentials">{creds ? creds.map(([k, v]) => `${k}: ${v}`).join(" · ") || "none" : NOT_REPORTED}</dd>
+      <dt>Engine sends</dt>
+      <dd data-testid="wa-real-sends">{r.engine_real_sends ?? NOT_REPORTED}</dd>
+      <dt>Live publishing</dt>
+      <dd>{r.live_publishing_enabled === true ? <span className="badge badge-bad">ON (unexpected)</span> : <span className="badge badge-hold">OFF</span>}</dd>
+      <dt>Platform terms</dt>
+      <dd className="small" data-testid="wa-terms">
+        {r.platform_terms ?? NOT_REPORTED}
+      </dd>
+    </dl>
+  );
+}
+
+function Served({ mode, scope, brandId, r }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; r: WaReadiness }) {
+  const load = useCallback(() => avail(whatsappApi.accounts(brandId)), [brandId]);
+  const accounts = useSandbox(mode, load);
+  const manage = roleBlock(scope.roles, WA_ROLES.manage);
+  return (
+    <div className="stack" data-testid="wa-served">
+      <Readiness r={r} />
+      <TenantKill block={manage} />
+      <SectionState state={accounts.state} retry={accounts.retry} what="WhatsApp accounts" contract={WA_CONTRACT.accounts} testId="wa-accounts-state">
+        {(d) =>
+          d.items.length === 0 ? (
+            <EmptyState title="No WhatsApp account for this brand" testId="wa-empty">
+              Add a WhatsApp social account under Accounts; it starts on the manual work-order path.
+            </EmptyState>
+          ) : (
+            <ul className="list" data-testid="wa-account-list">
+              {d.items.map((a) => (
+                <WhatsAppAccount key={a.account_id} mode={mode} a={a} readiness={r} manage={manage} onChanged={accounts.refresh} />
+              ))}
+            </ul>
+          )
+        }
       </SectionState>
-      <RoleNote reason={block} testId="wa-role-note" />
+      <RoleNote reason={manage} testId="wa-role-note" />
+      <p className="small muted" data-testid="wa-receipt-hint">
+        Manual placement receipts are recorded by a human publisher on the WhatsApp job in Publishing history (synthetic only while live publishing is OFF).
+      </p>
     </div>
   );
 }
 
-function WaRow({ acc, conn, enabled, block, onChanged }: { acc: AccountRow; conn: WaConnection | null; enabled: boolean; block: string | null; onChanged: () => void }) {
+/** Tenant-wide kill switch (human tenant_admin with a tenant-wide scope; the backend decides). */
+function TenantKill({ block }: { block: string | null }) {
   const act = useAction();
-  const [engine, setEngine] = useState<WaEngine>("baileys");
-  const [closing, setClosing] = useState<"disconnect" | "revoke" | null>(null);
-  const qr = conn?.state === "qr_pending" ? safeQrImage(conn.qr_image) : null;
-  const connected = isConnected(conn);
+  const [dialog, setDialog] = useState<boolean | null>(null);
   return (
-    <li className="list-row stack" data-testid="wa-account" data-account={acc.account_id} data-state={conn?.state ?? "none"} style={{ alignItems: "stretch" }}>
-      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-        <div>
-          <div className="cell-title">{acc.display_name || acc.handle || acc.account_id}</div>
-          <div className="cell-sub">
-            <code>{acc.account_id}</code>
-          </div>
-        </div>
-        <span className={`badge ${connected ? "badge-ok" : "badge-neutral"}`} data-testid="wa-state">
-          {conn ? humanize(conn.state) : "no connection"}
-          {connected && conn?.synthetic ? " (synthetic)" : ""}
-        </span>
-      </div>
-      {conn ? (
-        <p className="small muted">
-          engine {reported(conn.engine)} · healthy {conn.healthy === true ? "yes" : conn.healthy === false ? "no" : "not reported"} · last error {reported(conn.last_error)}
-          {conn.signal ? ` · signal ${conn.signal}` : ""} · updated {conn.updated_at ? formatUtc(conn.updated_at) : "not reported"}
-        </p>
-      ) : null}
-      {qr ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={qr} alt="WhatsApp pairing code for a test account (scan with the linked-devices screen)" width={192} height={192} data-testid="wa-qr" />
-      ) : conn?.state === "qr_pending" ? (
-        <p className="small" data-testid="wa-qr-missing">Pairing is pending, but the backend did not provide a pairing image.</p>
-      ) : null}
+    <div className="stack" data-testid="wa-kill-tenant">
       <div className="btn-row">
-        <label className="sr-only" htmlFor={`wa-engine-${acc.account_id}`}>
-          Engine
-        </label>
-        <select id={`wa-engine-${acc.account_id}`} className="select" style={{ width: "auto" }} data-testid="wa-engine" value={engine} disabled={!enabled} onChange={(e) => setEngine(e.target.value as WaEngine)}>
-          {WA_ENGINES.map((e) => (
-            <option key={e} value={e}>
-              {e}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          data-testid="wa-connect"
-          disabled={!enabled || !!block || act.busy || connected || conn?.state === "revoked"}
-          title={enabled ? undefined : "The experimental gateway is disabled"}
-          onClick={() =>
-            void act.run(async () => {
-              const r = await whatsappApi.connect(acc.account_id, engine);
-              onChanged();
-              return `Pairing started (${humanize(r.state)}).`;
-            })
-          }
-        >
-          Start pairing
+        <button type="button" className="btn btn-sm btn-danger" data-testid="wa-kill-engage" disabled={!!block || act.busy} onClick={() => setDialog(true)}>
+          Engage client kill switch
         </button>
-        <button type="button" className="btn btn-sm" data-testid="wa-disconnect" disabled={!enabled || !!block || act.busy || !conn || conn.state === "revoked" || conn.state === "disconnected"} onClick={() => setClosing("disconnect")}>
-          Disconnect
-        </button>
-        <button type="button" className="btn btn-sm btn-danger" data-testid="wa-revoke" disabled={!!block || act.busy || !conn || conn.state === "revoked"} onClick={() => setClosing("revoke")}>
-          Revoke
+        <button type="button" className="btn btn-sm" data-testid="wa-kill-release" disabled={!!block || act.busy} onClick={() => setDialog(false)}>
+          Release client kill switch
         </button>
       </div>
-      {!enabled ? (
-        <Notice tone="warn" icon="ban">
-          Experimental, disabled: pairing is not offered. Nothing here is connected unless the backend reports it.
-        </Notice>
-      ) : null}
-      <ActionStatus a={act} testId="wa-action" />
-      {closing && conn ? (
+      <ActionStatus a={act} testId="wa-kill" />
+      {dialog !== null ? (
         <ReasonDialog
-          title={closing === "revoke" ? "Revoke this WhatsApp session?" : "Disconnect this WhatsApp session?"}
-          confirmLabel={closing === "revoke" ? "Revoke session" : "Disconnect"}
-          tone="danger"
+          title={dialog ? "Stop WhatsApp for this whole client?" : "Release the client-wide WhatsApp kill switch?"}
+          confirmLabel={dialog ? "Engage kill switch" : "Release kill switch"}
+          tone={dialog ? "danger" : "primary"}
           busy={act.busy}
-          testId="wa-close-dialog"
-          onCancel={() => setClosing(null)}
-          onConfirm={(reason) =>
-            void act
-              .run(async () => {
-                const r = closing === "revoke" ? await whatsappApi.revoke(conn.connection_id, reason) : await whatsappApi.disconnect(conn.connection_id, reason);
-                return `Session ${humanize(r.state)}.`;
-              })
-              .then(() => {
-                setClosing(null);
-                onChanged();
-              })
-          }
+          testId="wa-kill-dialog"
+          onCancel={() => setDialog(null)}
+          onConfirm={(reason) => {
+            const engaged = dialog;
+            setDialog(null);
+            void act.run(async () => {
+              const k = await whatsappApi.killSwitch({ scope: "tenant", engaged, reason });
+              return `Client kill switch ${k.engaged ? "engaged" : "released"}${k.pushed_to_gateway ? ` (pushed to the gateway for ${k.pushed_to_gateway.length} account(s))` : ""}.`;
+            });
+          }}
         >
-          <p>{closing === "revoke" ? "Revoking is final: the gateway destroys the session material and the account must pair again." : "The session stops; it can pair again later."}</p>
+          <p>The database switch is authoritative and checked before every send; jobs hit by it are HELD. Releasing it does not resend anything.</p>
         </ReasonDialog>
       ) : null}
-    </li>
+      {block ? null : (
+        <Notice tone="info" icon="info">
+          A client-wide switch needs a tenant-wide administrator; a brand-scoped principal is refused (SCOPE_DENIED).
+        </Notice>
+      )}
+    </div>
   );
 }

@@ -3,8 +3,9 @@
  * Shapes follow the generated contract (publishing engine, YouTube, invitations) and, for the routes the contract
  * leaves untyped ({}), apps/backend/src/brain_nexus/sandbox/access_router.py and core/team.py. Two deliberate
  * backend wire quirks are reproduced so the narrow client exemptions are exercised: YouTube readiness `credentials`
- * keyed by environment-variable names, and sign-off timestamps with microseconds. WhatsApp routes are absent (404)
- * unless a test serves them. Synthetic test data only; never backend evidence.
+ * keyed by environment-variable names, and sign-off timestamps with microseconds. WhatsApp shapes follow
+ * sandbox/whatsapp_router.py + publishing/whatsapp/store.py (responses untyped in the contract). Synthetic test data
+ * only; never backend evidence.
  */
 import { T, account } from "./m37-backend";
 import { m38Gets } from "./m38-backend";
@@ -234,7 +235,105 @@ export const PROVIDERS = {
 
 export const PRESENTER = { blockers: ["REAL_EXECUTION_DISABLED", "CONSENT_REGISTRY_ABSENT"], consent_registry: "ABSENT", consents: [], heygen_rate_configured: false, heygen_registry_decision: "SCOPE_AFTER_APPROVAL", providers: ["mock", "heygen"], publish: "BLOCKED", real_execution_enabled: false, renderer_available: true, synthetic: true };
 
+export const EL_READINESS = {
+  provider: "elevenlabs",
+  ready: false,
+  checks: [
+    { check: "api_key", status: "FAIL", code: "ELEVENLABS_API_KEY_ABSENT", detail: "ELEVENLABS_API_KEY: absent" },
+    { check: "voice_consent", status: "FAIL", code: "VOICE_CONSENT_MISSING", detail: "consent on record for no language voice(s) of ['en', 'hi']" },
+    { check: "activation", status: "NOT_CHECKED", code: null, detail: "database records are checked by the CLI" },
+  ],
+  missing: ["ELEVENLABS_API_KEY_ABSENT", "VOICE_CONSENT_MISSING"],
+  voices: { en: "fx-voice-en", hi: "fx-voice-hi" },
+  model_id: "eleven_multilingual_v2",
+  next_actions: [
+    { order: 4, who: "owner", action: "record voice consent" },
+    { order: 1, who: "owner", action: "put the key in .env" },
+  ],
+  network_calls: 0,
+  real_execution: "DISABLED",
+  checked_at: T,
+  synthetic: true,
+};
+
 export const WORKERS = { core_pollers: null, core_queue: "proto-core", dispatch: "inline", limits: {}, media_pollers: 1, media_queue: "proto-media", note: "fixture", synthetic: true };
+
+export const WA_READINESS = {
+  status: "EXPERIMENTAL_DISABLED_BY_DEFAULT",
+  env: "dev",
+  experimental_allowed: true,
+  experimental_reason: "SANDBOX_EXPERIMENTAL",
+  gateway_flag: false,
+  gateway_url: "http://127.0.0.1:47811",
+  transport: "mock",
+  // Backend quirk reproduced: keyed by the secret NAME.
+  credentials: { BN_WA_GATEWAY_SECRET: "absent" },
+  default_path: "MANUAL_ADMIN_WORK_ORDER",
+  live_publishing_enabled: false,
+  engine_real_sends: "REFUSED_UNTIL_LIVE_GATE (T47/T50/T51)",
+  platform_terms: "unofficial clients violate WhatsApp's Terms; see docs/sandbox/WHATSAPP_GATEWAY.md",
+};
+
+export function waAccount(id: string, over: Record<string, unknown> = {}) {
+  return {
+    account_id: id,
+    brand_id: "fx-brand-a",
+    mode: "manual",
+    engine: null,
+    connection_state: "none",
+    test_account: false,
+    destination_id: null,
+    destination_type: null,
+    enforcement_code: null,
+    enforcement_at: null,
+    enforcement_until: null,
+    transport: "mock",
+    synthetic: true,
+    live_enabled: false,
+    created_by: "fx-editor",
+    version: 1,
+    created_at: T,
+    updated_at: T,
+    lease: null,
+    kill_switch: null,
+    blocked: null,
+    unresolved_ambiguous: [],
+    ...over,
+  };
+}
+
+export const WA_LEASE = { lease_id: "fx-lease-1", engine: "baileys", fence: 3, holder: "operator:fx-editor", acquired_at: T, heartbeat_at: T, expires_at: "2099-12-21T10:02:00.000Z", released_at: null, version: 4, active: true };
+
+export const WA_ACCOUNTS = {
+  items: [
+    waAccount("fx-acc-wa"),
+    waAccount("fx-acc-wa2", { mode: "experimental", engine: "baileys", connection_state: "qr_pending", test_account: true, destination_id: "120363000000000001@newsletter", destination_type: "channel", lease: WA_LEASE, unresolved_ambiguous: ["fx-gw-key-1"] }),
+    waAccount("fx-acc-wa3", { mode: "experimental", engine: "wwebjs", connection_state: "connected", test_account: true, lease: { ...WA_LEASE, engine: "wwebjs" } }),
+    waAccount("fx-acc-wa4", { mode: "experimental", engine: "baileys", connection_state: "disconnected", enforcement_code: "ENFORCEMENT_RESTRICTED", enforcement_at: T, blocked: "ENFORCEMENT_RESTRICTED" }),
+  ],
+};
+
+export const WA_CAPS = {
+  account_id: "fx-acc-wa3",
+  engine: "wwebjs",
+  mode: "experimental",
+  items: [
+    { engine: "wwebjs", destination_type: "channel", operation: "send_text", status: "UNVERIFIED", policy: "EXPERIMENTAL_TEST_ACCOUNT_ONLY", evidence: [{ url: "https://docs.wwebjs.dev/", accessed: "2026-12-22", note: "fixture" }] },
+    { engine: "wwebjs", destination_type: "community", operation: "send_text", status: "UNSUPPORTED", policy: "EXPERIMENTAL_TEST_ACCOUNT_ONLY", evidence: [] },
+    { engine: "wwebjs", destination_type: "direct", operation: "send_text", status: "UNSUPPORTED", policy: "REFUSED_BY_POLICY", evidence: [] },
+  ],
+};
+
+export const WA_LEDGER = {
+  items: [
+    { seq: 2, job_id: "fx-job-wa", attempt: 2, path: "experimental", engine: "baileys", fence: 2, gateway_key: "fx-gw-key-2", content_sha256: SHA_A, state: "REFUSED", code: "FENCE_STALE", message_id: null, detail: { observed_at: "2026-12-21T10:00:00.123456+00:00" }, synthetic: true, actor_id: "fx-editor", created_at: T },
+    { seq: 1, job_id: "fx-job-wa", attempt: 1, path: "experimental", engine: "baileys", fence: 2, gateway_key: "fx-gw-key-1", content_sha256: SHA_A, state: "AMBIGUOUS", code: "GATEWAY_UNREACHABLE", message_id: null, detail: {}, synthetic: true, actor_id: "fx-editor", created_at: T },
+  ],
+};
+
+export const WA_EVENTS = { items: [{ seq: 1, event: "engine.switched", engine: "wwebjs", code: "ENGINE_SWITCHED", detail: { from: "baileys" }, source: "backend", actor_id: "fx-editor", created_at: T }] };
+
+export const WA_JOB = job("fx-job-wa", "RECONCILE_REQUIRED", { platform: "whatsapp", account_id: "fx-acc-wa", format: "whatsapp_channel_update", last_code: "MANUAL_WORK_ORDER_ISSUED" });
 
 export function m39Gets(ctx: unknown): Record<string, unknown> {
   return {
@@ -258,6 +357,12 @@ export function m39Gets(ctx: unknown): Record<string, unknown> {
     providers: PROVIDERS,
     "creative/video/presenter/readiness": PRESENTER,
     "media/workers": WORKERS,
+    "whatsapp/readiness": WA_READINESS,
+    "whatsapp/accounts": WA_ACCOUNTS,
+    "whatsapp/accounts/fx-acc-wa3/capabilities": WA_CAPS,
+    "whatsapp/accounts/fx-acc-wa3/ledger": WA_LEDGER,
+    "whatsapp/accounts/fx-acc-wa3/events": WA_EVENTS,
+    "providers/elevenlabs/readiness": EL_READINESS,
   };
 }
 
