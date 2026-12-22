@@ -2588,6 +2588,37 @@ class ProviderHealthList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# ---- Mission 39: ElevenLabs readiness (read-only; same logic as ./dev.sh elevenlabs readiness) ------------------
+class ElevenLabsReadinessCheck(ResponseModel):
+    check: str
+    status: Literal["PASS", "FAIL", "NOT_CHECKED"]
+    code: str | None = None
+    detail: str
+
+
+class ElevenLabsNextAction(ResponseModel):
+    order: int
+    who: str
+    action: str
+
+
+class ElevenLabsReadiness(ResponseModel):
+    """Presence-only readiness: the credential is reported as present/absent, never its value. Voice ids and the
+    model id are non-secret configuration. ``network_calls`` is always 0; nothing is approved or enabled here."""
+
+    provider: Literal["elevenlabs"] = "elevenlabs"
+    ready: bool
+    checks: list[ElevenLabsReadinessCheck]
+    missing: list[str]
+    voices: dict[str, str]
+    model_id: str | None = None
+    next_actions: list[ElevenLabsNextAction]
+    network_calls: Literal[0] = 0
+    real_execution: Literal["DISABLED", "ENABLED"]
+    checked_at: str
+    synthetic: Literal[True] = True
+
+
 # ---- Batch 5 lane E: W27 Guardian continuity / W28 asset & provider lifecycle (sandbox/guardian_router) ----------
 class ContinuityCheckCreate(RequestModel):
     """W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and

@@ -1928,6 +1928,33 @@ export interface DrillIn {
   "result": "PASS" | "FAIL" | "NOT_RUN";
 }
 
+export interface ElevenLabsNextAction {
+  "action": string;
+  "order": number;
+  "who": string;
+}
+
+export interface ElevenLabsReadiness {
+  "checked_at": string;
+  "checks": ElevenLabsReadinessCheck[];
+  "missing": string[];
+  "model_id"?: string | null;
+  "network_calls"?: 0;
+  "next_actions": ElevenLabsNextAction[];
+  "provider"?: "elevenlabs";
+  "ready": boolean;
+  "real_execution": "DISABLED" | "ENABLED";
+  "synthetic"?: true;
+  "voices": Record<string, string>;
+}
+
+export interface ElevenLabsReadinessCheck {
+  "check": string;
+  "code"?: string | null;
+  "detail": string;
+  "status": "PASS" | "FAIL" | "NOT_CHECKED";
+}
+
 export interface EncodingQABody {
   "asset_sha256": string;
   "brand_id"?: string | null;
