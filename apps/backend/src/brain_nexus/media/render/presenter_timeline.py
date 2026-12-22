@@ -229,6 +229,62 @@ def _shift(cues: list[subtitles.Cue], offset: int, dur: int, start_index: int) -
 
 def assemble_timeline(ctx: Any, planned: list[PlannedSegment], *, workflow_id: str = "W08",
                       burn_in: bool = False, run_id: str | None = None, timeout_s: int = 600) -> dict[str, Any]:
+    """Public, stable entry point (Mission 38 lane B). Same contract as ``assemble_timeline_local``: raises
+    ``TimelineRefused`` for bad inputs and returns the result dict (``status`` RENDERED / FAILED /
+    RENDERER_UNAVAILABLE). With ``BN_TEMPORAL_DISPATCH=queue`` the assembly runs on a dedicated media worker as a
+    durable ``presenter_timeline`` media job (idempotent per planned input, so a repeat call reuses the committed
+    output; ``media.media_jobs.MediaJobUnavailable`` = no worker took it, retryable); otherwise it runs here."""
+    from brain_nexus.media.render import remote
+
+    if remote.should_dispatch(ctx):
+        return _assemble_remote(ctx, planned, workflow_id=workflow_id, burn_in=burn_in, run_id=run_id)
+    return assemble_timeline_local(ctx, planned, workflow_id=workflow_id, burn_in=burn_in, run_id=run_id,
+                                   timeout_s=timeout_s)
+
+
+def planned_to_json(planned: list[PlannedSegment]) -> list[dict[str, Any]]:
+    """The planned segments without loaded bytes/probe (what a media worker needs; JSON-safe)."""
+    return [{"index": p.index, "chunk_sha256": p.chunk_sha256, "chunk_chars": p.chunk_chars, "job_id": p.job_id,
+             "provider_id": p.provider_id, "provider_video_id": p.provider_video_id, "clip_sha256": p.clip_sha256,
+             "captions_sha256": p.captions_sha256, "bound_seconds": p.bound_seconds, "synthetic": p.synthetic,
+             "text": p.text} for p in planned]
+
+
+def timeline_job_params(planned: list[PlannedSegment], *, workflow_id: str, burn_in: bool,
+                        run_id: str | None) -> dict[str, Any]:
+    return {"workflow_id": workflow_id, "run_id": run_id, "burn_in": burn_in,
+            "chunks": [{"index": p.index, "sha256": p.chunk_sha256, "chars": p.chunk_chars} for p in planned],
+            "segments": [{"index": p.index, "chunk_sha256": p.chunk_sha256, "job_id": p.job_id,
+                          "clip_sha256": p.clip_sha256} for p in planned]}
+
+
+def _assemble_remote(ctx: Any, planned: list[PlannedSegment], *, workflow_id: str, burn_in: bool,
+                     run_id: str | None) -> dict[str, Any]:
+    from brain_nexus.media.render import remote
+
+    if workflow_id not in ASPECT:
+        raise TimelineRefused([_err(None, "SEGMENT_INDEX_INVALID", f"workflow {workflow_id} has no presenter "
+                                    "timeline")])
+    shas = [s for p in planned for s in (p.clip_sha256, p.captions_sha256) if s]
+    try:
+        res = remote.run_job(ctx, "presenter_timeline", timeline_job_params(planned, workflow_id=workflow_id,
+                                                                            burn_in=burn_in, run_id=run_id),
+                             internal={"planned": planned_to_json(planned)}, input_shas=shas)
+    except remote.MediaJobFailed as e:
+        if e.code == "TIMELINE_REFUSED":
+            det = e.details[0] if isinstance(e.details, list) and e.details else (e.details or {})
+            raise TimelineRefused(list(det.get("errors") or [_err(None, "TIMELINE_REFUSED", e.detail)])) from None
+        status = "RENDERER_UNAVAILABLE" if e.code == "RENDERER_UNAVAILABLE" else "FAILED"
+        return {"workflow_id": workflow_id, "run_id": run_id, "segments": [], "assets": {}, "publish": "BLOCKED",
+                "approval_effect": "NONE", "synthetic": True, "status": status,
+                "reason": f"media job {e.job_id} {e.code}: {e.detail}"[:400]}
+    out = dict(res["timeline"])
+    out["checks"] = {**(out.get("checks") or {}), "media_job": res["_media_job"]}  # typed result: under checks
+    return out
+
+
+def assemble_timeline_local(ctx: Any, planned: list[PlannedSegment], *, workflow_id: str = "W08",
+                            burn_in: bool = False, run_id: str | None = None, timeout_s: int = 600) -> dict[str, Any]:
     """FFmpeg assembly + validation + storage. Raises ``TimelineRefused`` for bad inputs; returns a result dict with
     ``status`` RENDERED / FAILED / RENDERER_UNAVAILABLE (nothing stored unless RENDERED)."""
     from brain_nexus.media.loudness import measure_bytes
@@ -354,4 +410,4 @@ def assemble_timeline(ctx: Any, planned: list[PlannedSegment], *, workflow_id: s
 
 
 __all__ = ["ASPECT", "LOUDNORM", "ExpectedChunk", "PlannedSegment", "SegmentRef", "TimelineRefused",
-           "assemble_timeline", "plan_timeline"]
+           "assemble_timeline", "assemble_timeline_local", "plan_timeline", "planned_to_json", "timeline_job_params"]

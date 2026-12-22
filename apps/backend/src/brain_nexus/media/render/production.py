@@ -94,6 +94,16 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     if not segments:
         return RenderBundle(kind="voiceover", workflow_id=workflow_id, status="INPUT_INVALID",
                             reason="no script segments")
+    from brain_nexus.media.render import remote
+
+    if remote.should_dispatch(ctx):  # Mission 38 lane B: queue mode -> media worker
+        replay = _api_side_speech(ctx, segments, task_id=task_id, voice_id=voice_id, provider_id=provider_id,
+                                  language=language)
+        if replay is not None:
+            return remote.run_bundle(ctx, "audio_voiceover", {
+                "task_id": task_id, "segments": [sg.model_dump(mode="json") for sg in segments],
+                "workflow_id": workflow_id, "voice_id": voice_id, "provider_id": provider_id, "language": language},
+                kind="voiceover", workflow_id=workflow_id, internal={"speech_results": replay})
     cues = subtitles.cues_from_script(segments)
     duration = max(c.end_ms for c in cues)
     duration = max(duration, max((s.end_ms or 0) for s in segments))
@@ -128,6 +138,29 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     return _placeholder_voiceover(ctx, segments=segments, cues=cues, duration=duration, script=script,
                                   workflow_id=workflow_id, task_id=task_id, voice_id=voice_id, provider_id=provider_id,
                                   language=language, reqs=[req], extra_checks={"chunked": False})
+
+
+def _api_side_speech(ctx: RenderContext, segments: list[subtitles.ScriptSegment], *, task_id: str,
+                     voice_id: str | None, provider_id: str, language: str) -> dict[str, Any] | None:
+    """Mission 38 lane B (queue mode): the API's sole gateway sends the speech task(s) (same task ids and chunking as
+    ``prepare_voiceover``); the media worker replays the answers and renders. Returns None when an answer is a
+    NON-synthetic provider voice: its ingest needs the gateway's asset reader, so that (real, still disabled) path stays
+    in the API process."""
+    if ctx.gateway is None or ctx.principal is None:
+        return {}
+    full = " ".join(sg.text for sg in segments)
+    if len(" ".join(full.split())) > provider_tasks.MAX_REALTIME_SCRIPT_CHARS:
+        tasks = [provider_tasks.VoiceTask(task_id=provider_tasks.chunk_task_id(task_id, c.index), script=c.text,
+                                          voice_id=voice_id, language=language)
+                 for c in provider_tasks.chunk_script([sg.text for sg in segments])]
+    else:
+        tasks = [provider_tasks.VoiceTask(task_id=task_id, script=full[:provider_tasks.MAX_VOICE_CHARS],
+                                          voice_id=voice_id, language=language)]
+    out = {t.task_id: request_speech(ctx, t, provider_id=provider_id) for t in tasks}
+    if any(not r.get("synthetic", True) and r.get("asset") for r in out.values()):
+        ctx.speech_results = out  # replay locally too: never a second gateway request for the same task
+        return None
+    return out
 
 
 def _placeholder_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], cues: list[subtitles.Cue],
@@ -311,6 +344,15 @@ def render_carousel(ctx: RenderContext, design: Any, *, profile_key: str = "what
                     dims: tuple[int, int] | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES, DesignOutput
 
+    if audio_inputs == (None, None):
+        from brain_nexus.media.render import remote
+
+        if remote.should_dispatch(ctx):  # Mission 38 lane B: queue mode -> media worker
+            return remote.run_bundle(ctx, "carousel", {
+                "design": design.model_dump(mode="json") if hasattr(design, "model_dump") else design,
+                "profile_key": profile_key, "slideshow": slideshow, "slide_ms": slide_ms,
+                "width": dims[0] if dims else None, "height": dims[1] if dims else None},
+                kind="carousel", workflow_id="W10")
     if profile_key not in CAROUSEL_PROFILES or profile_key not in CREATIVE_PROFILES:
         return RenderBundle(kind="carousel", workflow_id="W10", status="INPUT_INVALID",
                             reason=f"not a carousel profile: {profile_key!r}")

@@ -33,3 +33,13 @@ queue, limits). Stop with Ctrl+C / SIGTERM: in-flight activities drain for `BN_W
 - SIGTERM / CTRL_BREAK → draining → the in-flight activity completes → exit 0.
 
 Synthetic only: the rendered clip is a local test artifact (`publish: BLOCKED`), never evidence for a gate.
+
+## Mission 38 lane B update (I-3)
+
+The render pipelines no longer run in the API process in `queue` mode: every heavy media operation (W08/W09 cut, voiceover,
+subtitles, static image, carousel, presenter timeline, presenter clip processing, media validation, content package) is a
+durable media job (`MediaJobWorkflow` on the core queue → `media_job_execute` on the media queue →
+`core_media_job_finalize`), with the job API under `/sandbox/v1/media`. The media worker now also needs
+`BN_MEDIA_STORE_DIR` (the shared media volume) and registers `media_job_execute`; the core worker registers
+`MediaJobWorkflow` + `core_media_job_finalize`. The proposed `POST /sandbox/v1/media/distributed-renders` was not built:
+`POST /sandbox/v1/media/jobs` supersedes it. Details, limits, commands and gaps: `docs/sandbox/M38_MEDIA_WORKERS.md`.
