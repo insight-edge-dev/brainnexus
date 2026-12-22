@@ -243,6 +243,15 @@ def render_voiced_video(ctx: RenderContext, *, fmt: Literal["short_video", "long
     from brain_nexus.agents.central_brain.skills_video import StoryboardOutput
 
     wf = "W09" if fmt == "short_video" else "W08"
+    from brain_nexus.media.render import remote
+
+    if remote.should_dispatch(ctx):  # Mission 39 lane F: queue mode -> the W08/W09 voiced render on a media worker
+        sbj = storyboard.model_dump(mode="json") if hasattr(storyboard, "model_dump") else storyboard
+        params = {"format": fmt, "storyboard": sbj, "voice_wav_sha256": voice_wav_sha256, "cues_srt": cues_srt,
+                  "bed": bed, "width": dims[0] if dims else None, "height": dims[1] if dims else None, "fps": fps,
+                  "burn_in": burn_in, "preview": preview}
+        return remote.run_bundle(ctx, "voiced_video", params, kind=fmt, workflow_id=wf,
+                                 input_shas=[voice_wav_sha256])
     try:
         vrec = ctx.store.head(ctx.tenant_id, ctx.brand_id, voice_wav_sha256)
     except AssetNotFound:

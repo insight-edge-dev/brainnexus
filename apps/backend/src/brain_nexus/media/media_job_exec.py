@@ -354,10 +354,54 @@ def _package(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dic
     return {"kind": "content_package", "package": pkg, "package_sha256": a.asset_sha256}, a.asset_sha256
 
 
+# ---- Mission 39 lane F --------------------------------------------------------------------------------------------
+_PRODUCTION_CODES = {"INPUT_ASSET_NOT_FOUND", "INPUT_ASSET_CORRUPTED", "RENDERER_UNAVAILABLE"}
+
+
+def _production(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """End-to-end production of one format (``media/composer/produce.py``)."""
+    from brain_nexus.media.composer.produce import ProductionError, produce
+
+    try:
+        out = produce(ctx, p)
+    except ProductionError as e:
+        code = e.code if e.code in _PRODUCTION_CODES else "INPUT_INVALID"
+        raise JobFailure(code, f"{e.code}: {e.message}", details={"code": e.code, **e.details}) from e
+    return out, out["primary_sha256"]
+
+
+def _voiced(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    from brain_nexus.media.render import production_b9
+
+    dims = (p["width"], p["height"]) if p.get("width") and p.get("height") else None
+    _read(ctx, p["voice_wav_sha256"])  # scope + integrity check first (explicit codes)
+    b = production_b9.render_voiced_video(ctx, fmt=p["format"], storyboard=p["storyboard"],
+                                          voice_wav_sha256=p["voice_wav_sha256"], cues_srt=p.get("cues_srt"),
+                                          bed=p.get("bed", True), dims=dims, fps=p.get("fps"),
+                                          burn_in=p.get("burn_in", True), preview=p.get("preview", True))
+    return _bundle(b, ("video",))
+
+
+def _delivery(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    from brain_nexus.media.render import delivery
+
+    _read(ctx, p["asset_sha256"])
+    res = delivery.transcode_delivery(ctx, asset_sha256=p["asset_sha256"], profile_id=p.get("profile_id"))
+    if res["status"] not in ("RENDERED", "RENDERED_WITH_ISSUES"):
+        code = {"RENDERER_UNAVAILABLE": "RENDERER_UNAVAILABLE", "INPUT_INVALID": "INPUT_INVALID"}.get(res["status"],
+                                                                                                     "RENDER_FAILED")
+        raise JobFailure(code, str(res.get("reason"))[:500])
+    out = {"kind": "delivery_transcode", "status": res["status"], "reason": res["reason"],
+           "profile": res["profile"].model_dump(mode="json") if res.get("profile") is not None else None,
+           "asset": res["asset"].model_dump(mode="json"), "probe": res.get("probe")}
+    return out, out["asset"]["asset_sha256"]
+
+
 HANDLERS: dict[str, Callable[[Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
     "video_render": _video, "audio_voiceover": _voiceover, "subtitles": _subtitles, "image_static": _image,
     "carousel": _carousel, "presenter_timeline": _timeline, "presenter_clip": _presenter_clip,
-    "media_validation": _validation, "content_package": _package}
+    "media_validation": _validation, "content_package": _package,
+    "production_render": _production, "voiced_video": _voiced, "delivery_transcode": _delivery}
 
 
 def run_handler(job_type: str, params: dict[str, Any], internal: dict[str, Any], ctx: Any,

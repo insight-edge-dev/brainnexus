@@ -37,7 +37,7 @@ def test_app_role_reads_only_the_revision_string(db):
     heads = bp.migration_heads()
     with db.scoped(T1) as conn:
         rev = conn.execute(text("SELECT bn_schema_revision()")).scalar_one()
-    assert len(heads) == 1 and rev == heads[0] == "0032_youtube_publishing"  # Mission 39: head (... 0027 -> 0031 -> 0032)
+    assert len(heads) == 1 and rev == heads[0] == "0037_media_artifacts"  # Mission 39 lane F: head (... 0031 -> 0032 -> 0037; re-chained centrally)
     with pytest.raises(DBAPIError):
         with db.scoped(T1) as conn:
             conn.execute(text("SELECT version_num FROM alembic_version")).all()

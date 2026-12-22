@@ -41,7 +41,8 @@ class SubmitBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brand_id: str | None = None
     job_type: Literal["video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
-                      "presenter_timeline", "presenter_clip", "media_validation", "content_package"]
+                      "presenter_timeline", "presenter_clip", "media_validation", "content_package",
+                      "production_render", "voiced_video", "delivery_transcode"]  # Mission 39 lane F
     params: dict[str, Any] = Field(default_factory=dict)
     retry: bool = False
 
