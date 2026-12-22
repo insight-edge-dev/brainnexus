@@ -111,7 +111,17 @@ def run_jobs(env, rid: str) -> list[dict]:
 
 
 def requests_for(env, rid: str) -> int:
-    keys = sorted({j["idempotency_key"].split(":r")[0] for j in run_jobs(env, rid)})
+    """Gateway rows (every attempt) of the billable keys this run uses: its own jobs plus jobs it REUSED (a chunk
+    identical to another run's chunk is the same billable render)."""
+    keys = {j["idempotency_key"].split(":r")[0] for j in run_jobs(env, rid)}
+    r = env["c"].get(f"{RUNS}/{rid}/presenter-pipeline", headers=H(env["pr"].author.token))
+    ids = [s["job_id"] for s in (r.json().get("segments") or []) if s.get("job_id")] if r.status_code == 200 else []
+    if ids:
+        with env["admin"].connect() as c:
+            keys |= {k.split(":r")[0] for k in c.execute(text("SELECT idempotency_key FROM video_jobs WHERE"
+                                                              " job_id = ANY(CAST(:j AS uuid[]))"),
+                                                         {"j": ids}).scalars()}
+    keys = sorted(keys)
     total = 0
     for k in keys:
         total += q(env, "SELECT count(*) FROM provider_requests WHERE idempotency_key = :k OR idempotency_key LIKE :p",
