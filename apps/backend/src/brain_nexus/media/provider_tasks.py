@@ -26,6 +26,7 @@ APPROVED_VOICES: frozenset[str] = frozenset()  # PENDING_OWNER: no voice is appr
 MAX_IMAGE_PROMPT = 2000
 MAX_VOICE_CHARS = 5000
 MAX_REALTIME_SCRIPT_CHARS = 2000
+MAX_SEGMENT_CHARS = 10_000  # Mission 39 lane E: eleven_multilingual_v2 documented per-request limit (AI-read 2026-12-22)
 
 
 class ImageTask(BaseModel):
@@ -144,7 +145,8 @@ class ScriptChunk(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     index: int = Field(ge=1)
-    text: str = Field(min_length=1, max_length=MAX_REALTIME_SCRIPT_CHARS)
+    # Mission 39 lane E: up to the ElevenLabs documented request limit (chunk_script's ``ceiling`` decides per caller)
+    text: str = Field(min_length=1, max_length=MAX_SEGMENT_CHARS)
     parts: tuple[str, ...] = Field(min_length=1)       # the pieces joined by one space (cue sources)
     segment_indices: tuple[int, ...] = Field(min_length=1)  # source segment of each part (0-based)
 
@@ -173,13 +175,14 @@ def _pieces(text: str, max_chars: int) -> list[str]:
     return [p for p in out if p]
 
 
-def chunk_script(texts: Sequence[str], *, max_chars: int = MAX_REALTIME_SCRIPT_CHARS) -> list[ScriptChunk]:
+def chunk_script(texts: Sequence[str], *, max_chars: int = MAX_REALTIME_SCRIPT_CHARS,
+                 ceiling: int = MAX_REALTIME_SCRIPT_CHARS) -> list[ScriptChunk]:
     """Group script segments, in order, into chunks of at most ``max_chars`` characters (joined by one space).
 
     Segment boundaries are kept whenever a segment fits; an oversize segment is split at sentence ends (then words).
     Deterministic; the concatenation of all chunk texts equals the whitespace-normalized script."""
-    if not 1 <= max_chars <= MAX_REALTIME_SCRIPT_CHARS:
-        raise ValueError(f"max_chars must be 1..{MAX_REALTIME_SCRIPT_CHARS}")
+    if not 1 <= ceiling <= MAX_SEGMENT_CHARS or not 1 <= max_chars <= ceiling:
+        raise ValueError(f"max_chars must be 1..{ceiling}")
     chunks: list[ScriptChunk] = []
     parts: list[str] = []
     idx: list[int] = []

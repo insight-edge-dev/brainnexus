@@ -88,4 +88,10 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
         hcfg = heygen_config_from(data)
         gw.register_adapter_factory("heygen", lambda: HeyGenAdapter(hcfg),
                                     supported_operations=HeyGenAdapter.supported_operations)
+    if "elevenlabs" in real_providers:  # Mission 39 lane E: P07, ships disabled (providers.elevenlabs.enabled)
+        from brain_nexus.connectors.adapters.elevenlabs_adapter import ElevenLabsAdapter, elevenlabs_config_from
+
+        ecfg = elevenlabs_config_from(data, environ=env)
+        gw.register_adapter_factory("elevenlabs", lambda: ElevenLabsAdapter(ecfg),
+                                    supported_operations=ElevenLabsAdapter.supported_operations)
     return gw

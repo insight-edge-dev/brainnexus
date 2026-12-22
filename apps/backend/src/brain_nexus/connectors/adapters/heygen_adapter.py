@@ -59,6 +59,7 @@ are never logged (they are bearer-like presigned URLs).
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import math
@@ -98,6 +99,7 @@ _SAFE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _IDEM = re.compile(r"^[A-Za-z0-9_:.-]{1,255}$")
 _PROVIDER_ID_TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MAX_RETRY_AFTER_S = 3600.0
+AUDIO_UPLOAD_MAX_BYTES = 32 * 1024 * 1024  # Mission 39 lane E: audio-to-video guide "MP3 or WAV, max 32 MB"
 # [B-2026-12-21] documented codes (docs/error-codes); the two undocumented legacy names are kept as tolerated aliases
 _POLICY_CODES = frozenset({"content_policy_violation", "content_policy_blocked", "avatar_not_usable",
                            "moderation_rejected", "content_moderation"})
@@ -555,6 +557,38 @@ class HeyGenClient:
                       locale=_safe(r.get("locale")))
                 for r in rows if isinstance(r.get("voice_id"), str) and _PROVIDER_ID_TOKEN.match(r["voice_id"])]
 
+    def upload_asset(self, data: bytes, mime: str, *, filename: str = "narration") -> str:
+        """Mission 39 lane E: ``POST /v3/assets`` (multipart ``file``; documented types incl. mp3/wav, max 50 MB per
+        the upload reference, "MP3 or WAV, max 32 MB" per the audio-to-video guide -> the lower bound is enforced).
+        Whether an upload is billed is NOT documented (PENDING_OWNER): it is called only on the gated real path, after
+        the video request passed every gateway gate, never by a test against a network."""
+        ext = {"audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime)
+        if ext is None:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "only MP3 or WAV narration can be uploaded")
+        if not data or len(data) > AUDIO_UPLOAD_MAX_BYTES:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "narration missing or above 32 MB")
+        if not self.configured:
+            raise ProviderError(ErrorKind.AUTHENTICATION, "heygen API key is not configured")
+        boundary = "bn-" + hashlib.sha256(data).hexdigest()[:24]
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}.{ext}\"\r\n"
+                f"Content-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+        headers = {**self._headers(), "Content-Type": f"multipart/form-data; boundary={boundary}"}
+        try:
+            resp = self._transport.request("POST", self.config.base_url + "/v3/assets", headers=headers, body=body,
+                                           connect_timeout_s=self.config.connect_timeout_s,
+                                           read_timeout_s=self.config.read_timeout_s, max_bytes=1024 * 1024)
+        except TransportError as e:
+            kind = ErrorKind.CONNECT_TIMEOUT if e.phase == "connect" else ErrorKind.READ_TIMEOUT
+            raise ProviderError(kind, "heygen asset upload failed") from None
+        if not 200 <= resp.status < 300:
+            raise classify_http(resp, submitted=False)
+        obj = _json(resp.body)
+        d = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        aid = d.get("asset_id") or d.get("id")
+        if not isinstance(aid, str) or not _PROVIDER_ID_TOKEN.match(aid):
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "heygen upload response has no asset id")
+        return aid
+
     def wallet(self) -> Wallet:
         obj = self._call("GET", "/v3/users/me", submitted=False)
         d = obj.get("data") if isinstance(obj.get("data"), dict) else obj
@@ -577,14 +611,20 @@ def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> 
         raise ProviderError(ErrorKind.INVALID_REQUEST, "unsupported aspect ratio")
     if o.get("service_tier", "default") != "default":
         raise ProviderError(ErrorKind.INVALID_REQUEST, "service_tier fast (billed 2x) is not authorized")
-    for k in ("avatar_id", "voice_id"):
+    if o.get("audio_sha256") is not None:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "audio_sha256 must be uploaded before the body is built")
+    audio = o.get("audio_asset_id")  # Mission 39 lane E: external narration (lip-sync), mutually exclusive with script
+    for k in ("avatar_id",) if audio is not None else ("avatar_id", "voice_id"):
         if not isinstance(o.get(k), str) or not _PROVIDER_ID_TOKEN.match(o[k]):
             raise ProviderError(ErrorKind.INVALID_REQUEST, f"{k} missing or invalid")
+    if audio is not None and (not isinstance(audio, str) or not _PROVIDER_ID_TOKEN.match(audio)):
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "audio_asset_id invalid")
     script = request.input_texts[0] if len(request.input_texts) == 1 else ""
     if not script.strip() or len(script) > 5000:
         raise ProviderError(ErrorKind.INVALID_REQUEST, "script missing or above 5,000 characters")
     body: dict[str, Any] = {
-        "type": "avatar", "avatar_id": o["avatar_id"], "script": script, "voice_id": o["voice_id"],
+        "type": "avatar", "avatar_id": o["avatar_id"],
+        **({"audio_asset_id": audio} if audio is not None else {"script": script, "voice_id": o["voice_id"]}),
         "engine": {"type": engine}, "resolution": config.engine_resolutions[engine], "aspect_ratio": aspect,
         "service_tier": "default", "output_format": "mp4",
         "title": f"{config.title_prefix}-{request.idempotency_key[-24:]}"[:120],
@@ -593,6 +633,8 @@ def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> 
     if config.request_captions:
         body["caption"] = {"file_format": "srt"}  # sidecar only (no ``style`` => nothing burned in)
     speed = o.get("speed")
+    if speed is not None and audio is not None:
+        raise ProviderError(ErrorKind.INVALID_REQUEST, "voice speed applies to HeyGen TTS only, not supplied audio")
     if speed is not None:
         if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.5 <= speed <= 1.5:
             raise ProviderError(ErrorKind.INVALID_REQUEST, "speed must be within 0.5..1.5")
@@ -620,7 +662,8 @@ class HeyGenAdapter:
 
     def __init__(self, config: HeyGenAdapterConfig | None = None, *, client: HeyGenClient | None = None,
                  asset_sink: AssetSink | None = None, sleeper: Sleeper | None = None, clock: Clock | None = None,
-                 environ: Mapping[str, str] | None = None):
+                 environ: Mapping[str, str] | None = None,
+                 audio_source: Callable[[str], tuple[bytes, str]] | None = None):
         self.config = config or HeyGenAdapterConfig()
         self.provider_id = self.config.provider_id
         self.client = client or HeyGenClient(self.config, environ=environ)
@@ -629,6 +672,8 @@ class HeyGenAdapter:
         self._sink: AssetSink = asset_sink or self._store.sink  # type: ignore[union-attr]
         self._sleep = sleeper or time.sleep
         self._clock = clock or time.monotonic
+        # Mission 39 lane E: sha256 -> (bytes, mime) of an external narration in the brand store (None = route off)
+        self._audio_source = audio_source
         self.last_error_kind: str | None = None
 
     def __repr__(self) -> str:
@@ -660,6 +705,16 @@ class HeyGenAdapter:
         bound = request.options.get("max_duration_s")
         if isinstance(bound, bool) or not isinstance(bound, int) or bound <= 0:
             raise ProviderError(ErrorKind.INVALID_REQUEST, "max_duration_s bound missing")
+        sha = request.options.get("audio_sha256")
+        if sha is not None:  # Mission 39 lane E: upload the external narration, then lip-sync to it (charge NONE so far)
+            if self._audio_source is None:
+                raise ProviderError(ErrorKind.INVALID_REQUEST, "external audio route is not configured (no source)")
+            data, mime = self._audio_source(sha)
+            if hashlib.sha256(data).hexdigest() != sha:
+                raise ProviderError(ErrorKind.INVALID_REQUEST, "narration bytes do not match audio_sha256")
+            opts = {k: v for k, v in request.options.items() if k != "audio_sha256"}
+            opts["audio_asset_id"] = self.client.upload_asset(data, mime)
+            request = request.model_copy(update={"options": opts})
         body = build_create_body(request, self.config)
         key = idempotency_header(request.idempotency_key)
         if cancel.cancelled:

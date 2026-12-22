@@ -590,3 +590,9 @@ Then a single `ai_mode=real` W09 run, with a positive `max_microcredits`, would 
     - for every presenter clip and caption asset (`media_asset`) before the timeline reuses it:
       `PRESENTER_ASSET_HELD`.
   - Approved knowledge is already filtered by lane I in `brand_memory` (`item_not_tombstoned`).
+
+## Mission 39 lane E: external narration (ElevenLabs) and lip-sync
+
+The v3 create-video reference **documents** `audio_url` / `audio_asset_id` for `type: "avatar"`. Each is "Mutually exclusive with script", and HeyGen lip-syncs the avatar to the supplied audio. Asset upload is `POST /v3/assets` (MP3/WAV). Sources were AI-read on 2026-12-22 and are listed in `docs/sandbox/ELEVENLABS_INTEGRATION.md`.
+
+The route is implemented **mock only**: `AvatarVideoTask.audio_sha256`, with the upload done inside the adapter call and the duration bound taken from the measured audio. Billing for audio-driven renders and for uploads is not documented (PENDING_OWNER). The `assembly` alternative (narration + FFmpeg, no lip-sync) remains available.

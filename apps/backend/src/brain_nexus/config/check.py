@@ -26,6 +26,8 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_BACKUP_DIR": False, "BN_SANDBOX_STATE_FILE": False,
     "BN_PROVIDER_REAL_ENABLED": False, "BN_PROVIDER_CONFIG": False, "BN_PROVIDER_GATEWAY_CONFIG": False,
     "OPENAI_API_KEY": True, "HEYGEN_API_KEY": True, "HEYGEN_WEBHOOK_SECRET": True,
+    "ELEVENLABS_API_KEY": True, "ELEVENLABS_VOICE_ID_EN": False, "ELEVENLABS_VOICE_ID_HI": False,
+    "ELEVENLABS_MODEL_ID": False,
     "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
     # YouTube / Google (Mission 39 lane YT): presence only.
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
@@ -69,7 +71,7 @@ def report(environ: dict[str, str] | None = None) -> tuple[dict, int]:
         for pid, var in (("openai", "OPENAI_API_KEY"), ("heygen", "HEYGEN_API_KEY"),
                          ("heygen_webhook", "HEYGEN_WEBHOOK_SECRET"), ("google_client_id", "GOOGLE_CLIENT_ID"),
                          ("google_client_secret", "GOOGLE_CLIENT_SECRET"), ("youtube_api_key", "YOUTUBE_API_KEY"),
-                         ("youtube_token_key", "BN_YOUTUBE_TOKEN_KEY"))
+                         ("youtube_token_key", "BN_YOUTUBE_TOKEN_KEY"), ("elevenlabs", "ELEVENLABS_API_KEY"))
     }
     return result, code
 

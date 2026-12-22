@@ -125,6 +125,9 @@ class ProductionRunCreate(_In):
     slot_local: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     ai_mode: Literal["deterministic", "mock", "real"] = "mock"
     max_microcredits: int | None = Field(default=None, ge=1)
+    # Mission 39 lane E: the automation that started the run (selects its provider pipeline: OpenAI -> ElevenLabs ->
+    # HeyGen, ``media/provider_pipeline``). Optional; absent = the brand / default selection.
+    automation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
 class ProductionAdvance(_In):
@@ -560,7 +563,9 @@ class ProductionCoordinator:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
         if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
             raise ProductionError(403, "SCOPE_DENIED", "property outside the caller's scope")
-        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json")}
+        # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
+        objective = {"kind": KIND, "version": VERSION,
+                     **body.model_dump(mode="json", exclude=set() if body.automation_id else {"automation_id"})}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
         try:
             row, created = self.store.create(
@@ -1378,14 +1383,25 @@ class _Ctx:
         if not sb:
             raise _Held("NO_STORYBOARD: the run produced no storyboard (C022) for the voiceover script")
         real = self.ai.requested_mode == "real"
+        # Mission 39 lane E: configurable narration provider (automation > brand > default); mock runs stay mock
+        from brain_nexus.media import provider_pipeline
+
+        sel, sel_problem = provider_pipeline.resolve_safe(self.runner.brand_id, self.req.get("automation_id"))
+        sel = sel.for_mode("real" if real else "mock")
+        self.st["provider_pipeline"] = {**sel.model_dump(mode="json"), "problem": sel_problem,
+                                        "lip_sync": sel.lip_sync()}
+        if sel.narration == "none":
+            raise _NotApplicable("provider pipeline: narration disabled for this brand/automation")
+        narrator = sel.narration if real else "mock"
         body = {"brand_id": self.runner.brand_id, "task_id": f"prod-{self.runner.run_tag}-vo", "storyboard": sb,
-                "workflow_id": self.spec.workflow_id, "provider_id": "openai" if real else "mock", "submit": True}
+                "workflow_id": self.spec.workflow_id, "provider_id": narrator, "submit": True}
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
         _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)
         tasks = list(r.get("provider_tasks") or [])
         rec.evidence = {"status": r.get("status"), "reason": r.get("reason"), "provider_tasks": tasks,
                         "speech_chunks": (r.get("checks") or {}).get("speech_chunks"),  # home lane C (G2)
+                        "provider_pipeline": self.st["provider_pipeline"],  # Mission 39 lane E
                         "assets": [{"role": a.get("role"), "mime_type": a.get("mime_type"),
                                     "asset_sha256": a.get("asset_sha256")} for a in r.get("assets") or []]}
         self.st["_media"] = [{"asset_sha256": a.get("asset_sha256"), "mime_type": a.get("mime_type"),
@@ -1400,7 +1416,7 @@ class _Ctx:
                       "local synthetic tone bed + timed script (not AI speech)" if not real_ok else
                       "voiceover prepared with a provider speech task")
         return {"kind": "real" if real_ok else ("mock" if "ALLOW" in decisions else "deterministic"),
-                "provider_id": "openai" if real else "mock", "synthetic": not real_ok, "ai_generated": real_ok,
+                "provider_id": narrator, "synthetic": not real_ok, "ai_generated": real_ok,
                 "speech_tasks": tasks[:4]}
 
     # 14 -----------------------------------------------------------------------------------------------------------

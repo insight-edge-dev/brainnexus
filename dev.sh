@@ -951,6 +951,29 @@ cmd_heygen() {
 }
 [ "${1:-}" = heygen ] && { shift; cmd_heygen "$@"; exit $?; }
 # ---- end HeyGen lane ----
+# ---- Mission 39 lane E: ElevenLabs narration (P07; ships disabled; never spends from here) ----
+# ./dev.sh elevenlabs readiness [--db] | estimate --chars N [--language en|hi] [--usd-per-1k X] | prepare-config [--force]
+# ./dev.sh elevenlabs voice-check [--language en|hi]   HUMAN ONLY: free read-only voice/model API reads
+# ./dev.sh elevenlabs owner-verify|authorize|billing-approve|go|reconcile ...   HUMAN ONLY (same guarded CLI as openai)
+# ./dev.sh elevenlabs revoke|kill|status ...
+cmd_elevenlabs() {
+  local p; p="$(py)"
+  case "${1:-readiness}" in
+    readiness|estimate|prepare-config) with_backend_env "$p" scripts/elevenlabs_tool.py "$@" ;;
+    voice-check|owner-verify|authorize|billing-approve|go|reconcile)
+      local script=scripts/openai_activation.py; local pre=(--provider elevenlabs)
+      [ "$1" = voice-check ] && { script=scripts/elevenlabs_tool.py; pre=(); }
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" "$script" "${pre[@]}" "$@"
+      else
+        with_backend_env "$p" "$script" "${pre[@]}" "$@"
+      fi ;;
+    revoke|kill|status) with_backend_env "$p" scripts/openai_activation.py --provider elevenlabs "$@" ;;
+    *) die "usage: ./dev.sh elevenlabs readiness [--db]|estimate|prepare-config|voice-check|owner-verify|authorize|billing-approve|go|reconcile|revoke|kill|status" ;;
+  esac
+}
+[ "${1:-}" = elevenlabs ] && { shift; cmd_elevenlabs "$@"; exit $?; }
+# ---- end ElevenLabs lane ----
 
 # Final mission fm-7-security: `deploy check` validates the staging AND production templates (and the backend config
 # file) via tools/ci/deploy_check.sh; `--build` keeps building both images. Placed before the dispatcher (like the

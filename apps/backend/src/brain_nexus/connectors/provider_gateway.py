@@ -120,6 +120,8 @@ DEFAULT_REGISTRY: dict[str, ProviderSpec] = {
     "openai": ProviderSpec("openai", "real", "CORE_AFTER_APPROVAL", None, None),
     # 2026-12-21 office HeyGen lane: mirrors reference P06 (SCOPE_AFTER_APPROVAL, owner L04), cap 0, no rate card.
     "heygen": ProviderSpec("heygen", "real", "SCOPE_AFTER_APPROVAL", None, None),
+    # Mission 39 lane E: mirrors procurement row P07 ElevenLabs (SCOPE_AFTER_APPROVAL, owner L04), cap 0, no rate card.
+    "elevenlabs": ProviderSpec("elevenlabs", "real", "SCOPE_AFTER_APPROVAL", None, None),
 }
 APPROVED_DECISIONS = {"APPROVED"}
 
