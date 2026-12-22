@@ -12,6 +12,7 @@
 #   app host probes:       ... --profile app-local up -d         (SV01 CORE / staging host: probes by service name)
 #   + DB metrics:          ... --profile postgres up -d          (host that runs the bundled PostgreSQL)
 #   + worker probes:       ... --profile workers up -d           (host running infra/deploy/topology/compose.workers.yml)
+#   + app metrics:         ... --profile metrics-agent up -d     (application host: scrapes /metrics, remote-writes; M39 lane I)
 #   validate only:         ./dev.sh deploy check
 #
 # Alerting: Alertmanager's receiver is a null sink until B-13 picks a channel -> alerts are NOT delivered yet.
@@ -87,6 +88,9 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=${BN_PROMETHEUS_RETENTION:-30d}
       - --web.listen-address=0.0.0.0:9090
+      # Mission 39 lane I: receives the `metrics-agent` samples (backend/worker/watchdog /metrics). The port stays
+      # loopback-published; the agent reaches it over the `monitoring` network on the same host.
+      - --web.enable-remote-write-receiver
     read_only: true
     cap_drop: [ALL]
     volumes:
@@ -165,6 +169,30 @@ services:
       resources:
         limits: { cpus: "0.25", memory: 64m }
 
+  metrics-agent:
+    <<: *hardened
+    profiles: [metrics-agent]
+    image: ${BN_ALLOY_IMAGE}
+    # Mission 39 lane I: scrapes backend:8000/metrics (bearer token file), watchdog:8090/metrics and
+    # worker-*:8091/metrics by service name and remote-writes them (metrics.alloy.example). No port published: it
+    # only makes outbound connections. On the edge network (backend, watchdog) and the internal temporal-rpc network
+    # (workers; start infra/deploy/topology/compose.workers.yml first), plus `monitoring` for the remote write.
+    command: ["run", "--storage.path=/var/lib/alloy", "--server.http.listen-addr=127.0.0.1:12346", "/etc/alloy/metrics.alloy"]
+    environment:
+      BN_PROM_REMOTE_WRITE_URL: ${BN_PROM_REMOTE_WRITE_URL:?Prometheus remote-write URL, e.g. http://prometheus:9090/api/v1/write (single host)}
+      BN_DEPLOY_ENV: ${BN_DEPLOY_ENV}
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ${BN_MONITORING_CONFIG_DIR}/metrics.alloy:/etc/alloy/metrics.alloy:ro
+      # File holding only the BN_METRICS_TOKEN value (secret manager, 0400, outside the repository).
+      - ${BN_METRICS_TOKEN_FILE:?path to the file holding the backend metrics bearer token (outside the repo)}:/run/secrets/bn-metrics-token:ro
+      - metrics-agent-data:/var/lib/alloy
+    networks: [app-edge, app-temporal-rpc, monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 192m }
+
   loki:
     <<: *hardened
     profiles: [server]
@@ -242,3 +270,5 @@ volumes:
     name: brain-nexus-${BN_DEPLOY_ENV}-grafana
   alloy-data:
     name: brain-nexus-${BN_DEPLOY_ENV}-alloy
+  metrics-agent-data:
+    name: brain-nexus-${BN_DEPLOY_ENV}-metrics-agent

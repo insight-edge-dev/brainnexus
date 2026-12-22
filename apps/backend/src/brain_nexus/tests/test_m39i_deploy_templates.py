@@ -1,0 +1,79 @@
+"""Mission 39 lane I: deploy templates carry the new hardening (sandbox, pre-T00; templates only, nothing deployed).
+
+* P10: a production application host whose backend or workers lack Temporal mTLS is refused by topology_check
+  (rendered with docker compose; the committed production combination with compose.workers-mtls.yml passes).
+* The tombstone ledger has its own volume on backend + migrate, outside the DB backup set, owned by the image user.
+* The monitoring overlay's metrics agent publishes no port, reads the token from a file, and Prometheus stays on
+  loopback; the Alloy scrape job names match the alert rules.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[5]
+DEPLOY = REPO / "infra" / "deploy"
+
+
+def _tc():
+    spec = importlib.util.spec_from_file_location("bn_topology_m39i", REPO / "tools" / "ci" / "topology_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_p10_pure_rule_flags_missing_backend_mtls():
+    tc = _tc()
+    tls = {k: "/run/brain-nexus/temporal-tls/x" for k in ("BN_TEMPORAL_TLS_CA_FILE", "BN_TEMPORAL_TLS_CERT_FILE",
+                                                       "BN_TEMPORAL_TLS_KEY_FILE")}
+    cfg = {"services": {"backend": {"environment": {"BN_PROVIDER_REAL_ENABLED": "0"}}}, "networks": {}}
+    found = [x for x in tc.check_project(cfg, kind="app", env_name="production") if x.startswith("P10")]
+    assert found and "backend" in found[0]
+    assert not [x for x in tc.check_project(cfg, kind="app", env_name="staging") if x.startswith("P10")]
+    cfg["services"]["backend"]["environment"].update(tls)
+    assert not [x for x in tc.check_project(cfg, kind="app", env_name="production") if x.startswith("P10")]
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker compose needed to render the templates")
+def test_p10_rendered_production_without_mtls_overlay_is_refused(tmp_path):
+    tc = _tc()
+    env = tc.render_env(DEPLOY / "deploy.production.env.example", tmp_path,
+                        [tc.TOPO / "topology.env.example", tc.TOPO / "topology.production.env.example"])
+    profiles = ["migrate", "bundled-db", "bundled-temporal"]
+    bad = tc.compose_config([DEPLOY / "compose.yml", tc.TOPO / "compose.workers.yml"], env, profiles)
+    found = [x for x in tc.check_project(bad, kind="app", env_name="production") if x.startswith("P10")]
+    assert {x.split()[1] for x in found} == {"backend", "worker-core", "worker-media"}
+    good = tc.compose_config([DEPLOY / "compose.yml", tc.TOPO / "compose.workers.yml",
+                              tc.TOPO / "compose.workers-mtls.yml"], env, profiles)
+    assert not [x for x in tc.check_project(good, kind="app", env_name="production") if x.startswith("P10")]
+    assert good["services"]["backend"]["environment"]["BN_TOMBSTONE_LEDGER_PATH"].startswith(
+        "/var/lib/brainnexus/tombstones/")
+
+
+def test_tombstone_ledger_volume_and_image_directory():
+    c = yaml.safe_load((DEPLOY / "compose.yml").read_text(encoding="utf-8"))
+    for svc in ("backend", "migrate"):
+        assert "tombstones:/var/lib/brainnexus/tombstones" in c["services"][svc]["volumes"]
+    assert "tombstones" in c["volumes"]
+    assert "tombstones" not in str(c["services"]["postgres"].get("volumes"))  # not in the DB data/backup set
+    for df in (REPO / "apps/backend/Dockerfile", REPO / "docs/operations/evaluations/backend-distroless.Dockerfile"):
+        assert "/var/lib/brainnexus/tombstones" in df.read_text(encoding="utf-8")
+
+
+def test_metrics_agent_is_unpublished_and_matches_alert_jobs():
+    m = yaml.safe_load((DEPLOY / "monitoring/compose.monitoring.yml").read_text(encoding="utf-8"))
+    agent = m["services"]["metrics-agent"]
+    assert agent["profiles"] == ["metrics-agent"] and not agent.get("ports")
+    assert any(v.endswith(":/run/secrets/bn-metrics-token:ro") for v in agent["volumes"])
+    assert m["services"]["prometheus"]["ports"] == ["127.0.0.1:9090:9090"]
+    assert "--web.enable-remote-write-receiver" in m["services"]["prometheus"]["command"]
+    alloy = (DEPLOY / "monitoring/metrics.alloy.example").read_text(encoding="utf-8")
+    rules = (DEPLOY / "monitoring/alert-rules.yml.example").read_text(encoding="utf-8")
+    assert 'job_name          = "bn-backend"' in alloy and 'bearer_token_file = "/run/secrets/bn-metrics-token"' in alloy
+    assert 'job_name        = "bn-workers"' in alloy and 'up{job="bn-workers"}' in rules
+    assert "BN_METRICS_TOKEN=\n" in (DEPLOY / "secrets/app.env.example").read_text(encoding="utf-8")  # name only

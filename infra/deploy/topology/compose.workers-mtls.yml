@@ -14,6 +14,12 @@ x-mtls-env: &mtls-env
   BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:?server name in the Temporal frontend certificate}
 
 services:
+  # Mission 39 lane I: the API's Temporal client (workflows.worker.connect) uses the same mTLS settings; production
+  # refuses to start the backend without them (app.create_app -> config.temporal_tls). Its own client identity.
+  backend:
+    environment: *mtls-env
+    volumes:
+      - ${BN_BACKEND_TLS_DIR:?ca.crt, client.crt, client.key of the backend (API) Temporal client identity}:/run/brain-nexus/temporal-tls:ro
   worker-core:
     environment: *mtls-env
     volumes:

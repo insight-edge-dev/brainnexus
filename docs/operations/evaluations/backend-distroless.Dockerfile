@@ -30,8 +30,8 @@ RUN set -e; mkdir -p /out; \
       pkg="$(dpkg -S "$(readlink -f "$l")" 2>/dev/null | head -1 | cut -d: -f1)"; [ -n "$pkg" ] || pkg="$(dpkg -S "$l" 2>/dev/null | head -1 | cut -d: -f1)"; \
       [ -n "$pkg" ] && dpkg-query -s "$pkg" > "/out/var/lib/dpkg/status.d/$pkg" || true; done; \
     ls /out/var/lib/dpkg/status.d > /out/PKGS.txt
-RUN mkdir -p /out/etc/brain-nexus /out/var/lib/brainnexus && printf 'production\n' > /out/etc/brain-nexus/image-profile \
- && chmod 0444 /out/etc/brain-nexus/image-profile && chown 10001:10001 /out/var/lib/brainnexus
+RUN mkdir -p /out/etc/brain-nexus /out/var/lib/brainnexus/tombstones && printf 'production\n' > /out/etc/brain-nexus/image-profile \
+ && chmod 0444 /out/etc/brain-nexus/image-profile && chown -R 10001:10001 /out/var/lib/brainnexus && chmod 0700 /out/var/lib/brainnexus/tombstones
 FROM ${RUNTIME_IMAGE} AS runtime
 COPY --from=build /usr/local /usr/local
 COPY --from=build /out/ /

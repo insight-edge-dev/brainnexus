@@ -44,6 +44,10 @@ x-backend-env: &backend-env
   BN_WATCHDOG_URL: http://watchdog:8090/
   BN_WATCHDOG_STATE: /var/lib/brainnexus/watchdog/watchdog.sqlite
   BN_PROVIDER_REAL_ENABLED: "0"
+  # Mission 39 lane I (QA501-Q07-03): local hash-chained tombstone ledger on its own volume (outside the DB backup
+  # set); the off-host copy (BN_TOMBSTONE_OFFHOST_*) is configured in the backend config/secrets files. Production
+  # config check refuses a deployment without both (config/hardening.py).
+  BN_TOMBSTONE_LEDGER_PATH: /var/lib/brainnexus/tombstones/ledger.jsonl
   # FM-7: third-party tracing exporters stay off (external request; orjson PYSEC-2026-4403..4406). The backend also
   # refuses to start if any tracing flag or credential is set (config.settings.refuse_external_tracing).
   LANGSMITH_TRACING: "false"
@@ -63,6 +67,8 @@ services:
       BN_MIGRATION_LOCK_TIMEOUT: ${BN_MIGRATION_LOCK_TIMEOUT:-5s}
     volumes:
       - ${BN_PREMIGRATE_BACKUP_DIR:?path to the verified pre-migration backup directory}:/var/lib/brainnexus/premigrate-backup:ro
+      # post-restore reconcile re-applies the ledger (local + off-host) to the restored DB
+      - tombstones:/var/lib/brainnexus/tombstones
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
@@ -82,6 +88,7 @@ services:
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
     volumes:
       - watchdog-state:/var/lib/brainnexus/watchdog:ro
+      - tombstones:/var/lib/brainnexus/tombstones
     networks: [edge, data]
     expose: ["8000"]
     healthcheck:
@@ -191,3 +198,6 @@ volumes:
     name: brain-nexus-${BN_DEPLOY_ENV}-pgdata
   watchdog-state:
     name: brain-nexus-${BN_DEPLOY_ENV}-watchdog
+  # Mission 39 lane I: local tombstone ledger (never in the DB backup set; copied off-host on every write).
+  tombstones:
+    name: brain-nexus-${BN_DEPLOY_ENV}-tombstones
