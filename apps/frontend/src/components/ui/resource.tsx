@@ -95,6 +95,16 @@ export function SectionState<T>({
   if (state.status === "error" && state.error) {
     const e = state.error;
     const forbidden = e.status === 403;
+    // Mission 39 lane G: a structured 404 (e.g. ACCOUNT_NOT_FOUND) is "not found", not a load failure to retry.
+    if (e.status === 404)
+      return (
+        <div className="notice warn" data-testid={testId} data-state="NOT_FOUND">
+          <Icon name="search" size={16} />
+          <div>
+            {what}: not found ({e.message}, <code>{e.error_code}</code>). Nothing is shown instead.
+          </div>
+        </div>
+      );
     return (
       <div className={`notice ${forbidden ? "warn" : "bad"}`} data-testid={testId} data-state={forbidden ? "FORBIDDEN" : "ERROR"}>
         <Icon name={forbidden ? "lock" : "alert"} size={16} />

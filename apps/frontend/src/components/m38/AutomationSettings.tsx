@@ -6,10 +6,13 @@
  * changing them always creates a new draft version (POST /automations/{id}/versions), which needs validation, an
  * independent approval and activation before it can run. Provider preferences are recorded, but while paid execution
  * is OFF every step runs on the mock provider, and the form says so.
+ * Mission 39 lane G: topic rotation and runs-per-day limit (backend fields the Studio did not send), the approval
+ * policy wording (single / dual independent), the backend bound of 1–3 approvers, and an honest note that narration
+ * voice selection (EN/HI) is not an automation field in this build (provider pipeline config; reported as a gap).
  */
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { accountIneligible, cleanSettings, prefersReal, settingsErrors } from "../../lib/automation-settings";
+import { accountIneligible, approverPolicyText, cleanSettings, parseTopics, prefersReal, settingsErrors } from "../../lib/automation-settings";
 import {
   APPROVAL_STAGES,
   CONTENT_FORMATS,
@@ -126,6 +129,8 @@ export function SettingsFields({
   const ar = s.approval_requirements ?? {};
   const stages = ar.stages ?? [MANDATORY_APPROVAL_STAGE];
   const set = (patch: Partial<DefSettings>) => onChange({ ...s, ...patch });
+  const [topicsRaw, setTopicsRaw] = useState((s.topic_rotation ?? []).join("\n"));
+  const runsPerDay = s.budget_limits?.max_runs_per_day;
   return (
     <div className="stack" data-testid={`${p}-fields`}>
       <div className="field">
@@ -173,6 +178,33 @@ export function SettingsFields({
         <label htmlFor={`${id}-t`}>Topic hint</label>
         <input id={`${id}-t`} className="input" data-testid={`${p}-topic`} disabled={readOnly} maxLength={200} value={s.topic_hint ?? ""} onChange={(e) => set({ topic_hint: e.target.value || null })} />
       </div>
+      <div className="field">
+        <label htmlFor={`${id}-tr`}>Topic rotation (one per line, optional)</label>
+        <textarea
+          id={`${id}-tr`}
+          className="textarea"
+          rows={3}
+          data-testid={`${p}-topics`}
+          disabled={readOnly}
+          value={topicsRaw}
+          aria-describedby={`${id}-tr-h`}
+          onChange={(e) => {
+            setTopicsRaw(e.target.value);
+            const t = parseTopics(e.target.value);
+            set({ topic_rotation: t.length ? t : undefined });
+          }}
+        />
+        <span id={`${id}-tr-h`} className="field-hint">
+          Each recurring run takes the next topic; a fixed topic holds every run after the first (one active calendar entry per topic and channel). At most 20.
+        </span>
+      </div>
+      <div className="notice info" data-testid={`${p}-voice-gap`}>
+        <div className="small">
+          <strong>Narration voice and language.</strong> The language above drives the script. The narration voice (English or Hindi) is chosen by the backend&apos;s provider
+          pipeline for the brand or automation; it is not an automation setting in this build, so it cannot be chosen here. ElevenLabs is disabled: narration runs on the mock
+          provider.
+        </div>
+      </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-testid={`${p}-providers`}>
         <legend className="field-label">Provider preferences</legend>
         <div className="form-grid">
@@ -207,6 +239,21 @@ export function SettingsFields({
             disabled={readOnly}
             value={Number.isFinite(s.budget_microcredits) ? String(s.budget_microcredits) : ""}
             onChange={(e) => set({ budget_microcredits: intOrUndef(e.target.value) ?? NaN })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-rpd`}>Runs per day (optional limit)</label>
+          <input
+            id={`${id}-rpd`}
+            className="input"
+            inputMode="numeric"
+            data-testid={`${p}-runs-per-day`}
+            disabled={readOnly}
+            value={runsPerDay === undefined || runsPerDay === null ? "" : String(runsPerDay)}
+            onChange={(e) => {
+              const n = intOrUndef(e.target.value);
+              set({ budget_limits: n === undefined ? undefined : { ...(s.budget_limits ?? {}), max_runs_per_day: n } });
+            }}
           />
         </div>
         <div className="field">
@@ -248,7 +295,7 @@ export function SettingsFields({
           <select id={`${id}-ma`} className="select" data-testid={`${p}-approvers`} disabled={readOnly} value={String(ar.min_approvers ?? 1)} onChange={(e) => set({ approval_requirements: { ...ar, stages, min_approvers: Number(e.target.value) } })}>
             {[1, 2, 3].map((n) => (
               <option key={n} value={n}>
-                {n}
+                {n} · {approverPolicyText(n)}
               </option>
             ))}
           </select>
@@ -289,8 +336,12 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       </dd>
       <dt>Approval</dt>
       <dd data-testid="settings-approval">
-        {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent approver(s)
+        {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent approver(s) ({approverPolicyText(ar?.min_approvers)})
       </dd>
+      <dt>Topic rotation</dt>
+      <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : "none (fixed topic)"}</dd>
+      <dt>Runs per day</dt>
+      <dd data-testid="settings-runs-per-day">{typeof s.budget_limits?.max_runs_per_day === "number" ? s.budget_limits.max_runs_per_day : "no automation-level limit"}</dd>
       <dt>Accounts</dt>
       <dd>{s.account_ids?.length ? s.account_ids.join(", ") : "none selected"}</dd>
     </dl>

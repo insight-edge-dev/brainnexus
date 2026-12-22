@@ -35,6 +35,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform", label: "Platform Admin", icon: "server" },
       { href: "/platform/clients", label: "Clients", icon: "users" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
+      { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
     ],

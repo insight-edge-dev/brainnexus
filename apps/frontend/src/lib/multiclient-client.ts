@@ -54,7 +54,7 @@ export const ACTIVE_RUN_STATUSES = ["queued", "running", "starting", "in_progres
 export const CANCELLABLE_RUN_STATUSES = ["queued", "running", "awaiting_approval", "held"] as const;
 export const RETRYABLE_RUN_STATUSES = ["failed", "held"] as const;
 /** Client team roles a client administrator may grant (display only; the backend refuses others: ROLE_NOT_ALLOWED). */
-export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "billing_approver", "client_viewer"] as const;
+export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
 /** BCP-47-ish language tag accepted by the automation settings (mirror of the backend pattern). */
 export const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 export const APPROVAL_STAGES = ["content", "compliance", "final"] as const;
@@ -165,6 +165,10 @@ export interface DefSettings {
   provider_preferences?: ProviderPreferences | null;
   monthly_budget_microcredits?: number | null;
   approval_requirements?: ApprovalRequirements | null;
+  // Mission 39 lane G: backend fields the Studio did not send yet (workflows/automation/definition.py).
+  /** Each recurring run takes the next topic (the calendar allows one active entry per topic per channel). */
+  topic_rotation?: string[];
+  budget_limits?: { max_runs_per_day?: number | null } | null;
 }
 export interface Definition {
   schema_version: string;
@@ -280,6 +284,9 @@ export interface TeamMember {
   version?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
+  /** Mission 39 lane H: account scope (null/absent = every account in the brand scope). */
+  account_ids?: string[] | null;
+  status_reason?: string | null;
 }
 export interface TeamList {
   items: TeamMember[];
@@ -290,10 +297,12 @@ export interface TeamCreate {
   display_name: string;
   roles: string[];
   brand_id: string | null;
+  account_ids?: string[] | null;
 }
 export interface TeamPatch {
   roles?: string[];
   brand_id?: string | null;
+  account_ids?: string[] | null;
   status?: "active" | "disabled";
   expected_version: number;
 }
@@ -535,6 +544,14 @@ export const ERROR_TEXT: Record<string, string> = {
   RUN_NOT_FOUND: "The run no longer exists.",
   TEMPORAL_UNAVAILABLE: "The Temporal scheduler is not reachable; the schedule's Temporal state is not reported.",
 };
+
+/**
+ * Mission 39 lane G: surface-specific hint tables (publishing, YouTube, onboarding, WhatsApp) register their codes here
+ * so ActionError explains them; an existing code is never overridden.
+ */
+export function registerErrorText(extra: Record<string, string>): void {
+  for (const [k, v] of Object.entries(extra)) if (!(k in ERROR_TEXT)) ERROR_TEXT[k] = v;
+}
 
 export function explainError(e: unknown): { code: string; message: string; hint: string | null; correlationId: string | null } {
   if (e instanceof SandboxApiError) return { code: e.errorCode, message: e.message, hint: ERROR_TEXT[e.errorCode] ?? null, correlationId: e.correlationId };

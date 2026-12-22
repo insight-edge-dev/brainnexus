@@ -29,11 +29,13 @@ function Header() {
   );
 }
 
-export function PlatformTabs({ current }: { current: "/platform" | "/platform/clients" | "/platform/plans" }) {
+export function PlatformTabs({ current }: { current: "/platform" | "/platform/clients" | "/platform/plans" | "/platform/readiness" }) {
   const tabs = [
     ["/platform", "Overview"],
     ["/platform/clients", "Clients"],
     ["/platform/plans", "Plans"],
+    // Mission 39 lane G: provider, YouTube and infrastructure readiness.
+    ["/platform/readiness", "Readiness"],
   ] as const;
   return (
     <nav className="tabs" aria-label="Platform administration">

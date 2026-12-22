@@ -10,6 +10,8 @@
  * - Audit history  GET /audit?limit&offset&action
  * - Analytics      GET /analytics?month=YYYY-MM (every number may be null = not reported, never 0)
  * The backend authorizes every request; a 403 is shown as "not permitted for this principal".
+ * Mission 39 lane G (lane H routes): Team gains invitations, the member lifecycle (suspend / reactivate / remove with
+ * a reason and expected_version, plus the member's event history) and account scope (account_ids, narrowing only).
  */
 import { useCallback, useId, useState } from "react";
 import type { BrandOut } from "../../contracts/generated";
@@ -36,6 +38,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, Pager, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { AccountScopeNote, InvitationsPanel, MemberLifecycle, parseAccountIds } from "../m39/TeamOnboarding";
 
 const SAFE_ACTOR = /^[A-Za-z0-9_.:@-]{3,128}$/;
 
@@ -97,7 +100,10 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                           <td className="small" data-testid="team-roles">
                             {Array.isArray(m.roles) ? (m.roles.length ? m.roles.map(humanize).join(", ") : "none") : NOT_REPORTED}
                           </td>
-                          <td className="small">{m.brand_id === null ? "All brands" : m.brand_id === undefined ? NOT_REPORTED : m.brand_id}</td>
+                          <td className="small" data-testid="team-scope">
+                            {m.brand_id === null ? "All brands" : m.brand_id === undefined ? NOT_REPORTED : m.brand_id}
+                            <div className="cell-sub">{Array.isArray(m.account_ids) && m.account_ids.length ? `accounts: ${m.account_ids.join(", ")}` : "all accounts in scope"}</div>
+                          </td>
                           <td>
                             {m.status ? <StatusBadge value={m.status} /> : NOT_REPORTED}
                             <div className="cell-sub">{m.updated_at ? `updated ${formatUtc(m.updated_at)}` : ""}</div>
@@ -119,6 +125,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                                 </button>
                               ) : null}
                             </div>
+                            <MemberLifecycle tid={tid} m={m} block={block} busyOuter={act.busy} onChanged={team.refresh} />
                           </td>
                         </tr>
                       ))}
@@ -130,8 +137,10 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           </SectionState>
           <RoleNote reason={block} testId="team-role-note" />
           <ActionStatus a={act} testId="team-action" />
+          <AccountScopeNote />
         </div>
       </section>
+      <InvitationsPanel mode={mode} scope={scope} />
       {editing ? (
         <MemberForm
           key={editing.actor_id}
@@ -145,6 +154,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                 const body: Parameters<typeof clientsApi.updateMember>[2] = { expected_version: editing.version as number };
                 if (JSON.stringify([...v.roles].sort()) !== JSON.stringify([...(editing.roles ?? [])].sort())) body.roles = v.roles;
                 if (v.brand_id !== (editing.brand_id ?? null)) body.brand_id = v.brand_id;
+                if (JSON.stringify(v.account_ids ?? null) !== JSON.stringify(editing.account_ids?.length ? editing.account_ids : null)) body.account_ids = v.account_ids;
                 const r = await clientsApi.updateMember(tid, editing.actor_id, body);
                 return `Member ${r.actor_id} saved (version ${reported(r.version)}).`;
               })
@@ -164,7 +174,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           onSubmit={(v) =>
             void act
               .run(async () => {
-                const r = await clientsApi.addMember(tid, { actor_id: v.actor_id, display_name: v.display_name, roles: v.roles, brand_id: v.brand_id });
+                const r = await clientsApi.addMember(tid, { actor_id: v.actor_id, display_name: v.display_name, roles: v.roles, brand_id: v.brand_id, ...(v.account_ids ? { account_ids: v.account_ids } : {}) });
                 return `Member ${r.actor_id} added.`;
               })
               .then((ok) => {
@@ -217,7 +227,7 @@ function MemberForm({
   member: TeamMember | null;
   busy: boolean;
   disabledReason?: string | null;
-  onSubmit: (v: { actor_id: string; display_name: string; roles: string[]; brand_id: string | null }) => void;
+  onSubmit: (v: { actor_id: string; display_name: string; roles: string[]; brand_id: string | null; account_ids: string[] | null }) => void;
   onCancel?: () => void;
 }) {
   const id = useId();
@@ -225,12 +235,15 @@ function MemberForm({
   const [name, setName] = useState(member?.display_name ?? "");
   const [roles, setRoles] = useState<string[]>(member?.roles ?? []);
   const [brand, setBrand] = useState<string>(member?.brand_id ?? "");
+  const [accounts, setAccounts] = useState<string>((member?.account_ids ?? []).join(", "));
+  const acc = parseAccountIds(accounts);
   const editing = !!member;
   const errs = [
     !editing && !SAFE_ACTOR.test(actor.trim()) ? "Actor id: 3–128 letters, digits or . _ : @ -" : null,
     !editing && !name.trim() ? "Display name: required" : null,
     roles.length === 0 ? "Roles: choose at least one" : null,
     roles.includes("tenant_admin") && brand ? "A tenant_admin is tenant-wide: choose All brands" : null,
+    acc.error,
   ].filter((x): x is string => !!x);
   const extra = (member?.roles ?? []).filter((r) => !(TEAM_ROLES as readonly string[]).includes(r));
   return (
@@ -241,7 +254,7 @@ function MemberForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (errs.length || disabledReason) return;
-        onSubmit({ actor_id: actor.trim(), display_name: name.trim(), roles, brand_id: brand || null });
+        onSubmit({ actor_id: actor.trim(), display_name: name.trim(), roles, brand_id: brand || null, account_ids: acc.ids });
       }}
     >
       <h3 id={`${id}-h`}>{editing ? `Edit ${member.display_name || member.actor_id}` : "Add a team member"}</h3>
@@ -265,6 +278,11 @@ function MemberForm({
               </option>
             ))}
           </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-x`}>Account scope (optional)</label>
+          <input id={`${id}-x`} className="input" data-testid="team-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} />
+          <span className="field-hint">Account ids separated by commas; empty = every account in the brand scope.</span>
         </div>
       </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
