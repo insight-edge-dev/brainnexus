@@ -94,6 +94,17 @@ class FakeHandle:
         return SimpleNamespace(output=f"[synthetic] {prompt}", synthetic=True, units=1)
 
 
+class BudgetedFake(FakeHandle):
+    """Mission 38 lane C: FakeHandle + the budget hooks of a real handle (gateway estimate, remaining ceiling), for
+    the A14/A15 tasks that now use the bounded-repair path (on_invalid="hold")."""
+
+    def estimate_microcredits(self, request: ProviderRequest) -> int:
+        return 100
+
+    def remaining_microcredits(self) -> int:
+        return 10_000
+
+
 def rt_for(handle, mode="provider", tools=frozenset(), brand=B):
     step = SimpleNamespace(allowed_tools=tuple(tools), step_id="s1")
     return _Runtime(step, handle, TaskBinding(tenant_id=T, brand_id=brand, workflow_id="W12", step_id="s1",
@@ -325,7 +336,7 @@ def test_a14_a15_deterministic_outputs_identical_to_legacy_runtime():
 def test_a14_brief_text_from_provider_selection_stays_deterministic():
     ans = {"brief": "Explain risk basics using the approved points.",
            "key_claims": [{"text": "Risk management sets the maximum loss.", "evidence_ids": ["k1"]}]}
-    h = FakeHandle([ans])
+    h = BudgetedFake([ans])
     r = sk.editorial_brief(rt_for(h, tools=_tools("A14")), BRIEF_IN)
     legacy = sk.editorial_brief(FakeRT(_tools("A14")), BRIEF_IN)
     assert r.output.brief == ans["brief"] and not r.output.model_task.fallback_used
@@ -338,7 +349,7 @@ def test_a15_draft_from_provider_keeps_evidence_support():
     ans = {"intro": "Three basics.", "closing": "Review before your next session.",
            "points": [{"text": "Decide your maximum loss in advance.", "evidence_ids": ["k1"]},
                       {"text": "Stops close a position at a pre-set level.", "evidence_ids": ["k2"]}]}
-    h = FakeHandle([ans])
+    h = BudgetedFake([ans])
     r = sk.draft_copy(rt_for(h, tools=_tools("A15")), DRAFT_IN)
     o = r.output
     assert "• Decide your maximum loss in advance." in o.body and o.model_task.usage.requests == 1
@@ -348,9 +359,12 @@ def test_a15_draft_from_provider_keeps_evidence_support():
     assert r.status.value == "DRAFT"
 
 
-def test_a15_model_citing_the_untrusted_topic_falls_back():
+def test_a15_model_citing_the_untrusted_topic_holds():
+    # Mission 38 lane C: draft_copy adopted on_invalid="hold" (owner-authorized); before, it fell back to the template
+    from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
+
     ans = {"intro": "i", "closing": "c", "points": [{"text": "made up", "evidence_ids": ["request.topic"]}]}
-    r = sk.draft_copy(rt_for(FakeHandle([ans, ans]), tools=_tools("A15")), DRAFT_IN)
-    legacy = sk.draft_copy(FakeRT(_tools("A15")), DRAFT_IN)
-    assert r.output.model_task.fallback_reason == "OUTPUT_INVALID_AFTER_REPAIRS"
-    assert _strip(r.output) == _strip(legacy.output)
+    h = BudgetedFake([ans, ans])
+    with pytest.raises(ModelTaskHeld) as ei:
+        sk.draft_copy(rt_for(h, tools=_tools("A15")), DRAFT_IN)
+    assert ei.value.reason.startswith("OUTPUT_INVALID_AFTER_REPAIRS") and len(h.requests) == 2

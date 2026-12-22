@@ -28,10 +28,14 @@ class FakeRealHandle:
 
     def __init__(self, gateway, principal, scope, run_id, max_microcredits, *, answer=None):
         self.ceiling, self.run_id, self.requests = max_microcredits, run_id, []
+        self.max_microcredits = max_microcredits  # Mission 38 lane C: the run ceiling, as RunExecuteHandle reports it
         self.spent_microcredits, self.halted = 0, None
         self.answer = answer if answer is not None else {
             "opportunities": [{"title": "Stop-loss basics", "rationale": "approved knowledge", "evidence_ids": ["k1"]}],
             "insufficient_evidence": False}
+
+    def estimate_microcredits(self, request):  # Mission 38 lane C: the gateway's pre-call bound of one request
+        return 1200
 
     def execute(self, request, *, cancel=None):
         self.requests.append(request)
@@ -89,16 +93,21 @@ def test_fake_real_handle_yields_real_provenance_with_budget_ceiling():
     assert ai.summary()["real_spent_microcredits"] == 1200 and ai.summary()["real_gate_refusals"] == []
 
 
-def test_invalid_real_answer_falls_back_and_is_never_ai_output():
+def test_invalid_real_answer_holds_and_is_never_ai_output():
+    # Mission 38 lane C: opportunity discovery adopted on_invalid="hold" (owner-authorized); before, the stage fell
+    # back to the deterministic template. Now the task HOLDs: no output, every attempt recorded on the exception.
+    from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
+
     handles: list = []
     ai = StageAI(object(), PRINCIPAL, SCOPE, run_id="run-b9c-2", mode="real", max_microcredits=50_000,
                  real_gate=lambda ai: [], router=lambda ai: None,
                  real_handle_factory=lambda *a: handles.append(FakeRealHandle(*a, answer={"nope": 1})) or handles[-1])
-    out, prov = ai.run("opportunity_discovery", OPP_IN)
-    assert len(handles[0].requests) == 2  # initial + one repair, then the deterministic fallback
-    assert prov["kind"] == "deterministic" and prov["ai_generated"] is False and prov["synthetic"] is True
-    assert prov["fallback_used"] is True and prov["model_id"] == "deterministic"
-    assert out["opportunities"][0]["rationale"] == "grounded in approved knowledge"
+    with pytest.raises(ModelTaskHeld) as ei:
+        ai.run("opportunity_discovery", OPP_IN)
+    assert len(handles[0].requests) == 2  # initial + one repair, then HOLD (never the template)
+    rec = ei.value.record()
+    assert rec["reason"].startswith("OUTPUT_INVALID_AFTER_REPAIRS") and rec["reserved_total_microcredits"] == 2400
+    assert [a["outcome"] for a in rec["attempts"]] == ["invalid", "invalid"]
 
 
 def test_real_mode_without_run_ceiling_refuses_before_any_handle():

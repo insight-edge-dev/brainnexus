@@ -28,6 +28,17 @@ evidence from the run's Context Passport, how many output units, how many repair
 7. runs the evaluation hooks (pure callables, no LLM judge) and returns a ``ModelTaskResult`` whose ``record()`` is
    stored in the step output (and so in the receipt digest), including usage.
 
+Mission 38 lane C (hold path, sandbox, pre-T00): before **every** attempt's reservation the runner re-checks
+cancellation (``rt.cancel`` / Temporal ``activity.is_cancelled``), a halted run handle, the gateway kill switch and
+the staging shutdown (status unavailable -> HELD); a ``claim_gate`` ("standard" | "financial"; ``claim_gate.py``)
+runs on every schema-valid (also repaired) answer and an unsupported financial claim or a claim citing no approved
+evidence under the financial gate is **terminal** (HELD at once, never re-asked); a validator that raises is HELD
+(``VALIDATOR_ERROR``) and the loop bound is a hard ``1 + repair_budget``; a duplicate request key is never sent twice;
+``style_ids`` name trusted brand-style evidence that conditions the answer but may not be cited as a claim source.
+``ModelTaskHeld.record()`` (attempts with request key, reserved/settled µcr, problems; prompt/evidence hashes; claim
+gate; guard findings) is stored by ``CentralBrain.execute_step`` in the step event, view and audit
+(``brain.model_task.held``); ``ModelTaskCancelled`` maps to ``CANCELLED``. See ``docs/sandbox/M38_CENTRAL_BRAIN.md``.
+
 Mode: ``TaskBinding.mode`` is ``"deterministic"`` unless the engine is configured otherwise; in that mode no
 provider request is made at all and the fallback is the output, so mock runs are byte-for-byte unchanged. ``"provider"``
 mode is for an authorized staging evaluation once the gateway (lane A), adapter (lane B) and an approved budget
@@ -110,15 +121,31 @@ class ModelTask(BaseModel):
     # Final mission fm-3-brain: the routing purpose (``model_routing.PURPOSES``), sent as ``options["purpose"]`` so
     # the gateway's route resolver uses the owner-verified purpose route; None = generic (operation, complexity).
     purpose: str | None = Field(default=None, pattern=r"^[a-z_]{1,40}$")
+    # Mission 38 lane C: deterministic claim gate on the bounded-repair path (``claim_gate.gate_findings``): "none",
+    # "standard" (signals, guarantees, unsupported figures) or "financial" (+ predictions, calls to action,
+    # personalised allocation advice). A finding HOLDs at once; it is never re-asked ("repaired") away. On a
+    # "financial" task an evidence-provenance failure (a claim without approved evidence) is terminal as well.
+    claim_gate: Literal["none", "standard", "financial"] = "none"
+    # Mission 38 lane C: trusted style/voice evidence (approved brand tone, guidelines). Sent as approved brand data,
+    # never citable as claim support.
+    style_ids: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _repair_bound(self) -> ModelTask:
         if self.on_invalid == "fallback" and self.repair_budget > MAX_REPAIR_BUDGET:
             raise ValueError(f"repair_budget above {MAX_REPAIR_BUDGET} needs on_invalid='hold'")
+        if self.claim_gate != "none" and self.on_invalid != "hold":
+            raise ValueError("claim_gate applies to the bounded-repair path only (on_invalid='hold')")
+        ids = {e.evidence_id for e in self.evidence}
+        if any(s not in ids for s in self.style_ids):
+            raise ValueError("style_ids must name evidence items of this task")
+        if any(not e.trusted for e in self.evidence if e.evidence_id in self.style_ids):
+            raise ValueError("style evidence must be trusted (approved brand data)")
         return self
 
     def citable_ids(self, included: tuple[str, ...] | None = None) -> set[str]:
-        ok = {e.evidence_id for e in self.evidence if e.trusted or self.citable == "all"}
+        ok = {e.evidence_id for e in self.evidence if (e.trusted or self.citable == "all")
+              and e.evidence_id not in self.style_ids}
         return ok if included is None else ok & set(included)
 
     @field_validator("output_model")
@@ -171,6 +198,14 @@ class AttemptRecord(BaseModel):
     kind: Literal["initial", "repair"]
     outcome: Literal["valid", "invalid", "provider_error"]
     detail: str = ""
+    # Mission 38 lane C (bounded-repair path; None/empty on the fallback path, where nothing is reserved per attempt):
+    # the request's idempotency key, the attempt's own reserved pre-call bound, the settled cost the provider/gateway
+    # reported (None = not reported, never 0), and the validator's problem locations/rule ids (never output values).
+    request_key: str | None = None
+    reserved_microcredits: int | None = None
+    settled_microcredits: int | None = None
+    problems: tuple[str, ...] = ()
+    terminal: bool = False
 
 
 class ModelTaskRecord(BaseModel):
@@ -355,26 +390,42 @@ OutputSanitizer = Callable[[Any], tuple[Any, list[str]]]
 OutputChecks = Callable[[BaseModel], list[str]]
 
 
-# ---- Mission 37 lane A1: bounded structured-output repair that HOLDs -------------------------------------------
+# ---- Mission 37 lane A1 / Mission 38 lane C: bounded structured-output repair that HOLDs ------------------------
 class ModelTaskHeld(PermissionError):
     """A model task stopped HELD (``on_invalid="hold"``). Subclasses ``PermissionError`` so the step engine records
-    ``POLICY_HOLD`` and the workflow is HELD (``service.HELD_FAILURES``). Carries every attempt; no output text."""
+    ``POLICY_HOLD`` and the workflow is HELD (``service.HELD_FAILURES``). Carries every attempt; no output text.
+
+    Mission 38 lane C: also carries the provenance of the task (prompt digest, evidence ids and their sha256) so the
+    step record of a held task can be audited without the exception."""
+
+    status = "HELD"
 
     def __init__(self, reason: str, attempts: tuple[AttemptRecord, ...], usage: UsageTotal,
-                 outcome: so.StructuredOutcome | None = None, task_kind: str = "", model_id: str | None = None):
+                 outcome: so.StructuredOutcome | None = None, task_kind: str = "", model_id: str | None = None,
+                 provenance: dict[str, Any] | None = None):
         self.reason, self.attempts, self.usage, self.outcome = reason, attempts, usage, outcome
         self.task_kind, self.model_id = task_kind, model_id
+        self.provenance = dict(provenance or {})
         summary = ", ".join(f"{a.attempt}:{a.kind}:{a.outcome}" for a in attempts) or "none sent"
-        super().__init__(f"MODEL_TASK_HELD {task_kind}: {reason} [attempts {summary}]"[:480])
+        super().__init__(f"MODEL_TASK_{self.status} {task_kind}: {reason} [attempts {summary}]"[:480])
 
     def record(self) -> dict[str, Any]:
         """Audit/provenance view of the held task (attempt kinds, outcomes, costs, problem locations)."""
         o = self.outcome
-        return {"task_kind": self.task_kind, "status": "HELD", "reason": self.reason, "model_id": self.model_id,
+        return {"task_kind": self.task_kind, "status": self.status, "reason": self.reason, "model_id": self.model_id,
                 "attempts": [a.model_dump() for a in self.attempts], "usage": self.usage.model_dump(),
-                "reserved_total_microcredits": o.reserved_total_microcredits if o else 0,
-                "charged_total_microcredits": o.charged_total_microcredits if o else 0,
-                "calls": o.calls if o else 0, "synthetic": o.synthetic if o else True}
+                "reserved_total_microcredits": o.reserved_total_microcredits if o else sum(
+                    a.reserved_microcredits or 0 for a in self.attempts),
+                "charged_total_microcredits": o.charged_total_microcredits if o else None,
+                "calls": o.calls if o else len(self.attempts),
+                "synthetic": o.synthetic if o else True, **self.provenance}
+
+
+class ModelTaskCancelled(ModelTaskHeld):
+    """Mission 38 lane C: the run was cancelled between attempts (nothing further sent). Still a ``PermissionError``
+    (and a ``ModelTaskHeld``) for callers that only know HOLD; the step engine maps it to ``CANCELLED``."""
+
+    status = "CANCELLED"
 
 
 class _HandleRefused(Exception):
@@ -402,21 +453,52 @@ def _problem(err: str) -> so.Problem:
     return so.Problem(cls, path[:200], rule[:200])
 
 
+MAX_HANDLE_DEPTH = 8
+
+
+def _chain(handle: Any) -> list[Any]:
+    """The wrapper chain of an execute handle (outermost first), following ``.inner`` (``GatewaySchemaHandle``,
+    ``SyntheticAnswerHandle``, recorders, ...) to the budgeted handle. Bounded depth; never calls the handle."""
+    out: list[Any] = []
+    h = handle
+    while h is not None and len(out) < MAX_HANDLE_DEPTH and all(h is not x for x in out):
+        out.append(h)
+        h = getattr(h, "__dict__", {}).get("inner")
+    return out
+
+
+def _own(h: Any, name: str) -> Any:
+    """An attribute defined by ``h`` itself (instance or class), never one forwarded by ``__getattr__``."""
+    d = getattr(h, "__dict__", {})
+    if name in d:
+        return d[name]
+    if any(name in k.__dict__ for k in type(h).__mro__):
+        return getattr(h, name)
+    return None
+
+
 def _inner(handle: Any) -> Any:
-    from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
-    return handle.inner if isinstance(handle, GatewaySchemaHandle) else handle
+    """The handle that owns the budget (reports a remaining ceiling or estimate, or has a gateway); else outermost."""
+    for h in _chain(handle):
+        if callable(_own(h, "remaining_microcredits")) or _own(h, "max_microcredits") is not None or \
+                _own(h, "gateway") is not None or callable(_own(h, "estimate_microcredits")):
+            return h
+    return handle
 
 
 def _remaining_budget(handle: Any) -> int | None:
     """What is left of the step reservation / run ceiling (µcr), as the handle reports it. None = unknown."""
     h = _inner(handle)
-    rem = getattr(h, "remaining_microcredits", None)
+    rem = _own(h, "remaining_microcredits")
     if callable(rem):
-        v = rem()
+        try:
+            v = rem()
+        except Exception:  # noqa: BLE001 - unknown remaining ceiling: fail closed (COST_UNKNOWN)
+            return None
         return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
-    cap = getattr(h, "max_microcredits", None)
+    cap = _own(h, "max_microcredits")
     if isinstance(cap, int) and not isinstance(cap, bool):
-        return max(0, cap - int(getattr(h, "spent_microcredits", 0) or 0))
+        return max(0, cap - int(_own(h, "spent_microcredits") or 0))
     return None
 
 
@@ -432,19 +514,81 @@ def _attempt_bound(handle: Any, req: ProviderRequest) -> int | None:
             sent = req.model_copy(update={"json_schema": strict_schema(req.json_schema)})
         except SchemaNotConvertible:
             return None
-    est = getattr(h, "estimate_microcredits", None)  # handles without a gateway (local fakes)
+    est = _own(h, "estimate_microcredits")  # handles without a gateway (local fakes)
     if callable(est):
         return est(sent)
-    gw = getattr(h, "gateway", None)
+    gw = _own(h, "gateway")
     return estimate_request(gw, sent) if gw is not None else None
+
+
+def _cancelled(rt: Any) -> bool:
+    """A cancellation request for this run: the runtime's cancel token / callable, or a Temporal activity cancel."""
+    c = getattr(rt, "cancel", None)
+    if c is not None:
+        if hasattr(c, "cancelled"):
+            if bool(c.cancelled):
+                return True
+        elif callable(c) and c():
+            return True
+    try:
+        from temporalio import activity
+
+        return bool(activity.in_activity() and activity.is_cancelled())
+    except Exception:  # noqa: BLE001 - outside an activity: not cancelled
+        return False
+
+
+def _preflight(rt: Any, binding: TaskBinding, handle: Any) -> str | None:
+    """Mission 38 lane C: checked before every attempt (initial and each repair), before its reservation and call.
+    Cancellation -> ``CANCELLED``; a halted run handle, an active kill switch or (for a non-mock provider) the staging
+    emergency shutdown -> HOLD. A status that cannot be read is a closed gate. Read-only: no reservation, no call."""
+    if _cancelled(rt):
+        return "CANCELLED: cancellation requested between attempts; nothing further sent"
+    chain = _chain(handle)
+    for h in chain:
+        halted = _own(h, "halted")
+        if isinstance(halted, str) and halted:
+            return f"RUN_HALTED: {halted[:120]}; nothing further sent"
+    gw = next((g for g in (_own(h, "gateway") for h in chain) if g is not None), None)
+    status = getattr(gw, "kill_switch_status", None) if gw is not None else None
+    if callable(status):
+        try:
+            ks = status(binding.tenant_id, binding.provider_id) or {}
+        except Exception as e:  # noqa: BLE001
+            return f"KILL_SWITCH_STATUS_UNAVAILABLE: {type(e).__name__}; nothing sent"
+        if ks.get("kill_switch"):
+            return f"KILL_SWITCH: {str(ks['kill_switch'])[:80]} active; nothing further sent"
+        if ks.get("staging_shutdown") and binding.provider_id != "mock":
+            return f"PROVIDER_SHUTDOWN: staging emergency shutdown ({ks['staging_shutdown']}); nothing further sent"
+    return None
+
+
+def _provenance(task: ModelTask, prompt: AssembledPrompt) -> dict[str, Any]:
+    """Source ids and hashes of the task (the same for every attempt: repairs only append our own instruction)."""
+    inc = set(prompt.included_ids)
+    return {"prompt_sha256": prompt.sha256, "evidence_ids": list(prompt.included_ids),
+            "evidence_sha256": {e.evidence_id: hashlib.sha256(e.text.encode()).hexdigest()
+                                for e in task.evidence if e.evidence_id in inc},
+            "trusted_evidence_ids": sorted(e.evidence_id for e in task.evidence
+                                           if e.trusted and e.evidence_id in inc),
+            "claim_gate": task.claim_gate, "repair_budget": task.repair_budget}
+
+
+def _gate(task: ModelTask, out: BaseModel, evidence_text: dict[str, str]) -> list[str]:
+    from brain_nexus.agents.central_brain.claim_gate import gate_findings
+
+    return gate_findings(out, level=task.claim_gate, evidence_text=evidence_text)
 
 
 def _run_bounded_hold(task: ModelTask, binding: TaskBinding, handle: Any, prompt: AssembledPrompt, allowed: set[str],
                       sanitize: OutputSanitizer | None, checks: OutputChecks | None,
-                      hooks: dict[str, EvalHook] | None) -> ModelTaskResult:
+                      hooks: dict[str, EvalHook] | None, rt: Any = None) -> ModelTaskResult:
     attempts: list[AttemptRecord] = []
     st: dict[str, Any] = {"errors": [], "resp": None, "out": None, "usage": UsageTotal(), "model_id": None,
-                          "synthetic": False, "findings": [], "bounds": {}}
+                          "synthetic": False, "findings": [], "bounds": {}, "sent": set()}
+    token = getattr(rt, "cancel", None)
+    token = token if hasattr(token, "cancelled") else None
+    evidence_text = {e.evidence_id: e.text for e in task.evidence if e.evidence_id in allowed}
 
     def make_req(n: int) -> ProviderRequest:
         messages = list(prompt.messages) + ([repair_message(st["errors"])] if n > 0 else [])
@@ -455,6 +599,9 @@ def _run_bounded_hold(task: ModelTask, binding: TaskBinding, handle: Any, prompt
             json_schema=task.json_schema(), schema_name=task.schema_name, max_output_units=task.max_output_units,
             run_id=binding.run_id, options={"purpose": task.purpose} if task.purpose else {})
 
+    def before(_n: int) -> str | None:
+        return _preflight(rt, binding, handle)
+
     def bound(n: int, _repair_text: str | None) -> int | None:
         b = _attempt_bound(handle, make_req(n))
         st["bounds"][n] = b
@@ -463,44 +610,68 @@ def _run_bounded_hold(task: ModelTask, binding: TaskBinding, handle: Any, prompt
     def call(n: int, _repair_text: str | None) -> so.AttemptResult:
         kind: Literal["initial", "repair"] = "initial" if n == 0 else "repair"
         reserved = st["bounds"].get(n)
+        req = make_req(n)
+        if req.idempotency_key in st["sent"]:  # defensive: an attempt is never re-sent under the same key
+            raise _HandleRefused(f"DUPLICATE_ATTEMPT_KEY: attempt {n} key already sent")
+        st["sent"].add(req.idempotency_key)
+        base: dict[str, Any] = dict(attempt=n, kind=kind, request_key=req.idempotency_key,
+                                    reserved_microcredits=reserved)
         try:
-            resp = handle.execute(make_req(n))
+            resp = handle.execute(req, cancel=token) if token is not None else handle.execute(req)
         except ProviderError as e:
             st["usage"] = _add_usage(st["usage"], None, e)
-            attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="provider_error",
-                                          detail=f"{e.kind.value} charge={e.charge.value} reserved={reserved}"))
+            attempts.append(AttemptRecord(**base, outcome="provider_error",
+                                          detail=f"{e.kind.value} charge={e.charge.value} reserved={reserved}",
+                                          problems=(f"provider:{e.kind.value}",)))
             raise
         except PermissionError as e:
-            attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="provider_error",
-                                          detail=f"permission: {str(e)[:120]} reserved={reserved}"))
+            attempts.append(AttemptRecord(**base, outcome="provider_error",
+                                          detail=f"permission: {str(e)[:120]} reserved={reserved}",
+                                          problems=("provider:permission",)))
             raise _HandleRefused(str(e)[:200]) from e
         st["usage"] = _add_usage(st["usage"], resp, None)
         st["model_id"], st["synthetic"], st["resp"] = resp.model_id, resp.synthetic, resp
-        cost = resp.usage.cost_microcredits
-        return so.AttemptResult(raw=resp.output_text, cost_microcredits=cost)
+        return so.AttemptResult(raw=resp.output_text, cost_microcredits=resp.usage.cost_microcredits)
 
     def validate(n: int, _res: so.AttemptResult) -> so.Validation:
         kind: Literal["initial", "repair"] = "initial" if n == 0 else "repair"
         resp: ProviderResponse = st["resp"]
-        cost = f"reserved={st['bounds'].get(n)} settled={resp.usage.cost_microcredits}"
+        settled = resp.usage.cost_microcredits
+        cost = f"reserved={st['bounds'].get(n)} settled={settled}"
+        base: dict[str, Any] = dict(attempt=n, kind=kind, request_key=_key(binding, task, n),
+                                    reserved_microcredits=st["bounds"].get(n), settled_microcredits=settled)
         out, errors = _validate_answer(task, resp, _key(binding, task, n), allowed, sanitize, checks, n,
                                        st["findings"])
+        terminal: str | None = None
+        if out is None and task.claim_gate == "financial" and errors and all(
+                ("evidence id" in e) for e in errors):
+            terminal = "UNSUPPORTED_FINANCIAL_CLAIM: a claim cites no approved evidence (never repaired)"
+        if out is not None and task.claim_gate != "none":
+            gate = _gate(task, out, evidence_text)
+            if gate:
+                rules = sorted({g.split(": ", 1)[-1].split(" ")[0] for g in gate})
+                out, errors = None, gate
+                terminal = f"UNSUPPORTED_FINANCIAL_CLAIM: deterministic claim gate ({', '.join(rules)}); never repaired"
         if out is not None:
             st["out"] = out
-            attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="valid", detail=cost))
+            attempts.append(AttemptRecord(**base, outcome="valid", detail=cost))
             return so.Validation(True, {})
         st["errors"] = errors
-        attempts.append(AttemptRecord(attempt=n, kind=kind, outcome="invalid",
-                                      detail=(cost + "; " + "; ".join(errors[:3]))[:300]))
-        return so.Validation(False, None, tuple(_problem(e) for e in errors[:10]))
+        attempts.append(AttemptRecord(**base, outcome="invalid", detail=(cost + "; " + "; ".join(errors[:3]))[:300],
+                                      problems=tuple(e[:200] for e in errors[:10]), terminal=terminal is not None))
+        return so.Validation(False, None, tuple(_problem(e) for e in errors[:10]), terminal=terminal)
+
+    prov = _provenance(task, prompt)
 
     def held(reason: str, outcome: so.StructuredOutcome | None) -> ModelTaskHeld:
-        return ModelTaskHeld(reason, tuple(attempts), st["usage"], outcome, task.task_kind, st["model_id"])
+        cls = ModelTaskCancelled if reason.startswith("CANCELLED") else ModelTaskHeld
+        return cls(reason, tuple(attempts), st["usage"], outcome, task.task_kind, st["model_id"],
+                   {**prov, "guard_findings": list(st["findings"])})
 
     try:
         outcome = so.run_with_repair(None, call, max_repairs=task.repair_budget, per_attempt_bound=bound,
                                      budget_microcredits=_remaining_budget(handle), synthetic=True,
-                                     validate=validate)
+                                     validate=validate, before_attempt=before)
     except _HandleRefused as e:
         raise held(f"PROVIDER_DENIED: {e}", None) from None
     if outcome.status != "VALID" or st["out"] is None:
@@ -571,7 +742,7 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
 
     allowed = task.citable_ids(prompt.included_ids)  # dropped or non-citable evidence cannot be cited
     if task.on_invalid == "hold":  # Mission 37 lane A1: bounded repair with per-attempt reservation, then HOLD
-        return _run_bounded_hold(task, binding, handle, prompt, allowed, sanitize, checks, hooks)
+        return _run_bounded_hold(task, binding, handle, prompt, allowed, sanitize, checks, hooks, rt)
     messages = list(prompt.messages)
     attempts: list[AttemptRecord] = []
     usage = UsageTotal()
@@ -662,6 +833,6 @@ def digest(obj: Any) -> str:
 
 
 __all__ = ["Claim", "EVAL_HOOKS", "EvalRecord", "ExecuteHandle", "MAX_HOLD_REPAIR_BUDGET", "MAX_REPAIR_BUDGET",
-           "ModelTask", "ModelTaskHeld", "ModelTaskRecord",
+           "ModelTask", "ModelTaskCancelled", "ModelTaskHeld", "ModelTaskRecord",
            "ModelTaskResult", "OutputChecks", "OutputSanitizer", "TaskBinding", "UsageTotal", "evidence_from_points", "provenance_errors",
            "run_evals", "run_model_task", "scope_of", "validate_output"]
