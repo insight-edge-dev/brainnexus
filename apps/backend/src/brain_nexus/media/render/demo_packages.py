@@ -285,4 +285,193 @@ def build_demo_packages(out_dir: Path, types: list[str] | tuple[str, ...] = pkg.
     return index
 
 
-__all__ = ["BUILDERS", "build_demo_packages"]
+COMPOSITOR_TEMPLATES = ("editorial_news", "premium_infographic", "step_explanation", "thumbnail_bold",
+                        "carousel_cover", "carousel_content", "carousel_data", "carousel_takeaway")
+
+
+def _whatsapp_for_topic(ctx: Any, d: Path, topic_entry: dict[str, Any], template: str) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.media import provider_tasks
+    from brain_nexus.media.render import production as X
+    from brain_nexus.media.render.pipelines import request_image
+
+    pts = topic_entry["copy_points"]
+    title = topic_entry["title"].replace(" (SYNTHETIC SAMPLE)", "")
+    body = " ".join(d for _, d in pts[:2])
+    text = (f"*{title}*\n\n" + "\n".join(f"• {d}" for _, d in pts) +
+            f"\n\n_{FINANCE_DISCLAIMER}_\n\n(SYNTHETIC SAMPLE: not client content)")
+    card = X.render_w06_static(ctx, headline=title, body=body,
+                               footer="Educational content only. Not financial advice.",
+                               layout_name="gradient_brand", compositor_template=template,
+                               compositor_kwargs={"category": "Education", "source": "Inside Edge",
+                                                  "pull_quote": pts[0][1] if pts else ""})
+    w, h = provider_tasks.provider_image_size(1080, 1080)
+    img = request_image(ctx, provider_tasks.ImageTask(task_id=f"bench-wa-{_slug(topic_entry['topic'])}",
+                                                      brief="Abstract shapes", width=w, height=h, purpose="feed_visual"))
+    files = _export(ctx, [card], d, "whatsapp")
+    (d / "message.txt").write_text(text, encoding="utf-8")
+    p = pkg.build_package("whatsapp", title=title, text=text, files=files, provider_tasks=[img],
+                          render_status=[card.status])
+    return _write_package(d, p, {"topic": topic_entry["topic"], "template": template})
+
+
+def _static_for_topic(ctx: Any, d: Path, topic_entry: dict[str, Any]) -> dict[str, Any]:
+    from brain_nexus.media.render import pipelines as P
+    from brain_nexus.media.render import samples
+
+    design = samples.w10_for_topic(topic_entry, "static_post")
+    b = P.render_w10_design(ctx, design, profile_key="whatsapp:static_post")
+    files = _export(ctx, [b], d, "static")
+    caption = topic_entry["title"]
+    if design.layouts:
+        for el in design.layouts[0].elements:
+            if el.role == "headline" and el.text:
+                caption = el.text
+                break
+    (d / "caption.txt").write_text(caption, encoding="utf-8")
+    p = pkg.build_package("static", title=topic_entry["title"], text=caption, files=files, render_status=[b.status])
+    return _write_package(d, p, {"topic": topic_entry["topic"]})
+
+
+def _carousel_for_topic(ctx: Any, d: Path, topic_entry: dict[str, Any]) -> dict[str, Any]:
+    from brain_nexus.media.render import production as X
+    from brain_nexus.media.render import samples
+
+    design = samples.w10_for_topic(topic_entry, "carousel")
+    b = X.render_carousel(ctx, design, profile_key="whatsapp:carousel")
+    files = _export(ctx, [b], d, "carousel")
+    p = pkg.build_package("carousel", title=topic_entry["title"], text="", files=files, render_status=[b.status])
+    return _write_package(d, p, {"topic": topic_entry["topic"]})
+
+
+def _shorts_for_topic(ctx: Any, d: Path, topic_entry: dict[str, Any]) -> dict[str, Any]:
+    from brain_nexus.media import provider_tasks
+    from brain_nexus.media.render import pipelines as P
+    from brain_nexus.media.render import production as X
+    from brain_nexus.media.render import samples
+    from brain_nexus.media.render.pipelines import request_image
+
+    sb, cap, cover = samples.w09_for_topic(topic_entry)
+    beats = samples._topic_beats(topic_entry, False)
+    video = P.render_short_from_w09(ctx, sb, cap)
+    thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="short_video", workflow_id="W09",
+                                          layout_name="dark_modern")
+    vo = X.prepare_voiceover(ctx, segments=X.segments_from_shots(sb.shots), workflow_id="W09",
+                             task_id=f"bench-shorts-{_slug(topic_entry['topic'])}")
+    w, h = provider_tasks.provider_image_size(1080, 1920)
+    img = request_image(ctx, provider_tasks.ImageTask(task_id=f"bench-shorts-img-{_slug(topic_entry['topic'])}",
+                                                      brief="Abstract background", width=w, height=h,
+                                                      purpose="thumbnail"))
+    files = _export(ctx, [video, thumb], d, "shorts")
+    shas = {f["role"]: f["sha256"] for f in files}
+    meta = _metadata(topic_entry["title"], topic_entry["topic"], beats, long_form=False,
+                     assets={"storyboard": sb.storyboard_sha256, "render_manifest": shas.get("video", ""),
+                             "captions": shas.get("srt", ""),
+                             "cover": shas.get("thumbnail_9x16", "")})
+    (d / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    p = pkg.build_package("shorts", title=meta["title"], text=meta["description"], files=files, metadata=meta,
+                          voiceover={"status": vo.status, **vo.checks}, provider_tasks=[img, *vo.provider_tasks],
+                          render_status=[video.status, thumb.status])
+    return _write_package(d, p, {"topic": topic_entry["topic"]})
+
+
+def _longform_for_topic(ctx: Any, d: Path, topic_entry: dict[str, Any]) -> dict[str, Any]:
+    from brain_nexus.media import provider_tasks
+    from brain_nexus.media.render import pipelines as P
+    from brain_nexus.media.render import production as X
+    from brain_nexus.media.render import samples
+    from brain_nexus.media.render.pipelines import request_image
+
+    sb, cap, cover = samples.w08_for_topic(topic_entry)
+    beats = samples._topic_beats(topic_entry, True)
+    video = P.render_longform_from_w08(ctx, sb, cap)
+    thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="long_video", workflow_id="W08",
+                                          layout_name="gradient_brand")
+    vo = X.prepare_voiceover(ctx, segments=X.segments_from_shots(sb.shots), workflow_id="W08",
+                             task_id=f"bench-lf-{_slug(topic_entry['topic'])}")
+    w, h = provider_tasks.provider_image_size(1920, 1080)
+    img = request_image(ctx, provider_tasks.ImageTask(task_id=f"bench-lf-img-{_slug(topic_entry['topic'])}",
+                                                      brief="Background", width=w, height=h, purpose="thumbnail"))
+    files = _export(ctx, [video, thumb], d, "longform")
+    shas = {f["role"]: f["sha256"] for f in files}
+    chapters = _chapters(sb.shots)
+    meta = _metadata(topic_entry["title"], topic_entry["topic"], beats, long_form=True, chapters=chapters,
+                     assets={"storyboard": sb.storyboard_sha256, "render_manifest": shas.get("video", ""),
+                             "captions": shas.get("srt", ""),
+                             "cover": shas.get("thumbnail_16x9", "")})
+    (d / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    p = pkg.build_package("longform", title=meta["title"], text=meta["description"], files=files, metadata=meta,
+                          voiceover={"status": vo.status, **vo.checks}, provider_tasks=[img, *vo.provider_tasks],
+                          render_status=[video.status, thumb.status])
+    return _write_package(d, p, {"topic": topic_entry["topic"]})
+
+
+def _slug(topic: str) -> str:
+    return topic.replace(" ", "-")[:20]
+
+
+def build_benchmark(out_dir: Path) -> dict[str, Any]:
+    """Generate the Phase E 26-deliverable benchmark across 5 topics and varied layouts."""
+    from brain_nexus.media.render.samples import TOPIC_BANK
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ctx = _ctx(out_dir)
+    deliverables: list[dict[str, Any]] = []
+    templates = list(COMPOSITOR_TEMPLATES)
+    try:
+        for i, te in enumerate(TOPIC_BANK[:5]):
+            s = _slug(te["topic"])
+            tmpl = templates[i % len(templates)]
+            d = out_dir / f"whatsapp_{s}"
+            deliverables.append({"type": "whatsapp", "topic": te["topic"],
+                                 "package": _whatsapp_for_topic(ctx, d, te, tmpl)})
+
+        for i, te in enumerate(TOPIC_BANK[:5]):
+            s = _slug(te["topic"])
+            d = out_dir / f"static_{s}"
+            deliverables.append({"type": "static", "topic": te["topic"],
+                                 "package": _static_for_topic(ctx, d, te)})
+
+        for i, te in enumerate(TOPIC_BANK[:2]):
+            s = _slug(te["topic"])
+            d = out_dir / f"carousel_{s}"
+            deliverables.append({"type": "carousel", "topic": te["topic"],
+                                 "package": _carousel_for_topic(ctx, d, te)})
+
+        for i, te in enumerate(TOPIC_BANK[:2]):
+            s = _slug(te["topic"])
+            d = out_dir / f"shorts_{s}"
+            deliverables.append({"type": "shorts", "topic": te["topic"],
+                                 "package": _shorts_for_topic(ctx, d, te)})
+
+        for te in TOPIC_BANK[:1]:
+            s = _slug(te["topic"])
+            d = out_dir / f"longform_{s}"
+            deliverables.append({"type": "longform", "topic": te["topic"],
+                                 "package": _longform_for_topic(ctx, d, te)})
+
+        from brain_nexus.media.render import samples, pipelines as P
+
+        for te in TOPIC_BANK[:3]:
+            s = _slug(te["topic"])
+            for fmt, wf, layout, aspect in [("short_video", "W09", "dark_modern", "9x16"),
+                                             ("long_video", "W08", "gradient_brand", "16x9")]:
+                func = samples.w09_for_topic if fmt == "short_video" else samples.w08_for_topic
+                _, _, cover = func(te)
+                tb = P.render_thumbnail_from_cover(ctx, cover, fmt=fmt, workflow_id=wf, layout_name=layout)
+                td = out_dir / f"thumb_{s}_{aspect}"
+                files = _export(ctx, [tb], td, f"thumb_{aspect}")
+                deliverables.append({"type": f"thumbnail_{aspect}", "topic": te["topic"], "files": files})
+    finally:
+        ctx.cleanup()
+
+    index = {"deliverable_count": len(deliverables), "synthetic": True, "publish": "BLOCKED",
+             "topics": [te["topic"] for te in TOPIC_BANK[:5]],
+             "types": sorted({d["type"] for d in deliverables}),
+             "deliverables": [{"type": d["type"], "topic": d["topic"]} for d in deliverables]}
+    (out_dir / "benchmark_index.json").write_text(json.dumps(index, indent=2, sort_keys=True), encoding="utf-8")
+    return index
+
+
+__all__ = ["BUILDERS", "build_benchmark", "build_demo_packages"]

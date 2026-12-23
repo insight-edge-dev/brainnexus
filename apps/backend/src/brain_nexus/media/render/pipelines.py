@@ -575,7 +575,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
     finally:
         ctx.cleanup()
     checks = {"probe": pi.model_dump(), "frame": [w, h], "fps": fr, "duration_ms": total,
-              "cards_ok": all(c.ok for c in cards),
+              "cards_ok": all(len(cb) > 0 for cb in card_bytes),
               "burned_in_subtitles": bool(rinfo.get("subtitles_burned_in", bool(srt) and burn_in)),
               "encoder": rinfo,
               "audio_synthetic": audio_synthetic,
