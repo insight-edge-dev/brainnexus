@@ -14,7 +14,9 @@ const media = (id: string, sha: string, kind = "preview", q = "") => `/api/sandb
 
 test.describe("Two portals (Mission 41 LA)", () => {
   test("client team: client navigation without platform administration; the overview counts real content", async ({ page }) => {
-    const log = await installM37(page, m41Gets("editor"));
+    const log = await installM37(page, m41Gets("editor"), (c) =>
+      c.path.startsWith("platform/") ? err(403, "PLATFORM_ADMIN_REQUIRED", "platform administration needs a platform administrator") : undefined,
+    );
     await page.goto("/");
     await expect(page.getByTestId("portal-label")).toContainText("Client portal");
     await expect(page.getByTestId("portal-indicator")).toContainText("Client portal");
@@ -34,9 +36,11 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("home-recent-row")).toHaveCount(1);
     await expect(page.getByTestId("home-recent-row").getByRole("link")).toHaveAttribute("href", `/content/${CID}`);
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
-    // platform administration is not part of the client portal (the backend refuses it too)
+    // platform administration is not part of the client portal: the guard explains, the page shows the backend's refusal
     await page.goto("/platform/clients");
     await expect(page.getByTestId("portal-guard")).toContainText("Super Admin portal");
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "explain");
+    await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED");
   });
 
   test("read-only client account: viewer navigation, a home without console endpoints, team pages explained, no actions", async ({ page }) => {
@@ -61,6 +65,8 @@ test.describe("Two portals (Mission 41 LA)", () => {
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
     await page.goto("/approvals");
     await expect(page.getByTestId("portal-guard")).toContainText("read-only");
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "block"); // no team controls rendered
+    await expect(page.getByTestId("approval-row")).toHaveCount(0);
     await page.goto(`/content/${CID}`);
     await expect(page.getByTestId("content-detail")).toBeVisible();
     await expect(page.getByTestId("content-action-approve-button")).toBeDisabled();

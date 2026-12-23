@@ -53,6 +53,7 @@ test("the backend decides the portal and the client scope, not the console", asy
   expect((await page.request.get("/api/sandbox/platform/clients")).status()).toBe(403);
   await page.goto("/platform/clients");
   await expect(page.getByTestId("portal-guard")).toContainText("Super Admin portal", { timeout: 15_000 });
+  await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED"); // the backend's own answer
 });
 
 test("Content Command Center: list, status chips and an item's detail tabs from the backend", async ({ page }) => {
