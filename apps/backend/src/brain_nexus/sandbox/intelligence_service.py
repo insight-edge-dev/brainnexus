@@ -48,7 +48,7 @@ class IntelligenceService:
         self.db = db
 
     def _scoped(self, p: Principal, brand_id: str) -> Connection:
-        authorize_brand(p, brand_id)
+        authorize_brand(p, p.scope.tenant_id, brand_id)
         return self.db.scoped(p.scope.tenant_id, brand_id)
 
     # ---- Competitors ----
@@ -83,11 +83,11 @@ class IntelligenceService:
             conn.execute(text(
                 "INSERT INTO competitors (competitor_id, tenant_id, brand_id, name, display_name, description, "
                 "category, website_url, tags, created_by) "
-                "VALUES (:id, :t, :b, :n, :dn, :d, :cat, :url, :tags::jsonb, :cb)"),
+                "VALUES (:id, :t, :b, :n, :dn, :d, :cat, :url, CAST(:tags AS jsonb), :cb)"),
                 {"id": cid, "t": p.scope.tenant_id, "b": brand_id, "n": body.name,
                  "dn": body.display_name or body.name, "d": body.description, "cat": body.category,
                  "url": body.website_url, "tags": _json(body.tags), "cb": p.actor_id})
-            conn.commit()
+
         return self.get_competitor(p, brand_id, cid)
 
     def update_competitor(self, p: Principal, brand_id: str, competitor_id: str,
@@ -101,7 +101,7 @@ class IntelligenceService:
                 sets.append(f"{field}=:{field}")
                 params[field] = val
         if body.tags is not None:
-            sets.append("tags=:tags::jsonb")
+            sets.append("tags=CAST(:tags AS jsonb)")
             params["tags"] = _json(body.tags)
         if not sets:
             return self.get_competitor(p, brand_id, competitor_id)
@@ -112,7 +112,7 @@ class IntelligenceService:
                 params)
             if result.rowcount == 0:
                 raise SandboxError(404, "NOT_FOUND", "competitor not found")
-            conn.commit()
+
         return self.get_competitor(p, brand_id, competitor_id)
 
     def delete_competitor(self, p: Principal, brand_id: str, competitor_id: str) -> None:
@@ -124,7 +124,7 @@ class IntelligenceService:
                 {"id": competitor_id, "t": p.scope.tenant_id, "b": brand_id, "now": _now()})
             if result.rowcount == 0:
                 raise SandboxError(404, "NOT_FOUND", "competitor not found")
-            conn.commit()
+
 
     # ---- Research Sources ----
 
@@ -148,7 +148,7 @@ class IntelligenceService:
             conn.execute(text(
                 "INSERT INTO research_sources (source_id, tenant_id, brand_id, source_type, name, url, config, "
                 "fetch_interval_minutes, created_by) "
-                "VALUES (:id, :t, :b, :st, :n, :url, :cfg::jsonb, :fi, :cb)"),
+                "VALUES (:id, :t, :b, :st, :n, :url, CAST(:cfg AS jsonb), :fi, :cb)"),
                 {"id": sid, "t": p.scope.tenant_id, "b": brand_id, "st": body.source_type,
                  "n": body.name, "url": body.url, "cfg": _json(body.config),
                  "fi": body.fetch_interval_minutes, "cb": p.actor_id})
@@ -156,7 +156,7 @@ class IntelligenceService:
                 conn.execute(text(
                     "INSERT INTO competitor_sources (competitor_id, source_id) VALUES (:cid, :sid) ON CONFLICT DO NOTHING"),
                     {"cid": str(cid), "sid": sid})
-            conn.commit()
+
             row = conn.execute(text("SELECT * FROM research_sources WHERE source_id=:id"), {"id": sid}).mappings().first()
             return dict(row) if row else {"source_id": sid}
 
@@ -170,7 +170,7 @@ class IntelligenceService:
                 sets.append(f"{field}=:{field}")
                 params[field] = val
         if body.config is not None:
-            sets.append("config=:config::jsonb")
+            sets.append("config=CAST(:config AS jsonb)")
             params["config"] = _json(body.config)
         if not sets:
             raise SandboxError(422, "VALIDATION_FAILED", "no fields to update")
@@ -181,7 +181,7 @@ class IntelligenceService:
                 params)
             if result.rowcount == 0:
                 raise SandboxError(404, "NOT_FOUND", "source not found")
-            conn.commit()
+
             row = conn.execute(text("SELECT * FROM research_sources WHERE source_id=:id"), {"id": source_id}).mappings().first()
             return dict(row) if row else {}
 
@@ -199,7 +199,7 @@ class IntelligenceService:
                 "VALUES (:t, :b, :sid, :r, :by)"),
                 {"t": p.scope.tenant_id, "b": brand_id, "sid": source_id,
                  "r": reason, "by": p.actor_id})
-            conn.commit()
+
 
     # ---- Research Items ----
 
@@ -226,13 +226,13 @@ class IntelligenceService:
             conn.execute(text(
                 "INSERT INTO research_items (item_id, tenant_id, brand_id, item_type, title, content, url, "
                 "published_at, source_id, competitor_id, tags, extracted_data, synthetic) "
-                "VALUES (:id, :t, :b, :it, :title, :content, :url, :pub, :sid, :cid, :tags::jsonb, :ed::jsonb, :syn)"),
+                "VALUES (:id, :t, :b, :it, :title, :content, :url, :pub, :sid, :cid, CAST(:tags AS jsonb), CAST(:ed AS jsonb), :syn)"),
                 {"id": iid, "t": p.scope.tenant_id, "b": brand_id, "it": body.item_type,
                  "title": body.title, "content": body.content, "url": body.url,
                  "pub": body.published_at, "sid": str(body.source_id) if body.source_id else None,
                  "cid": str(body.competitor_id) if body.competitor_id else None,
                  "tags": _json(body.tags), "ed": _json(body.extracted_data), "syn": body.synthetic})
-            conn.commit()
+
             row = conn.execute(text("SELECT * FROM research_items WHERE item_id=:id"), {"id": iid}).mappings().first()
             return dict(row) if row else {"item_id": iid}
 
@@ -261,10 +261,10 @@ class IntelligenceService:
             conn.execute(text(
                 "INSERT INTO intelligence_briefs (brief_id, tenant_id, brand_id, brief_type, title, summary, "
                 "sections, status, generated_at, synthetic) "
-                "VALUES (:id, :t, :b, :bt, :title, :sum, :sec::jsonb, 'generated', :now, true)"),
+                "VALUES (:id, :t, :b, :bt, :title, :sum, CAST(:sec AS jsonb), 'generated', :now, true)"),
                 {"id": bid, "t": p.scope.tenant_id, "b": brand_id, "bt": body.brief_type,
                  "title": body.title, "sum": summary, "sec": _json(sections), "now": now})
-            conn.commit()
+
             row = conn.execute(text("SELECT * FROM intelligence_briefs WHERE brief_id=:id"),
                                {"id": bid}).mappings().first()
             return dict(row) if row else {"brief_id": bid}

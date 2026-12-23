@@ -190,6 +190,7 @@ export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
+  if (path.startsWith("intelligence/")) return () => true;
   return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
 }
 
@@ -369,4 +370,25 @@ export const sandboxApi = {
     sandboxPost<RecoveryEventResult>("recovery/events", body, idempotencyKey),
   resumeRecovery: (brandId: string, executionId: string, idempotencyKey: string) =>
     sandboxPost<RecoveryResumeResult>(`recovery/events/${idSegment(executionId)}/resume?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
+  // Mission 40: Client Intelligence Hub
+  intelligenceDashboard: (brandId: string) =>
+    sandboxGet<Record<string, unknown>>(`intelligence/dashboard?${new URLSearchParams({ brand_id: brandId })}`),
+  intelligenceCompetitors: (brandId: string) =>
+    sandboxGet<Record<string, unknown>[]>(`intelligence/competitors?${new URLSearchParams({ brand_id: brandId })}`),
+  createCompetitor: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
+    sandboxPost<Record<string, unknown>>(`intelligence/competitors?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceSources: (brandId: string) =>
+    sandboxGet<Record<string, unknown>[]>(`intelligence/sources?${new URLSearchParams({ brand_id: brandId })}`),
+  createSource: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
+    sandboxPost<Record<string, unknown>>(`intelligence/sources?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceItems: (brandId: string) =>
+    sandboxGet<Record<string, unknown>[]>(`intelligence/items?${new URLSearchParams({ brand_id: brandId })}`),
+  createItem: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
+    sandboxPost<Record<string, unknown>>(`intelligence/items?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceBriefs: (brandId: string) =>
+    sandboxGet<Record<string, unknown>[]>(`intelligence/briefs?${new URLSearchParams({ brand_id: brandId })}`),
+  generateBrief: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
+    sandboxPost<Record<string, unknown>>(`intelligence/briefs/generate?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceTrends: (brandId: string) =>
+    sandboxGet<Record<string, unknown>[]>(`intelligence/trends?${new URLSearchParams({ brand_id: brandId })}`),
 };

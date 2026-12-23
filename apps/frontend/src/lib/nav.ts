@@ -50,6 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/pipeline", label: "Content Pipeline", icon: "layers" },
       { href: "/articles", label: "Articles & Knowledge", icon: "file" },
       { href: "/research", label: "Research & Signals", icon: "search" },
+      { href: "/intelligence", label: "Intelligence Hub", icon: "analytics" },
       { href: "/recovery", label: "Failure Recovery", icon: "activity" },
       { href: "/continuity", label: "Business Continuity", icon: "shield" },
       { href: "/lifecycle", label: "Asset Lifecycle", icon: "globe" },

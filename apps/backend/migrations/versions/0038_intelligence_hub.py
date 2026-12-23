@@ -9,30 +9,35 @@ New tables for the persistent, tenant-isolated research system:
 * ``intelligence_briefs``   scheduled daily/weekly intelligence digests
 * ``trend_signals``         detected trend and opportunity signals
 
-All tables carry ``tenant_id`` + ``brand_id`` columns and forced RLS policies.
-Companion tables (competitor_sources, source_revocations) are created inline.
+All tables carry ``tenant_id`` + ``brand_id`` columns and forced RLS policies
+(brand-level: tenant_id + brand_id match).  Companion tables
+(competitor_sources, source_revocations) are created inline.
 
 Revision ID: 0038_intelligence_hub
-Revises: 0037_media_artifacts
+Revises: 0036_rc4_gaps
 """
 
 from alembic import op
 
+from brain_nexus.config.settings import load_settings
+
 revision = "0038_intelligence_hub"
-down_revision = "0037_media_artifacts"
+down_revision = "0036_rc4_gaps"
 branch_labels = None
 depends_on = None
 
+APP_ROLE = load_settings().db.app_role
+TENANT_PRED = "tenant_id = current_setting('app.tenant_id', true)"
+BRAND_PRED = TENANT_PRED + " AND brand_id = current_setting('app.brand_id', true)"
+
 
 def upgrade() -> None:
-    conn = op.get_bind()
-
     # --- competitors ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS competitors (
             competitor_id   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             name            TEXT NOT NULL,
             display_name    TEXT,
             description     TEXT DEFAULT '',
@@ -47,17 +52,18 @@ def upgrade() -> None:
             created_by      TEXT NOT NULL DEFAULT 'system',
             UNIQUE (tenant_id, brand_id, name)
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_competitors_brand ON competitors(tenant_id, brand_id)"
-    ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_competitors_brand "
+        "ON competitors(tenant_id, brand_id)"
+    )
 
     # --- research_sources ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS research_sources (
             source_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             source_type     TEXT NOT NULL
                             CHECK (source_type IN (
                                 'rss_feed', 'api_endpoint', 'social_account', 'web_page',
@@ -78,26 +84,27 @@ def upgrade() -> None:
             updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
             created_by      TEXT NOT NULL DEFAULT 'system'
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_research_sources_brand ON research_sources(tenant_id, brand_id)"
-    ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_research_sources_brand "
+        "ON research_sources(tenant_id, brand_id)"
+    )
 
     # --- competitor_sources (join table) ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS competitor_sources (
             competitor_id   UUID NOT NULL REFERENCES competitors(competitor_id) ON DELETE CASCADE,
             source_id       UUID NOT NULL REFERENCES research_sources(source_id) ON DELETE CASCADE,
             PRIMARY KEY (competitor_id, source_id)
         )
-    """))
+    """)
 
     # --- research_collections ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS research_collections (
             collection_id   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             source_id       UUID REFERENCES research_sources(source_id),
             workflow_id     TEXT,
             status          TEXT NOT NULL DEFAULT 'pending'
@@ -110,17 +117,18 @@ def upgrade() -> None:
             completed_at    TIMESTAMPTZ,
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_research_collections_brand ON research_collections(tenant_id, brand_id)"
-    ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_research_collections_brand "
+        "ON research_collections(tenant_id, brand_id)"
+    )
 
     # --- research_items ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS research_items (
             item_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             collection_id   UUID REFERENCES research_collections(collection_id),
             source_id       UUID REFERENCES research_sources(source_id),
             competitor_id   UUID REFERENCES competitors(competitor_id),
@@ -148,23 +156,26 @@ def upgrade() -> None:
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_research_items_brand ON research_items(tenant_id, brand_id)"
-    ))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_research_items_type ON research_items(item_type)"
-    ))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_research_items_competitor ON research_items(competitor_id)"
-    ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_research_items_brand "
+        "ON research_items(tenant_id, brand_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_research_items_type "
+        "ON research_items(item_type)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_research_items_competitor "
+        "ON research_items(competitor_id)"
+    )
 
     # --- intelligence_briefs ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS intelligence_briefs (
             brief_id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             brief_type      TEXT NOT NULL DEFAULT 'daily'
                             CHECK (brief_type IN ('daily', 'weekly', 'ad_hoc', 'alert')),
             title           TEXT NOT NULL,
@@ -180,17 +191,18 @@ def upgrade() -> None:
             metadata        JSONB DEFAULT '{}'::jsonb,
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_intelligence_briefs_brand ON intelligence_briefs(tenant_id, brand_id)"
-    ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_intelligence_briefs_brand "
+        "ON intelligence_briefs(tenant_id, brand_id)"
+    )
 
     # --- trend_signals ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS trend_signals (
             signal_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             signal_type     TEXT NOT NULL
                             CHECK (signal_type IN (
                                 'trending_topic', 'competitor_move', 'market_shift',
@@ -212,48 +224,51 @@ def upgrade() -> None:
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         )
-    """))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_trend_signals_brand ON trend_signals(tenant_id, brand_id)"
-    ))
-    conn.execute(op.inline_literal(
-        "CREATE INDEX IF NOT EXISTS idx_trend_signals_type ON trend_signals(signal_type, status)"
-    ))
-
-    # --- RLS policies ---
-    for table in ("competitors", "research_sources", "research_collections",
-                  "research_items", "intelligence_briefs", "trend_signals"):
-        conn.execute(op.inline_literal(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
-        conn.execute(op.inline_literal(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
-        conn.execute(op.inline_literal(
-            f"CREATE POLICY {table}_tenant_isolation ON {table} "
-            f"USING (tenant_id = current_setting('app.current_tenant')::uuid)"
-        ))
+    """)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_trend_signals_brand "
+        "ON trend_signals(tenant_id, brand_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_trend_signals_type "
+        "ON trend_signals(signal_type, status)"
+    )
 
     # --- source_revocations ---
-    conn.execute(op.inline_literal("""
+    op.execute("""
         CREATE TABLE IF NOT EXISTS source_revocations (
             revocation_id   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             source_id       UUID NOT NULL REFERENCES research_sources(source_id),
-            tenant_id       UUID NOT NULL REFERENCES tenants(tenant_id),
-            brand_id        UUID NOT NULL REFERENCES brands(brand_id),
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            brand_id        TEXT NOT NULL REFERENCES brands(brand_id),
             reason          TEXT NOT NULL,
             revoked_by      TEXT NOT NULL,
             revoked_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
             propagated      BOOLEAN NOT NULL DEFAULT false
         )
-    """))
-    conn.execute(op.inline_literal("ALTER TABLE source_revocations ENABLE ROW LEVEL SECURITY"))
-    conn.execute(op.inline_literal("ALTER TABLE source_revocations FORCE ROW LEVEL SECURITY"))
-    conn.execute(op.inline_literal(
-        "CREATE POLICY source_revocations_tenant_isolation ON source_revocations "
-        "USING (tenant_id = current_setting('app.current_tenant')::uuid)"
-    ))
+    """)
+
+    # --- RLS: forced, brand-level isolation ---
+    for table in ("competitors", "research_sources", "research_collections",
+                  "research_items", "intelligence_briefs", "trend_signals",
+                  "source_revocations"):
+        op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+        op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+        op.execute(
+            f"CREATE POLICY {table}_brand ON {table} "
+            f"USING ({BRAND_PRED}) WITH CHECK ({BRAND_PRED})"
+        )
+
+    # --- Grants for app role ---
+    for table in ("competitors", "research_sources", "competitor_sources",
+                  "research_collections", "research_items",
+                  "intelligence_briefs", "trend_signals",
+                  "source_revocations"):
+        op.execute(f"GRANT SELECT, INSERT, UPDATE ON {table} TO {APP_ROLE}")
 
 
 def downgrade() -> None:
-    conn = op.get_bind()
     for table in ("source_revocations", "trend_signals", "intelligence_briefs",
                   "research_items", "research_collections", "competitor_sources",
                   "research_sources", "competitors"):
-        conn.execute(op.inline_literal(f"DROP TABLE IF EXISTS {table} CASCADE"))
+        op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
