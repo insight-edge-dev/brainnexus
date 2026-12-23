@@ -5,10 +5,14 @@
 - **Mission 40 (2026-12-23, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Phase A (Baseline):** Verified M39 checkpoint, stack health (6/6 services, IdP 11/11), disk 56 GB free.
   - **Phase B (Output Lab):** Generated 38 baseline files across 6 content types (WhatsApp, Shorts, Longform, Static, Carousel, Presenter). All synthetic, 0 provider requests.
-  - **Lane C (Creative):** Added 4 professional layout families (gradient_brand, split_accent, dark_modern, card_elevated) to image.py. Wired through pipelines.py and production.py into demo_packages.py. Regenerated improved outputs — WhatsApp card +58%, thumbnails +37.7%, video scene cards improved.
+  - **Lane C (Creative — CORRECTIVE):** Operator rejected Pillow output quality as not commercially acceptable (15 specific findings). Corrective response:
+    - Built HTML/CSS compositor module (`brain_nexus.media.render.compositor`): 8 template families, 3 SVG chart generators, Playwright (headless Chromium) screenshot renderer.
+    - Generated 9 benchmark compositions: 3 static concepts, 2 thumbnails, 4 carousel slides — all rendered to `.local/m40/benchmark-final/`.
+    - Quality assessment: PARTIAL improvement — structurally better layouts, SVG data viz, branded palettes. Some templates still have moderate empty space. No stock photos or custom fonts in sandbox. Not yet commercially acceptable without brand customization and human design review.
+    - Earlier: Added 4 Pillow layout families (gradient_brand, split_accent, dark_modern, card_elevated) — these remain for backward compatibility.
   - **Phase C (Audit):** Product completeness audit: 1,217 traceability triples, 134 implemented+tested requirements, 444 pending, 40 disabled, 32 externally blocked, 8 not live-validated.
   - **Phase H (Provider plan):** Real Provider Validation Plan created (documentation only, all providers remain disabled).
-  - **Deliverables so far:** M40_OUTPUT_QUALITY_REPORT.md, PRODUCT_COMPLETENESS_AUDIT.md, PRODUCT_FEATURE_MATRIX.csv, M40_REQUIREMENT_GAP_PLAN.md, M40_REAL_PROVIDER_VALIDATION_PLAN.md, M40_BASELINE_OUTPUT_REVIEW.md, M40_EXECUTION_PLAN.md, HTML output gallery.
+  - **Deliverables so far:** CREATIVE_QUALITY_REJECTION_REPORT.md, CREATIVE_ENGINE_ARCHITECTURE.md, PROFESSIONAL_RENDERING_IMPLEMENTATION.md, CREATIVE_BENCHMARK_MANIFEST.json, M40_OUTPUT_QUALITY_REPORT.md, PRODUCT_COMPLETENESS_AUDIT.md, PRODUCT_FEATURE_MATRIX.csv, M40_REQUIREMENT_GAP_PLAN.md, M40_REAL_PROVIDER_VALIDATION_PLAN.md, M40_BASELINE_OUTPUT_REVIEW.md, M40_EXECUTION_PLAN.md, HTML output gallery, compositor benchmark gallery.
 
 - **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.
