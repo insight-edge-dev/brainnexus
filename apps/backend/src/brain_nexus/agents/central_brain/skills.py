@@ -617,3 +617,12 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + FM1_SUPPORTING_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in FM1_SUPPORTING_IMPLEMENTATIONS)
 # end Final mission fm-1-capabilities
+
+# Mission 40 recovery S6B: W15/W17 format variants of existing pairs (skills_m40r_journey: A35 C044 at W15 step 3,
+# A36 C125 / C126 at W15 step 5, A36 C122 at W17 step 1). Supersets of the pinned defaults; no new pair.
+from brain_nexus.agents.central_brain.skills_m40r_journey import S6B_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + S6B_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in S6B_JOURNEY_IMPLEMENTATIONS)
+# end Mission 40 recovery S6B

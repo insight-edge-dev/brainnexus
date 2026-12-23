@@ -1509,3 +1509,23 @@ def _b8e_submit_b6f(self: CentralBrain, p: Principal, brand_id: str, params: Any
 
 
 CentralBrain.submit_b6f = _b8e_submit_b6f  # type: ignore[method-assign]
+
+# Mission 40 recovery S6B: a W17 request may name the format variant ``link_tag_validation``
+# (``AnalyticsParams.variant``); the run's format is then that variant, which the planner maps to A36 C122 for step 1
+# only. Without a variant the request (format = workflow id) is unchanged.
+_s6b_submit_analytics_before = CentralBrain.submit_analytics
+
+
+def _s6b_submit_analytics(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                          correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s6b_submit_analytics_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"Report first-party attribution for brand {brand_id} ({params.trigger})",
+                           brand_id=brand_id, platform="analytics", channel_id="analytics", format=variant,
+                           analytics=params)
+    return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
+
+
+CentralBrain.submit_analytics = _s6b_submit_analytics  # type: ignore[method-assign]
+# end Mission 40 recovery S6B

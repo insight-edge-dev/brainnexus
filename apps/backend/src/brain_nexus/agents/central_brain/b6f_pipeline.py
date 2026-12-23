@@ -542,3 +542,46 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: 
 # so W34 would report them as orphans (test_b7e_w25::test_pinned_task_and_adr_ids_match_the_sources failed on base).
 ADR_IDS = tuple(f"ADR-{i:04d}" for i in (*range(1, 56), 59, 60, 61, 62, 65, 66, 67, 68, 69, 70, 71))  # home session: + ADR-0059..0062, 0065..0068; Mission 38: + ADR-0069..0071 (PROPOSED; 0056..0058, 0063, 0064 unused)
 # end Batch 9 lane 2
+
+# Mission 40 recovery S6B: W15 format variants ``cta_copy_placement`` (A35 C044, step 3), ``conversion_ingestion``
+# (A36 C125, step 5) and ``attribution_privacy`` (A36 C126, step 5) (skills_m40r_journey). Each receives exactly its
+# default capability's inputs (C121 / C122) plus facts this run already holds: the request's CTA intents, target
+# platform and funnel order/counts, the step-1 accepted stages, brand-policy disabled platforms and the ACTIVE registry
+# entries resolved above (consent purpose, destination verification, link rule). Other runs: unchanged.
+_S6B_W15_STEPS = frozenset({("W15", 3, "C044"), ("W15", 5, "C125"), ("W15", 5, "C126")})
+_s6b_step_inputs_before = step_inputs
+
+
+def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+                prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _s6b_step_inputs_before(plan, step, ctx, prior, execution_id)
+    key = (plan.workflow_id, step.workflow_step_index, step.capability_id)
+    if key not in _S6B_W15_STEPS:
+        return out
+    from brain_nexus.agents.central_brain.compliance import disabled_platforms
+
+    d = (_val(ctx, "b6f_request", {}) or {}).get("w15") or {}
+    by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
+    rf = _val(ctx, "registry_facts", {}) or {}  # ACTIVE registry entries only (fail closed: unknown)
+    stages = [r["stage_id"] for r in by[1].get("rows") or [] if r.get("stage_id")]
+    if key[1] == 3:
+        lr = rf.get("link_rule")
+        rules = (_val(ctx, "brand_policy", {}) or {}).get("rules") or []
+        return {**out, "asset_intent": d.get("asset_intent"), "cta_intents": d.get("cta_intents", []),
+                "accepted_stage_ids": stages, "target_platform": d.get("target_platform", ""),
+                "disabled_platforms": sorted(disabled_platforms(rules)),
+                "links_allowed": lr["links_allowed"] if lr else None}
+    c = rf.get("consent")
+    out = {**out, "consent_purpose": c["purpose"] if c else None, "funnel_events": d.get("funnel_events", [])}
+    if key[2] == "C125":
+        dest = rf.get("destinations") or {}
+        url_of = {x["cta_id"]: x["url"] for x in d.get("ctas", [])}
+        regulated = {x["cta_id"] for x in d.get("destinations", []) if x.get("regulated_destination")}
+        order = d.get("funnel_stage_order", [])
+        return {**out, "outcome_stage": order[-1] if order else None, "destinations": [
+            {"cta_id": cid, "url": url_of.get(cid), "verified": url_of.get(cid) in dest,
+             "regulated": cid in regulated or bool((dest.get(url_of.get(cid) or "") or {}).get("regulated"))}
+            for cid in out["proposed_cta_ids"]]}
+    return {**out, "stage_order": d.get("funnel_stage_order", []), "accepted_stage_ids": stages,
+            "cta_stages": [{"cta_id": x["cta_id"], "stage_id": x["stage_id"]} for x in d.get("cta_intents", [])]}
+# end Mission 40 recovery S6B

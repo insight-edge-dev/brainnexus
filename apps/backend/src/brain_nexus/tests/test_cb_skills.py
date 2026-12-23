@@ -203,5 +203,6 @@ def test_declared_acceptance_tests_exist():
                            "test_cb_b8e_capabilities",  # Batch 8 lane E
                            "test_b9b_claims", "test_b9b_capabilities",  # Batch 9 lane 2
                            "test_fm1_supporting",  # Final mission fm-1
+                           "test_m40r_s6b_placements", "test_m40r_s6b_api",  # Mission 40 recovery S6B
                            "test_b7e_w25"}, t  # Batch 7 lane E
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t

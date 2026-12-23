@@ -887,3 +887,21 @@ for (_w, _i), _cids in {("W08", 3): {"C028"}, ("W09", 3): {"C028"}, ("W08", 4): 
                         ("W26", 2): {"C030"}}.items():
     STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | frozenset(_cids)
 # end Final mission fm-4-media
+
+# Mission 40 recovery S6B: W15/W17 format variants (skills_m40r_journey). A W15 request whose format names a variant
+# routes exactly one step to the variant capability: ``cta_copy_placement`` -> A35 C044 at step 3,
+# ``conversion_ingestion`` -> A36 C125 and ``attribution_privacy`` -> A36 C126 at step 5 (RC4 roleMappings
+# (A35, C044, W15), (A36, C125, W15), (A36, C126, W15); step owners A35 / A36). A W17 request with format
+# ``link_tag_validation`` routes step 1 (owner A36) to C122 (roleMappings (A36, C122, W17)). Every other format keeps
+# the existing pins (W15 3 C121, W15 5 C122, W17 1 C125), so default plans select the same capabilities; each variant
+# is a pin alternative of exactly its step.
+from brain_nexus.agents.central_brain.skills_m40r_journey import FORMAT_VARIANTS as _S6B_VARIANTS  # noqa: E402
+
+_S6B_PLATFORM = {"W15": "journey", "W17": "analytics"}
+for (_w, _i), _by_format in _S6B_VARIANTS.items():
+    if (_w, _i) not in STEP_CAPABILITY:  # a variant never competes with an unpinned default route
+        raise RuntimeError(f"S6B variant step {_w} {_i} has no step pin")
+    for _fmt, _cid in _by_format.items():
+        PLATFORM_STEP_CAPABILITY[(_w, _i, _S6B_PLATFORM[_w], _fmt)] = _cid
+        STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_cid}
+# end Mission 40 recovery S6B

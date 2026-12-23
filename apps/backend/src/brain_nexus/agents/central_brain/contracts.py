@@ -666,11 +666,16 @@ class AnalyticsParams(BrainModel):
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")], ...], Field(max_length=4)] = ()
     objective_metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")] | None = None
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+    # Mission 40 recovery S6B: one W17 format variant (A36 C122 at step 1, skills_m40r_journey); None keeps the
+    # default capabilities. W16/W18 have no variant.
+    variant: Literal["link_tag_validation"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "AnalyticsParams":
         if self.trigger not in ANALYTICS_TRIGGERS[self.workflow]:
             raise ValueError(f"trigger must be one of {list(ANALYTICS_TRIGGERS[self.workflow])} for {self.workflow}")
+        if self.variant is not None and self.workflow != "W17":  # Mission 40 recovery S6B
+            raise ValueError("variant is for W17 only")
         if self.workflow == "W18":
             if not self.source_execution_ids or self.observations or self.events:
                 raise ValueError("W18 names approved W16/W17 executions and carries no observations or events")

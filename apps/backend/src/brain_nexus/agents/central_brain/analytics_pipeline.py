@@ -404,3 +404,48 @@ def on_analytics_decision(row: dict[str, Any], actor: str, decision: str) -> dic
 
 __all__ = ["analytics_context", "step_inputs", "finalize_analytics", "on_analytics_decision", "request_fact",
            "seen_from_rows", "source_fact", "PENDING_TEXT", "compact_facts"]
+
+# Mission 40 recovery S6B: W17 format ``link_tag_validation`` (A36 C122 at step 1, skills_m40r_journey). The context
+# adds the ACTIVE link-rule entries for the events' tagged origin platforms, resolved in the requester's tenant/brand
+# scope (registries: approved, current, non-synthetic; any failure or missing scope -> nothing verified, so every tag
+# counts unlinked); step 1 receives them with the brand-policy disabled platforms. Other runs: unchanged.
+S6B_W17_FORMAT = "link_tag_validation"
+_s6b_analytics_context_before = analytics_context
+_s6b_w17_inputs_before = w17_inputs
+
+
+def s6b_link_rules(brain: CentralBrain, tenant: str | None, brand: str | None, platforms: set[str]) -> dict[str, Any]:
+    empty: dict[str, Any] = {"available": False, "rules": {}}
+    if not tenant or not brand:
+        return empty
+    from brain_nexus.publishing.registries.store import RegistryStore
+
+    try:
+        got = RegistryStore(brain.db).resolve(tenant, brand, "link_rule", sorted(platforms))
+    except Exception:  # noqa: BLE001  fail closed: a registry that cannot be read verifies nothing
+        return empty
+    rules = {k: {"entry_id": v["entry_id"], "links_allowed": bool(v["value"]["links_allowed"])}
+             for k, v in sorted(got.items())}
+    return {"available": True, "rules": rules}
+
+
+def analytics_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:  # noqa: F811
+    items = _s6b_analytics_context_before(brain, p, req)
+    a = req.analytics
+    if req.format != S6B_W17_FORMAT or a is None or a.workflow != "W17":
+        return items
+    plats = {e.origin_platform for e in a.events if e.link_tag and e.origin_platform}
+    return items + (_item("link_rules", s6b_link_rules(brain, getattr(getattr(p, "scope", None), "tenant_id", None),
+                                                       req.brand_id, plats),
+                          "registries: ACTIVE link_rule entries (approved, current, non-synthetic)"),)
+
+
+def w17_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+               prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _s6b_w17_inputs_before(plan, step, ctx, prior, execution_id)
+    if (step.workflow_step_index, step.capability_id) != (1, "C122"):
+        return out
+    lr = _val(ctx, "link_rules", {}) or {}
+    return {**out, "link_rules": {k: v["links_allowed"] for k, v in (lr.get("rules") or {}).items()},
+            "disabled_platforms": _disabled(ctx)}
+# end Mission 40 recovery S6B
