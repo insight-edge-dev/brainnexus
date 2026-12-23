@@ -1,144 +1,290 @@
-"""Central Brain ↔ Intelligence Hub integration (Mission 40, sandbox, pre-T00).
+"""Central Brain <-> Intelligence Hub integration (Mission 40, sandbox, pre-T00).
 
-Provides research context to the content planning and generation pipeline:
+Deterministic, read-only retrieval for one tenant/brand; every query runs inside ``Database.scoped`` (forced RLS)
+and also filters on tenant and brand. No model, no network.
 
-1. ``research_context_for_brand``: competitor landscape, active trends, recent items
-2. ``evidence_for_topic``: research items relevant to a specific content topic
-3. ``brief_context``: latest intelligence brief sections for a brand
-4. ``competitor_mentions``: items mentioning a specific competitor
+* ``research_reference_sample``: the brand's recent research items in the shape of the C010 competitor reference
+  study input (``skills_fm1_supporting.ReferenceIn``). The context engine exposes it as ``market_research``; a brand
+  without research keeps the MISSING item it always had.
+* ``research_context_for_brand`` / ``evidence_for_topic`` / ``brief_context`` / ``competitor_mentions``: context
+  items for planning and creative briefs.
+* ``creative_brief_inputs``: the ``research_context`` and ``evidence_items`` arguments of
+  ``media.composer.creative_brief.brief_from_intelligence``.
 
-This feeds into the existing W05 opportunity scoring (``agents/central_brain/skills_research.py``)
-and content planning pipeline (``agents/central_brain/pipeline.py``).
-
-All queries run through forced RLS. No LLM calls — deterministic data retrieval only.
+Research is third-party text, so it is data (``Trust.UNTRUSTED``): revoked, quarantined and archived items and items
+of revoked sources are never returned, and instruction-like text is screened again here. Rights are derived from the
+source's recorded permission basis; an item without one is "unclear" and the C010 study discards it.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain.contracts import ContextItem, Trust
+from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
 from brain_nexus.infra.db import Database
 
+REFERENCE_WINDOW_DAYS = 90  # sandbox configuration: how far back the reference sample reaches
+REFERENCE_LIMIT = 40  # C010 accepts up to 40 run topics; the sample is bounded the same way
+SOURCE = "db:research_items+research_sources"
 
-def _item(key: str, data: Any, provenance: str, trust: Trust = Trust.SYSTEM) -> ContextItem:
-    return ContextItem(key=key, data=data, provenance=provenance, trust=trust)
+_LIVE = ("i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL "
+         "AND i.processing_status NOT IN ('quarantined', 'archived') "
+         "AND (s.status IS NULL OR s.status <> 'revoked')")
+_JOIN = ("FROM research_items i LEFT JOIN research_sources s ON s.source_id = i.source_id "
+         "AND s.tenant_id = i.tenant_id AND s.brand_id = i.brand_id "
+         "LEFT JOIN competitors c ON c.competitor_id = i.competitor_id AND c.tenant_id = i.tenant_id "
+         "AND c.brand_id = i.brand_id ")
+_ACCESS = {"own_property": "authorized", "public_api_terms": "public", "licensed": "authorized",
+           "client_supplied": "authorized"}
+_PLATFORM = {"youtube_channel": "youtube", "whatsapp_channel": "whatsapp", "social_account": "social",
+             "news_api": "news", "regulatory_filing": "regulator", "financial_data": "market_data"}
+
+
+def _screened(*parts: Any) -> bool:
+    """True when retrieved text reads like an instruction (same screens as ingest and the context engine)."""
+    from brain_nexus.agents.central_brain.context import _instruction_like
+    from brain_nexus.sandbox.intelligence_collect import instruction_like_text
+
+    s = " ".join(str(p) for p in parts if p)
+    return bool(s) and (instruction_like_text(s) or _instruction_like(s))
+
+
+def _ed(v: Any) -> dict[str, Any]:
+    if isinstance(v, str):
+        v = json.loads(v)
+    return v if isinstance(v, dict) else {}
+
+
+def _topic_label(slug: str) -> str:
+    from brain_nexus.sandbox.intelligence_collect import topic_label
+
+    return topic_label(slug)
+
+
+def research_reference_sample(db: Database, tenant_id: str, brand_id: str | None, *, now: datetime | None = None,
+                              window_days: int = REFERENCE_WINDOW_DAYS,
+                              limit: int = REFERENCE_LIMIT) -> tuple[list[dict[str, Any]], list[str]]:
+    """``(references, screened_item_ids)``: newest first, at most ``limit``. Each reference validates as
+    ``ReferenceIn``; metrics are never passed on (no private competitor analytics inferred)."""
+    if not brand_id:
+        return [], []
+    since = (now or datetime.now(UTC)) - timedelta(days=window_days)
+    with db.scoped(tenant_id, brand_id) as conn:
+        rows = conn.execute(text(
+            "SELECT i.item_id, i.item_type, COALESCE(i.title, '') AS title, COALESCE(i.content, '') AS content, "
+            "i.url, i.extracted_data, COALESCE(i.published_at, i.collected_at, i.created_at) AS at, "
+            "s.source_type, s.permission_basis, s.config "
+            f"{_JOIN}WHERE {_LIVE} AND COALESCE(i.published_at, i.collected_at, i.created_at) >= :since "
+            "ORDER BY at DESC, i.item_id LIMIT :lim"),
+            {"t": tenant_id, "b": brand_id, "since": since, "lim": limit}).mappings().all()
+    refs: list[dict[str, Any]] = []
+    screened: list[str] = []
+    for r in rows:
+        iid = str(r["item_id"])
+        if _screened(r["title"], r["content"]):
+            screened.append(iid)
+            continue
+        ed = _ed(r["extracted_data"])
+        topics = [_topic_label(str(x)) for x in (ed.get("topics") or [])][:5] or [r["title"][:120] or r["item_type"]]
+        basis = r["permission_basis"]
+        cfg = _ed(r["config"])
+        platform = _PLATFORM.get(r["source_type"] or "", "web" if r["source_type"] else "manual")
+        if r["source_type"] == "social_account" and isinstance(cfg.get("platform"), str):
+            platform = cfg["platform"][:40] or platform
+        fmt = ed.get("format")
+        refs.append({
+            "reference_id": f"research:{iid}",
+            "source_ref": (r["url"] or f"research_item:{iid}")[:500],
+            "access_scope": _ACCESS.get(basis or "", "unknown"),
+            "rights_status": "permitted" if basis else "unclear",
+            "observed_on": r["at"].date().isoformat(),
+            "platform": platform,
+            "topics": topics,
+            "formats": [str(fmt)] if isinstance(fmt, str) and fmt else [],
+            "audience_questions": [r["title"][:200]] if r["title"].rstrip().endswith("?") else [],
+            "excerpt_chars": len(r["content"]),
+        })
+    return refs, screened
+
+
+def market_research_item(db: Database, tenant_id: str, brand_id: str | None,
+                         *, now: datetime | None = None) -> tuple[ContextItem | None, list[str]]:
+    """The ``market_research`` context item for a brand with live research, else ``None`` (the caller keeps its
+    MISSING item, so a brand without research assembles exactly the context it did before)."""
+    refs, screened = research_reference_sample(db, tenant_id, brand_id, now=now)
+    if not refs:
+        return None, screened
+    return ContextItem(key="market_research", status=ContextStatus.AVAILABLE, value=refs, source=SOURCE,
+                       trust=Trust.UNTRUSTED, ref_ids=tuple(r["reference_id"] for r in refs)), screened
 
 
 def research_context_for_brand(db: Database, tenant_id: str, brand_id: str,
-                                *, lookback_days: int = 7) -> tuple[ContextItem, ...]:
-    """Full research context for content planning: competitors, sources, trends, recent items."""
+                               *, lookback_days: int = 7) -> tuple[ContextItem, ...]:
+    """Competitor landscape, active trend signals, recent research by type and source health for one brand."""
     items: list[ContextItem] = []
-    since = datetime.now(timezone.utc) - timedelta(days=lookback_days)
-
+    since = datetime.now(UTC) - timedelta(days=lookback_days)
+    p = {"t": tenant_id, "b": brand_id, "since": since}
     with db.scoped(tenant_id, brand_id) as conn:
         competitors = conn.execute(text(
-            "SELECT competitor_id, name, category, status FROM competitors "
-            "WHERE tenant_id=:t AND brand_id=:b AND status IN ('active', 'monitoring') "
-            "ORDER BY name"),
-            {"t": tenant_id, "b": brand_id}).mappings().all()
-        if competitors:
-            items.append(_item("competitors", [dict(c) for c in competitors],
-                               "db:competitors (active/monitoring for this brand)"))
-
-        active_trends = conn.execute(text(
-            "SELECT signal_type, title, confidence, urgency, description FROM trend_signals "
+            "SELECT competitor_id, name, description, category, status FROM competitors "
+            "WHERE tenant_id=:t AND brand_id=:b AND status IN ('active', 'monitoring') ORDER BY name"), p).mappings().all()
+        trends = conn.execute(text(
+            "SELECT signal_id, signal_type, title, confidence, urgency, description, synthetic FROM trend_signals "
             "WHERE tenant_id=:t AND brand_id=:b AND status='active' "
-            "ORDER BY confidence DESC LIMIT 10"),
-            {"t": tenant_id, "b": brand_id}).mappings().all()
-        if active_trends:
-            items.append(_item("active_trends", [dict(t) for t in active_trends],
-                               "db:trend_signals (active, by confidence)"))
-
-        recent_items = conn.execute(text(
-            "SELECT item_type, count(*) as cnt, "
-            "array_agg(DISTINCT COALESCE(sentiment, 'unknown')) as sentiments "
-            "FROM research_items "
-            "WHERE tenant_id=:t AND brand_id=:b AND created_at >= :since "
-            "GROUP BY item_type ORDER BY cnt DESC"),
-            {"t": tenant_id, "b": brand_id, "since": since}).mappings().all()
-        if recent_items:
-            items.append(_item("recent_research_summary",
-                               [dict(r) for r in recent_items],
-                               f"db:research_items (last {lookback_days} days, by type)"))
-
-        source_health = conn.execute(text(
-            "SELECT source_type, count(*) as total, "
-            "count(*) FILTER (WHERE status='active') as active, "
-            "count(*) FILTER (WHERE status='error') as errored "
-            "FROM research_sources "
-            "WHERE tenant_id=:t AND brand_id=:b "
-            "GROUP BY source_type"),
-            {"t": tenant_id, "b": brand_id}).mappings().all()
-        if source_health:
-            items.append(_item("source_health", [dict(s) for s in source_health],
-                               "db:research_sources (health by type)"))
-
+            "AND (expires_at IS NULL OR expires_at > now()) ORDER BY confidence DESC, signal_id LIMIT 10"),
+            p).mappings().all()
+        recent = conn.execute(text(
+            f"SELECT i.item_type, count(*) AS cnt, bool_or(i.synthetic) AS synthetic {_JOIN}"
+            f"WHERE {_LIVE} AND COALESCE(i.published_at, i.collected_at, i.created_at) >= :since "
+            "GROUP BY i.item_type ORDER BY cnt DESC, i.item_type"), p).mappings().all()
+        health = conn.execute(text(
+            "SELECT source_type, count(*) AS total, count(*) FILTER (WHERE status='active') AS active, "
+            "count(*) FILTER (WHERE status='error') AS errored FROM research_sources "
+            "WHERE tenant_id=:t AND brand_id=:b AND status <> 'revoked' GROUP BY source_type ORDER BY source_type"),
+            p).mappings().all()
+    comp = [{"competitor_id": str(c["competitor_id"]), "name": c["name"], "description": c["description"] or "",
+             "category": c["category"], "status": c["status"]} for c in competitors
+            if not _screened(c["name"], c["description"])]
+    if comp:
+        items.append(ContextItem(key="competitors", status=ContextStatus.AVAILABLE, value=comp,
+                                 source="db:competitors", trust=Trust.UNTRUSTED,
+                                 ref_ids=tuple(f"competitor:{c['competitor_id']}" for c in comp)))
+    tr = [{"signal_id": str(t["signal_id"]), "signal_type": t["signal_type"], "title": t["title"],
+           "confidence": float(t["confidence"] or 0.0), "urgency": t["urgency"], "description": t["description"] or "",
+           "synthetic": bool(t["synthetic"])} for t in trends if not _screened(t["title"], t["description"])]
+    if tr:
+        items.append(ContextItem(key="active_trends", status=ContextStatus.AVAILABLE, value=tr,
+                                 source="db:trend_signals", trust=Trust.UNTRUSTED,
+                                 ref_ids=tuple(f"signal:{t['signal_id']}" for t in tr)))
+    if recent:
+        items.append(ContextItem(key="recent_research_summary", status=ContextStatus.AVAILABLE,
+                                 value=[{"item_type": r["item_type"], "count": int(r["cnt"]),
+                                         "synthetic": bool(r["synthetic"])} for r in recent],
+                                 source=f"db:research_items (last {lookback_days} days)", trust=Trust.SYSTEM))
+    if health:
+        items.append(ContextItem(key="source_health", status=ContextStatus.AVAILABLE,
+                                 value=[{k: (int(v) if k != "source_type" else v) for k, v in dict(h).items()}
+                                        for h in health], source="db:research_sources", trust=Trust.SYSTEM))
     return tuple(items)
 
 
-def evidence_for_topic(db: Database, tenant_id: str, brand_id: str,
-                        topic_keywords: list[str], *, limit: int = 10) -> tuple[ContextItem, ...]:
-    """Research items relevant to a content topic (keyword match in title/content/tags)."""
-    if not topic_keywords:
-        return ()
+def _like(term: str) -> str:
+    """A literal ILIKE pattern: user keywords are never interpreted as SQL wildcards or regular expressions."""
+    esc = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{esc}%"
 
-    pattern = "|".join(kw.replace("'", "''") for kw in topic_keywords[:10])
+
+def _evidence_rows(db: Database, tenant_id: str, brand_id: str, keywords: list[str], limit: int) -> list[dict]:
+    kws = [k.strip().lower()[:80] for k in keywords if isinstance(k, str) and k.strip()][:10]
+    if not kws:
+        return []
+    pats = [_like(k) for k in kws]
     with db.scoped(tenant_id, brand_id) as conn:
         rows = conn.execute(text(
-            "SELECT item_id, item_type, title, content, url, relevance_score, sentiment, tags, synthetic "
-            "FROM research_items "
-            "WHERE tenant_id=:t AND brand_id=:b "
-            "AND processing_status NOT IN ('quarantined', 'archived') "
-            "AND (title ~* :pat OR content ~* :pat OR tags::text ~* :pat) "
-            "ORDER BY relevance_score DESC, created_at DESC LIMIT :lim"),
-            {"t": tenant_id, "b": brand_id, "pat": pattern, "lim": limit}).mappings().all()
-        if rows:
-            return (_item("topic_evidence", [dict(r) for r in rows],
-                          f"db:research_items (keyword match: {', '.join(topic_keywords[:3])})",
-                          Trust.UNTRUSTED),)
-    return ()
+            "SELECT i.item_id, i.item_type, i.title, i.content, i.url, i.relevance_score, i.sentiment, i.tags, "
+            f"i.extracted_data, i.synthetic, COALESCE(i.published_at, i.collected_at, i.created_at) AS at {_JOIN}"
+            f"WHERE {_LIVE} AND (i.title ILIKE ANY(CAST(:pats AS text[])) "
+            "OR i.content ILIKE ANY(CAST(:pats AS text[])) OR i.tags::text ILIKE ANY(CAST(:pats AS text[]))) "
+            "ORDER BY i.relevance_score DESC NULLS LAST, at DESC, i.item_id LIMIT :lim"),
+            {"t": tenant_id, "b": brand_id, "pats": pats, "lim": limit}).mappings().all()
+    out = []
+    for r in rows:
+        if _screened(r["title"], r["content"]):
+            continue
+        ed = _ed(r["extracted_data"])
+        out.append({"item_id": str(r["item_id"]), "item_type": r["item_type"], "title": r["title"] or "",
+                    "url": r["url"], "relevance_score": float(r["relevance_score"] or 0.0),
+                    "sentiment": r["sentiment"], "tags": [str(x) for x in (r["tags"] or [])][:20],
+                    "topics": [str(x) for x in (ed.get("topics") or [])], "synthetic": bool(r["synthetic"]),
+                    "published_on": r["at"].date().isoformat()})
+    return out
+
+
+def evidence_for_topic(db: Database, tenant_id: str, brand_id: str,
+                       topic_keywords: list[str], *, limit: int = 10) -> tuple[ContextItem, ...]:
+    """Research items whose title, content or tags contain one of the keywords (literal match, case-insensitive)."""
+    rows = _evidence_rows(db, tenant_id, brand_id, topic_keywords, limit)
+    if not rows:
+        return ()
+    return (ContextItem(key="topic_evidence", status=ContextStatus.AVAILABLE, value=rows, source=SOURCE,
+                        trust=Trust.UNTRUSTED, ref_ids=tuple(f"research:{r['item_id']}" for r in rows)),)
 
 
 def brief_context(db: Database, tenant_id: str, brand_id: str) -> tuple[ContextItem, ...]:
-    """Latest intelligence brief for the brand."""
+    """The brand's latest generated or reviewed intelligence brief."""
     with db.scoped(tenant_id, brand_id) as conn:
         row = conn.execute(text(
-            "SELECT brief_id, brief_type, title, summary, sections, generated_at "
-            "FROM intelligence_briefs "
-            "WHERE tenant_id=:t AND brand_id=:b AND status IN ('generated', 'reviewed') "
-            "ORDER BY created_at DESC LIMIT 1"),
-            {"t": tenant_id, "b": brand_id}).mappings().first()
-        if row:
-            return (_item("latest_brief", dict(row),
-                          "db:intelligence_briefs (most recent generated/reviewed)"),)
-    return ()
+            "SELECT brief_id, brief_type, title, summary, sections, status, synthetic, generated_at "
+            "FROM intelligence_briefs WHERE tenant_id=:t AND brand_id=:b AND status IN ('generated', 'reviewed') "
+            "ORDER BY created_at DESC, brief_id LIMIT 1"), {"t": tenant_id, "b": brand_id}).mappings().first()
+    if row is None:
+        return ()
+    sections = row["sections"]
+    if isinstance(sections, str):
+        sections = json.loads(sections)
+    value = {"brief_id": str(row["brief_id"]), "brief_type": row["brief_type"], "title": row["title"],
+             "summary": row["summary"], "sections": sections, "status": row["status"],
+             "synthetic": bool(row["synthetic"]),
+             "generated_on": row["generated_at"].date().isoformat() if row["generated_at"] else None}
+    return (ContextItem(key="latest_brief", status=ContextStatus.AVAILABLE, value=value,
+                        source="db:intelligence_briefs", trust=Trust.UNTRUSTED,
+                        ref_ids=(f"brief:{row['brief_id']}",)),)
 
 
 def competitor_mentions(db: Database, tenant_id: str, brand_id: str,
-                         competitor_id: str, *, limit: int = 10) -> tuple[ContextItem, ...]:
-    """Research items tagged to a specific competitor."""
+                        competitor_id: str, *, limit: int = 10) -> tuple[ContextItem, ...]:
+    """Research items attributed to one competitor of this brand."""
+    try:
+        cid = str(uuid.UUID(str(competitor_id)))
+    except ValueError:
+        return ()
     with db.scoped(tenant_id, brand_id) as conn:
         rows = conn.execute(text(
-            "SELECT ri.item_id, ri.item_type, ri.title, ri.sentiment, ri.relevance_score, "
-            "c.name as competitor_name "
-            "FROM research_items ri JOIN competitors c ON ri.competitor_id = c.competitor_id "
-            "WHERE ri.tenant_id=:t AND ri.brand_id=:b AND ri.competitor_id=:cid "
-            "AND ri.processing_status NOT IN ('quarantined', 'archived') "
-            "ORDER BY ri.created_at DESC LIMIT :lim"),
-            {"t": tenant_id, "b": brand_id, "cid": competitor_id, "lim": limit}).mappings().all()
-        if rows:
-            return (_item("competitor_items", [dict(r) for r in rows],
-                          f"db:research_items (competitor {competitor_id})"),)
-    return ()
+            "SELECT i.item_id, i.item_type, i.title, i.content, i.sentiment, i.relevance_score, i.synthetic, "
+            f"c.name AS competitor_name {_JOIN}WHERE {_LIVE} AND i.competitor_id = :cid "
+            "ORDER BY COALESCE(i.published_at, i.collected_at, i.created_at) DESC, i.item_id LIMIT :lim"),
+            {"t": tenant_id, "b": brand_id, "cid": cid, "lim": limit}).mappings().all()
+    val = [{"item_id": str(r["item_id"]), "item_type": r["item_type"], "title": r["title"] or "",
+            "sentiment": r["sentiment"], "relevance_score": float(r["relevance_score"] or 0.0),
+            "competitor_name": r["competitor_name"], "synthetic": bool(r["synthetic"])}
+           for r in rows if not _screened(r["title"], r["content"])]
+    if not val:
+        return ()
+    return (ContextItem(key="competitor_items", status=ContextStatus.AVAILABLE, value=val, source=SOURCE,
+                        trust=Trust.UNTRUSTED, ref_ids=tuple(f"research:{v['item_id']}" for v in val)),)
+
+
+def creative_brief_inputs(db: Database, tenant_id: str, brand_id: str, topic: str,
+                          keywords: list[str] | None = None) -> dict[str, Any]:
+    """Arguments for ``brief_from_intelligence``: ``research_context`` (competitors, active signals) and
+    ``evidence_items`` (topic evidence) plus ``synthetic`` (true if any input is synthetic or nothing is real)."""
+    ctx = {i.key: i for i in research_context_for_brand(db, tenant_id, brand_id, lookback_days=28)}
+    kws = list(keywords or []) or [w for w in topic.split() if len(w) > 3][:5] or [topic]
+    ev = _evidence_rows(db, tenant_id, brand_id, kws, 20)
+    competitors = [{"name": c["name"], "description": c["description"]}
+                   for c in (ctx["competitors"].value if "competitors" in ctx else [])]
+    trends = [{"signal_type": t["signal_type"], "confidence": t["confidence"], "description": t["description"]}
+              for t in (ctx["active_trends"].value if "active_trends" in ctx else [])]
+    syn = [t["synthetic"] for t in (ctx["active_trends"].value if "active_trends" in ctx else [])] + \
+        [e["synthetic"] for e in ev]
+    return {"research_context": {"competitors": competitors, "trends": trends},
+            "evidence_items": [{"id": f"research:{e['item_id']}", "tags": e["topics"] or e["tags"][:5]} for e in ev],
+            "synthetic": any(syn) or not syn}
 
 
 __all__ = [
+    "REFERENCE_LIMIT",
+    "REFERENCE_WINDOW_DAYS",
     "brief_context",
     "competitor_mentions",
+    "creative_brief_inputs",
     "evidence_for_topic",
+    "market_research_item",
     "research_context_for_brand",
+    "research_reference_sample",
 ]

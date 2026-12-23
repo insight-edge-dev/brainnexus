@@ -9,6 +9,8 @@ import type {
   AgentFactoryList,
   AgentFactoryResult,
   AgentList,
+  AnalysisRequest,
+  AnalysisRunResult,
   ApprovalDecisionRequest,
   ApprovalDecisionResponse,
   ApprovalList,
@@ -18,6 +20,9 @@ import type {
   ArticleRulesOut,
   AuditResponse,
   BrandList,
+  BriefOut,
+  BriefRequest,
+  BriefReviewRequest,
   CalendarActionResult,
   CalendarCancel,
   CalendarEntryCreate,
@@ -32,6 +37,11 @@ import type {
   ChannelConfigList,
   ChannelConfigUpdate,
   ChannelList,
+  CollectRequest,
+  CollectionRun,
+  CompetitorAnalysis,
+  CompetitorCreate,
+  CompetitorOut,
   ContentRequestCreate,
   ContentRequestCreated,
   ContentRequestList,
@@ -41,13 +51,16 @@ import type {
   ContextHandoffOut,
   ContextHandoffResult,
   ContextResponse,
+  CreativeReferenceReport,
   CredentialEventCreate,
   CredentialEventList,
   CredentialEventResult,
   CredentialRegistryOut,
   EvidenceDefinitionsOut,
   FactoryRolesOut,
+  FreshnessReport,
   HealthResponse,
+  IntelligenceDashboard,
   ManualEvidenceCreate,
   ManualEvidenceList,
   ManualEvidenceResult,
@@ -55,6 +68,7 @@ import type {
   OnboardingGatesOut,
   OnboardingList,
   OnboardingResult,
+  OpportunityReport,
   PipelineRunCreate,
   PipelineRunList,
   PipelineRunOut,
@@ -64,6 +78,7 @@ import type {
   PolicyChangeResult,
   PolicyImpactList,
   PolicyState,
+  PromoteResult,
   PromptOptimizationCreate,
   PromptOptimizationList,
   PromptOptimizationResult,
@@ -71,19 +86,33 @@ import type {
   PromptRollbackCreate,
   PromptRollbackResult,
   ReceiptList,
+  ReconcileReport,
   RecoveryControlsOut,
   RecoveryEventCreate,
   RecoveryEventList,
   RecoveryEventResult,
   RecoveryResumeResult,
+  ResearchItemCreate,
+  ResearchItemDetail,
+  ResearchItemOut,
+  RetentionResult,
   ScheduleIntentList,
   ScheduleIntentOut,
+  ScheduleStatus,
   SecurityControlsOut,
+  SourceBulkCreate,
+  SourceBulkResult,
+  SourceCreate,
+  SourceOut,
+  SourceRevokeResult,
+  SourceUpdate,
   SpendResponse,
   ThinkTankCreate,
   ThinkTankList,
   ThinkTankPoolOut,
   ThinkTankResult,
+  TrendReport,
+  TrendSignalOut,
   WorkflowExecutionList,
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
@@ -264,6 +293,14 @@ export function offlineSample<T>(data: T): Promise<T> {
 }
 
 const SAFE_ID = /^[A-Za-z0-9_.-]+$/;
+function q(params: Record<string, string>): string {
+  return new URLSearchParams(params).toString();
+}
+
+function stripEmpty(o: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => !!e[1]));
+}
+
 function idSegment(id: string): string {
   if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
   return id;
@@ -377,25 +414,53 @@ export const sandboxApi = {
     sandboxPost<RecoveryEventResult>("recovery/events", body, idempotencyKey),
   resumeRecovery: (brandId: string, executionId: string, idempotencyKey: string) =>
     sandboxPost<RecoveryResumeResult>(`recovery/events/${idSegment(executionId)}/resume?${new URLSearchParams({ brand_id: brandId })}`, {}, idempotencyKey),
-  // Mission 40: Client Intelligence Hub
-  intelligenceDashboard: (brandId: string) =>
-    sandboxGet<Record<string, unknown>>(`intelligence/dashboard?${new URLSearchParams({ brand_id: brandId })}`),
-  intelligenceCompetitors: (brandId: string) =>
-    sandboxGet<Record<string, unknown>[]>(`intelligence/competitors?${new URLSearchParams({ brand_id: brandId })}`),
-  createCompetitor: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
-    sandboxPost<Record<string, unknown>>(`intelligence/competitors?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
-  intelligenceSources: (brandId: string) =>
-    sandboxGet<Record<string, unknown>[]>(`intelligence/sources?${new URLSearchParams({ brand_id: brandId })}`),
-  createSource: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
-    sandboxPost<Record<string, unknown>>(`intelligence/sources?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
-  intelligenceItems: (brandId: string) =>
-    sandboxGet<Record<string, unknown>[]>(`intelligence/items?${new URLSearchParams({ brand_id: brandId })}`),
-  createItem: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
-    sandboxPost<Record<string, unknown>>(`intelligence/items?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
-  intelligenceBriefs: (brandId: string) =>
-    sandboxGet<Record<string, unknown>[]>(`intelligence/briefs?${new URLSearchParams({ brand_id: brandId })}`),
-  generateBrief: (brandId: string, body: Record<string, unknown>, idempotencyKey: string) =>
-    sandboxPost<Record<string, unknown>>(`intelligence/briefs/generate?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
-  intelligenceTrends: (brandId: string) =>
-    sandboxGet<Record<string, unknown>[]>(`intelligence/trends?${new URLSearchParams({ brand_id: brandId })}`),
+  // Mission 40 (+ recovery PA): Client Intelligence Hub. SYNTHETIC fixture collection only; real collectors disabled.
+  intelligenceDashboard: (brandId: string) => sandboxGet<IntelligenceDashboard>(`intelligence/dashboard?${q({ brand_id: brandId })}`),
+  intelligenceCompetitors: (brandId: string) => sandboxGet<CompetitorOut[]>(`intelligence/competitors?${q({ brand_id: brandId })}`),
+  createCompetitor: (brandId: string, body: CompetitorCreate, idempotencyKey: string) =>
+    sandboxPost<CompetitorOut>(`intelligence/competitors?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  competitorAnalysis: (brandId: string, competitorId: string, windowDays = 28) =>
+    sandboxGet<CompetitorAnalysis>(`intelligence/competitors/${idSegment(competitorId)}/analysis?${q({ brand_id: brandId, window_days: String(windowDays) })}`),
+  intelligenceSources: (brandId: string) => sandboxGet<SourceOut[]>(`intelligence/sources?${q({ brand_id: brandId, limit: "200" })}`),
+  createSource: (brandId: string, body: SourceCreate, idempotencyKey: string) =>
+    sandboxPost<SourceOut>(`intelligence/sources?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  bulkCreateSources: (brandId: string, body: SourceBulkCreate, idempotencyKey: string) =>
+    sandboxPost<SourceBulkResult>(`intelligence/sources/bulk?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  updateSource: (brandId: string, sourceId: string, body: SourceUpdate) =>
+    sandboxPatch<SourceOut>(`intelligence/sources/${idSegment(sourceId)}?${q({ brand_id: brandId })}`, body),
+  revokeSource: (brandId: string, sourceId: string, reason: string, idempotencyKey: string) =>
+    sandboxPost<SourceRevokeResult>(`intelligence/sources/${idSegment(sourceId)}/revoke?${q({ brand_id: brandId, reason })}`, {}, idempotencyKey),
+  collectSource: (brandId: string, sourceId: string, body: CollectRequest, idempotencyKey: string) =>
+    sandboxPost<CollectionRun>(`intelligence/sources/${idSegment(sourceId)}/collect?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  sourceSchedule: (brandId: string, sourceId: string) =>
+    sandboxGet<ScheduleStatus>(`intelligence/sources/${idSegment(sourceId)}/schedule?${q({ brand_id: brandId })}`),
+  reconcileSchedules: (brandId: string, idempotencyKey: string) =>
+    sandboxPost<ReconcileReport>(`intelligence/schedules/reconcile?${q({ brand_id: brandId })}`, {}, idempotencyKey),
+  intelligenceCollections: (brandId: string, sourceId?: string) =>
+    sandboxGet<CollectionRun[]>(`intelligence/collections?${q({ brand_id: brandId, limit: "50", ...(sourceId ? { source_id: sourceId } : {}) })}`),
+  intelligenceItems: (brandId: string, filters: { item_type?: string; source_id?: string; competitor_id?: string; processing_status?: string } = {}) =>
+    sandboxGet<ResearchItemOut[]>(`intelligence/items?${q({ brand_id: brandId, limit: "100", ...stripEmpty(filters) })}`),
+  intelligenceItem: (brandId: string, itemId: string) =>
+    sandboxGet<ResearchItemDetail>(`intelligence/items/${idSegment(itemId)}?${q({ brand_id: brandId })}`),
+  promoteItem: (brandId: string, itemId: string, idempotencyKey: string) =>
+    sandboxPost<PromoteResult>(`intelligence/items/${idSegment(itemId)}/promote?${q({ brand_id: brandId })}`, {}, idempotencyKey),
+  createItem: (brandId: string, body: ResearchItemCreate, idempotencyKey: string) =>
+    sandboxPost<ResearchItemOut>(`intelligence/items?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceBriefs: (brandId: string) => sandboxGet<BriefOut[]>(`intelligence/briefs?${q({ brand_id: brandId })}`),
+  generateBrief: (brandId: string, body: BriefRequest, idempotencyKey: string) =>
+    sandboxPost<BriefOut>(`intelligence/briefs/generate?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  reviewBrief: (brandId: string, briefId: string, body: BriefReviewRequest, idempotencyKey: string) =>
+    sandboxPost<BriefOut>(`intelligence/briefs/${idSegment(briefId)}/review?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  intelligenceTrends: (brandId: string) => sandboxGet<TrendSignalOut[]>(`intelligence/trends?${q({ brand_id: brandId })}`),
+  trendReport: (brandId: string, windowDays = 7) =>
+    sandboxGet<TrendReport>(`intelligence/analysis/trends?${q({ brand_id: brandId, window_days: String(windowDays) })}`),
+  runAnalysis: (brandId: string, body: AnalysisRequest, idempotencyKey: string) =>
+    sandboxPost<AnalysisRunResult>(`intelligence/analysis/run?${q({ brand_id: brandId })}`, body, idempotencyKey),
+  opportunities: (brandId: string, windowDays = 14) =>
+    sandboxGet<OpportunityReport>(`intelligence/opportunities?${q({ brand_id: brandId, window_days: String(windowDays) })}`),
+  creativeReferences: (brandId: string, windowDays = 28) =>
+    sandboxGet<CreativeReferenceReport>(`intelligence/creative-references?${q({ brand_id: brandId, window_days: String(windowDays) })}`),
+  intelligenceFreshness: (brandId: string) => sandboxGet<FreshnessReport>(`intelligence/freshness?${q({ brand_id: brandId })}`),
+  applyRetention: (brandId: string, idempotencyKey: string) =>
+    sandboxPost<RetentionResult>(`intelligence/retention/apply?${q({ brand_id: brandId })}`, {}, idempotencyKey),
 };

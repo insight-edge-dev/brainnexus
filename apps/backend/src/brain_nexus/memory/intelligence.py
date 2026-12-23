@@ -97,8 +97,11 @@ class MemoryIntelligence:
     def ingest(self, p: Principal, brand_id: str, content: str, *, source_kind: str, source_ref: str, origin: str,
                domain: str = "general", trusted: bool = True, model_id: str | None = None,
                property_id: str | None = None, ttl_s: int | None = None, tags: tuple[str, ...] = (),
-               synthetic: bool = True) -> IngestResult:
-        """Chunk, normalize, hash, store with provenance, then embed (one job per chunk)."""
+               synthetic: bool = True, require_review: bool = False) -> IngestResult:
+        """Chunk, normalize, hash, store with provenance, then embed (one job per chunk).
+
+        ``require_review`` (Mission 40 recovery PA: research promoted by a person): the chunk starts ``PENDING``
+        whoever ingests it, so it needs an independent human review (self-approval stays refused)."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         prop = self._property(p, property_id)
         if source_kind not in SOURCE_KINDS or origin not in ORIGINS or domain not in DOMAINS:
@@ -111,7 +114,7 @@ class MemoryIntelligence:
             raise ValueError("model-origin memory must name the producing model_id (provenance)")
         if origin == "human" and not p.human:
             raise AuthError(ErrorCode.FORBIDDEN, "human-origin memory needs an authenticated human principal")
-        if origin == "model":
+        if origin == "model" or require_review:
             approval = "PENDING"
         elif origin == "human":
             approval = "APPROVED" if EDITOR_ROLE in p.roles else "PENDING"

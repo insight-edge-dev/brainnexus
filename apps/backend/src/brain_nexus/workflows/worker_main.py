@@ -66,7 +66,8 @@ ROLES: dict[str, RoleSpec] = {
                      ("ContentTaskWorkflow", "CentralBrainWorkflow", "DistributedRenderWorkflow",
                       "AutomationScheduleWorkflow", "MediaJobWorkflow",  # Mission 38 lanes A + B
                       "PublicationWorkflow",  # Mission 39 lane YT: publishing engine schedule/retry/reconcile
-                      "ScheduleReconcileWorkflow")),  # Mission 39 lane J: periodic schedule drift reconcile
+                      "ScheduleReconcileWorkflow",  # Mission 39 lane J: periodic schedule drift reconcile
+                      "ResearchCollectionScheduleWorkflow")),  # Mission 40 recovery PA: scheduled research
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
@@ -75,7 +76,8 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "cb_finalize", "core_plan_render", "core_accept_render",
                        "automation_fire_schedule", "core_media_job_finalize",  # Mission 38 lanes A + B
                        "publication_attempt", "publication_reconcile",  # Mission 39 lane YT
-                       "automation_schedule_reconcile"}),  # Mission 39 lane J
+                       "automation_schedule_reconcile",  # Mission 39 lane J
+                       "research_collect_fire"}),  # Mission 40 recovery PA (scheduler queue, own slots)
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
@@ -498,6 +500,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.publication import PublicationActivities, PublicationWorkflow
     from brain_nexus.workflows.automation.schedule_reconcile import (ScheduleReconcileActivities,
                                                                      ScheduleReconcileWorkflow)
+    from brain_nexus.workflows.research_schedules import (ResearchCollectionScheduleWorkflow,
+                                                          ResearchSchedulerActivities)
 
     settings = load_settings()
     db = Database(settings.app_dsn())
@@ -512,7 +516,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     core = _make_worker(role, client, executor,
                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
                          AutomationScheduleWorkflow, MediaJobWorkflow, PublicationWorkflow,
-                         ScheduleReconcileWorkflow],
+                         ScheduleReconcileWorkflow, ResearchCollectionScheduleWorkflow],
                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
                          core_plan_render, core_accept_render,
@@ -525,7 +529,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     sq = scheduler_queue_for(role_queue(role, env))
     if health is not None:
         health.register_queue(sq, fires)
-    scheduler = _make_worker(role, client, sched_ex, [], [sched.fire], env,
+    research = ResearchSchedulerActivities(lambda: db)  # Mission 40 recovery PA: scheduled research collection
+    scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
     scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)
