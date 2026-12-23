@@ -170,6 +170,9 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
             rec = rt.sessions.validate(ctx.cookie)
         except SessionError as e:
             raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
+        from brain_nexus.core.rate_limit import note_authenticated  # Mission 40 recovery: verified session
+
+        note_authenticated()
         if ctx.method not in SAFE_METHODS and ctx.origin not in rt.origins:
             raise SandboxError(403, "CSRF_ORIGIN_DENIED", "cookie-authenticated request from a non-allowlisted origin")
         return rec

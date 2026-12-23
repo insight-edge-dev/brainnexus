@@ -188,13 +188,19 @@ class TestMiddlewareIntegration:
         assert int(r.headers["Retry-After"]) >= 1
         assert "RateLimit-Limit" in r.headers
 
-    def test_each_credential_gets_its_own_bucket(self, monkeypatch, settings, db):
-        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")
-        for _ in range(3):
-            c.get("/sandbox/v1/brands")
-        assert c.get("/sandbox/v1/brands").status_code == 429
-        # A different (even invalid) credential is a different bucket; authentication still rejects it.
-        assert c.get("/sandbox/v1/brands", headers={"Authorization": "Bearer not-a-token"}).status_code == 401
+    def test_only_a_verified_credential_gets_its_own_bucket(self, monkeypatch, settings, db):
+        # Mission 40 recovery: the M40 version of this test asserted that an *invalid* credential got a fresh bucket
+        # of its own, which let rotating forged tokens bypass the limiter. Now an unverified credential shares the
+        # peer's bucket; a credential earns its own bucket only after authentication verified it.
+        from brain_nexus.tests.conftest import TOKENS
+
+        good = {"Authorization": f"Bearer {TOKENS['publisher']}"}
+        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")  # peer burst 2, sandbox_api burst 6
+        assert c.get("/sandbox/v1/brands", headers=good).status_code == 200  # 1st use: peer bucket, then verified
+        assert c.get("/sandbox/v1/brands").status_code == 401  # anonymous: last peer token
+        assert c.get("/sandbox/v1/brands").status_code == 429  # peer bucket empty
+        assert c.get("/sandbox/v1/brands", headers={"Authorization": "Bearer not-a-token"}).status_code == 429
+        assert all(c.get("/sandbox/v1/brands", headers=good).status_code == 200 for _ in range(5))  # own bucket
 
     def test_health_bypasses_and_buckets_are_per_app(self, monkeypatch, settings, db):
         c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")

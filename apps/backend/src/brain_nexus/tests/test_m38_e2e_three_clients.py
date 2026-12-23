@@ -255,6 +255,40 @@ def _temporal_brain_state(limit=3):
         return f"unavailable: {type(e).__name__}: {e}"
 
 
+def _cleanup_temporal(world) -> dict:
+    """Teardown hygiene (Mission 40 recovery): delete this module's Temporal Schedules and terminate any workflow still
+    running on its unique core queue. Without it the five 30 s schedules kept firing into the shared throwaway Temporal
+    for the rest of the suite and up to seven workflows stayed Running with no worker. Runs after every assertion,
+    pass or fail; it never changes what the test asserts."""
+    from brain_nexus.workflows.worker import connect
+
+    async def go():
+        cl = await connect()
+        out = {"schedules_deleted": 0, "workflows_terminated": 0}
+        for cid, rows in PLAN.items():
+            for b, *_ in rows:
+                s = world.get("schedules", {}).get(b)
+                if not s:
+                    continue
+                try:
+                    await cl.get_schedule_handle(TS.temporal_schedule_id(cid, s["schedule_id"])).delete()
+                    out["schedules_deleted"] += 1
+                except Exception:  # noqa: BLE001 - already gone
+                    pass
+        q = QUEUES["BN_TEMPORAL_CORE_QUEUE"]
+        async for wf in cl.list_workflows(f"ExecutionStatus = 'Running' AND TaskQueue = '{q}'"):
+            try:
+                await cl.get_workflow_handle(wf.id, run_id=wf.run_id).terminate("m38 e2e teardown")
+                out["workflows_terminated"] += 1
+            except Exception:  # noqa: BLE001 - finished meanwhile
+                pass
+        return out
+    try:
+        return asyncio.run(go())
+    except Exception as e:  # noqa: BLE001 - teardown never masks the test outcome
+        return {"error": f"{type(e).__name__}: {e}"[:200]}
+
+
 def _count(admin_engine, sql, **kw):
     with admin_engine.begin() as conn:
         return conn.execute(text(sql), kw).scalar()
@@ -368,6 +402,7 @@ def test_three_clients_run_scheduled_automations_on_temporal_and_media_workers(c
                 assert again[0]["run_id"] != first[b]["run_id"]
     finally:
         media.stop()
+        print("m38 e2e temporal teardown:", _cleanup_temporal(world))
 
     # 4. no manual trigger anywhere: every fire in the history is Temporal's
     for cid, rows in PLAN.items():

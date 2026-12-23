@@ -243,7 +243,10 @@ def _submit(ctx: RenderContext, prep: provider_tasks.PreparedTask, op: str) -> d
 
 # ---- static images ------------------------------------------------------------------------------------------
 def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
-    return {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
+    out: dict[str, Any] = {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
+    if r.adjustments:  # Mission 40 recovery: legibility tone/placement adjustments are reported for review
+        out["adjustments"] = list(r.adjustments)
+    return out
 
 
 def _compositor_scene_card(w: int, h: int, layout: str, text: str, *,

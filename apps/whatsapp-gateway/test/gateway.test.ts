@@ -298,7 +298,15 @@ test("revoke: logout at the engine, session files deleted, state revoked (termin
   assert.equal(again.state, "qr_pending");
   await r.baileys.last().pair();
   r.baileys.last().ctx.events.signal({ code: "LOGGED_OUT", detail: "removed on phone" });
-  await new Promise((res) => setTimeout(res, 20));
+  // Mission 40 recovery: the engine session is detached synchronously, so nothing can be sent from the moment the
+  // signal arrives, even while the session files are still being deleted.
+  await rejects(r.gw.send(textReq({ idempotency_key: "wa:job-after-logout:1" })), "NOT_CONNECTED");
+  // Revocation (engine logout, recursive session-file delete, terminal state) completes asynchronously. Wait for it
+  // with a bound instead of a fixed 20 ms: under the parallel suite on Windows the delete took longer (flaky failure).
+  const deadline = Date.now() + 5_000;
+  while (r.gw.status({ tenant_id: T1, account_id: ACC }).state !== "revoked" && Date.now() < deadline) {
+    await new Promise((res) => setTimeout(res, 10));
+  }
   assert.equal(r.gw.status({ tenant_id: T1, account_id: ACC }).state, "revoked");
   assert.ok(!existsSync(dir));
 });

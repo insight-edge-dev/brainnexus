@@ -125,30 +125,37 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.core import rate_limit as _rl
     from brain_nexus.core.sessions import SESSION_COOKIE as _RL_COOKIE
 
-    app.state.rate_limiter = _rl.RateLimiter(_rl.configs_from_env()) if _rl.enabled_from_env() else None
+    app.state.rate_limiter = _rl.limiter_from_env()
 
     @app.middleware("http")
     async def _rate_limit(request: Request, call_next):
+        # Mission 40 recovery: a credential earns its own bucket only after an authentication path verified it;
+        # forged/expired/unverified credentials share the peer's bucket and one global ceiling (core/rate_limit.py).
+        # In-process pipeline calls (AsgiClient) are not network traffic: the request that started them was charged.
         limiter = request.app.state.rate_limiter
-        if limiter is None or request.url.path in ("/healthz", "/readyz", "/livez", "/metrics"):
+        if limiter is None or request.url.path in _rl.EXEMPT_PATHS or _rl.internal_call(request.scope):
             return await call_next(request)
-        client_key = _rl.credential_key(request.headers.get("authorization"), request.cookies.get(_RL_COOKIE))
-        group = _rl.endpoint_group(request.url.path)
-        if client_key is None:
-            client_key = "ip:" + (request.client.host if request.client else "unknown")
-            group = "unauthenticated"
-        allowed, headers = limiter.check(client_key, group)
-        if not allowed:
+        cred = _rl.credential_key(request.headers.get("authorization"), request.cookies.get(_RL_COOKIE))
+        host = _rl.client_host(request.client.host if request.client else None,
+                               request.headers.get("x-forwarded-for"), limiter.trusted_proxies)
+        decision = limiter.admit(cred, _rl.peer_key(host), _rl.endpoint_group(request.url.path))
+        if not decision.allowed:
             cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
             resp = JSONResponse(status_code=429, content={
                 "error_code": "RATE_LIMITED", "message": "too many requests",
                 "correlation_id": cid, "retryable": True,
             })
-            for k, v in headers.items():
+            for k, v in decision.headers.items():
                 resp.headers[k] = v
             return resp
-        response = await call_next(request)
-        for k, v in headers.items():
+        tok, mark = _rl.bind_auth_mark()
+        try:
+            response = await call_next(request)
+        finally:
+            _rl.reset_auth_mark(tok)
+        limiter.record_outcome(cred, authenticated=mark.authenticated, status=response.status_code,
+                               issued=mark.issued)
+        for k, v in decision.headers.items():
             response.headers[k] = v
         return response
 
@@ -257,7 +264,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/readyz", include_in_schema=False)
     def readyz() -> JSONResponse:
         """Readiness: configuration validated at startup, database reachable, Temporal reachable. Names only."""
-        h = sandbox.system_health()
+        h = sandbox.system_health(workers=False)
         ready = h["database"] == "ok" and h["temporal"] == "ok"
         body = {"status": "ready" if ready else "not_ready", "environment": settings.env,
                 "database": h["database"], "temporal": h["temporal"], "objectstore": h["objectstore"]}
@@ -268,6 +275,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         trace = envelope.trace_id
         try:
             p = authn.authenticate(authorization)
+            _rl.note_authenticated()  # Mission 40 recovery: verified credential (rate-limit bucket of its own)
             scope = authorize_scope(p, envelope.scope_claim())
         except AuthError as e:
             return _err(e.code, e.message, trace)

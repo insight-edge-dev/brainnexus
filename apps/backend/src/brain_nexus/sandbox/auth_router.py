@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.contracts import ErrorCode, Scope
 from brain_nexus.core.oidc import IDP_DECISION_PENDING, OidcAuthenticator, OidcError
+from brain_nexus.core.rate_limit import note_authenticated, note_issued_credential
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionError, SessionStore
 
 _STATUS = {ErrorCode.UNAUTHENTICATED: 401, ErrorCode.FORBIDDEN: 403, ErrorCode.VALIDATION_FAILED: 422}
@@ -160,6 +161,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
     def _set_cookie(resp: Response, token: str) -> None:
         resp.set_cookie(SESSION_COOKIE, token, max_age=sessions.absolute_timeout_s, path="/", secure=True,
                         httponly=True, samesite="lax")
+        note_issued_credential(token)  # Mission 40 recovery: a server-issued session is verified from its first use
 
     @r.get("/status", response_model=AuthStatus)
     def status() -> dict[str, Any]:
@@ -220,6 +222,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
             rec = sessions.validate(bn_session)
         except SessionError as e:
             return _auth_error(e)
+        note_authenticated()  # Mission 40 recovery: verified session (own rate-limit bucket)
         return _view(rec)
 
     @r.post("/session/rotate", response_model=SessionView)

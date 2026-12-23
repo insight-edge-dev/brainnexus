@@ -59,6 +59,7 @@ PROFESSIONAL_LAYOUTS: dict[str, dict[str, Any]] = {
         "layout_id": "sandbox.split_accent.v1",
         "bg_type": "split",
         "split_ratio": 0.38,
+        "thumb_split_ratio": 0.62,  # thumbnails: the headline is the whole design and lives inside the band
         "text_on_dark": False,
         "headline_on_dark": True,
         "bands": {"headline": (0.08, 0.34), "body": (0.42, 0.72), "footer": (0.80, 0.93)},
@@ -119,6 +120,8 @@ class CreativeSpec(BaseModel):
     # Batch 9 lane 4: brand template typography (a verified, sha256-pinned open font file) and the status label text
     font_file: str | None = None
     label_text: str | None = None
+    # Mission 40 recovery: legibility tone adjustments the layout made to brand colours (reported, never silent)
+    adjustments: tuple[str, ...] = ()
 
 
 class BlockCheck(BaseModel):
@@ -143,6 +146,7 @@ class RenderedImage(BaseModel):
     checks: tuple[BlockCheck, ...]
     ok: bool
     layout_id: str
+    adjustments: tuple[str, ...] = ()
 
 
 def _wrap(text: str, f: Any, width: int) -> list[str]:
@@ -255,61 +259,203 @@ def _draw_gradient_fast(img: Any, c1: str, c2: str, angle_deg: float = 135) -> N
             d.line([(x, 0), (x, h - 1)], fill=c)
 
 
-def _draw_decorations(d: Any, w: int, h: int, pal: dict[str, str], decor: tuple[str, ...]) -> None:
-    """Draw decorative geometric elements on the image."""
+Box = tuple[int, int, int, int]  # x0, y0, x1, y1
+
+# Mission 40 recovery (defect D). Text on a layout-drawn dark area uses these colours; the dark area's colours are
+# toned (never the threshold) until every pixel the text can sit on meets the WCAG minimum plus a margin.
+ON_DARK = {"headline": "#FFFFFF", "body": "#F1F4F8", "footer": "#DCE3EA", "label": "#DCE3EA"}
+ON_DARK_ALT = "#0F172A"  # dark text, used instead when a brand colour is light enough to carry it unchanged
+CONTRAST_MARGIN = 0.25
+# Never darken a brand colour by more than 30 % (sRGB). A palette that needs more is not this layout's palette: the
+# pixel check then fails and the render is held for a human, instead of silently replacing the brand colour.
+TONE_FLOOR = 0.70
+SOLID_DARK = "#1A1A2E"
+
+
+def _rgb_hex(c: tuple[int, int, int]) -> str:
+    return "#%02X%02X%02X" % c
+
+
+def _scale_hex(hx: str, f: float) -> str:
+    return _rgb_hex(tuple(max(0, min(255, round(v * f))) for v in _hex_to_rgb(hx)))  # type: ignore[arg-type]
+
+
+def _envelope(stops: list[str], brightest: bool) -> str:
+    """Per-channel max (brightest possible pixel) or min (darkest) over a linear sRGB blend of ``stops``: every
+    gradient pixel lies inside this envelope, so a text colour that passes against it passes on every pixel."""
+    rgbs = [_hex_to_rgb(s) for s in stops]
+    pick = max if brightest else min
+    return _rgb_hex(tuple(pick(c[i] for c in rgbs) for i in range(3)))  # type: ignore[arg-type]
+
+
+def _dark_area_tone(stops: list[str], need: float) -> tuple[list[str], dict[str, str], float]:
+    """Colours for a layout-drawn text area. Returns (stops, text colour per role, scale factor applied).
+
+    1. If dark text already reads on the darkest possible pixel (a light brand colour), keep the colours unchanged
+       and use dark text (no adjustment).
+    2. Otherwise darken the stops together in small steps until the light text colours pass on the brightest
+       possible pixel. Stops at ``TONE_FLOOR``: if that is not enough the caller's pixel check fails (no bypass)."""
+    if contrast_ratio(ON_DARK_ALT, _envelope(stops, brightest=False)) >= need:
+        return stops, {r: ON_DARK_ALT for r in ON_DARK}, 1.0
+    f = 1.0
+    while True:
+        cand = [_scale_hex(s, f) for s in stops]
+        env = _envelope(cand, brightest=True)
+        if all(contrast_ratio(c, env) >= need for c in ON_DARK.values()) or f <= TONE_FLOOR:
+            return cand, dict(ON_DARK), f
+        f = max(TONE_FLOOR, round(f - 0.02, 4))
+
+
+def _overlaps(a: Box, b: Box, pad: int = 0) -> bool:
+    return a[0] - pad < b[2] and b[0] - pad < a[2] and a[1] - pad < b[3] and b[1] - pad < a[3]
+
+
+def _clear(box: Box, avoid: list[Box], pad: int) -> bool:
+    return not any(_overlaps(box, a, pad) for a in avoid)
+
+
+def _split_line(h: int, want: int, avoid: list[Box], pad: int) -> int:
+    """The split edge closest to ``want`` that crosses no text box (a hard colour edge through text is unreadable)."""
+    def ok(y: int) -> bool:
+        return all(not (b[1] - pad < y < b[3] + pad) for b in avoid)
+
+    if ok(want):
+        return want
+    cands = [c for b in avoid for c in (b[1] - pad, b[3] + pad) if 0 < c < h and ok(c)]
+    return min(cands, key=lambda c: abs(c - want)) if cands else want
+
+
+def _draw_decorations(d: Any, w: int, h: int, pal: dict[str, str], decor: tuple[str, ...],
+                      avoid: list[Box] | None = None) -> list[str]:
+    """Draw decorative geometric elements; a decoration is moved, shrunk or skipped rather than drawn under text.
+    Returns the names of skipped decorations (reported, for review)."""
+    avoid = avoid or []
     accent = pal.get("accent", "#C8811A")
-    primary = pal.get("primary", "#1F4E79")
     secondary = pal.get("secondary", "#3E7CB1")
+    pad = max(6, min(w, h) // 90)
+    skipped: list[str] = []
     for elem in decor:
         if elem == "top_bar":
-            bar_h = max(6, h // 80)
-            d.rectangle((0, 0, w, bar_h), fill=accent)
+            box = (0, 0, w, max(6, h // 80))
+            if _clear(box, avoid, pad):
+                d.rectangle(box, fill=accent)
+            else:
+                skipped.append(elem)
         elif elem == "accent_stripe":
-            stripe_w = max(8, w // 50)
-            d.rectangle((w - stripe_w, 0, w, h), fill=accent)
+            box = (w - max(8, w // 50), 0, w, h)
+            if _clear(box, avoid, pad):
+                d.rectangle(box, fill=accent)
+            else:
+                skipped.append(elem)
         elif elem == "accent_line":
-            line_y = int(h * 0.40)
-            d.rectangle((int(w * 0.08), line_y, int(w * 0.35), line_y + max(3, h // 200)), fill=accent)
-        elif elem == "corner_circle":
-            r = min(w, h) // 6
-            d.ellipse((w - r - int(w * 0.05), int(h * 0.05), w - int(w * 0.05), int(h * 0.05) + r),
-                      fill=secondary + "40", outline=secondary + "60")
-        elif elem == "corner_dot":
-            r = max(6, min(w, h) // 25)
-            cx, cy = w - int(w * 0.08), int(h * 0.08)
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent)
-        elif elem == "card_shadow":
+            th = max(3, h // 200)
+            x0, x1 = int(w * 0.08), int(w * 0.35)
+            ys = [int(h * 0.40)]
+            spans = sorted((b[1], b[3]) for b in avoid)
+            ys += [(a[1] + b[0]) // 2 for a, b in zip(spans, spans[1:]) if b[0] - a[1] > 3 * th + 2 * pad]
+            ok_ys = [y for y in ys if _clear((x0, y, x1, y + th), avoid, pad)]
+            if ok_ys:
+                y = min(ok_ys, key=lambda v: abs(v - int(h * 0.40)))
+                d.rectangle((x0, y, x1, y + th), fill=accent)
+            else:
+                skipped.append(elem)
+        elif elem in ("corner_circle", "corner_dot"):
+            r = min(w, h) // 6 if elem == "corner_circle" else max(6, min(w, h) // 25)
+            floor = max(6, r // 4)
+            drawn = False
+            while r >= floor and not drawn:
+                # anchored at the top-right corner; it bleeds off the frame edge before it may touch any text
+                for shift in (0.0, 0.35, 0.6):
+                    x1, y0 = w - int(w * 0.05) + int(r * shift), int(h * 0.05) - int(r * shift)
+                    box = (x1 - r, y0, x1, y0 + r)
+                    if _clear(box, avoid, pad):
+                        fill = secondary if elem == "corner_circle" else accent
+                        d.ellipse(box, fill=fill)
+                        drawn = True
+                        break
+                r = int(r * 0.7)
+            if not drawn:
+                skipped.append(elem)
+        elif elem == "card_shadow":  # the card is the text surface itself (light), not an obstacle
             margin = int(min(w, h) * 0.06)
             shadow_off = max(3, min(w, h) // 100)
             d.rounded_rectangle((margin + shadow_off, margin + shadow_off, w - margin + shadow_off,
-                                 h - margin + shadow_off), radius=max(8, min(w, h) // 50),
-                                fill="#00000020")
+                                 h - margin + shadow_off), radius=max(8, min(w, h) // 50), fill="#D5DCE4")
             d.rounded_rectangle((margin, margin, w - margin, h - margin),
                                 radius=max(8, min(w, h) // 50), fill="#FFFFFF")
+    return skipped
+
+
+def _on_light(role: str, pal: dict[str, str]) -> str:
+    return pal["primary"] if role == "headline" else pal["text"]
+
+
+def _professional_frame(w: int, h: int, layout: dict[str, Any], pal: dict[str, str], blocks: tuple[TextBlock, ...],
+                        *, split_ratio: float | None = None) -> tuple[bytes, tuple[TextBlock, ...], tuple[str, ...]]:
+    """Draw a PROFESSIONAL_LAYOUTS background around ``blocks`` and colour each block for the pixels it sits on.
+
+    Returns (PNG background, recoloured blocks, adjustments). The renderer then measures the real pixels behind every
+    block (``render_creative``), so a palette that cannot be made legible within ``TONE_FLOOR`` still fails."""
+    from PIL import Image, ImageDraw
+
+    need = LEGIBILITY["contrast_normal"] + CONTRAST_MARGIN
+    bg_type = layout.get("bg_type", "solid")
+    pad = max(8, min(w, h) // 60)
+    avoid: list[Box] = [(b.x, b.y, b.x + b.w, b.y + b.h) for b in blocks if b.text.strip()]
+    adjustments: list[str] = []
+    p = dict(pal)
+    img = Image.new("RGB", (w, h), p["background"])
+    d = ImageDraw.Draw(img)
+    dark_rows: tuple[int, int] | None = None
+    on_dark: dict[str, str] = dict(ON_DARK)
+
+    def toned(names: list[str]) -> None:
+        nonlocal on_dark
+        stops, on_dark, f = _dark_area_tone([p[n] for n in names], need)
+        for n, s in zip(names, stops):
+            if s != p[n]:
+                adjustments.append(f"{n} {p[n]}->{s} (legibility tone x{f:.2f}, text contrast >= {need:.2f})")
+                p[n] = s
+
+    if bg_type == "gradient":
+        toned(["primary", "secondary"])
+        _draw_gradient_fast(img, p["primary"], p["secondary"], layout.get("gradient_angle", 135))
+        dark_rows = (0, h)
+    elif bg_type == "split":
+        want = int(h * (split_ratio if split_ratio is not None else layout.get("split_ratio", 0.35)))
+        split_y = _split_line(h, want, avoid, pad)
+        if split_y != want:
+            adjustments.append(f"split edge moved {want}->{split_y}px to clear text")
+        toned(["primary"])
+        d.rectangle((0, 0, w, split_y), fill=p["primary"])
+        dark_rows = (0, split_y)
+    elif bg_type == "solid_dark":
+        d.rectangle((0, 0, w, h), fill=SOLID_DARK)
+        dark_rows = (0, h)
+    elif bg_type == "card":
+        _draw_gradient_fast(img, "#F0F4F8", "#E2E8F0", 180)
+    skipped = _draw_decorations(d, w, h, p, tuple(layout.get("decor", ())), avoid)
+    adjustments += [f"decoration {s} skipped: it would sit under text" for s in skipped]
+
+    out: list[TextBlock] = []
+    for b in blocks:
+        if dark_rows is not None and dark_rows[0] <= b.y and b.y + b.h <= dark_rows[1]:
+            color = on_dark.get(b.role, ON_DARK["body"])
+        else:
+            color = _on_light(b.role, p)
+        out.append(b.model_copy(update={"color": color}))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue(), tuple(out), tuple(adjustments)
 
 
 def _apply_professional_bg(img: Any, layout: dict[str, Any], pal: dict[str, str]) -> None:
-    """Apply a professional background based on layout type."""
-    from PIL import ImageDraw
+    """Back-compat helper (no text known): draw the layout background into ``img``. Callers that place text use
+    ``_professional_frame``, which also colours the text for the pixels it sits on."""
+    data, _, _ = _professional_frame(img.size[0], img.size[1], layout, pal, ())
+    from PIL import Image
 
-    w, h = img.size
-    bg_type = layout.get("bg_type", "solid")
-    d = ImageDraw.Draw(img)
-
-    if bg_type == "gradient":
-        angle = layout.get("gradient_angle", 135)
-        _draw_gradient_fast(img, pal["primary"], pal.get("secondary", pal["primary"]), angle)
-    elif bg_type == "split":
-        ratio = layout.get("split_ratio", 0.35)
-        d.rectangle((0, 0, w, int(h * ratio)), fill=pal["primary"])
-    elif bg_type == "solid_dark":
-        d.rectangle((0, 0, w, h), fill="#1A1A2E")
-    elif bg_type == "card":
-        _draw_gradient_fast(img, "#F0F4F8", "#E2E8F0", 180)
-
-    decor = layout.get("decor", ())
-    if decor:
-        _draw_decorations(d, w, h, pal, decor)
+    img.paste(Image.open(io.BytesIO(data)).convert("RGB"), (0, 0))
 
 
 def _worst_contrast(bg: Any, color: str, box: tuple[int, int, int, int]) -> float:
@@ -372,7 +518,7 @@ def render_creative(spec: CreativeSpec) -> RenderedImage:
         mime = "image/png"
     ok = all(c.fits and c.safe_area_ok and c.contrast_ok for c in checks)
     return RenderedImage(data=buf.getvalue(), mime_type=mime, width=spec.width, height=spec.height,
-                         checks=tuple(checks), ok=ok, layout_id=spec.layout_id)
+                         checks=tuple(checks), ok=ok, layout_id=spec.layout_id, adjustments=spec.adjustments)
 
 
 def _palette(palette: dict[str, str] | None) -> dict[str, str]:
@@ -390,20 +536,14 @@ def _bands(width: int, height: int, zone: dict[str, int], texts: dict[str, str],
     short = min(width, height)
     band_def = (layout or SANDBOX_LAYOUT)["bands"]
     font_def = (layout or SANDBOX_LAYOUT)["font_px"]
-    text_on_dark = (layout or {}).get("text_on_dark", False)
-    headline_on_dark = (layout or {}).get("headline_on_dark", False)
     blocks = []
     for role, (a, b) in band_def.items():
         t = texts.get(role, "")
         if not t:
             continue
         y0, y1 = top + int((bottom - top) * a), top + int((bottom - top) * b)
-        if text_on_dark:
-            color = "#FFFFFF" if role == "headline" else "#E8E8E8" if role == "body" else "#CCCCCC"
-        elif headline_on_dark and role == "headline":
-            color = "#FFFFFF"
-        else:
-            color = pal["primary"] if role == "headline" else pal["text"]
+        # on-light colours; with a professional layout ``_professional_frame`` recolours each block for its region
+        color = _on_light(role, pal)
         blocks.append(TextBlock(role=role, text=t, x=left + pad * 2, y=y0, w=max(1, right - left - pad * 3),
                                 h=max(1, y1 - y0), font_px=max(12, int(short * font_def.get(role, 0.042))),
                                 color=color, align=align))
@@ -421,17 +561,14 @@ def static_creative(*, headline: str, body: str = "", footer: str = "", profile_
     zone = {"top_px": m, "bottom_px": m, "left_px": m, "right_px": m}
     layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
     texts = {"headline": headline, "body": body, "footer": footer}
+    blocks = _bands(w, h, zone, texts, pal, layout=layout)
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=zone,
-                        blocks=_bands(w, h, zone, texts, pal, layout=layout),
-                        image_format=image_format, background_image=background_image,
+                        blocks=blocks, image_format=image_format, background_image=background_image,
                         layout_id=(layout or SANDBOX_LAYOUT)["layout_id"])
     if layout and not background_image:
-        from PIL import Image
-        img = Image.new("RGB", (w, h), pal["background"])
-        _apply_professional_bg(img, layout, pal)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        spec = spec.model_copy(update={"background_image": buf.getvalue(), "background_generated": True})
+        bg, blocks, adj = _professional_frame(w, h, layout, pal, blocks)
+        spec = spec.model_copy(update={"background_image": bg, "background_generated": True, "blocks": blocks,
+                                       "adjustments": adj})
     return render_creative(spec)
 
 
@@ -451,23 +588,29 @@ def thumbnail(*, headline: str, variant: Literal["16:9", "9:16"], palette: dict[
     left, right = zone["left_px"], w - zone["right_px"]
     top, bottom = zone["top_px"], h - zone["bottom_px"]
     layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
-    text_on_dark = (layout or {}).get("text_on_dark", False)
-    text_color = "#FFFFFF" if text_on_dark else pal["primary"]
-    block = TextBlock(role="headline", text=headline, x=left + 16, y=top + (bottom - top) // 4,
-                      w=max(1, right - left - 32), h=max(1, (bottom - top) // 2),
-                      font_px=max(24, int(min(w, h) * 0.14)), color=text_color, align="center")
-    bg_img = background_image
-    generated = False
+    split = (layout or {}).get("bg_type") == "split"
+    if split:
+        # Mission 40 recovery: the headline sits wholly inside the brand band (it used to straddle the split edge,
+        # half of it primary-on-primary: contrast 1.0). The band is deeper on a thumbnail, where the headline is all.
+        ratio = float((layout or {}).get("thumb_split_ratio", 0.62))
+        band_bottom = int(h * ratio) - max(8, min(w, h) // 60)
+        y0 = top + max(8, (band_bottom - top) // 10)
+        block = TextBlock(role="headline", text=headline, x=left + 16, y=y0, w=max(1, right - left - 32),
+                          h=max(1, band_bottom - y0), font_px=max(24, int(min(w, h) * 0.14)),
+                          color=pal["primary"], align="center")
+    else:
+        ratio = None
+        block = TextBlock(role="headline", text=headline, x=left + 16, y=top + (bottom - top) // 4,
+                          w=max(1, right - left - 32), h=max(1, (bottom - top) // 2),
+                          font_px=max(24, int(min(w, h) * 0.14)), color=pal["primary"], align="center")
+    bg_img, generated, adj = background_image, False, ()
+    blocks: tuple[TextBlock, ...] = (block,)
     if layout and not bg_img:
-        from PIL import Image
-        img = Image.new("RGB", (w, h), pal["background"])
-        _apply_professional_bg(img, layout, pal)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        bg_img, generated = buf.getvalue(), True
+        bg_img, blocks, adj = _professional_frame(w, h, layout, pal, blocks, split_ratio=ratio)
+        generated = True
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=zone,
-                        blocks=(block,), image_format=image_format, background_image=bg_img,
-                        background_generated=generated,
+                        blocks=blocks, image_format=image_format, background_image=bg_img,
+                        background_generated=generated, adjustments=adj,
                         layout_id=(layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 
@@ -484,18 +627,13 @@ def scene_card(*, frame: tuple[int, int], safe_zone: dict[str, int], lines: tupl
     if scene_label:
         texts.setdefault("footer", scene_label)
     pro_layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
-    bg_img = None
+    blocks = _bands(w, h, safe_zone, texts, pal, align="center", layout=pro_layout)
+    bg_img, adj = None, ()
     if pro_layout:
-        from PIL import Image
-        img = Image.new("RGB", (w, h), pal["background"])
-        _apply_professional_bg(img, pro_layout, pal)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        bg_img = buf.getvalue()
+        bg_img, blocks, adj = _professional_frame(w, h, pro_layout, pal, blocks)
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=safe_zone,
-                        blocks=_bands(w, h, safe_zone, texts, pal, align="center", layout=pro_layout),
-                        background_image=bg_img, background_generated=bg_img is not None,
-                        layout_id=(pro_layout or SANDBOX_LAYOUT)["layout_id"])
+                        blocks=blocks, background_image=bg_img, background_generated=bg_img is not None,
+                        adjustments=adj, layout_id=(pro_layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 
 

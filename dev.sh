@@ -906,6 +906,80 @@ cmd_idp() {
 }
 [ "${1:-}" = idp ] && { shift; cmd_idp "$@"; exit $?; }
 # ---- end Batch 8 lane D ----
+
+# ---- Mission 40 recovery: the EXPERIMENTAL WhatsApp gateway (apps/whatsapp-gateway), FAKE engines only ----------
+#   ./dev.sh wa up       start it on 127.0.0.1:$BN_WA_GATEWAY_PORT (default 47811), fake mode, detached (nohup)
+#   ./dev.sh wa status   signed GET /v1/health (every gateway route is HMAC-signed, health included)
+#   ./dev.sh wa stop
+# Secrets: .local/wa-gateway.env (git-ignored, generated once, 0600, never printed). Real mode is never started here:
+# the child environment forces BN_WA_ENGINE_MODE=fake and drops BN_WHATSAPP_GATEWAY_ENABLED / BN_PROVIDER_REAL_ENABLED,
+# and the sandbox backend keeps its mock transport (it only talks to a gateway when both of those flags are 1).
+WA_PORT="${BN_WA_GATEWAY_PORT:-47811}"
+WA_ENV_FILE="$LOCAL_DIR/wa-gateway.env"
+WA_DIR="$ROOT/apps/whatsapp-gateway"
+ensure_wa_env() {
+  [ -f "$WA_ENV_FILE" ] && return 0
+  mkdir -p "$LOCAL_DIR"
+  local p; p="$(py)"
+  (umask 077; "$p" -I -c '
+import secrets, sys
+with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
+    f.write("BN_WA_GATEWAY_SECRET=" + secrets.token_urlsafe(48) + "\n")
+    f.write("BN_WA_SESSION_KEY=" + secrets.token_hex(32) + "\n")' "$WA_ENV_FILE")
+  say "generated ${WA_ENV_FILE#"$ROOT"/} (values not shown)"
+}
+wa_env_value() { grep -E "^$1=" "$WA_ENV_FILE" | head -1 | cut -d= -f2- | tr -d '\r'; }
+wa_health() { # prints the gateway health JSON (no secret), exit 1 when it does not answer
+  local p; p="$(py)"
+  "$p" -I -c '
+import json, sys, urllib.request
+sys.path.insert(0, sys.argv[1])
+from brain_nexus.publishing.whatsapp.signing import signed_headers
+secret = ""
+for line in open(sys.argv[2], encoding="utf-8"):
+    if line.startswith("BN_WA_GATEWAY_SECRET="):
+        secret = line.split("=", 1)[1].strip()
+req = urllib.request.Request("http://127.0.0.1:" + sys.argv[3] + "/v1/health", method="GET",
+                             headers=signed_headers(secret.encode("utf-8"), "GET", "/v1/health", b""))
+try:
+    with urllib.request.urlopen(req, timeout=5) as r:
+        print(json.dumps(json.loads(r.read()), sort_keys=True))
+except Exception as e:
+    print("gateway health unavailable: " + type(e).__name__, file=sys.stderr)
+    sys.exit(1)' "$BACKEND/src" "$WA_ENV_FILE" "$WA_PORT"
+}
+cmd_wa() {
+  case "${1:-status}" in
+    up)
+      require_dev "./dev.sh wa up"
+      port_busy "$WA_PORT" && die "port $WA_PORT is already in use"
+      [ -d "$WA_DIR/node_modules" ] || die "apps/whatsapp-gateway has no node_modules (PUPPETEER_SKIP_DOWNLOAD=1 npm ci there)"
+      ensure_wa_env
+      mkdir -p "$LOCAL_DIR/whatsapp-gateway"
+      ( unset BN_WHATSAPP_GATEWAY_ENABLED BN_PROVIDER_REAL_ENABLED
+        export BN_ENV=dev BN_WA_ENGINE_MODE=fake BN_WA_GATEWAY_PORT="$WA_PORT" BN_WA_DATA_DIR="$LOCAL_DIR/whatsapp-gateway"
+        export BN_WA_GATEWAY_SECRET; BN_WA_GATEWAY_SECRET="$(wa_env_value BN_WA_GATEWAY_SECRET)"
+        export BN_WA_SESSION_KEY; BN_WA_SESSION_KEY="$(wa_env_value BN_WA_SESSION_KEY)"
+        start_bg wa-gateway "$WA_DIR" node src/main.ts )
+      local i; for i in $(seq 1 20); do wa_health >/dev/null 2>&1 && break; sleep 1; done
+      wa_health >/dev/null 2>&1 || die "WhatsApp gateway did not answer a signed health check; see .run/wa-gateway.log"
+      record_listener wa-gateway "$WA_PORT"
+      say "WhatsApp gateway (EXPERIMENTAL, FAKE engines, loopback only) up on 127.0.0.1:$WA_PORT" ;;
+    status)
+      [ -f "$WA_ENV_FILE" ] || { say "WhatsApp gateway never started here (./dev.sh wa up)"; return 0; }
+      if out="$(wa_health 2>/dev/null)"; then say "WhatsApp gateway up on 127.0.0.1:$WA_PORT: $out"
+      else say "WhatsApp gateway not running on 127.0.0.1:$WA_PORT (./dev.sh wa up)"; fi ;;
+    stop)
+      local f="$RUN_DIR/wa-gateway.pid" pid winpid
+      [ -f "$f" ] || { say "WhatsApp gateway is not running"; return 0; }
+      read -r pid winpid <"$f" || true
+      if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
+      else kill "$pid" 2>/dev/null || true; fi
+      rm -f "$f"; say "WhatsApp gateway stopped" ;;
+    *) die "usage: ./dev.sh wa up|status|stop" ;;
+  esac
+}
+[ "${1:-}" = wa ] && { shift; cmd_wa "$@"; exit $?; }
 # ---- Batch 9 lane 1: OpenAI activation (config generation + genuine human records; never sends a request) ----
 # ./dev.sh openai prepare-config [--force]   generate .local/providers.json + .local/provider_gateway.json (AI_DOCS_READ)
 # ./dev.sh openai owner-verify|authorize|billing-approve|go ...   HUMAN ONLY: interactive terminal + typed phrase

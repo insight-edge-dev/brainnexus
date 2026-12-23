@@ -245,6 +245,9 @@ class SandboxService:
 
         p = workload_principal(authorization)
         if p is not None:
+            from brain_nexus.core.rate_limit import note_authenticated
+
+            note_authenticated()  # Mission 40 recovery: a live in-process runner session is a verified credential
             return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
@@ -265,6 +268,11 @@ class SandboxService:
         from brain_nexus.config.logs import bind as _bind_log_context
 
         _bind_log_context(tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id)
+        # Mission 40 recovery: the presented credential is genuine; the rate limiter may give it its own bucket
+        # (a client principal on a non-client endpoint is still authenticated: the 403 below is authorization).
+        from brain_nexus.core.rate_limit import note_authenticated
+
+        note_authenticated()
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
         return p
@@ -317,7 +325,17 @@ class SandboxService:
         return row[1] == "REGULATED" or row[0] in self.settings.regulated_properties
 
     # ---- endpoints -----------------------------------------------------------------
-    def system_health(self) -> dict[str, Any]:
+    def worker_probe(self):
+        """Mission 40 recovery: the real worker heartbeat (Temporal's poller list in queue mode), cached per service."""
+        probe = getattr(self, "_worker_probe", None)
+        if probe is None:
+            from brain_nexus.workflows.worker_heartbeat import HeartbeatProbe
+
+            probe = self._worker_probe = HeartbeatProbe()
+        return probe
+
+    def system_health(self, *, workers: bool = True) -> dict[str, Any]:
+        """``workers=False`` (``/readyz``) skips the worker probe: readiness is database + Temporal only."""
         db_ok = "ok"
         try:
             with self.db.scoped("sandbox-health", None) as conn:
@@ -333,12 +351,15 @@ class SandboxService:
         objectstore_ok = _port_open(*rc.objectstore_host_port())
         watchdog_ok = _port_open(*rc.watchdog_host_port())
         status = "ok" if db_ok == "ok" and temporal_ok and objectstore_ok else "degraded"
+        heartbeat, alive = self.worker_probe().read() if workers else ("not checked", None)
+        if alive is False:  # queue dispatch and a worker queue nobody polls: workflow requests cannot run
+            status = "degraded"
         return {
             "status": status, "service": "backend-prototype", "synthetic": True,
             "checked_at": format_utc(utc_now_ms()), "database": db_ok,
             "temporal": "ok" if temporal_ok else "unavailable",
             "objectstore": "ok" if objectstore_ok else "unavailable",
-            "worker_heartbeat": "sandbox-in-api",
+            "worker_heartbeat": heartbeat,
             "watchdog_last_seen": format_utc(utc_now_ms()) if watchdog_ok else None,
             "production": "HOLD", "live_publishing": False, "paid_usage": False, "spend_cap_minor": 0,
         }

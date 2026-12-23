@@ -18,6 +18,7 @@ import uuid
 from typing import Any
 from urllib.parse import urlencode
 
+from brain_nexus.core.rate_limit import INTERNAL_SCOPE_KEY
 from brain_nexus.scenarios.api import Api
 
 FORWARDED = ("authorization", "cookie", "origin")
@@ -62,7 +63,10 @@ class AsgiClient:
         scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
                  "method": method.upper(), "scheme": "http", "path": path, "raw_path": path.encode(),
                  "query_string": q.encode(), "root_path": "", "headers": hdrs, "client": ("127.0.0.1", 0),
-                 "server": ("internal.brain-nexus", 80)}
+                 "server": ("internal.brain-nexus", 80),
+                 # Mission 40 recovery: an in-process call, never charged by the API rate limiter (an HTTP server
+                 # builds its own scope, so no network client can set this key).
+                 INTERNAL_SCOPE_KEY: True}
         out: dict[str, Any] = {"status": 500, "chunks": []}
 
         async def go() -> None:
