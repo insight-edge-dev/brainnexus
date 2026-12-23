@@ -17,7 +17,7 @@ or brand memory. Synthetic briefs for sandbox testing carry ``synthetic: true``.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 from uuid import UUID
@@ -165,7 +165,7 @@ def brief_from_intelligence(
         brief_id=brief_id,
         tenant_id=tenant_id,
         brand_id=brand_id,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc),
         goal=goal,
         format_keys=format_keys,
         topic_angles=(topic_angle,),
@@ -189,7 +189,7 @@ def sandbox_brief(
         brief_id="sandbox-brief-001",
         tenant_id=tenant_id,
         brand_id=brand_id,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc),
         goal=ContentGoal.EDUCATE,
         format_keys=("whatsapp_static", "carousel"),
         topic_angles=(

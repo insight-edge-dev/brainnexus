@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal, Protocol
 
@@ -69,7 +69,7 @@ class ImageGenResult:
     image_url: str = ""
     revised_prompt: str = ""
     provider_id: str = "mock"
-    created_at: datetime = field(default_factory=datetime.utcnow)
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     cost_usd: float = 0.0
     synthetic: bool = True
     error: str = ""
@@ -117,7 +117,7 @@ class MockImageGenerator:
             "model": request.model.value,
             "size": request.size.value,
             "request_hash": request.request_hash(),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         })
         svg = _mock_svg(request.prompt, request.size.value)
         return ImageGenResult(

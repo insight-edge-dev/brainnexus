@@ -17,7 +17,7 @@ Full database tests require a running stack (./dev.sh test backend).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -50,7 +50,7 @@ class TestCompetitorModels:
             competitor_id=uuid.uuid4(), name="Test", display_name=None,
             description="", category="general", website_url=None,
             tags=[], status="active",
-            created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
         )
         assert cr.status == "active"
 
@@ -83,7 +83,7 @@ class TestSourceModels:
             source_id=uuid.uuid4(), name="Test Feed", source_type="rss_feed",
             url="https://example.com/feed", status="active",
             fetch_interval_minutes=1440, last_fetched_at=None,
-            error_count=0, created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+            error_count=0, created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
         )
         assert sr.fetch_interval_minutes == 1440
 
@@ -116,7 +116,7 @@ class TestResearchItemModels:
             content="Content", url=None, published_at=None,
             relevance_score=0.8, sentiment="neutral", tags=["test"],
             processing_status="processed", trust="medium", synthetic=True,
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
         )
         assert resp.relevance_score == 0.8
 
@@ -141,8 +141,8 @@ class TestBriefModels:
         br = BriefResponse(
             brief_id=uuid.uuid4(), brief_type="daily", title="Daily Brief",
             summary="Summary text", sections=[{"key": "value"}], status="generated",
-            generated_at=datetime.utcnow(), synthetic=True,
-            created_at=datetime.utcnow(),
+            generated_at=datetime.now(timezone.utc), synthetic=True,
+            created_at=datetime.now(timezone.utc),
         )
         assert br.status == "generated"
 
@@ -156,7 +156,7 @@ class TestTrendSignalModels:
             title="SIP awareness rising", description="Increasing mentions of SIP",
             confidence=0.75, urgency="medium", recommended_actions=[],
             status="active", expires_at=None, synthetic=True,
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
         )
         assert ts.confidence == 0.75
         assert ts.urgency == "medium"
