@@ -101,6 +101,51 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 - [x] Multi-tenancy invariants mapped to test coverage
 - [x] Journey coverage against M40 §3 SaaS layers
 
+### Continuation: Financial Visualization Fixes (11 defects) ✓
+- [x] Fixed `_fmt()` currency hardcoding: ₹/IN default with lakhs/crores
+- [x] Created `FinancialVizSpec` typed model for currency consistency
+- [x] Added `financial_accuracy()` hard HOLD in quality rubric
+- [x] Redesigned editorial_news (full-width, key_points, chart_svg)
+- [x] Redesigned carousel_cover (SVG icon, tags, grid pattern)
+- [x] Fixed step_explanation bottom whitespace (flex:1)
+- [x] 20+ regression tests in `test_m40_financial_integrity.py`
+- [x] 8 corrected benchmark artifacts rendered and visually verified
+- [x] Committed as `d8782a9`
+
+### Continuation: Client Intelligence & Research Hub ✓
+- [x] Migration `0038_intelligence_hub`: 8 tables with forced RLS
+- [x] 15 source types, 15 item types, 10 signal types, 4 brief types
+- [x] Pydantic models in `intelligence_models.py`
+- [x] Tenant-scoped `IntelligenceService` with CRUD + revocation
+- [x] 15-endpoint API router mounted at `/sandbox/v1/intelligence/`
+- [x] 4 Central Brain context providers in `intelligence_hub.py`
+- [x] Architecture and implementation docs
+- [x] 25 model validation tests in `test_m40_intelligence_hub.py`
+- [x] Committed as `d8782a9`
+
+### Continuation: Layered Creative System ✓
+- [x] `CreativeBrief` — research-driven creative direction
+- [x] `ArtDirection` — structured visual planning with hero specs
+- [x] `HeroVisualSpec` — hero image specification
+- [x] `MockImageGenerator` — DALL-E integration readiness (synthetic only)
+- [x] Full pipeline: Intelligence Hub → Brief → Art Direction → Compositor
+- [x] 20 tests in `test_m40_creative_system.py`
+
+### Continuation: Website Builder RC4 Audit ✓
+- [x] W11 article pipeline confirmed IMPLEMENTED (7 steps)
+- [x] SEO capabilities (C066-C076) confirmed IMPLEMENTED
+- [x] Website builder marked PROPOSED (owner decision pending)
+- [x] Created WEBSITE_INTEGRATION_STATUS.md
+
+### Continuation: Deliverable Documents ✓
+- [x] RESEARCH_SOURCE_CAPABILITY_MATRIX.md
+- [x] RESEARCH_DATA_MODEL.md
+- [x] COMPETITOR_INTELLIGENCE_REPORT.md
+- [x] CREATIVE_QUALITY_REJECTION_REPORT.md (updated)
+- [x] INTELLIGENCE_HUB_TEST_EVIDENCE.md
+- [x] WEBSITE_INTEGRATION_STATUS.md
+- [x] PRODUCT_COMPLETENESS_AUDIT.md (updated)
+
 ## Not completed (resume items)
 
 ### Lane F — Professional UI improvements
@@ -166,6 +211,16 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | 14 | HTML output gallery | ✓ Created |
 | 15 | Phase E benchmark (21 deliverables) | ✓ Generated |
 | 16 | Updated CURRENT_STATUS.md | ✓ Updated |
+| 17 | FINANCIAL_VISUALIZATION_DEFECT_REPORT.md | ✓ Created |
+| 18 | CLIENT_INTELLIGENCE_ARCHITECTURE.md | ✓ Created |
+| 19 | CLIENT_INTELLIGENCE_IMPLEMENTATION.md | ✓ Created |
+| 20 | RESEARCH_SOURCE_CAPABILITY_MATRIX.md | ✓ Created |
+| 21 | RESEARCH_DATA_MODEL.md | ✓ Created |
+| 22 | COMPETITOR_INTELLIGENCE_REPORT.md | ✓ Created |
+| 23 | CREATIVE_QUALITY_REJECTION_REPORT.md | ✓ Updated |
+| 24 | INTELLIGENCE_HUB_TEST_EVIDENCE.md | ✓ Created |
+| 25 | WEBSITE_INTEGRATION_STATUS.md | ✓ Created |
+| 26 | Corrected benchmark artifacts (8 PNGs) | ✓ Generated |
 
 ## Modified code files
 
@@ -179,6 +234,19 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | `apps/backend/src/brain_nexus/media/render/compositor/__init__.py` | Export SCENE_LAYOUT_TO_TEMPLATE | +2 |
 | `apps/backend/src/brain_nexus/agents/central_brain/quality_rubric.py` | OutputQuality, assess_output, 4 scoring functions | +~90 |
 | `apps/backend/src/brain_nexus/sandbox/multiclient_router.py` | STANDARD_ERRORS on 4 API routers | +~12 |
+| `apps/backend/src/brain_nexus/media/render/compositor/charts.py` | Currency params on `_fmt()`, `compound_growth_chart`, `bar_chart` | +~30 |
+| `apps/backend/src/brain_nexus/media/render/compositor/financial_spec.py` | FinancialVizSpec typed model | +~120 |
+| `apps/backend/migrations/versions/0038_intelligence_hub.py` | 8 tables with forced RLS | +~250 |
+| `apps/backend/src/brain_nexus/sandbox/intelligence_models.py` | Pydantic request/response models | +~190 |
+| `apps/backend/src/brain_nexus/sandbox/intelligence_service.py` | Tenant-scoped CRUD service | +~250 |
+| `apps/backend/src/brain_nexus/sandbox/intelligence_router.py` | 15-endpoint FastAPI router | +~200 |
+| `apps/backend/src/brain_nexus/agents/central_brain/intelligence_hub.py` | 4 Central Brain context providers | +~120 |
+| `apps/backend/src/brain_nexus/media/composer/creative_brief.py` | Research-driven creative briefs | +~180 |
+| `apps/backend/src/brain_nexus/media/composer/art_direction.py` | Art direction + hero visual specs | +~180 |
+| `apps/backend/src/brain_nexus/media/composer/image_generation.py` | Mock image generation gateway | +~160 |
+| `apps/backend/src/brain_nexus/tests/test_m40_financial_integrity.py` | 20+ financial integrity tests | +~200 |
+| `apps/backend/src/brain_nexus/tests/test_m40_intelligence_hub.py` | 25 Intelligence Hub model tests | +~250 |
+| `apps/backend/src/brain_nexus/tests/test_m40_creative_system.py` | 20 creative system tests | +~200 |
 
 ## How to resume
 
