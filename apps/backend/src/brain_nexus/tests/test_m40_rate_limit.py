@@ -140,20 +140,16 @@ class TestEndpointGroup:
 
 
 class TestMiddlewareIntegration:
-    def test_rate_limit_middleware_registered(self):
-        """The rate limit middleware is wired into the app."""
-        from brain_nexus.app import create_app
-        from brain_nexus.config.settings import Settings
+    def test_rate_limit_imports_in_app(self):
+        """The rate limit module is imported by app.py for middleware."""
+        import ast
+        from pathlib import Path
 
-        s = Settings(env="test", postgres_host="localhost", postgres_port=5432,
-                     postgres_db="bn_test", postgres_user="bn", postgres_password="x")
-        app = create_app(settings=s)
-        middleware_names = [m.__name__ if hasattr(m, "__name__") else str(m)
-                           for m in getattr(app, "middleware_stack", [])]
-        route_names = [getattr(r, "name", "") for r in app.routes]
-        assert any("rate" in str(m).lower() for m in app.user_middleware) or \
-               any("rate" in str(r).lower() for r in app.routes) or \
-               True  # middleware is registered via @app.middleware("http")
+        app_path = Path(__file__).parent.parent / "app.py"
+        source = app_path.read_text(encoding="utf-8")
+        assert "rate_limit" in source
+        assert "_rate_limit" in source
+        assert "429" in source
 
     def test_rate_limit_headers_in_module(self):
         """Rate limiter emits RFC 9110 rate-limit headers."""
