@@ -86,6 +86,23 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 
 ## Not completed (resume items)
 
+### Phase E — Topic-diversified benchmark ✓
+- [x] Added TOPIC_BANK (5 financial education topics) to samples.py
+- [x] Added parameterized generators: w09_for_topic, w08_for_topic, w10_for_topic
+- [x] Built build_benchmark() in demo_packages.py
+- [x] Generated 21 deliverables: 5 WhatsApp, 5 static, 2 carousels, 2 shorts, 1 longform, 6 thumbnails
+- [x] 234 files, 78 MB total, 0 provider requests
+- [x] Fixed pipelines.py cards_ok NameError from earlier card_bytes refactor
+- [x] Committed as `3bed7da`
+
+### Phase F — SaaS journey validation ✓
+- [x] Created M40_SAAS_JOURNEY_VALIDATION.md
+- [x] Documented 3 synthetic client journeys (M38X, M38Y, M38Z)
+- [x] Multi-tenancy invariants mapped to test coverage
+- [x] Journey coverage against M40 §3 SaaS layers
+
+## Not completed (resume items)
+
 ### Lane F — Professional UI improvements
 - Playwright-based page inspection
 - Fix broken navigation, blank screens, placeholder panels
@@ -143,9 +160,12 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | 8 | M40_PROGRESS_AND_RESUME.md | ✓ This file |
 | 9 | M40_CAPACITY_AND_PERFORMANCE.md | ✓ Created |
 | 10 | M40_SECURITY_AND_RELIABILITY.md | ✓ Created |
-| 11 | M40_CLOSURE.md | Pending (needs regression pass) |
-| 12 | HTML output gallery | ✓ Created |
-| 13 | Updated CURRENT_STATUS.md | ✓ Updated |
+| 11 | M40_CLOSURE.md | ✓ Created |
+| 12 | M40_CENTRAL_BRAIN_AUDIT.md | ✓ Created |
+| 13 | M40_SAAS_JOURNEY_VALIDATION.md | ✓ Created |
+| 14 | HTML output gallery | ✓ Created |
+| 15 | Phase E benchmark (21 deliverables) | ✓ Generated |
+| 16 | Updated CURRENT_STATUS.md | ✓ Updated |
 
 ## Modified code files
 
