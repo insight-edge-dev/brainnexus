@@ -60,12 +60,14 @@ These are preserved for before-and-after comparison. They must not be classified
 
 Built `brain_nexus.media.render.compositor` module with:
 
-- **8 HTML/CSS template families**: editorial_news, premium_infographic, step_explanation,
-  thumbnail_bold, carousel_cover, carousel_content, carousel_data, carousel_takeaway
+- **12 HTML/CSS template families**: editorial_news, premium_infographic, step_explanation,
+  thumbnail_bold, carousel_cover, carousel_content, carousel_data, carousel_takeaway,
+  scene_title, scene_body, scene_end, scene_disclosure (4 video scene card templates)
 - **3 SVG chart generators**: compound growth curves, bar charts, donut charts
 - **Playwright rendering**: headless Chromium screenshots at exact pixel dimensions
-- **9 benchmark compositions rendered** to `.local/m40/benchmark-final/`
-- **Gallery**: `.local/m40/benchmark-final/gallery.html`
+- **9 static/carousel benchmark compositions rendered** to `.local/m40/benchmark-final/`
+- **7 video scene card benchmarks rendered** to `.local/m40/benchmark-video/`
+- **Galleries**: `.local/m40/benchmark-final/gallery.html`, `.local/m40/benchmark-video/gallery.html`
 
 ### Findings addressed
 
@@ -82,7 +84,7 @@ Built `brain_nexus.media.render.compositor` module with:
 | 9. No compelling visual hooks | PARTIAL — decorative shapes, accent bars |
 | 10. No professional thumbnails | IMPROVED — gradient + badge + shapes composition |
 | 11. Carousel headings/paragraphs | IMPROVED — cover/content/data/takeaway roles |
-| 12. Video frames as slides | NOT ADDRESSED — video compositor not yet built |
+| 12. Video frames as slides | IMPROVED — 4 compositor scene templates (title/body/end/disclosure) |
 | 13. Synthetic audio | NOT ADDRESSED — requires real provider integration |
 | 14. Duplicate text/subtitles | NOT ADDRESSED — requires pipeline restructuring |
 | 15. Decorative gradients only | IMPROVED — structural changes, not just decorative |

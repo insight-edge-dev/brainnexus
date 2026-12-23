@@ -246,6 +246,26 @@ def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
     return {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
 
 
+def _compositor_scene_card(w: int, h: int, layout: str, text: str, *,
+                           scene_label: str = "", palette: dict[str, str] | None = None) -> bytes | None:
+    from brain_nexus.media.render.compositor.renderer import playwright_available, render_html_to_image
+    from brain_nexus.media.render.compositor.templates import SCENE_LAYOUT_TO_TEMPLATE, compose_creative
+
+    if not playwright_available():
+        return None
+    tmpl = SCENE_LAYOUT_TO_TEMPLATE.get(layout)
+    if tmpl is None:
+        return None
+    try:
+        kw: dict[str, Any] = {"text": text, "width": w, "height": h, "scene_label": scene_label}
+        if palette:
+            kw["palette"] = palette
+        html = compose_creative(tmpl, **kw)
+        return render_html_to_image(html, w, h, image_format="png")
+    except Exception:
+        return None
+
+
 def _compositor_static(ctx: RenderContext, template: str, extra: dict[str, Any], *,
                        headline: str, body: str, prof: dict[str, Any],
                        image_format: str, workflow_id: str | None,
@@ -449,12 +469,19 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                                              for s in shots))
     runs.append(invoke_capability(ctx, "A19", "C028", workflow_id, {"storyboard": tl_sb.model_dump(mode="json")}))
     try:
-        cards, scenes = [], []
+        card_bytes: list[bytes] = []
+        scenes = []
         for s in shots:
-            c = rimage.scene_card(frame=(w, h), safe_zone=zone, lines=tuple(s.on_screen_lines), layout=s.layout,
-                                  palette=ctx.palette)
-            cards.append(c)
-            scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=c.data, duration_ms=_scene_ms(s)))
+            cdata = _compositor_scene_card(w, h, s.layout, " ".join(s.on_screen_lines),
+                                           scene_label=s.shot_id[:32], palette=ctx.palette)
+            if cdata is not None:
+                card_bytes.append(cdata)
+            else:
+                c = rimage.scene_card(frame=(w, h), safe_zone=zone, lines=tuple(s.on_screen_lines), layout=s.layout,
+                                      palette=ctx.palette)
+                card_bytes.append(c.data)
+            scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=card_bytes[-1],
+                                               duration_ms=_scene_ms(s)))
         total = sum(x.duration_ms for x in scenes)
         work = ctx.scratch(fmt)
         voice, music = stage_audio(audio_inputs[0], work), stage_audio(audio_inputs[1], work)
@@ -489,7 +516,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
         rinfo = rvideo.render_info(mp4)  # Batch 9 lane 4: selected encoder, burn-in actually applied
         pi = probe(mp4)
         mp4_bytes = mp4.read_bytes()
-        card_shas = tuple(hashlib.sha256(c.data).hexdigest() for c in cards)
+        card_shas = tuple(hashlib.sha256(cb).hexdigest() for cb in card_bytes)
         src = card_shas + audio_src
         vid = _store(ctx, "video", mp4_bytes, synthetic=True, derived_from=src[:64],
                      label=f"{fmt} {w}x{h}@{fr} {prof.profile_id} (PROPOSED)",

@@ -5,6 +5,6 @@ Falls back to Pillow text rendering when Playwright is unavailable.
 """
 
 from brain_nexus.media.render.compositor.renderer import render_html_to_image
-from brain_nexus.media.render.compositor.templates import compose_creative
+from brain_nexus.media.render.compositor.templates import SCENE_LAYOUT_TO_TEMPLATE, compose_creative
 
-__all__ = ["compose_creative", "render_html_to_image"]
+__all__ = ["SCENE_LAYOUT_TO_TEMPLATE", "compose_creative", "render_html_to_image"]

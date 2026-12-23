@@ -625,6 +625,246 @@ h2 {{ font-size: 36px; font-weight: 800; margin-bottom: 32px; letter-spacing: -0
 """, width=width, height=height, bg="#0f172a")
 
 
+# ---- Video scene card templates ----
+
+def scene_title(
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    text: str,
+    scene_label: str = "",
+    palette: dict[str, str] | None = None,
+) -> str:
+    p = palette or {}
+    primary = p.get("primary", "#1e3a5f")
+    accent = p.get("accent", "#c8811a")
+
+    label_html = (f'<div class="scene-label">{scene_label}</div>') if scene_label else ""
+
+    return _html_page(f"""
+<div class="container">
+  <div class="bg-deco">
+    <div class="line l1"></div>
+    <div class="line l2"></div>
+    <div class="circle c1"></div>
+    <div class="circle c2"></div>
+    <div class="grid-overlay"></div>
+  </div>
+  <div class="content">
+    <div class="accent-bar"></div>
+    <h1>{text}</h1>
+    <div class="underline"></div>
+  </div>
+  {label_html}
+</div>
+<style>
+.container {{ width: 100%; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: linear-gradient(160deg, {primary} 0%, #0f172a 50%, #0a0e1a 100%);
+  position: relative; overflow: hidden; }}
+.bg-deco {{ position: absolute; inset: 0; }}
+.line {{ position: absolute; background: rgba(255,255,255,0.04); }}
+.l1 {{ width: 2px; height: 60%; top: 10%; left: 15%; transform: rotate(15deg); }}
+.l2 {{ width: 2px; height: 50%; bottom: 5%; right: 20%; transform: rotate(-20deg); }}
+.circle {{ position: absolute; border-radius: 50%; border: 1px solid rgba(255,255,255,0.05); }}
+.c1 {{ width: 400px; height: 400px; top: -100px; right: -100px; }}
+.c2 {{ width: 300px; height: 300px; bottom: -80px; left: -80px; }}
+.grid-overlay {{ position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 59px,
+  rgba(255,255,255,0.01) 59px, rgba(255,255,255,0.01) 60px),
+  repeating-linear-gradient(90deg, transparent, transparent 59px,
+  rgba(255,255,255,0.01) 59px, rgba(255,255,255,0.01) 60px); }}
+.content {{ position: relative; z-index: 1; text-align: center; padding: 0 10%; max-width: 90%; }}
+.accent-bar {{ width: 60px; height: 4px; background: {accent}; margin: 0 auto 32px;
+  border-radius: 2px; }}
+h1 {{ font-size: {min(64, max(36, int(width * 0.052)))}px; font-weight: 900; color: #fff;
+  line-height: 1.15; letter-spacing: -1.5px; text-shadow: 0 2px 20px rgba(0,0,0,0.3); }}
+.underline {{ width: 120px; height: 3px; margin: 28px auto 0;
+  background: linear-gradient(90deg, transparent, {accent}, transparent); }}
+.scene-label {{ position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: rgba(255,255,255,0.25); letter-spacing: 2px;
+  text-transform: uppercase; font-weight: 600; }}
+</style>
+""", width=width, height=height, bg="#0a0e1a")
+
+
+def scene_body(
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    text: str,
+    scene_label: str = "",
+    palette: dict[str, str] | None = None,
+) -> str:
+    p = palette or {}
+    primary = p.get("primary", "#1e3a5f")
+    accent = p.get("accent", "#c8811a")
+
+    label_html = (f'<div class="scene-label">{scene_label}</div>') if scene_label else ""
+
+    return _html_page(f"""
+<div class="container">
+  <div class="bg-shape"></div>
+  <div class="content">
+    <div class="card">
+      <div class="card-accent"></div>
+      <div class="card-inner">
+        <div class="icon-row">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke="{accent}" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>
+          </svg>
+        </div>
+        <p class="body-text">{text}</p>
+      </div>
+    </div>
+  </div>
+  {label_html}
+</div>
+<style>
+.container {{ width: 100%; height: 100%; display: flex; align-items: center;
+  justify-content: center;
+  background: linear-gradient(170deg, #0f172a 0%, {primary}cc 100%);
+  position: relative; overflow: hidden; }}
+.bg-shape {{ position: absolute; width: 500px; height: 500px; border-radius: 50%;
+  top: -150px; right: -150px; background: radial-gradient(circle, {accent}10 0%, transparent 70%); }}
+.content {{ position: relative; z-index: 1; width: 85%; max-width: 85%; }}
+.card {{ background: rgba(255,255,255,0.06); border-radius: 20px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.08);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.3); position: relative; }}
+.card-accent {{ position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+  background: linear-gradient(180deg, {accent}, {primary}); }}
+.card-inner {{ padding: 48px 44px 48px 52px; }}
+.icon-row {{ margin-bottom: 20px; }}
+.body-text {{ font-size: {min(28, max(18, int(width * 0.024)))}px; color: rgba(255,255,255,0.92);
+  line-height: 1.65; }}
+.scene-label {{ position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: rgba(255,255,255,0.25); letter-spacing: 2px;
+  text-transform: uppercase; font-weight: 600; }}
+</style>
+""", width=width, height=height, bg="#0f172a")
+
+
+def scene_end(
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    text: str,
+    scene_label: str = "",
+    palette: dict[str, str] | None = None,
+) -> str:
+    p = palette or {}
+    primary = p.get("primary", "#1e3a5f")
+    accent = p.get("accent", "#c8811a")
+
+    label_html = (f'<div class="scene-label">{scene_label}</div>') if scene_label else ""
+
+    return _html_page(f"""
+<div class="container">
+  <div class="bg-deco">
+    <div class="ring r1"></div>
+    <div class="ring r2"></div>
+    <div class="ray"></div>
+  </div>
+  <div class="content">
+    <div class="icon-circle">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none"
+        stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+        <polyline points="22 4 12 14.01 9 11.01"/>
+      </svg>
+    </div>
+    <h1>{text}</h1>
+    <div class="bottom-line"></div>
+  </div>
+  {label_html}
+</div>
+<style>
+.container {{ width: 100%; height: 100%; display: flex; align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #0a0e1a 0%, {primary} 60%, {accent}40 100%);
+  position: relative; overflow: hidden; }}
+.bg-deco {{ position: absolute; inset: 0; }}
+.ring {{ position: absolute; border-radius: 50%; border: 1px solid rgba(255,255,255,0.04); }}
+.r1 {{ width: 500px; height: 500px; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); }}
+.r2 {{ width: 700px; height: 700px; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); }}
+.ray {{ position: absolute; top: 0; left: 50%; width: 1px; height: 100%;
+  background: linear-gradient(180deg, transparent 20%, {accent}20 50%, transparent 80%); }}
+.content {{ position: relative; z-index: 1; text-align: center; padding: 0 12%; }}
+.icon-circle {{ width: 72px; height: 72px; border-radius: 50%; background: {accent};
+  display: flex; align-items: center; justify-content: center; margin: 0 auto 36px;
+  box-shadow: 0 0 40px {accent}30; }}
+h1 {{ font-size: {min(52, max(32, int(width * 0.044)))}px; font-weight: 800; color: #fff;
+  line-height: 1.2; letter-spacing: -1px; }}
+.bottom-line {{ width: 80px; height: 3px; margin: 32px auto 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent); }}
+.scene-label {{ position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: rgba(255,255,255,0.25); letter-spacing: 2px;
+  text-transform: uppercase; font-weight: 600; }}
+</style>
+""", width=width, height=height, bg="#0a0e1a")
+
+
+def scene_disclosure(
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    text: str,
+    scene_label: str = "",
+    palette: dict[str, str] | None = None,
+) -> str:
+    p = palette or {}
+    primary = p.get("primary", "#1e3a5f")
+    accent = p.get("accent", "#c8811a")
+
+    label_html = (f'<div class="scene-label">{scene_label}</div>') if scene_label else ""
+
+    return _html_page(f"""
+<div class="container">
+  <div class="top-bar"></div>
+  <div class="content">
+    <div class="icon-shield">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+        stroke="{accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+    </div>
+    <div class="label">IMPORTANT DISCLOSURE</div>
+    <p class="disclosure-text">{text}</p>
+  </div>
+  {label_html}
+</div>
+<style>
+.container {{ width: 100%; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: #0f172a; position: relative; }}
+.top-bar {{ position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: linear-gradient(90deg, {accent}, {primary}, {accent}); }}
+.content {{ text-align: center; padding: 0 12%; max-width: 90%; }}
+.icon-shield {{ width: 56px; height: 56px; border-radius: 14px;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+  display: flex; align-items: center; justify-content: center; margin: 0 auto 24px; }}
+.label {{ font-size: 12px; font-weight: 700; color: {accent}; letter-spacing: 3px;
+  margin-bottom: 20px; }}
+.disclosure-text {{ font-size: {min(20, max(14, int(width * 0.016)))}px;
+  color: rgba(255,255,255,0.65); line-height: 1.7; }}
+.scene-label {{ position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: rgba(255,255,255,0.2); letter-spacing: 2px;
+  text-transform: uppercase; font-weight: 600; }}
+</style>
+""", width=width, height=height, bg="#0f172a")
+
+
+SCENE_LAYOUT_TO_TEMPLATE: dict[str, str] = {
+    "title_card": "scene_title",
+    "text_card": "scene_body",
+    "end_card": "scene_end",
+    "disclosure_card": "scene_disclosure",
+}
+
+
 # ---- Convenience dispatcher ----
 
 TEMPLATE_REGISTRY: dict[str, Any] = {
@@ -636,6 +876,10 @@ TEMPLATE_REGISTRY: dict[str, Any] = {
     "carousel_content": carousel_content,
     "carousel_data": carousel_data,
     "carousel_takeaway": carousel_takeaway,
+    "scene_title": scene_title,
+    "scene_body": scene_body,
+    "scene_end": scene_end,
+    "scene_disclosure": scene_disclosure,
 }
 
 
@@ -646,6 +890,7 @@ def compose_creative(template: str, **kwargs: Any) -> str:
     return fn(**kwargs)
 
 
-__all__ = ["TEMPLATE_REGISTRY", "compose_creative", "editorial_news", "premium_infographic",
-           "step_explanation", "thumbnail_bold", "carousel_cover", "carousel_content",
-           "carousel_data", "carousel_takeaway"]
+__all__ = ["SCENE_LAYOUT_TO_TEMPLATE", "TEMPLATE_REGISTRY", "compose_creative",
+           "editorial_news", "premium_infographic", "step_explanation", "thumbnail_bold",
+           "carousel_cover", "carousel_content", "carousel_data", "carousel_takeaway",
+           "scene_title", "scene_body", "scene_end", "scene_disclosure"]
