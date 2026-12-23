@@ -36,19 +36,32 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 - Baseline full backend at `2d74922`: **3589 passed / 0 failed** (1:09:54), no volume leak. Worktree removed
   (junction unlinked first).
 
+- `27ec902`: baseline result + RC4 partials audit split by publication gate (docs/tools only).
+- Provider readiness (offline, names only): `evidence/m40r_provider_readiness.md`.
+
+## Lanes in flight (operator directive 2026-12-24: implementation first, targeted tests, one integrated full run)
+
+| Lane | Worktree / branch | Scope | CI ports |
+|---|---|---|---|
+| S6A | `bn-worktrees/m40r-s6` / `feat/M40R-S6A-rc4-creative` | 16 placed RC4 triples (W06-W10, W12 creative) | 55661/57461 |
+| S6B | `bn-worktrees/m40r-s6b` / `feat/M40R-S6B-rc4-governance` | 10 placed RC4 triples (W04, W14-W18, W26) | 55671/57471 |
+| PA | `bn-worktrees/m40r-intel` / `feat/M40R-PA-intelligence-hub` | Intelligence Hub: migration 0040, fixture collectors, Temporal schedules, analysis, briefs, knowledge, Central Brain context, UI | 55681/57481 (tests only after the full run ends) |
+
+Placing the 26 S6 triples makes 19 capabilities fully executable (C019 C022 C023 C024 C030 C033 C037 C039 C044 C046
+C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 partial requirements.
+
 ## Next steps (in order)
 
-1. Final full backend at `d6aa6c0` (worktree `bn-worktrees/m40r-final`, ports 55641/57441, log
-   `.run/m40r/backend-final-d6aa6c0.log`): running. Do not start another full suite while it runs (memory).
-2. Then in that worktree, one at a time: frontend, contracts, migrations, deploy check, volume-leak check.
-3. Restart the stack on the current code (`./dev.sh stop` stops everything, IdP and gateway included). Then
-   `./dev.sh idp up`, `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`, `./dev.sh wa up`, each redirected to a file under
-   `.run/m40r/`, never piped. Then connected integration, and check `worker_heartbeat` in live system health.
-4. Evidence doc, then `CURRENT_STATUS.md` / `TASK_QUEUE.md` / `docs/h0/TASK_ALLOCATION.csv`, then a local commit (no push).
-5. Then Sections 6-17 (RC4 partials, Intelligence Hub completion, automation UI, creative engine, Output Lab,
-   provider readiness, security gaps, final deliverables).
+1. Final full backend at `d6aa6c0` (worktree `bn-worktrees/m40r-final`, log `.run/m40r/backend-final-d6aa6c0.log`):
+   running. Then in that worktree: frontend, contracts, migrations, deploy check (fast).
+2. Merge S6A, S6B, PA locally into `development/dec21-home`. Regenerate contracts (`export_openapi.py`, `npm run gen:api`)
+   and traceability (`build_traceability.py` → `rc4_requirements_m38.py` → `rc4_partials_m40r.py`) centrally.
+3. Back up (`./dev.sh sandbox backup`), then migrate the persistent DB to 0040. Restart the stack once (`./dev.sh stop`,
+   `./dev.sh idp up`, `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`, `./dev.sh wa up`; redirect each to a file, never pipe).
+4. One integrated full regression (backend, frontend, connected integration, contracts, migrations, security).
+5. Next batch: Automation Studio (Priority B), Content Studio (C), creative production (D).
 
 ## Cleanup owed
 
-- Final worktree, after its runs: `cmd //c rmdir "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/bn-worktrees/m40r-final/apps/frontend/node_modules"`,
+- Final worktree (and S6A, S6B, PA worktrees after merge), after its runs: `cmd //c rmdir "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/bn-worktrees/m40r-final/apps/frontend/node_modules"`,
   list any other reparse points, then `git worktree remove`.
