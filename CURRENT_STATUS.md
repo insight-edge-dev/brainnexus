@@ -2,7 +2,7 @@
 
 > Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 in progress, 2026-12-23).
 
-- **Mission 40 (2026-12-23, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. **0 non-mock provider requests, 0 real spend, 0 publications.**
+- **Mission 40 (2026-12-23, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`** (migration 0038 exists, not yet applied — stack not running). **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Phase A (Baseline):** Verified M39 checkpoint, stack health (6/6 services, IdP 11/11), disk 56 GB free.
   - **Phase B (Output Lab):** Generated 38 baseline files across 6 content types (WhatsApp, Shorts, Longform, Static, Carousel, Presenter). All synthetic, 0 provider requests.
   - **Lane C (Creative — CORRECTIVE):** Operator rejected Pillow output quality as not commercially acceptable (15 specific findings). Corrective response:
@@ -11,7 +11,7 @@
     - Quality assessment: PARTIAL improvement — structurally better layouts, SVG data viz, branded palettes. Some templates still have moderate empty space. No stock photos or custom fonts in sandbox.
   - **Lane D (Video production):** 4 HTML/CSS compositor scene card templates (title/body/end/disclosure) wired into video rendering pipeline with graceful Pillow fallback. 7 benchmark renders generated (25-712 KB). Dramatic visual upgrade over Pillow text-on-white.
   - **Lane B (Central Brain audit):** All 65 roles, 185 capabilities, 34 workflows individually audited. A32 sole non-executable role (governance, by design). 44 non-executable capabilities all blocked externally.
-  - **Lane J (Security audit):** OIDC+PKCE, server-side sessions, forced RLS, deny-by-default authz, 0 secret findings. 15 known gaps classified by severity. 8 must-test invariants all passing.
+  - **Lane J (Security — expanded):** OIDC+PKCE, server-side sessions, forced RLS, deny-by-default authz, 0 secret findings. 15 known gaps classified by severity → 2 resolved (rate limiting, incident response). 8 must-test invariants all passing.
   - **Lane A (Contracts — partial):** Standard error response schemas (ErrorBody 400-503) added to all 4 multiclient API routers. 34 partial capabilities remain externally blocked.
   - **Lane I (Content quality):** `assess_output()` multi-dimension scoring (7 functions, brand_voice/clarity/attribution/disclaimer/completeness/visual/advice). Compositor-aware scoring.
   - **Lane E (Brand intelligence — verified):** Brand palette → compositor pipeline is complete: BrandStyle.palette flows through RenderContext to all 12 compositor templates.
@@ -19,8 +19,18 @@
   - **Phase E (Benchmark):** Topic-diversified benchmark: 5 financial topics (compound interest, emergency fund, rupee cost averaging, starting early, risk and return), 21 deliverables across 7 content types, 234 files, 78 MB total, 0 provider requests.
   - **Phase F (SaaS journey):** 3 synthetic client journeys validated (M38X/M38Y/M38Z), multi-tenancy invariants documented, test coverage mapped.
   - **Phase H (Provider plan):** Real Provider Validation Plan created (documentation only, all providers remain disabled).
-  - **Remaining:** Lane F (UI improvements, needs running frontend), Lane G (Automation Studio, needs stack), Phase G (workload simulation), full backend regression.
-  - **Deliverables (18):** M40_EXECUTION_PLAN.md, M40_BASELINE_OUTPUT_REVIEW.md, M40_OUTPUT_QUALITY_REPORT.md, PRODUCT_COMPLETENESS_AUDIT.md, PRODUCT_FEATURE_MATRIX.csv, M40_REQUIREMENT_GAP_PLAN.md, M40_REAL_PROVIDER_VALIDATION_PLAN.md, M40_CAPACITY_AND_PERFORMANCE.md, M40_SECURITY_AND_RELIABILITY.md, M40_CENTRAL_BRAIN_AUDIT.md, M40_SAAS_JOURNEY_VALIDATION.md, M40_PROGRESS_AND_RESUME.md, M40_CLOSURE.md, CREATIVE_QUALITY_REJECTION_REPORT.md, PROFESSIONAL_RENDERING_IMPLEMENTATION.md, Phase E benchmark gallery, compositor benchmark galleries, HTML output gallery.
+  - **Continuation (operator directive, Parts 1-10):**
+    - **Part 2 (Financial defects):** All 11 operator-identified defects resolved. Currency-aware `_fmt()` with ₹/IN default and lakhs/crores. `FinancialVizSpec` model with validation. Quality rubric HOLD on fabricated sources. 8 corrected benchmarks generated and visually verified.
+    - **Part 3 (Intelligence Hub):** Migration 0038 (8 tables with forced RLS), models (15 source types, 15 item types), `IntelligenceService` (tenant-scoped, role-gated), 15-endpoint router, 4 Central Brain context providers. Mounted in `app.py`.
+    - **Part 4 (Creative system):** `CreativeBrief → ArtDirection → HeroVisualSpec → MockImageGenerator` pipeline. `brief_from_intelligence()` builds briefs from Intelligence Hub. `to_compositor_kwargs()` extracts currency/locale for compositor. Full pipeline verified.
+    - **Part 5 (Website audit):** W11 article pipeline (7 steps) and W13 SEO (C069-C076) CONFIRMED IMPLEMENTED. Website builder classified PROPOSED.
+    - **Part 6 Lane J (Rate limiting):** `TokenBucket` per (tenant, endpoint_group) with RFC 9110 headers. 5 endpoint groups. Incident response runbook (4 severity levels).
+    - **Part 7 (Intelligence tests):** 25 Level 1 tests (models, service, router, Central Brain, multi-tenant isolation). Level 2/3 require running stack.
+    - **Part 9 (Deliverables):** 7 new documents + 3 updated. Total 28+ deliverables.
+    - **New test files (80 tests):** `test_m40_financial_integrity.py` (20+), `test_m40_creative_system.py` (20), `test_m40_intelligence_hub.py` (25), `test_m40_rate_limit.py` (15).
+  - **Remaining:** Lane F (UI, needs Playwright), Lane G (Automation Studio, needs stack), Phase G (workload simulation), full backend regression, migration 0038 application, Level 2/3 Intelligence Hub tests, 34 partial capability gap analysis.
+  - **Commits (8):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`.
+  - **Deliverables (28+):** original 18 + continuation 10+ (see `M40_CLOSURE.md`).
 
 - **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.

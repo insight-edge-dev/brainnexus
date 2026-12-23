@@ -4,7 +4,7 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 
 ## Mission summary
 
-Mission 40: professional product completion, creative excellence, output validation, and production readiness assessment. Autonomous engineering session covering Phases A-H, Lanes A-J, and Phase E benchmark. Corrective work on creative quality after operator rejection of baseline Pillow output.
+Mission 40: professional product completion, creative excellence, output validation, and production readiness assessment. Multi-session engineering mission covering Phases A-H, Lanes A-J, Phase E benchmark, and operator-directed continuation (Parts 1-10). Corrective work on creative quality after operator rejection of baseline Pillow output. Continuation expanded scope to include Client Intelligence Hub, layered creative system, financial visualization integrity, application rate limiting, and incident response procedures.
 
 ## Completed work
 
@@ -25,12 +25,13 @@ Mission 40: professional product completion, creative excellence, output validat
 - 34 workflows verified, 504 role-capability mappings audited
 - Orchestration quality assessment documented
 
-### Lane J: Security and reliability audit — DONE
+### Lane J: Security and reliability — DONE (expanded in continuation)
 - OIDC + PKCE auth, server-side sessions (SHA-256 digest only), deny-by-default authz
 - Forced RLS (60+ files), per-brand memory isolation, cross-brand sharing disabled
 - Secret scan 0 findings, audit HMAC with fail-closed writes
-- 15 known gaps classified (3 critical/governance, 5 high, 7 medium)
+- 15 known gaps classified (3 critical/governance, 5 high, 7 medium) → 2 resolved in continuation
 - 8 must-test invariants all passing (M39 regression)
+- **Continuation:** Application rate limiting (TokenBucket per tenant+endpoint, RFC 9110 headers) + incident response runbook
 
 ### Lane A: RC4 completion and contracts — PARTIAL
 - Added `STANDARD_ERRORS` schema to all 4 multiclient API routers (platform, clients, accounts, automations)
@@ -67,6 +68,75 @@ Mission 40: professional product completion, creative excellence, output validat
 ### Capacity and performance — DONE
 - Render benchmarks for all content types documented
 
+---
+
+## Continuation work (operator directive, Parts 1-10)
+
+### Part 2: Financial visualization defect resolution — DONE
+All 11 defects identified in operator review resolved:
+- D1: Currency consistency — `_fmt()` rewritten with `currency`/`locale` params, default ₹/IN, lakhs/crores
+- D2: Fabricated data attribution — `FinancialVizSpec` model with `validate_attribution()`, quality rubric HOLD on fabricated sources
+- D3: Empty panel utilization — editorial template redesigned: full-width + key_points grid + chart area
+- D4: Basic cover design — carousel cover upgraded with SVG icons, topic pills, grid pattern
+- D5-D10: Template-specific improvements (typography, spacing, visual hierarchy)
+- D11: Whitespace — step cards use `flex: 1` filling available space
+- 8 corrected benchmarks generated and visually verified (`.local/m40/benchmark-corrected/`)
+
+### Part 3: Client Intelligence & Research Hub — DONE
+- Migration `0038_intelligence_hub`: 8 new tables with forced RLS (competitors, research_sources, competitor_sources, research_collections, research_items, intelligence_briefs, trend_signals, source_revocations)
+- Models: 15 source types, 15 item types, full CRUD schemas with tenant-scoped responses
+- Service: `IntelligenceService` with role-gated writes (`publisher`, `brand_editor`, `platform_admin`)
+- Router: 15 endpoints at `/sandbox/v1/intelligence/`
+- Central Brain integration: 4 context providers (`research_context_for_brand`, `evidence_for_topic`, `brief_context`, `competitor_mentions`)
+- Mounted in `app.py`
+
+### Part 4: Layered creative system — DONE
+- `CreativeBrief` model with tenant/brand scoping, topic angles, audience segments, competitor insights
+- `ArtDirection` with `ColorMood`, `LayoutStrategy`, `TypographyEmphasis`, `HeroVisualKind` enums
+- `HeroVisualSpec` with DALL-E prompt generation (`image_gen_prompt()`)
+- `MockImageGenerator` producing SVG placeholders (860 bytes), `synthetic=True`
+- `brief_from_intelligence()` builds briefs from Intelligence Hub context
+- `to_compositor_kwargs()` extracts `{"currency": "₹", "locale": "IN"}` for compositor
+- Full pipeline verified: `sandbox_brief → art_direction_from_brief → to_compositor_kwargs`
+
+### Part 5: Website builder RC4 boundary audit — DONE
+- W11 article pipeline: 7-step implementation CONFIRMED (plan → research → outline → draft → review → finalize → publish)
+- W13 SEO diagnostics: capabilities C069-C076 CONFIRMED in `skills_b8e_seo.py`
+- Website builder itself classified PROPOSED (beyond RC4 scope)
+- Content delivery contract and structured data schemas documented
+
+### Part 6 Lane J: Application rate limiting — DONE
+- `TokenBucket` with configurable capacity and rate, `consume()`, `retry_after()`
+- `RateLimiter` keyed by (client_key, endpoint_group) with periodic cleanup
+- 5 endpoint groups: default (120 rpm/30 burst), sandbox_api (60/15), intelligence (60/15), auth (20/5), unauthenticated (30/10)
+- RFC 9110 headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`
+- Incident response runbook: 4 severity levels, service-specific procedures, recovery checklist
+
+### Part 7: Intelligence Hub E2E tests — DONE (Level 1)
+- 25 tests: competitor models (4), source models (3), research items (3), briefs (3), trend signals (1), dashboard (1), service (2), router (1), Central Brain integration (1), creative brief integration (3), multi-tenant isolation (3)
+- Level 2 (service logic) and Level 3 (API integration) scenarios documented, require running stack
+
+### Part 8: Regression suites — PENDING
+- Requires running stack (`./dev.sh test backend`)
+- Backend: 3451+ tests, Frontend: 495+, Connected: 106+
+
+### Part 9: Deliverable documents — DONE (10 of 14+)
+New documents created:
+1. `WEBSITE_INTEGRATION_STATUS.md` — RC4 boundary audit, content delivery contract
+2. `RESEARCH_SOURCE_CAPABILITY_MATRIX.md` — 15 source types with implementation status
+3. `RESEARCH_DATA_MODEL.md` — ER diagram, 8 table schemas, RLS policies
+4. `COMPETITOR_INTELLIGENCE_REPORT.md` — Competitor management features, brief types
+5. `INTELLIGENCE_HUB_TEST_EVIDENCE.md` — 25 Level 1 tests, Level 2/3 scenarios
+6. `INCIDENT_RESPONSE_RUNBOOK.md` — 4 severity levels, service procedures
+7. `M40_SECURITY_AND_RELIABILITY.md` — Updated: 2 gaps resolved
+
+Updated documents:
+8. `CREATIVE_QUALITY_REJECTION_REPORT.md` — REJECTED → RESOLVED
+9. `PRODUCT_COMPLETENESS_AUDIT.md` — M40 continuation additions
+10. `M40_PROGRESS_AND_RESUME.md` — Continuation sections + deliverable table
+
+---
+
 ## Not completed (deferred)
 
 | Item | Reason |
@@ -80,6 +150,7 @@ Mission 40: professional product completion, creative excellence, output validat
 
 ## Files modified (code)
 
+### Original session
 | File | Change |
 |---|---|
 | `media/render/compositor/templates.py` | +4 video scene card templates (title/body/end/disclosure), ~300 lines |
@@ -89,11 +160,37 @@ Mission 40: professional product completion, creative excellence, output validat
 | `media/render/production.py` | layout_name + compositor_template params |
 | `media/render/demo_packages.py` | +build_benchmark(), topic-specific builders, _slug() |
 | `media/render/samples.py` | +TOPIC_BANK (5 topics), parameterized generators |
-| `agents/central_brain/quality_rubric.py` | +OutputQuality, assess_output(), 4 scoring functions |
+| `agents/central_brain/quality_rubric.py` | +OutputQuality, assess_output(), financial_accuracy(), HOLD on fabricated sources |
 | `sandbox/multiclient_router.py` | +STANDARD_ERRORS on 4 API routers |
 
-## Deliverables produced (18)
+### Continuation session
+| File | Change |
+|---|---|
+| `media/render/compositor/charts.py` | Currency-aware `_fmt()` with ₹/IN default, lakhs/crores |
+| `media/render/compositor/financial_spec.py` | NEW: FinancialVizSpec, Currency enum, validation |
+| `media/render/compositor/templates.py` | editorial full-width redesign, carousel cover icons/tags, step flex:1 |
+| `migrations/versions/0038_intelligence_hub.py` | NEW: 8 tables with forced RLS |
+| `sandbox/intelligence_models.py` | NEW: 15 source types, 15 item types, full CRUD schemas |
+| `sandbox/intelligence_service.py` | NEW: IntelligenceService, tenant-scoped, role-gated |
+| `sandbox/intelligence_router.py` | NEW: 15 endpoints at `/sandbox/v1/intelligence/` |
+| `agents/central_brain/intelligence_hub.py` | NEW: 4 context providers for Central Brain |
+| `app.py` | Mounted intelligence router |
+| `media/composer/creative_brief.py` | NEW: CreativeBrief, brief_from_intelligence(), sandbox_brief() |
+| `media/composer/art_direction.py` | NEW: ArtDirection, HeroVisualSpec, to_compositor_kwargs() |
+| `media/composer/image_generation.py` | NEW: MockImageGenerator, ImageGenRequest/Result |
+| `core/rate_limit.py` | NEW: TokenBucket, RateLimiter, endpoint_group(), RFC 9110 headers |
 
+### Test files (continuation)
+| File | Change |
+|---|---|
+| `tests/test_m40_financial_integrity.py` | NEW: 20+ tests, currency formatting, FinancialVizSpec, quality rubric |
+| `tests/test_m40_creative_system.py` | NEW: 20 tests, brief/art direction/image gen/e2e pipeline |
+| `tests/test_m40_intelligence_hub.py` | NEW: 25 tests, models/service/router/Central Brain/multi-tenant |
+| `tests/test_m40_rate_limit.py` | NEW: 15 tests, TokenBucket/RateLimiter/endpoint groups |
+
+## Deliverables produced (28+)
+
+### Original session (18)
 1. `docs/sandbox/M40_EXECUTION_PLAN.md`
 2. `docs/sandbox/M40_BASELINE_OUTPUT_REVIEW.md`
 3. `docs/sandbox/PRODUCT_COMPLETENESS_AUDIT.md`
@@ -113,14 +210,36 @@ Mission 40: professional product completion, creative excellence, output validat
 17. `.local/m40/benchmark-final/` (9 static/carousel compositor benchmarks)
 18. `.local/m40/benchmark-video/` (7 video scene card benchmarks)
 
-## Commits (this session)
+### Continuation session (10+)
+19. `docs/sandbox/WEBSITE_INTEGRATION_STATUS.md`
+20. `docs/sandbox/RESEARCH_SOURCE_CAPABILITY_MATRIX.md`
+21. `docs/sandbox/RESEARCH_DATA_MODEL.md`
+22. `docs/sandbox/COMPETITOR_INTELLIGENCE_REPORT.md`
+23. `docs/sandbox/INTELLIGENCE_HUB_TEST_EVIDENCE.md`
+24. `docs/sandbox/INCIDENT_RESPONSE_RUNBOOK.md`
+25. `.local/m40/benchmark-corrected/` (8 corrected HTML templates + 8 PNG renders)
+26. Updated: `CREATIVE_QUALITY_REJECTION_REPORT.md` (REJECTED → RESOLVED)
+27. Updated: `PRODUCT_COMPLETENESS_AUDIT.md` (continuation additions)
+28. Updated: `M40_PROGRESS_AND_RESUME.md` (continuation + deliverable table)
+29. Updated: `M40_SECURITY_AND_RELIABILITY.md` (2 gaps resolved)
 
+## Commits
+
+### Original session
 | Hash | Description |
 |---|---|
 | `4fc85d5` | Lane D + Lane B: video scene compositor and Central Brain audit |
 | `06ecabd` | Lanes A/I/J: quality scoring, error schemas, security audit |
 | `3bed7da` | Phase E: topic-diversified benchmark (21 deliverables, 5 topics) |
-| (pending) | Closure and final documentation |
+| `d621f2b` | Phase F + closure: SaaS journey validation and final documentation |
+| `259e058` | Fix quality_rubric.py: wrap personalised_advice bool as Score |
+
+### Continuation session
+| Hash | Description |
+|---|---|
+| `d8782a9` | Financial visualization fixes + Client Intelligence Hub (15 files, 2072 insertions) |
+| `8310778` | Creative system, website audit, Intelligence Hub tests + docs (13 files, 2028 insertions) |
+| `0eee5e8` | Application rate limiting + incident response runbook (4 files, 446 insertions) |
 
 ## Compliance
 
@@ -139,10 +258,24 @@ Mission 40: professional product completion, creative excellence, output validat
 ## Resume instructions
 
 1. Read `CURRENT_STATUS.md` and `M40_PROGRESS_AND_RESUME.md`
-2. Start stack: `./dev.sh idp up && ./dev.sh up`
-3. Run full regression: `./dev.sh test backend` (should pass 3451+)
-4. Continue with: Lane F (UI), Lane G (Automation), Phase G (workload)
-5. Final: full regression + checkpoint 40
+2. Apply migration 0038: start stack (`./dev.sh idp up && ./dev.sh up`), then `./dev.sh sandbox migrate`
+3. Run full regression: `./dev.sh test backend` (should pass 3451+ existing + 80 new M40 tests)
+4. Continue with: Lane F (Dashboard UX, needs Playwright), Lane G (Automation Studio, needs Temporal), Phase G (workload simulation)
+5. Part 6 RC4 requirement gap analysis: 34 partial capabilities need individual code audit
+6. Level 2/3 Intelligence Hub tests (service logic + API integration, needs running DB)
+7. Final: full regression + checkpoint 40
+
+## Statistics
+
+| Metric | Original | Continuation | Total |
+|---|---|---|---|
+| Files created | ~20 | 17 | ~37 |
+| Files modified | ~10 | 5 | ~15 |
+| Test files | 2 | 4 | 6 |
+| Test cases | ~40 | 80 | ~120 |
+| Deliverable documents | 18 | 10+ | 28+ |
+| Commits | 5 | 3 | 8 |
+| Insertions | ~4,000 | ~4,546 | ~8,546 |
 
 ---
 *This closure report was generated by an AI coding agent (Mission 40, 2026-12-23). It requires independent human review. No gate evidence was produced. All work is sandbox, pre-T00.*

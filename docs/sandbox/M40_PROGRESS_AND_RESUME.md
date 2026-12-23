@@ -137,6 +137,17 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 - [x] Website builder marked PROPOSED (owner decision pending)
 - [x] Created WEBSITE_INTEGRATION_STATUS.md
 
+### Continuation: Security Gap Resolution ✓
+- [x] Application rate limiting (`core/rate_limit.py`)
+  - TokenBucket per (tenant, endpoint_group)
+  - 5 endpoint groups: default (120 rpm/30 burst), sandbox_api (60/15), intelligence (60/15), auth (20/5), unauthenticated (30/10)
+  - RFC 9110 headers: RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After
+- [x] Incident response runbook (`INCIDENT_RESPONSE_RUNBOOK.md`)
+  - 4 severity levels, service-specific procedures, recovery checklist
+- [x] 15 rate limiting tests in `test_m40_rate_limit.py`
+- [x] M40_SECURITY_AND_RELIABILITY.md updated (2 gaps resolved)
+- [x] Committed as `0eee5e8`
+
 ### Continuation: Deliverable Documents ✓
 - [x] RESEARCH_SOURCE_CAPABILITY_MATRIX.md
 - [x] RESEARCH_DATA_MODEL.md
@@ -145,6 +156,17 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 - [x] INTELLIGENCE_HUB_TEST_EVIDENCE.md
 - [x] WEBSITE_INTEGRATION_STATUS.md
 - [x] PRODUCT_COMPLETENESS_AUDIT.md (updated)
+- [x] INCIDENT_RESPONSE_RUNBOOK.md
+- [x] M40_CLOSURE.md (updated with all continuation work)
+- [x] CURRENT_STATUS.md (updated with continuation sections)
+
+### RC4 Partial Capability Gap Analysis ✓
+Analyzed all 27 "Pending formal acceptance" + 13 "Blocked by external authorization" capabilities:
+- **10 PROPOSED routing proposals** (C010, C055, C057, C061, C095, O49, O56-O60): code exists and works, blocked on owner/L00 ADR acceptance. No code work possible.
+- **16 Google/Search capabilities** (C064-C079): code AND tests exist, blocked on "approved isolation evidence + named independent reviewer (DoD)". No code work possible.
+- **1 Cross-platform** (C012): blocked on named independent reviewer. No code work possible.
+- **13 externally blocked**: website scope (C120, C123-C125, C128-C129), platform eligibility (C053-C054, C097-C100, C102). All require external decisions or provider accounts.
+- **Conclusion**: Zero of the 40 non-implemented capabilities can be advanced by writing more code. All are blocked on governance decisions, human review, or external authorization.
 
 ## Not completed (resume items)
 
@@ -221,6 +243,9 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | 24 | INTELLIGENCE_HUB_TEST_EVIDENCE.md | ✓ Created |
 | 25 | WEBSITE_INTEGRATION_STATUS.md | ✓ Created |
 | 26 | Corrected benchmark artifacts (8 PNGs) | ✓ Generated |
+| 27 | INCIDENT_RESPONSE_RUNBOOK.md | ✓ Created |
+| 28 | M40_SECURITY_AND_RELIABILITY.md (updated) | ✓ Updated |
+| 29 | M40_CLOSURE.md (updated) | ✓ Updated |
 
 ## Modified code files
 
@@ -247,6 +272,9 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | `apps/backend/src/brain_nexus/tests/test_m40_financial_integrity.py` | 20+ financial integrity tests | +~200 |
 | `apps/backend/src/brain_nexus/tests/test_m40_intelligence_hub.py` | 25 Intelligence Hub model tests | +~250 |
 | `apps/backend/src/brain_nexus/tests/test_m40_creative_system.py` | 20 creative system tests | +~200 |
+| `apps/backend/src/brain_nexus/core/rate_limit.py` | TokenBucket, RateLimiter, endpoint_group, RFC 9110 headers | +~160 |
+| `apps/backend/src/brain_nexus/tests/test_m40_rate_limit.py` | 15 rate limiting tests | +~130 |
+| `apps/backend/src/brain_nexus/app.py` | Mounted intelligence router | +2 |
 
 ## How to resume
 
