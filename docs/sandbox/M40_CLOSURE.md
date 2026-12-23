@@ -183,10 +183,11 @@ Updated documents:
 ### Test files (continuation)
 | File | Change |
 |---|---|
-| `tests/test_m40_financial_integrity.py` | NEW: 20+ tests, currency formatting, FinancialVizSpec, quality rubric |
+| `tests/test_m40_financial_integrity.py` | NEW: 36 tests, currency formatting, FinancialVizSpec, quality rubric, donut_chart, rate normalization |
 | `tests/test_m40_creative_system.py` | NEW: 20 tests, brief/art direction/image gen/e2e pipeline |
 | `tests/test_m40_intelligence_hub.py` | NEW: 25 tests, models/service/router/Central Brain/multi-tenant |
-| `tests/test_m40_rate_limit.py` | NEW: 15 tests, TokenBucket/RateLimiter/endpoint groups |
+| `tests/test_m40_rate_limit.py` | NEW: 19 tests, TokenBucket/RateLimiter/endpoint groups/middleware integration |
+| `tests/test_m40_compositor.py` | NEW: 27 tests, all 12 templates, palette passthrough, dispatcher, scene labels |
 
 ## Deliverables produced (28+)
 
@@ -240,6 +241,11 @@ Updated documents:
 | `d8782a9` | Financial visualization fixes + Client Intelligence Hub (15 files, 2072 insertions) |
 | `8310778` | Creative system, website audit, Intelligence Hub tests + docs (13 files, 2028 insertions) |
 | `0eee5e8` | Application rate limiting + incident response runbook (4 files, 446 insertions) |
+| `6e8b2fe` | Closure + progress docs updated with all continuation work |
+| `a37616e` | Rate limiter middleware, chart rate fix, enriched creative pipeline |
+| `cd5b7ac` | Fix test_rate_limit_middleware_registered: source check approach |
+| `3e18e49` | Fix datetime.utcnow() deprecation warnings in creative and intelligence modules |
+| `7255a65` | Compositor template tests + donut_chart/rate-normalization coverage (127 total) |
 
 ## Compliance
 
@@ -259,7 +265,7 @@ Updated documents:
 
 1. Read `CURRENT_STATUS.md` and `M40_PROGRESS_AND_RESUME.md`
 2. Apply migration 0038: start stack (`./dev.sh idp up && ./dev.sh up`), then `./dev.sh sandbox migrate`
-3. Run full regression: `./dev.sh test backend` (should pass 3451+ existing + 80 new M40 tests)
+3. Run full regression: `./dev.sh test backend` (should pass 3451+ existing + 127 new M40 tests)
 4. Continue with: Lane F (Dashboard UX, needs Playwright), Lane G (Automation Studio, needs Temporal), Phase G (workload simulation)
 5. Part 6 RC4 requirement gap analysis: 34 partial capabilities need individual code audit
 6. Level 2/3 Intelligence Hub tests (service logic + API integration, needs running DB)

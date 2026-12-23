@@ -27,10 +27,11 @@
     - **Part 6 Lane J (Rate limiting):** `TokenBucket` per (tenant, endpoint_group) with RFC 9110 headers. 5 endpoint groups. Incident response runbook (4 severity levels).
     - **Part 7 (Intelligence tests):** 25 Level 1 tests (models, service, router, Central Brain, multi-tenant isolation). Level 2/3 require running stack.
     - **Part 9 (Deliverables):** 7 new documents + 3 updated. Total 28+ deliverables.
-    - **New test files (80 tests):** `test_m40_financial_integrity.py` (20+), `test_m40_creative_system.py` (20), `test_m40_intelligence_hub.py` (25), `test_m40_rate_limit.py` (15).
-  - **Remaining:** Lane F (UI, needs Playwright), Lane G (Automation Studio, needs stack), Phase G (workload simulation), full backend regression, migration 0038 application, Level 2/3 Intelligence Hub tests, 34 partial capability gap analysis.
-  - **Commits (8):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`.
-  - **Deliverables (28+):** original 18 + continuation 10+ (see `M40_CLOSURE.md`).
+    - **New test files (127 tests, zero deprecation warnings):** `test_m40_financial_integrity.py` (36), `test_m40_creative_system.py` (20), `test_m40_intelligence_hub.py` (25), `test_m40_rate_limit.py` (19), `test_m40_compositor.py` (27).
+    - **Latest continuation:** Rate limiter wired into app.py middleware (429 + RFC 9110 headers), art direction palette defaults (6 moods), compound_growth_chart rate normalization fix, 5 creative-pipeline benchmark artifacts generated, all datetime.utcnow() deprecations fixed, full compositor template test coverage.
+  - **Remaining:** Lane F (UI, needs Playwright), Lane G (Automation Studio, needs stack), Phase G (workload simulation), full backend regression, migration 0038 application, Level 2/3 Intelligence Hub tests.
+  - **Commits (13):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`, `6e8b2fe`, `a37616e`, `cd5b7ac`, `3e18e49`, `7255a65`.
+  - **Deliverables (30+):** original 18 + continuation 12+ (see `M40_CLOSURE.md`).
 
 - **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.
