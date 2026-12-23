@@ -1,0 +1,1214 @@
+"""Content Command Center read model (Mission 41 lane A; sandbox, pre-T00; operator-approved OP-04/OP-13/OP-14,
+beyond RC4).
+
+A **content item** is one piece of content a client is producing, from research to its publication receipt. It is a
+read model over the authoritative records and never stores a lifecycle of its own:
+
+* identity: ``ar-<automation run id>`` when an automation queued it (retries ``<key>:retry:<n>`` of that run fold into
+  the same item as later versions), otherwise ``pr-<production run id>``; a regeneration recorded in
+  ``content_revisions`` (migration 0041) adds its new production run to the item as the next version;
+* lifecycle: derived on every read by ``derive`` (a pure function) from the production run (stages, run status,
+  waiting state), the automation run, the approval row, the schedule intent and the publication jobs. "Published"
+  needs a non-synthetic publication job in state PUBLISHED with a platform reference and a receipt; in this sandbox
+  live publishing is OFF (``publication_jobs.live_enabled`` is constrained to false), so nothing can be published and
+  a prepared schedule is only ever "Scheduled".
+
+Scope (fail closed, deterministic): a platform administrator reads every client (each client in its own RLS scope,
+every read recorded in the operator audit chain) and never acts on a client's content; everybody else is pinned to
+its own tenant (and brand / property when the membership is scoped). Client principals (``client_viewer``) read only.
+Supplier costs are returned only to a platform administrator or an internal cost role of the tenant. Nothing here
+returns stage evidence, provenance, prompts, credential references or tokens.
+
+"Not reported" is ``None``, never 0: a count is a real count of rows that exist; performance numbers that no verified
+source recorded are ``None``.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.config.settings import Settings
+from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
+from brain_nexus.core.contracts import format_utc
+from brain_nexus.infra.db import Database
+
+# Alembic head after Mission 41 lane A. Single constant: the orchestrator renumbers migrations centrally.
+SCHEMA_REVISION = "0041_content_items"
+
+STATUSES: tuple[str, ...] = ("researching", "planning", "generating", "rendering", "quality_review",
+                             "revision_required", "awaiting_approval", "approved", "scheduled", "publishing",
+                             "published", "failed", "held", "cancelled")
+STATUS_LABELS = {"researching": "Researching", "planning": "Planning", "generating": "Generating",
+                 "rendering": "Rendering", "quality_review": "Quality review", "revision_required": "Revision required",
+                 "awaiting_approval": "Awaiting approval", "approved": "Approved", "scheduled": "Scheduled",
+                 "publishing": "Publishing", "published": "Published", "failed": "Failed", "held": "Held",
+                 "cancelled": "Cancelled"}
+FORMAT_LABELS = {"whatsapp": "WhatsApp post", "shorts": "YouTube Short", "longform": "YouTube long-form video",
+                 "static": "Static creative", "carousel": "Carousel"}
+FORMAT_PLATFORM = {"whatsapp": "whatsapp", "static": "whatsapp", "carousel": "whatsapp", "shorts": "youtube",
+                   "longform": "youtube"}
+PRODUCTION_KIND = "production_run_b9c"
+AUTOMATION_PREFIX = "production-b9c:automation:"
+REGEN_PREFIX = "content-regen:"
+STAGE_PHASE: dict[int, str] = {1: "researching", 2: "researching", 3: "planning", 4: "planning", 5: "planning",
+                               **{i: "generating" for i in range(6, 14)}, 14: "rendering", 15: "quality_review"}
+# The content timeline (research -> ... -> performance) over the nineteen production stages.
+TIMELINE: tuple[tuple[str, str, tuple[int, ...]], ...] = (
+    ("research", "Research", (1, 2)),
+    ("planning", "Planning", (3,)),
+    ("brief", "Brief", (4, 5)),
+    ("generation", "Generation", (6, 7, 8, 9, 10, 11, 12, 13)),
+    ("rendering", "Rendering", (14,)),
+    ("quality_review", "Quality review", (15,)),
+    ("approval", "Approval", (16,)),
+    ("scheduling", "Scheduling", (17,)),
+    ("publication", "Publication", ()),
+    ("performance", "Performance", (18, 19)),
+)
+FINAL_STAGE = frozenset({"PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE"})
+_PRECEDENCE = ("FAILED", "BLOCKED", "HELD", "WAITING", "PENDING", "PASS", "NOT_APPLICABLE")
+STALL_AFTER = timedelta(minutes=15)
+CONTENT_ID = re.compile(r"^(pr|ar)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
+SHA = re.compile(r"^[0-9a-f]{64}$")
+SAFE_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")  # a bare artifact file name (never a path)
+SUBTITLE_MIMES = ("text/vtt", "application/x-subrip", "text/srt")
+PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt", "audio/mpeg",
+                         "video/webm"})  # the creative preview route's set (sandbox/media_router._PREVIEWABLE)
+AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})  # = workflows.automation.store.AUTHOR_ROLES
+# a regeneration plans a calendar entry and releases the previous one: the calendar writer roles (calendar_router)
+REGEN_ROLES = frozenset({"publisher", "brand_editor"})
+REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
+MAX_LIST = 100
+LIVE_OFF = ("Live publishing is OFF in this sandbox: publication jobs are constrained to live_enabled = false, so no "
+            "verified platform receipt can exist. Scheduled content is a prepared schedule intent, never a "
+            "publication.")
+
+
+class ContentError(ClientError):
+    """Same shape as ``ClientError`` (status, code, message, details); the router maps both to ``SandboxError``."""
+
+
+# ---- small helpers ------------------------------------------------------------------------------------------------
+def _dt(v: Any) -> datetime | None:
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    if isinstance(v, str) and v:
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _ts(v: Any) -> str | None:
+    d = _dt(v)
+    return format_utc(d) if d else None
+
+
+def _uuid(v: Any) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(v: Any) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _agg(statuses: list[str]) -> str:
+    present = [s for s in statuses if s]
+    if not present:
+        return "PENDING"
+    if all(s == "NOT_APPLICABLE" for s in present):
+        return "NOT_APPLICABLE"
+    for s in _PRECEDENCE:
+        if s in present and s != "NOT_APPLICABLE":
+            return s
+    return "PENDING"
+
+
+def asset_kind(mime: str | None) -> str:
+    m = (mime or "").split(";")[0].strip().lower()
+    if m.startswith("image/"):
+        return "image"
+    if m.startswith("video/"):
+        return "video"
+    if m.startswith("audio/"):
+        return "audio"
+    if m in SUBTITLE_MIMES:
+        return "subtitle"
+    if m == "application/json":
+        return "manifest"
+    return "document"
+
+
+def _slide(role: str | None) -> int | None:
+    r = str(role or "")
+    if r.startswith("slide_") and r[6:].isdigit():
+        return int(r[6:])
+    return None
+
+
+def _channel_label(channel_id: str | None, brand_id: str) -> str | None:
+    if not channel_id:
+        return None
+    m = re.match(rf"^{re.escape(brand_id)}-(whatsapp|youtube)-(\d+)$", channel_id)
+    if m:
+        return f"{'WhatsApp' if m.group(1) == 'whatsapp' else 'YouTube'} channel {m.group(2)}"
+    return channel_id
+
+
+def _explain(code: str | None) -> str | None:
+    if not code:
+        return None
+    from brain_nexus.workflows.automation.store import EXPLAIN
+
+    return f"{code}: {EXPLAIN[code]}" if code in EXPLAIN else code
+
+
+# ---- lifecycle (pure) ---------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Facts:
+    """Everything the lifecycle depends on, read from the authoritative records of ONE version."""
+
+    automation_status: str | None = None     # automation_runs.status (None: not automation-originated)
+    automation_error: str | None = None
+    has_run: bool = False                    # a production run exists for this version
+    run_status: str | None = None            # production result run_status
+    exec_status: str | None = None           # brain_executions.status of the production run
+    waiting_stage: str | None = None         # result.waiting_for.stage
+    stages: tuple[tuple[int, str, str, str], ...] = ()  # (index, key, status, reason)
+    approval: str | None = None              # approvals.decision of the run's approval (PENDING/GO/REJECTED/REVOKED)
+    revision_feedback: str | None = None     # a reviewer revision request recorded for this version
+    schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
+    publications: tuple[tuple[str, bool, bool], ...] = ()  # (state, synthetic, verified: platform_ref + receipt)
+    stalled: bool = False
+
+
+def derive(f: Facts) -> tuple[str, str, str | None]:
+    """(status, reason, required action) of one version. Deterministic; never reads anything itself."""
+    if not f.has_run:
+        a, why = f.automation_status, _explain(f.automation_error)
+        if a in ("cancelled", "skipped"):
+            return "cancelled", why or f"the automation run was {a}", None
+        if a == "failed":
+            return "failed", why or "the automation run failed", "retry the automation run or start a new run"
+        if a == "held":
+            return "held", why or "the automation run is held", "a human resolves the hold"
+        if a == "queued":
+            return "planning", why or "queued: the automation run waits for a worker slot", None
+        if a == "running":
+            return "planning", "the automation run is starting its production run", None
+        return "held", "no production run is linked to this automation run", "start a new run"
+    for state, synthetic, verified in f.publications:
+        if state == "PUBLISHED" and not synthetic and verified:
+            return "published", "a verified platform receipt is recorded", None
+    for state, synthetic, _ in f.publications:
+        if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
+            return "publishing", f"publication job {state}", None
+    if f.automation_status == "cancelled":
+        return "cancelled", _explain(f.automation_error) or "the automation run was cancelled", None
+    by = {i: (k, s, r) for i, k, s, r in f.stages}
+    failed = [(i, r) for i, (_, s, r) in sorted(by.items()) if s == "FAILED"]
+    if failed or f.run_status == "FAILED" or f.exec_status == "FAILED":
+        reason = failed[0][1] if failed else "the production run failed"
+        return "failed", reason, "regenerate a new version (or retry the automation run)"
+    if f.approval in ("REJECTED", "REVOKED"):
+        why = f.revision_feedback or ("the approver rejected this version" if f.approval == "REJECTED" else
+                                      "the approval was revoked by a brand policy change")
+        return "revision_required", why, "regenerate a new version"
+    if f.revision_feedback and f.approval != "GO":
+        return "revision_required", f.revision_feedback, "regenerate a new version"
+    if f.approval == "GO":
+        s17 = by.get(17)
+        if s17 and s17[1] == "PASS" and f.schedule_state == "PREPARED":
+            return "scheduled", "a schedule intent is prepared; live publishing is OFF, so nothing is published", None
+        if s17 and s17[1] in ("HELD", "BLOCKED"):
+            return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
+        if f.schedule_state in ("CANCELLED", "SUPERSEDED"):
+            return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
+        return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
+            "the run's requester resumes it (scheduling preparation)"
+    if f.approval == "PENDING":
+        return "awaiting_approval", "an independent approver decides this version", \
+            "an independent approver approves, rejects or requests a revision"
+    if f.run_status in ("AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED"):
+        return "scheduled", "scheduling prepared; live publishing is OFF, so nothing is published", None
+    if f.exec_status in ("HELD", "PREPARED") or f.run_status in ("COMPLETED_WITH_HOLDS", "REJECTED"):
+        held = [(i, r) for i, (_, s, r) in sorted(by.items()) if s in ("HELD", "BLOCKED")]
+        return "held", held[0][1] if held else "the run finished without an approval request", \
+            "a human resolves the hold, then regenerate"
+    cur = next(((i, k, s, r) for i, (k, s, r) in sorted(by.items()) if s not in FINAL_STAGE), None)
+    if cur is None:
+        return "planning", "the production run is starting", None
+    phase = STAGE_PHASE.get(cur[0], "generating")
+    if cur[0] == 16:
+        return "awaiting_approval", "the approval request is being created", None
+    if cur[0] >= 17:
+        return "scheduled", "scheduling prepared; performance evidence is pending", None
+    reason = cur[3] if cur[2] == "WAITING" and cur[3] else f"stage {cur[0]} ({cur[1].replace('_', ' ')}) in progress"
+    if f.stalled:
+        reason += " (no progress recorded for over 15 minutes)"
+    return phase, reason, ("resume the run" if cur[2] == "WAITING" else None)
+
+
+# ---- the read model -----------------------------------------------------------------------------------------------
+_PROD_SQL = (
+    "SELECT execution_id, brand_id, property_id, actor_id, idempotency_key, status, objective, created_at, updated_at,"
+    " result->>'run_status' AS run_status, result->'waiting_for' AS waiting_for,"
+    " (result->'state') - 'knowledge' - 'presenter_pipeline' - 'w16' - 'image_request' - 'spend_baseline' AS state,"
+    " CASE WHEN jsonb_typeof(result->'state'->'knowledge') = 'array'"
+    "      THEN jsonb_array_length(result->'state'->'knowledge') END AS knowledge_count,"
+    " (SELECT coalesce(jsonb_agg(jsonb_build_object('index', s->'index', 'key', s->'key', 'name', s->'name',"
+    "    'status', s->'status', 'reason', left(s->>'reason', 400), 'started_at', s->'started_at',"
+    "    'finished_at', s->'finished_at', 'duration_ms', s->'duration_ms', 'error', s->'error', 'media', s->'media',"
+    "    'cost', s->'cost')), '[]'::jsonb)"
+    "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(result->'stages') = 'array' THEN result->'stages'"
+    "                                 ELSE '[]'::jsonb END) s) AS stages"
+    " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'")
+_AUTO_SQL = (
+    "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
+    " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"
+    " r.detail->'plan'->>'pipeline' AS pipeline, r.detail->'plan'->>'topic_hint' AS topic,"
+    " r.estimated_cost_microcredits, r.actual_cost_microcredits, r.created_by, r.created_at, r.started_at,"
+    " r.finished_at, a.name AS automation_name"
+    " FROM automation_runs r LEFT JOIN automations a ON a.automation_id = r.automation_id AND a.tenant_id = r.tenant_id"
+    " WHERE r.tenant_id = :t")
+
+
+def _norm_stages(raw: Any) -> list[dict[str, Any]]:
+    from brain_nexus.agents.central_brain.production_b9c import STAGES
+
+    out: dict[int, dict[str, Any]] = {}
+    for s in raw if isinstance(raw, list) else []:
+        if not isinstance(s, dict):
+            continue
+        idx = _int(s.get("index"))
+        if idx is None:
+            continue
+        err = s.get("error") if isinstance(s.get("error"), dict) else None
+        out[idx] = {
+            "index": idx, "key": str(s.get("key") or ""), "name": str(s.get("name") or ""),
+            "status": str(s.get("status") or "PENDING"), "reason": str(s.get("reason") or "")[:400],
+            "started_at": _ts(s.get("started_at")), "finished_at": _ts(s.get("finished_at")),
+            "duration_ms": _int(s.get("duration_ms")),
+            "error": ({"code": str(err.get("code") or "STAGE_ERROR")[:80],
+                       "message": str(err.get("message") or "")[:300],
+                       "recoverable": bool(err.get("recoverable", True)),
+                       "recovery": str(err.get("recovery") or "")[:300]}
+                      if err else None),
+            "media": [m for m in (s.get("media") or []) if isinstance(m, dict)][:40],
+            "cost": s.get("cost") if isinstance(s.get("cost"), dict) else {},
+            "evidence": s.get("evidence") if isinstance(s.get("evidence"), dict) else None}
+    for i, k, n in STAGES:
+        out.setdefault(i, {"index": i, "key": k, "name": n, "status": "PENDING", "reason": "", "started_at": None,
+                           "finished_at": None, "duration_ms": None, "error": None, "media": [], "cost": {},
+                           "evidence": None})
+    return [out[i] for i in sorted(out)]
+
+
+@dataclass
+class _Version:
+    created_at: datetime
+    origin: str                      # automation | retry | manual | regeneration
+    arun: dict[str, Any] | None = None
+    prun: dict[str, Any] | None = None
+    regen: dict[str, Any] | None = None   # the content_revisions row that created this version
+
+
+@dataclass
+class _Tenant:
+    """Every record of one client (or one brand of it) that the content items are derived from."""
+
+    tid: str
+    name: str | None
+    brands: dict[str, str]
+    prod: dict[str, dict[str, Any]]
+    auto: dict[str, dict[str, Any]]
+    revisions: list[dict[str, Any]]
+    approvals: dict[str, dict[str, Any]]
+    intents: dict[str, dict[str, Any]]
+    pubs: list[dict[str, Any]]
+    accounts: dict[str, dict[str, Any]]
+
+
+def _costs_visible(p: Principal) -> bool:
+    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p))
+
+
+@dataclass
+class ContentCenter:
+    db: Database
+    settings: Settings
+
+    @property
+    def clients(self) -> ClientStore:
+        return ClientStore(self.db, self.settings)
+
+    # ---- scope -------------------------------------------------------------------------------------------------
+    def scopes(self, p: Principal, tenant_id: str | None, *, all_clients: bool = False) -> list[tuple[str, str | None]]:
+        """(tenant, brand) pairs the principal reads. A platform admin names a client, or (``all_clients``) reads
+        every client; anyone else is pinned to its own tenant and membership brand."""
+        if is_platform_admin(p):
+            if tenant_id:
+                return [(tenant_id, None)]
+            if not all_clients:
+                raise ContentError(422, "VALIDATION_FAILED", "tenant_id is required for a platform administrator")
+            return [(t, None) for t in self.clients.tenant_ids() if t != operator_tenant()]
+        tid = target_tenant(p, tenant_id)
+        return [(tid, p.scope.brand_id)]
+
+    def _audit(self, p: Principal, event_type: str, detail: dict[str, Any]) -> None:
+        if is_platform_admin(p):
+            cs = self.clients
+            cs.ensure_operator()  # idempotent: the operator chain exists before its first platform read
+            cs._audit_platform_read(p, event_type, detail)
+
+    # ---- loading -----------------------------------------------------------------------------------------------
+    def _load(self, tid: str, brand: str | None, *, content_id: str | None = None, strict: bool = True) -> _Tenant:
+        """All records of a client (``content_id`` None) or only those one content item can consist of. A brand the
+        client does not have is a 404 (``strict``) or an empty result (a platform-wide list)."""
+        args: dict[str, Any] = {"t": tid, "b": brand}
+        bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
+        with self.db.scoped(tid) as conn:
+            name = conn.execute(text("SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id=:t"),
+                                {"t": tid}).scalar()
+            if name is None and tid == operator_tenant():  # the operator tenant row is created on first use
+                return _Tenant(tid, "Platform operator", {}, {}, {}, [], {}, {}, [], {})
+            if name is None:
+                raise ContentError(404, "NOT_FOUND", "client not found")
+            brands = {r[0]: r[1] for r in conn.execute(text(
+                "SELECT brand_id, name FROM brands WHERE tenant_id=:t" + bsql + " ORDER BY brand_id"), args)}
+            if brand is not None and brand not in brands:
+                if strict:
+                    raise ContentError(404, "NOT_FOUND", "brand not found")
+                return _Tenant(tid, name, brands, {}, {}, [], {}, {}, [], {})
+            auto_where, prod_where, ids = "", "", None
+            if content_id is not None:
+                kind, raw = CONTENT_ID.match(content_id).groups()  # type: ignore[union-attr]
+                ids = uuid.UUID(raw)
+                if kind == "ar":
+                    root = conn.execute(text("SELECT idempotency_key FROM automation_runs WHERE tenant_id=:t AND"
+                                             " run_id=:r" + bsql), {**args, "r": ids}).scalar()
+                    if root is None or ":retry:" in root:
+                        return _Tenant(tid, name, brands, {}, {}, [], {}, {}, [], {})
+                    args["rk"], args["rp"] = root, root + ":retry:"
+                    auto_where = " AND (r.idempotency_key = :rk OR starts_with(r.idempotency_key, :rp))"
+                else:
+                    args["e"] = ids
+                    prod_where = " AND execution_id = :e"
+            auto = {}
+            if content_id is None or auto_where:
+                for r in conn.execute(text(_AUTO_SQL + bsql.replace("brand_id", "r.brand_id") + auto_where +
+                                           " ORDER BY r.created_at DESC LIMIT 5000"), args).mappings():
+                    auto[str(r["run_id"])] = dict(r)
+            if auto_where:  # the chain's production runs: linked by result.run_id or by the run's idempotency key
+                linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
+                keys = [AUTOMATION_PREFIX + k for k in auto]
+                args["ids"], args["keys"] = linked, keys
+                prod_where = " AND (execution_id = ANY(:ids) OR idempotency_key = ANY(:keys))"
+            revisions: list[dict[str, Any]] = []
+            prod: dict[str, dict[str, Any]] = {}
+            for r in conn.execute(text(_PROD_SQL + bsql + prod_where + " ORDER BY created_at DESC LIMIT 5000"),
+                                  args).mappings():
+                prod[str(r["execution_id"])] = dict(r)
+        for b in brands:  # content_revisions has a brand policy: read it per brand under the brand claim
+            with self.db.scoped(tid, b) as conn:
+                q = "SELECT * FROM content_revisions WHERE tenant_id=:t AND brand_id=:b"
+                a2: dict[str, Any] = {"t": tid, "b": b}
+                if content_id is not None:
+                    q += " AND (content_id = :c OR new_run_id = :e)"
+                    a2.update(c=content_id, e=ids)
+                revisions += [dict(r) for r in conn.execute(text(q + " ORDER BY created_at"), a2).mappings()]
+        regen_runs = [u for u in (r["new_run_id"] for r in revisions if r["content_id"] == content_id) if u]
+        with self.db.scoped(tid) as conn:
+            if content_id is not None and regen_runs:
+                for r in conn.execute(text(_PROD_SQL + bsql + " AND execution_id = ANY(:rr)"),
+                                      {**args, "rr": regen_runs}).mappings():
+                    prod[str(r["execution_id"])] = dict(r)
+            aids = list({u for u in (_uuid((r["state"] or {}).get("approval_id")) for r in prod.values()) if u})
+            iids = list({u for u in (_uuid(((r["state"] or {}).get("schedule") or {}).get("intent_id"))
+                                    for r in prod.values()) if u})
+            shas = list({s for s in ((r["state"] or {}).get("payload_sha256") for r in prod.values())
+                         if isinstance(s, str) and SHA.match(s)})
+            approvals = {str(r["approval_id"]): dict(r) for r in conn.execute(text(
+                "SELECT approval_id, brand_id, property_id, author_id, decision, asset_sha256, approver_id,"
+                " approver_kind, approver_human, decision_note, content_version, revoked_reason, created_at,"
+                " expires_at FROM approvals WHERE tenant_id=:t AND approval_id = ANY(:a)"),
+                {"t": tid, "a": aids}).mappings()} if aids else {}
+            intents = {str(r["intent_id"]): dict(r) for r in conn.execute(text(
+                "SELECT intent_id, brand_id, channel_id, platform, approval_id, asset_sha256, scheduled_at, timezone,"
+                " local_time, state, publish_state, manual_only, cancel_reason, created_at, updated_at"
+                " FROM schedule_intents WHERE tenant_id=:t AND intent_id = ANY(:i)"),
+                {"t": tid, "i": iids}).mappings()} if iids else {}
+            pubs = [dict(r) for r in conn.execute(text(
+                "SELECT job_id, brand_id, platform, account_id, state, approval_id, asset_sha256, platform_ref,"
+                " receipt IS NOT NULL AS has_receipt, synthetic, attempts, last_code, created_at, updated_at"
+                " FROM publication_jobs WHERE tenant_id=:t AND (approval_id = ANY(:a) OR asset_sha256 = ANY(:s))"),
+                {"t": tid, "a": aids, "s": shas}).mappings()] if (aids or shas) else []
+            accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
+                "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
+                " WHERE tenant_id=:t"), {"t": tid}).mappings()}
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts)
+
+    # ---- assembly ----------------------------------------------------------------------------------------------
+    @staticmethod
+    def _assemble(d: _Tenant) -> dict[str, list[_Version]]:
+        items: dict[str, list[_Version]] = {}
+        claimed: set[str] = set()
+        by_key = {a["idempotency_key"]: rid for rid, a in d.auto.items()}
+        prod_of_auto: dict[str, str] = {}
+        for rid, a in d.auto.items():
+            linked = str((a["result"] or {}).get("run_id") or "")
+            if linked in d.prod:
+                prod_of_auto[rid] = linked
+        for eid, r in d.prod.items():
+            k = r["idempotency_key"] or ""
+            if k.startswith(AUTOMATION_PREFIX) and k[len(AUTOMATION_PREFIX):] in d.auto:
+                prod_of_auto.setdefault(k[len(AUTOMATION_PREFIX):], eid)
+        for rid, a in d.auto.items():
+            root = by_key.get(a["idempotency_key"].split(":retry:")[0], rid)
+            if root not in d.auto:
+                root = rid
+            prun = d.prod.get(prod_of_auto.get(rid, ""))
+            if prun is not None:
+                claimed.add(str(prun["execution_id"]))
+            items.setdefault(f"ar-{root}", []).append(
+                _Version(a["created_at"], "automation" if rid == root else "retry", arun=a, prun=prun))
+        regen_of: dict[str, dict[str, Any]] = {}
+        for rv in d.revisions:
+            if rv["kind"] == "regeneration" and rv["new_run_id"] is not None:
+                regen_of[str(rv["new_run_id"])] = rv
+        for eid, rv in regen_of.items():
+            prun = d.prod.get(eid)
+            if prun is None or eid in claimed:
+                continue
+            claimed.add(eid)
+            items.setdefault(rv["content_id"], []).append(_Version(prun["created_at"], "regeneration", prun=prun,
+                                                                   regen=rv))
+        for eid, r in d.prod.items():
+            # a run an automation started belongs to that automation's item, even when its run is not loaded here
+            if eid not in claimed and not (r["idempotency_key"] or "").startswith(AUTOMATION_PREFIX):
+                items.setdefault(f"pr-{eid}", []).append(_Version(r["created_at"], "manual", prun=r))
+        for cid in list(items):
+            vs = sorted(items[cid], key=lambda v: (v.created_at, v.origin != "automation"))
+            if not any(v.origin in ("automation", "manual") for v in vs):
+                items.pop(cid)  # a regeneration whose original is outside this scope: never an orphan item
+                continue
+            items[cid] = vs
+        return items
+
+    # ---- per-version facts -------------------------------------------------------------------------------------
+    @staticmethod
+    def _facts(d: _Tenant, cid: str, v: _Version, number: int) -> tuple[Facts, dict[str, Any]]:
+        a, r = v.arun, v.prun
+        ctx: dict[str, Any] = {"stages": [], "state": {}, "approval": None, "intent": None, "pubs": []}
+        if r is None:
+            return Facts(automation_status=a["status"] if a else None,
+                         automation_error=a["error_code"] if a else None), ctx
+        state = r["state"] or {}
+        stages = _norm_stages(r["stages"])
+        ap = d.approvals.get(str(state.get("approval_id") or ""))
+        s16 = next((s for s in stages if s["index"] == 16), {})
+        decision = ap["decision"] if ap else None
+        intent = d.intents.get(str((state.get("schedule") or {}).get("intent_id") or ""))
+        sha = state.get("payload_sha256")
+        pubs = [p for p in d.pubs if (ap and str(p["approval_id"] or "") == str(ap["approval_id"]))
+                or (sha and p["asset_sha256"] == sha)]
+        fb = next((rv["feedback"] for rv in d.revisions if rv["kind"] == "revision_requested"
+                   and rv["content_id"] == cid and str(rv["source_run_id"]) == str(r["execution_id"])), None)
+        updated = _dt(r["updated_at"])
+        stalled = bool(r["status"] == "RUNNING" and not r["waiting_for"] and updated
+                       and datetime.now(timezone.utc) - updated > STALL_AFTER)
+        ctx.update(stages=stages, state=state, approval=ap, intent=intent, pubs=pubs, s16=s16)
+        return Facts(
+            automation_status=a["status"] if a else None, automation_error=a["error_code"] if a else None,
+            has_run=True, run_status=r["run_status"] or "RUNNING", exec_status=r["status"],
+            waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
+            stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
+            approval=decision, revision_feedback=fb, schedule_state=intent["state"] if intent else None,
+            publications=tuple((p["state"], bool(p["synthetic"]), bool(p["platform_ref"] and p["has_receipt"]))
+                               for p in pubs),
+            stalled=stalled), ctx
+
+    @staticmethod
+    def _assets(stages: list[dict[str, Any]], state: dict[str, Any], version: int) -> list[dict[str, Any]]:
+        seen: dict[str, dict[str, Any]] = {}
+        for s in stages:
+            for m in s["media"]:
+                sha = m.get("asset_sha256")
+                if not (isinstance(sha, str) and SHA.match(sha)) or sha in seen:
+                    continue
+                mime = m.get("mime_type") if isinstance(m.get("mime_type"), str) else None
+                seen[sha] = {"sha256": sha, "role": m.get("role") if isinstance(m.get("role"), str) else None,
+                             "kind": asset_kind(mime), "mime_type": mime, "stage_key": s["key"], "width": None,
+                             "height": None, "duration_ms": None, "synthetic": bool(m.get("synthetic", True)),
+                             "slide_index": _slide(m.get("role")), "previewable": (mime or "") in PREVIEWABLE,
+                             "version": version}
+        for f in ((state.get("package") or {}).get("files") or []):
+            sha = f.get("sha256") if isinstance(f, dict) else None
+            if not (isinstance(sha, str) and SHA.match(sha)):
+                continue
+            cur = seen.setdefault(sha, {"sha256": sha, "role": f.get("role"), "kind": asset_kind(f.get("mime_type")),
+                                        "mime_type": f.get("mime_type"), "stage_key": "video_composition",
+                                        "width": None, "height": None, "duration_ms": None,
+                                        "synthetic": bool(f.get("synthetic", True)),
+                                        "slide_index": _slide(f.get("role")),
+                                        "previewable": (f.get("mime_type") or "") in PREVIEWABLE, "version": version})
+            for k in ("width", "height", "duration_ms"):
+                if cur.get(k) is None and _int(f.get(k)) is not None:
+                    cur[k] = f[k]
+        return list(seen.values())[:60]
+
+    @staticmethod
+    def _thumbnail(assets: list[dict[str, Any]]) -> str | None:
+        imgs = [a for a in assets if a["kind"] == "image" and a["previewable"]]
+        for pref in ("thumbnail", "cover"):
+            for a in imgs:
+                if pref in str(a["role"] or ""):
+                    return a["sha256"]
+        slides = sorted((a for a in imgs if a["slide_index"] is not None), key=lambda a: a["slide_index"])
+        return (slides or imgs or [{"sha256": None}])[0]["sha256"]
+
+    def _summary(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version]) -> dict[str, Any]:
+        cur = versions[-1]
+        facts, ctx = self._facts(d, cid, cur, len(versions))
+        status, reason, action = derive(facts)
+        first = versions[0]
+        a = next((v.arun for v in reversed(versions) if v.arun), None)
+        r = cur.prun or next((v.prun for v in reversed(versions) if v.prun), None)
+        obj = (r or {}).get("objective") or {}
+        state = ctx["state"]
+        brand = (r or a or {}).get("brand_id")
+        pipeline = obj.get("pipeline") or (a or {}).get("pipeline")
+        assets = self._assets(ctx["stages"], state, len(versions)) if cur.prun else []
+        acc = d.accounts.get((a or {}).get("account_id") or "") if a else None
+        channel = state.get("channel") if isinstance(state.get("channel"), str) else None
+        if acc:
+            dest = {"kind": "account", "id": acc["account_id"], "label": acc["display_name"] or acc["handle"],
+                    "platform": acc["platform"], "handle": acc["handle"], "status": acc["status"]}
+        elif channel:
+            dest = {"kind": "channel", "id": channel, "label": _channel_label(channel, brand or ""),
+                    "platform": FORMAT_PLATFORM.get(pipeline or ""), "handle": None, "status": None}
+        else:
+            dest = None
+        intent = ctx["intent"]
+        ap = ctx["approval"]
+        holds = sum(1 for s in ctx["stages"] if s["status"] in ("HELD", "BLOCKED"))
+        out = {
+            "content_id": cid, "tenant_id": d.tid, "client_name": d.name if is_platform_admin(p) else None,
+            "brand_id": brand, "brand_name": d.brands.get(brand or ""), "property_id": (r or {}).get("property_id"),
+            "title": str(state.get("title") or obj.get("topic") or (a or {}).get("topic") or "Untitled content")[:200],
+            "topic": obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
+            "format_label": FORMAT_LABELS.get(pipeline or "", pipeline),
+            "platform": (dest or {}).get("platform") or FORMAT_PLATFORM.get(pipeline or ""), "destination": dest,
+            "automation": ({"automation_id": str(a["automation_id"]), "name": a.get("automation_name"),
+                            "run_id": str(a["run_id"]), "trigger": a["trigger"], "attempt": int(a["attempt"])}
+                           if a else None),
+            "origin": first.origin, "status": status, "status_label": STATUS_LABELS[status],
+            "status_reason": reason[:400], "required_action": action, "stalled": facts.stalled,
+            "version": len(versions), "versions_count": len(versions),
+            "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
+            "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
+            "scheduled_at": _ts(intent["scheduled_at"]) if intent and intent["state"] == "PREPARED" else None,
+            "published_at": None,
+            "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
+            "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
+            "synthetic": not assets or any(x["synthetic"] for x in assets),
+            "holds": holds, "created_at": _ts(first.created_at),
+            "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
+                "finished_at"), cur.created_at] if _dt(x))),
+        }
+        verified = [pb for pb in ctx["pubs"] if pb["state"] == "PUBLISHED" and not pb["synthetic"]
+                    and pb["platform_ref"] and pb["has_receipt"]]
+        if status == "published" and verified:
+            out["published_at"] = _ts(max(_dt(pb["updated_at"]) for pb in verified))
+        return out
+
+    # ---- list --------------------------------------------------------------------------------------------------
+    def list(self, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None,
+             platform: str | None = None, destination: str | None = None, fmt: str | None = None,
+             status: list[str] | None = None, automation_id: str | None = None, created_from: datetime | None = None,
+             created_to: datetime | None = None, q: str | None = None, limit: int = 25, offset: int = 0
+             ) -> dict[str, Any]:
+        for s in status or []:
+            if s not in STATUSES:
+                raise ContentError(422, "VALIDATION_FAILED", "status must be one of " + ", ".join(STATUSES))
+        if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
+            raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
+        rows: list[dict[str, Any]] = []
+        facets: dict[str, dict[str, str | None]] = {k: {} for k in ("clients", "brands", "platforms", "formats",
+                                                                    "destinations", "automations")}
+        scopes = self.scopes(p, tenant_id, all_clients=True)
+        for tid, scope_brand in scopes:
+            d = self._load(tid, brand_id or scope_brand, strict=not is_platform_admin(p) or tenant_id is not None)
+            facets["clients"][tid] = d.name
+            for cid, versions in self._assemble(d).items():
+                it = self._summary(p, d, cid, versions)
+                if not self._visible(p, it):
+                    continue
+                facets["brands"][it["brand_id"] or ""] = it["brand_name"]
+                if it["platform"]:
+                    facets["platforms"][it["platform"]] = it["platform"]
+                if it["format"]:
+                    facets["formats"][it["format"]] = it["format_label"]
+                if it["destination"]:
+                    facets["destinations"][it["destination"]["id"]] = it["destination"]["label"]
+                if it["automation"]:
+                    facets["automations"][it["automation"]["automation_id"]] = it["automation"]["name"]
+                rows.append(it)
+        if is_platform_admin(p):
+            self._audit(p, "platform.content.listed", {"client": tenant_id, "brand": brand_id, "returned": len(rows)})
+
+        def keep(it: dict[str, Any]) -> bool:
+            if platform and it["platform"] != platform:
+                return False
+            if destination and (it["destination"] or {}).get("id") != destination:
+                return False
+            if fmt and it["format"] != fmt:
+                return False
+            if automation_id and (it["automation"] or {}).get("automation_id") != automation_id:
+                return False
+            created = _dt(it["created_at"])
+            if created_from and (created is None or created < created_from):
+                return False
+            if created_to and (created is None or created >= created_to):
+                return False
+            if q and q.lower() not in (it["title"] or "").lower() and q.lower() not in (it["topic"] or "").lower():
+                return False
+            return True
+
+        rows = [it for it in rows if keep(it)]
+        counts = {s: 0 for s in STATUSES}
+        for it in rows:
+            counts[it["status"]] += 1
+        if status:
+            rows = [it for it in rows if it["status"] in status]
+        rows.sort(key=lambda it: (it["updated_at"] or "", it["content_id"]), reverse=True)
+        return {"items": rows[off:off + lim], "total": len(rows), "limit": lim, "offset": off,
+                "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": counts[s]} for s in STATUSES],
+                "facets": {k: [{"id": i, "label": v or i} for i, v in sorted(m.items()) if i]
+                           for k, m in facets.items()},
+                "live_publishing": "OFF", "synthetic": True}
+
+    @staticmethod
+    def _visible(p: Principal, it: dict[str, Any]) -> bool:
+        if is_platform_admin(p):
+            return True
+        if p.scope.brand_id is not None and it["brand_id"] != p.scope.brand_id:
+            return False
+        return not (p.scope.property_id is not None and it["property_id"] not in (None, p.scope.property_id))
+
+    # ---- one item ----------------------------------------------------------------------------------------------
+    def _resolve(self, p: Principal, tenant_id: str | None, content_id: str
+                 ) -> tuple[_Tenant, str, list[_Version], dict[str, Any]]:
+        if not CONTENT_ID.match(content_id or ""):
+            raise ContentError(404, "NOT_FOUND", "content item not found")
+        (tid, scope_brand), = self.scopes(p, tenant_id)
+        d = self._load(tid, scope_brand, content_id=content_id)
+        versions = self._assemble(d).get(content_id)
+        if not versions:
+            raise ContentError(404, "NOT_FOUND", "content item not found")
+        summary = self._summary(p, d, content_id, versions)
+        if not self._visible(p, summary):
+            raise ContentError(404, "NOT_FOUND", "content item not found")
+        return d, content_id, versions, summary
+
+    def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
+            ) -> dict[str, Any]:
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
+        n = len(versions) if version is None else version
+        if not 1 <= n <= len(versions):
+            raise ContentError(404, "NOT_FOUND", f"version {version} does not exist (1..{len(versions)})")
+        sel = versions[n - 1]
+        facts, ctx = self._facts(d, cid, sel, n)
+        status, reason, action = derive(facts)
+        full = self._full_run(d.tid, sel.prun) if sel.prun else None
+        stages = _norm_stages(((full or {}).get("result") or {}).get("stages")) if full else ctx["stages"]
+        state = ((full or {}).get("result") or {}).get("state") or ctx["state"]
+        assets = []
+        for i, v in enumerate(versions, 1):
+            if v.prun is not None:
+                vs = stages if i == n else _norm_stages(v.prun["stages"])
+                assets += self._assets(vs, state if i == n else (v.prun["state"] or {}), i)
+        out = {**summary,
+               "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
+               "selected_status_reason": reason[:400], "selected_required_action": action,
+               "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
+               "timeline": self._timeline(stages, ctx, sel),
+               "assets": assets,
+               "script": self._script(d.tid, state) if sel.prun else None,
+               "quality": self._quality(stages, state),
+               "approval": self._approval_view(d.tid, ctx["approval"]),
+               "schedule": self._intent_view(ctx["intent"]),
+               "publication": self._publication_view(ctx["pubs"]),
+               "performance": self._performance(stages),
+               "knowledge_references": int(sel.prun["knowledge_count"]) if sel.prun and
+               sel.prun.get("knowledge_count") is not None else None,
+               "revisions": [self._revision_view(rv, versions) for rv in d.revisions if rv["content_id"] == cid],
+               "retry": self._retry_view(sel),
+               "actions": self._actions(p, d, cid, versions, summary),
+               "costs": self._costs(stages, sel) if _costs_visible(p) else None,
+               "costs_visible": _costs_visible(p),
+               "links": {"production_run": (f"/production?run={sel.prun['execution_id']}"
+                                            if sel.prun and not is_client(p) and not is_platform_admin(p) else None),
+                         "automation": ("/automations" if sel.arun and not is_client(p) else None)},
+               "live_publishing": "OFF", "publication_note": LIVE_OFF}
+        return out
+
+    def _full_run(self, tid: str, prun: dict[str, Any]) -> dict[str, Any] | None:
+        with self.db.scoped(tid) as conn:
+            r = conn.execute(text("SELECT result FROM brain_executions WHERE tenant_id=:t AND execution_id=:e"),
+                             {"t": tid, "e": prun["execution_id"]}).mappings().first()
+        return dict(r) if r else None
+
+    def _version_view(self, d: _Tenant, cid: str, v: _Version, n: int) -> dict[str, Any]:
+        facts, ctx = self._facts(d, cid, v, n)
+        status, reason, _ = derive(facts)
+        r, a = v.prun, v.arun
+        state = ctx["state"]
+        return {"version": n, "origin": v.origin, "status": status, "status_label": STATUS_LABELS[status],
+                "status_reason": reason[:300], "created_at": _ts(v.created_at),
+                "production_run_id": str(r["execution_id"]) if r else None,
+                "automation_run_id": str(a["run_id"]) if a else None,
+                "run_status": r["run_status"] if r else None, "requested_by": (r or a or {}).get(
+                    "actor_id" if r else "created_by"),
+                "title": str(state.get("title") or ((r or {}).get("objective") or {}).get("topic") or "")[:200] or None,
+                "payload_sha256": state.get("payload_sha256") if isinstance(state.get("payload_sha256"), str) else None,
+                "approval_id": str(ctx["approval"]["approval_id"]) if ctx["approval"] else None,
+                "approval_decision": ctx["approval"]["decision"] if ctx["approval"] else None,
+                "asset_count": len(self._assets(ctx["stages"], state, n)) if r else 0,
+                "package_complete": (state.get("package") or {}).get("complete") if state.get("package") else None}
+
+    @staticmethod
+    def _timeline(stages: list[dict[str, Any]], ctx: dict[str, Any], v: _Version) -> list[dict[str, Any]]:
+        by = {s["index"]: s for s in stages}
+        out = []
+        for key, name, src in TIMELINE:
+            ss = [by[i] for i in src if i in by]
+            events: list[dict[str, Any]] = []
+            if key == "research" and v.arun:
+                a = v.arun
+                events.append({"kind": "automation_queued", "at": _ts(a["created_at"]),
+                               "detail": f"{a['trigger']} trigger, attempt {a['attempt']}"})
+                if a["started_at"]:
+                    events.append({"kind": "automation_started", "at": _ts(a["started_at"]), "detail": None})
+            status = _agg([s["status"] for s in ss]) if ss else "PENDING"
+            if key == "approval" and ctx.get("approval"):
+                ap = ctx["approval"]
+                events.append({"kind": "approval_requested", "at": _ts(ap["created_at"]),
+                               "detail": f"content version {ap['content_version']}"})
+                if ap["decision"] != "PENDING":
+                    events.append({"kind": f"approval_{ap['decision'].lower()}", "at": None,
+                                   "detail": (ap["decision_note"] or ap["revoked_reason"] or None)})
+                status = {"GO": "PASS", "REJECTED": "HELD", "REVOKED": "HELD"}.get(ap["decision"], status)
+            if key == "scheduling" and ctx.get("intent"):
+                it = ctx["intent"]
+                events.append({"kind": f"schedule_{it['state'].lower()}", "at": _ts(it["created_at"]),
+                               "detail": f"for {_ts(it['scheduled_at'])} ({it['timezone']} {it['local_time']});"
+                                         " NOT_PUBLISHED"})
+            if key == "publication":
+                pubs = ctx.get("pubs") or []
+                verified = [pb for pb in pubs if pb["state"] == "PUBLISHED" and not pb["synthetic"]
+                            and pb["platform_ref"] and pb["has_receipt"]]
+                for pb in pubs:
+                    kind = "synthetic_delivery" if pb["synthetic"] else f"publication_{pb['state'].lower()}"
+                    events.append({"kind": kind,
+                                   "at": _ts(pb["updated_at"]),
+                                   "detail": f"{pb['platform']} job {pb['state']}" + (" (synthetic: not a publication)"
+                                                                                      if pb["synthetic"] else "")})
+                status = "PASS" if verified else "NOT_APPLICABLE" if not pubs else "PENDING"
+                reason = ("verified platform receipt recorded" if verified else
+                          "live publishing is OFF: nothing is published in this sandbox")
+            else:
+                reason = "; ".join(f"[{s['index']}] {s['reason'][:200]}" for s in ss if s["status"] != "PENDING"
+                                   and s["reason"])[:800]
+            starts = [s["started_at"] for s in ss if s["started_at"]]
+            ends = [s["finished_at"] for s in ss if s["finished_at"]]
+            durs = [s["duration_ms"] for s in ss if s["duration_ms"] is not None]
+            out.append({"key": key, "name": name, "status": status, "reason": reason,
+                        "started_at": min(starts) if starts else None,
+                        "finished_at": max(ends) if ends and status not in ("PENDING", "WAITING") else None,
+                        "duration_ms": sum(durs) if durs else None,
+                        "errors": [{**s["error"], "stage_index": s["index"], "stage_key": s["key"]} for s in ss
+                                   if s["error"]],
+                        "stages": [{k: s[k] for k in ("index", "key", "name", "status", "reason", "started_at",
+                                                      "finished_at", "duration_ms")} for s in ss],
+                        "events": events})
+        return out
+
+    def _script(self, tid: str, state: dict[str, Any]) -> dict[str, Any] | None:
+        eid = _uuid((state.get("run") or {}).get("execution_id"))
+        if eid is None:
+            return None
+        with self.db.scoped(tid) as conn:
+            r = conn.execute(text("SELECT result, steps, spec_workflow_id FROM brain_executions WHERE tenant_id=:t AND"
+                                  " execution_id=:e"), {"t": tid, "e": eid}).mappings().first()
+        if r is None:
+            return None
+        res = r["result"] if isinstance(r["result"], dict) else {}
+        body = str(res.get("payload") or "")
+        steps = {s.get("capability_id"): (s.get("output") or {}) for s in (r["steps"] or []) if isinstance(s, dict)}
+        cap = (steps.get("C026") or {}).get("caption") if isinstance(steps.get("C026"), dict) else None
+        meta = steps.get("C027") if isinstance(steps.get("C027"), dict) else {}
+        design = steps.get("C024") if isinstance(steps.get("C024"), dict) else {}
+        alts = [str(x.get("alt_text"))[:300] for x in (design.get("assets") or []) if isinstance(x, dict)
+                and x.get("alt_text")][:20]
+        tags = [str(t)[:60] for t in (meta.get("tags") or [])][:30] if isinstance(meta.get("tags"), list) else []
+        return {"generation_execution_id": str(eid), "workflow_id": r["spec_workflow_id"],
+                "title": str(res.get("title") or "")[:200] or None, "text": body[:60_000],
+                "chars": len(body), "truncated": len(body) > 60_000,
+                "payload_sha256": res.get("payload_sha256") if isinstance(res.get("payload_sha256"), str) else None,
+                "caption": str(cap)[:4000] if cap else None,
+                "metadata_title": str(meta.get("title"))[:200] if meta.get("title") else None,
+                "metadata_description": str(meta.get("description"))[:5000] if meta.get("description") else None,
+                "tags": tags, "alt_texts": alts, "synthetic": True}
+
+    @staticmethod
+    def _quality(stages: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:
+        s15 = next((s for s in stages if s["index"] == 15), None) or {}
+        ev = s15.get("evidence") or {}
+        scores = ev.get("scores") if isinstance(ev.get("scores"), dict) else {}
+        pkg = state.get("package") if isinstance(state.get("package"), dict) else None
+        return {"evaluation_status": s15.get("status"), "evaluation_reason": (s15.get("reason") or "")[:400] or None,
+                "scores": [{"criterion": str(k)[:80], "score": v} for k, v in sorted(scores.items())
+                           if isinstance(v, (int, float)) and not isinstance(v, bool)],
+                "advisory": True,
+                "package_complete": pkg.get("complete") if pkg else None,
+                "package_missing": [str(x) for x in (pkg or {}).get("missing") or []][:30],
+                "package_failing": [str(x) for x in (pkg or {}).get("failing") or []][:30],
+                "checks": [{"key": str(i.get("key")), "group": i.get("group"), "required": bool(i.get("required")),
+                            "present": bool(i.get("present")), "ok": bool(i.get("ok")),
+                            "detail": str(i.get("detail") or "")[:300]}
+                           for i in (pkg or {}).get("items") or [] if isinstance(i, dict)][:40],
+                "holds": [{"stage_index": s["index"], "stage_key": s["key"], "status": s["status"],
+                           "reason": s["reason"][:300]} for s in stages if s["status"] in ("HELD", "BLOCKED")],
+                "note": "evaluation scores are advisory (never a gate or an approval); package checks are "
+                        "deterministic"}
+
+    def _approval_view(self, tid: str, ap: dict[str, Any] | None) -> dict[str, Any] | None:
+        if ap is None:
+            return None
+        with self.db.scoped(tid) as conn:
+            signoffs = [dict(r) for r in conn.execute(text(
+                "SELECT approver_actor_id, approver_human, capacity, decision, content_version, policy, note,"
+                " created_at FROM approval_signoffs WHERE tenant_id=:t AND approval_id=:a ORDER BY created_at"),
+                {"t": tid, "a": ap["approval_id"]}).mappings()]
+        return {"approval_id": str(ap["approval_id"]), "decision": ap["decision"], "asset_hash": ap["asset_sha256"],
+                "content_version": int(ap["content_version"] or 1), "requested_at": _ts(ap["created_at"]),
+                "expires_at": _ts(ap["expires_at"]), "approver_id": ap["approver_id"],
+                "approver_kind": ap["approver_kind"], "note": ap["decision_note"],
+                "revoked_reason": ap["revoked_reason"],
+                "signoffs": [{"approver_id": s["approver_actor_id"], "human": bool(s["approver_human"]),
+                              "capacity": s["capacity"], "decision": s["decision"],
+                              "content_version": int(s["content_version"]), "policy": s["policy"], "note": s["note"],
+                              "signed_at": _ts(s["created_at"])} for s in signoffs],
+                "rule": "an independent approver decides; the requester or author is refused (SELF_APPROVAL); a "
+                        "sandbox approval never satisfies the release gate"}
+
+    @staticmethod
+    def _intent_view(it: dict[str, Any] | None) -> dict[str, Any] | None:
+        if it is None:
+            return None
+        return {"intent_id": str(it["intent_id"]), "state": it["state"], "scheduled_at": _ts(it["scheduled_at"]),
+                "timezone": it["timezone"], "local_time": it["local_time"], "channel_id": it["channel_id"],
+                "platform": it["platform"], "publish_state": it["publish_state"],
+                "manual_only": bool(it["manual_only"]),
+                "cancel_reason": it["cancel_reason"], "created_at": _ts(it["created_at"])}
+
+    @staticmethod
+    def _publication_view(pubs: list[dict[str, Any]]) -> dict[str, Any]:
+        verified = [pb for pb in pubs if pb["state"] == "PUBLISHED" and not pb["synthetic"] and pb["platform_ref"]
+                    and pb["has_receipt"]]
+        return {"verified": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "account_id": pb["account_id"],
+                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["updated_at"])}
+                             for pb in verified],
+                "synthetic_deliveries": sum(1 for pb in pubs if pb["synthetic"]),
+                "jobs": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "state": pb["state"],
+                          "synthetic": bool(pb["synthetic"]), "attempts": int(pb["attempts"]),
+                          "last_code": pb["last_code"], "updated_at": _ts(pb["updated_at"])} for pb in pubs][:20],
+                "note": LIVE_OFF}
+
+    @staticmethod
+    def _performance(stages: list[dict[str, Any]]) -> dict[str, Any]:
+        s18 = next((s for s in stages if s["index"] == 18), None) or {}
+        ev = s18.get("evidence") or {}
+        points = []
+        for m in ev.get("metrics") or []:
+            if isinstance(m, dict) and isinstance(m.get("metric"), str):
+                val = m.get("value")
+                points.append({"metric": m["metric"][:80],
+                               "value": val if isinstance(val, (int, float)) and not isinstance(val, bool) else None})
+        return {"status": s18.get("status") or "PENDING", "reason": (s18.get("reason") or "")[:400] or None,
+                "observations": points[:30], "synthetic": True, "verified_analytics": False,
+                "note": "no verified platform analytics exist (publishing and analytics are OFF); recorded "
+                        "observations are synthetic and never a performance claim"}
+
+    @staticmethod
+    def _revision_view(rv: dict[str, Any], versions: list[_Version]) -> dict[str, Any]:
+        new_v = next((i for i, v in enumerate(versions, 1) if v.prun is not None and rv["new_run_id"] is not None
+                      and str(v.prun["execution_id"]) == str(rv["new_run_id"])), None)
+        return {"revision_id": str(rv["revision_id"]), "kind": rv["kind"], "source_version": int(rv["source_version"]),
+                "new_version": new_v, "feedback": rv["feedback"], "requested_by": rv["requested_by"],
+                "requested_human": bool(rv["requested_human"]), "created_at": _ts(rv["created_at"])}
+
+    @staticmethod
+    def _retry_view(v: _Version) -> dict[str, Any]:
+        from brain_nexus.workflows.automation.store import MAX_ATTEMPTS
+
+        a = v.arun
+        return {"automation_run_id": str(a["run_id"]) if a else None, "attempt": int(a["attempt"]) if a else None,
+                "max_attempts": MAX_ATTEMPTS if a else None,
+                "automation_status": a["status"] if a else None, "error_code": a["error_code"] if a else None,
+                "error": _explain(a["error_code"]) if a else None,
+                "retryable": bool(a and a["status"] in ("failed", "held") and int(a["attempt"]) < MAX_ATTEMPTS)}
+
+    @staticmethod
+    def _costs(stages: list[dict[str, Any]], v: _Version) -> dict[str, Any]:
+        cs = [s["cost"] for s in stages if s["cost"]]
+
+        def total(k: str) -> int | None:
+            vals = [int(c[k]) for c in cs if isinstance(c.get(k), int)]
+            return sum(vals) if vals else None
+        a = v.arun or {}
+        return {"provider_requests": total("provider_requests"), "mock_requests": total("mock_requests"),
+                "real_requests": total("real_requests"), "real_spent_microcredits": total("real_spent_microcredits"),
+                "estimated_upper_bound_units": total("estimated_upper_bound_units"),
+                "automation_estimated_microcredits": a.get("estimated_cost_microcredits"),
+                "automation_actual_microcredits": a.get("actual_cost_microcredits"),
+                "real_spend_authorized": False}
+
+    # ---- actions -----------------------------------------------------------------------------------------------
+    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
+                 ) -> dict[str, Any]:
+        from brain_nexus.core.approval_decision import DECIDER_ROLES, is_workload
+
+        def no(reason: str) -> dict[str, Any]:
+            return {"allowed": False, "reason": reason}
+        yes = {"allowed": True, "reason": None}
+        cur = versions[-1]
+        facts, ctx = self._facts(d, cid, cur, len(versions))
+        status = summary["status"]
+        ap = ctx["approval"]
+        outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
+        if outside:
+            decide = regen = no("A platform administrator reads client content; only the client's own team acts on "
+                                "it (separation of duties).")
+        elif is_client(p):
+            decide = regen = no("Client viewer accounts are read-only.")
+        else:
+            requester = (cur.prun or {}).get("actor_id")
+            if not p.roles & DECIDER_ROLES:
+                decide = no("Needs the sandbox_approver or financial_reviewer role.")
+            elif is_workload(p):
+                decide = no("A workload identity can never approve.")
+            elif ap is None:
+                decide = no("This version has no approval request yet.")
+            elif ap["decision"] != "PENDING":
+                decide = no(f"The approval is already {ap['decision']}.")
+            elif p.actor_id in (ap["author_id"], requester):
+                decide = no("Separation of duties: the requester or author of this content cannot decide it.")
+            else:
+                decide = yes
+            if not p.roles & REGEN_ROLES:
+                regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
+            elif cur.prun is None:
+                regen = no("This version never started a production run: retry the automation run instead.")
+            elif p.scope.brand_id != cur.prun["brand_id"]:
+                regen = no(f"Needs a membership scoped to brand {cur.prun['brand_id']}: a production run reads that "
+                           "brand's memory, which is per brand.")
+            elif status not in REGENERATE_FROM:
+                regen = no(f"Regeneration is offered when a version needs revision, failed or is held (now "
+                           f"{STATUS_LABELS[status]}).")
+            else:
+                regen = yes
+        retry = self._retry_view(cur)
+        if outside or is_client(p):
+            rt = no("Only the client's own authors retry automation runs.")
+        elif not cur.arun:
+            rt = no("This version was not started by an automation.")
+        elif not p.roles & AUTHOR_ROLES:
+            rt = no("Needs the tenant_admin, brand_editor or publisher role.")
+        elif not retry["retryable"]:
+            rt = no("Only failed or held automation runs with attempts left can be retried.")
+        else:
+            rt = yes
+        run = cur.prun
+        waiting = run["waiting_for"] if run and isinstance(run["waiting_for"], dict) else None
+        if outside or is_client(p):
+            res = no("Only the run's requester resumes it.")
+        elif run is None:
+            res = no("This version has no production run.")
+        elif run["status"] != "RUNNING" or not waiting:
+            res = no(f"Nothing to resume: the run is {run['run_status'] or run['status']}.")
+        elif run["actor_id"] != p.actor_id:
+            res = no(f"Only the run's requester ({run['actor_id']}) can resume it.")
+        elif waiting.get("stage") == "approval" and (ap is None or ap["decision"] == "PENDING"):
+            res = no("The run waits for the independent approval decision.")
+        else:
+            res = yes
+        return {"approve": decide, "reject": decide, "request_revision": decide, "regenerate": regen,
+                "retry_automation": {**rt, "run_id": retry["automation_run_id"]},
+                "resume": {**res, "run_id": str(run["execution_id"]) if run else None},
+                "asset_hash": ap["asset_sha256"] if ap else None,
+                "content_version": int(ap["content_version"] or 1) if ap else None,
+                "expected_version": len(versions)}
+
+    def current_for_action(self, p: Principal, content_id: str, tenant_id: str | None = None
+                           ) -> tuple[_Tenant, list[_Version], dict[str, Any], dict[str, Any]]:
+        """The item's current version, its approval row and the computed actions (used by the action routes)."""
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        _, ctx = self._facts(d, cid, versions[-1], len(versions))
+        return d, versions, ctx, self._actions(p, d, cid, versions, summary)
+
+    def record_revision(self, p: Principal, d: _Tenant, content_id: str, versions: list[_Version], *, kind: str,
+                        feedback: str | None, new_run_id: str | None = None, approval_id: str | None = None
+                        ) -> dict[str, Any]:
+        """Append one ``content_revisions`` row (idempotent per item, kind and source version)."""
+        cur = versions[-1]
+        src = cur.prun
+        if src is None:
+            raise ContentError(409, "NO_PRODUCTION_RUN", "this version has no production run")
+        with self.db.scoped(d.tid, src["brand_id"]) as conn:
+            conn.execute(text(
+                "INSERT INTO content_revisions (revision_id, tenant_id, brand_id, property_id, content_id, kind,"
+                " source_run_id, source_version, new_run_id, approval_id, feedback, requested_by, requested_human,"
+                " synthetic) VALUES (:id, :t, :b, :pr, :c, :k, :s, :sv, :n, :a, :f, :u, :h, true)"
+                " ON CONFLICT (tenant_id, content_id, kind, source_run_id) DO NOTHING"),
+                {"id": uuid.uuid4(), "t": d.tid, "b": src["brand_id"], "pr": src["property_id"], "c": content_id,
+                 "k": kind, "s": src["execution_id"], "sv": len(versions),
+                 "n": _uuid(new_run_id) if new_run_id else None,
+                 "a": _uuid(approval_id) if approval_id else None, "f": feedback, "u": p.actor_id[:200],
+                 "h": bool(p.human)})
+            r = conn.execute(text("SELECT * FROM content_revisions WHERE tenant_id=:t AND content_id=:c AND kind=:k"
+                                  " AND source_run_id=:s"),
+                             {"t": d.tid, "c": content_id, "k": kind, "s": src["execution_id"]}).mappings().one()
+        return dict(r)
+
+    def regeneration_of(self, d: _Tenant, content_id: str, versions: list[_Version]) -> dict[str, Any] | None:
+        src = versions[-1].prun
+        return next((rv for rv in d.revisions if rv["kind"] == "regeneration" and rv["content_id"] == content_id
+                     and src is not None and str(rv["source_run_id"]) == str(src["execution_id"])), None)
+
+    # ---- media -------------------------------------------------------------------------------------------------
+    def media_asset(self, p: Principal, content_id: str, sha: str, *, tenant_id: str | None = None,
+                    audit: bool = True) -> dict[str, Any]:
+        """One asset of one item in the caller's scope (404 for anything else) and where its bytes may be read:
+        the configured media store, else the production run's own artifact file (named by the run record in RLS
+        scope; the router verifies the bytes hash to ``sha`` before serving)."""
+        if not SHA.match(sha or ""):
+            raise ContentError(404, "NOT_FOUND", "asset not found")
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        for i, v in enumerate(versions, 1):
+            if v.prun is None:
+                continue
+            stages = _norm_stages(v.prun["stages"])
+            state = v.prun["state"] or {}
+            for a in self._assets(stages, state, i):
+                if a["sha256"] != sha:
+                    continue
+                if audit:
+                    self._audit(p, "platform.content.media_accessed", {"client": d.tid, "content_id": cid,
+                                                                       "sha256": sha})
+                files = [m.get("file") for s in stages for m in s["media"] if m.get("asset_sha256") == sha]
+                files += [f.get("file") for f in ((state.get("package") or {}).get("files") or [])
+                          if isinstance(f, dict) and f.get("sha256") == sha]
+                name = next((f for f in files if isinstance(f, str) and SAFE_FILE.match(f)), None)
+                pipeline = ((v.prun.get("objective") or {}).get("pipeline") or "")
+                return {"tenant_id": d.tid, "brand_id": v.prun["brand_id"], "asset": a,
+                        "run_id": str(v.prun["execution_id"]), "pipeline": pipeline if SAFE_FILE.match(pipeline)
+                        else None, "file": name}
+        raise ContentError(404, "NOT_FOUND", "asset not found")
+
+    # ---- published library ---------------------------------------------------------------------------------------
+    def published(self, p: Principal, *, tenant_id: str | None = None, limit: int = 25, offset: int = 0
+                  ) -> dict[str, Any]:
+        lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
+        verified: list[dict[str, Any]] = []
+        counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0}
+        for tid, brand in self.scopes(p, tenant_id, all_clients=True):
+            a = {"t": tid, "b": brand}
+            bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
+            with self.db.scoped(tid) as conn:
+                for r in conn.execute(text(
+                        "SELECT job_id, brand_id, platform, account_id, platform_ref, approval_id, asset_sha256,"
+                        " format, updated_at FROM publication_jobs WHERE tenant_id=:t AND state='PUBLISHED' AND NOT"
+                        " synthetic AND platform_ref IS NOT NULL AND receipt IS NOT NULL" + bsql +
+                        " ORDER BY updated_at DESC LIMIT 1000"), a).mappings():
+                    verified.append({"tenant_id": tid, "job_id": str(r["job_id"]), "brand_id": r["brand_id"],
+                                     "platform": r["platform"], "account_id": r["account_id"],
+                                     "platform_ref": r["platform_ref"], "format": r["format"],
+                                     "approval_id": str(r["approval_id"]) if r["approval_id"] else None,
+                                     "asset_sha256": r["asset_sha256"], "published_at": _ts(r["updated_at"])})
+                counts["synthetic_deliveries"] += conn.execute(text(
+                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND synthetic" + bsql), a).scalar_one()
+                counts["synthetic_receipts"] += conn.execute(text(
+                    "SELECT count(*) FROM platform_receipts WHERE tenant_id=:t" + bsql), a).scalar_one()
+                counts["prepared_schedules"] += conn.execute(text(
+                    "SELECT count(*) FROM schedule_intents WHERE tenant_id=:t AND state='PREPARED'" + bsql),
+                    a).scalar_one()
+        self._audit(p, "platform.content.published_listed", {"client": tenant_id, "returned": len(verified)})
+        verified.sort(key=lambda x: x["published_at"] or "", reverse=True)
+        return {"items": verified[off:off + lim], "total": len(verified), "limit": lim, "offset": off,
+                "not_publications": counts, "live_publishing": "OFF", "explanation": LIVE_OFF,
+                "rule": "listed only with a non-synthetic publication job in state PUBLISHED that carries a platform "
+                        "reference and a receipt; scheduled, prepared or synthetic deliveries are never listed"}
+
+    # ---- overview ------------------------------------------------------------------------------------------------
+    def overview(self, p: Principal, *, tenant_id: str | None = None) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        week = now + timedelta(days=7)
+        clients = []
+        tot = {s: 0 for s in STATUSES}
+        upcoming = 0
+        pending_approvals = 0
+        for tid, brand in self.scopes(p, tenant_id, all_clients=True):
+            d = self._load(tid, brand)
+            counts = {s: 0 for s in STATUSES}
+            for cid, versions in self._assemble(d).items():
+                it = self._summary(p, d, cid, versions)
+                if not self._visible(p, it):
+                    continue
+                counts[it["status"]] += 1
+                sched = _dt(it["scheduled_at"])
+                if sched and now <= sched < week:
+                    upcoming += 1
+            with self.db.scoped(tid) as conn:
+                pend = conn.execute(text("SELECT count(*) FROM approvals WHERE tenant_id=:t AND decision='PENDING'"
+                                         " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"),
+                                    {"t": tid, "b": brand}).scalar_one()
+            pending_approvals += pend
+            for s in STATUSES:
+                tot[s] += counts[s]
+            clients.append({"tenant_id": tid, "name": d.name, "items": sum(counts.values()),
+                            "awaiting_approval": counts["awaiting_approval"], "revision_required":
+                            counts["revision_required"], "failed": counts["failed"], "held": counts["held"],
+                            "scheduled": counts["scheduled"], "published": counts["published"],
+                            "pending_approvals": int(pend)})
+        self._audit(p, "platform.content.overview_viewed", {"client": tenant_id, "clients": len(clients)})
+        in_flight = sum(tot[s] for s in ("researching", "planning", "generating", "rendering", "quality_review"))
+        return {"items": sum(tot.values()), "in_production": in_flight,
+                "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": tot[s]} for s in STATUSES],
+                "scheduled_next_7_days": upcoming, "pending_approvals": pending_approvals,
+                "published_verified": tot["published"],
+                "clients": clients if is_platform_admin(p) else [],
+                "performance": {"reported": False, "views": None, "engagement_rate": None,
+                                "reason": "no verified platform analytics exist: live publishing and analytics are "
+                                          "OFF"},
+                "live_publishing": "OFF", "synthetic": True,
+                "generated_at": format_utc(now)}
+
+
+__all__ = ["CONTENT_ID", "SCHEMA_REVISION", "STATUSES", "STATUS_LABELS", "ContentCenter", "ContentError", "Facts",
+           "derive"]
