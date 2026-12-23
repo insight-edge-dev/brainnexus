@@ -139,17 +139,74 @@ class TestEndpointGroup:
         assert endpoint_group("/api/v1/something") == "default"
 
 
-class TestMiddlewareIntegration:
-    def test_rate_limit_imports_in_app(self):
-        """The rate limit module is imported by app.py for middleware."""
-        import ast
-        from pathlib import Path
+class TestEnvAndKeys:
+    def test_enabled_by_default_and_switchable(self):
+        from brain_nexus.core.rate_limit import enabled_from_env
 
-        app_path = Path(__file__).parent.parent / "app.py"
-        source = app_path.read_text(encoding="utf-8")
-        assert "rate_limit" in source
-        assert "_rate_limit" in source
-        assert "429" in source
+        assert enabled_from_env({}) is True
+        for off in ("0", "false", "OFF", "no"):
+            assert enabled_from_env({"BN_RATE_LIMIT_ENABLED": off}) is False
+
+    def test_scale_multiplies_and_rejects_non_positive(self):
+        from brain_nexus.core.rate_limit import DEFAULT_CONFIGS, configs_from_env
+
+        half = configs_from_env({"BN_RATE_LIMIT_SCALE": "0.5"})
+        assert half["sandbox_api"].burst == round(DEFAULT_CONFIGS["sandbox_api"].burst * 0.5)
+        assert configs_from_env({"BN_RATE_LIMIT_SCALE": "0.0001"})["auth"].burst == 1
+        with pytest.raises(ValueError):
+            configs_from_env({"BN_RATE_LIMIT_SCALE": "0"})
+
+    def test_credential_key_is_a_digest_never_the_credential(self):
+        from brain_nexus.core.rate_limit import credential_key
+
+        k = credential_key("Bearer secret-value", None)
+        assert k is not None and "secret-value" not in k
+        assert k == credential_key("Bearer secret-value", "ignored-cookie")
+        assert k != credential_key("Bearer other", None)
+        assert credential_key(None, "cookie-value") not in (None, k)
+        assert credential_key("  ", None) is None
+
+
+def _app(monkeypatch, settings, db, **env):
+    from fastapi.testclient import TestClient
+
+    from brain_nexus.app import create_app
+
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    return TestClient(create_app(settings=settings, db=db))
+
+
+class TestMiddlewareIntegration:
+    def test_unauthenticated_burst_returns_429_with_headers(self, monkeypatch, settings, db):
+        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")  # unauthenticated burst 2
+        codes = [c.get("/sandbox/v1/brands").status_code for _ in range(3)]
+        assert codes[:2] == [401, 401]
+        assert codes[2] == 429
+        r = c.get("/sandbox/v1/brands")
+        assert r.json()["error_code"] == "RATE_LIMITED"
+        assert int(r.headers["Retry-After"]) >= 1
+        assert "RateLimit-Limit" in r.headers
+
+    def test_each_credential_gets_its_own_bucket(self, monkeypatch, settings, db):
+        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")
+        for _ in range(3):
+            c.get("/sandbox/v1/brands")
+        assert c.get("/sandbox/v1/brands").status_code == 429
+        # A different (even invalid) credential is a different bucket; authentication still rejects it.
+        assert c.get("/sandbox/v1/brands", headers={"Authorization": "Bearer not-a-token"}).status_code == 401
+
+    def test_health_bypasses_and_buckets_are_per_app(self, monkeypatch, settings, db):
+        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")
+        for _ in range(5):
+            c.get("/sandbox/v1/brands")
+        assert all(c.get("/healthz").status_code != 429 for _ in range(5))
+        fresh = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02")
+        assert fresh.get("/sandbox/v1/brands").status_code == 401
+
+    def test_disabled_never_limits(self, monkeypatch, settings, db):
+        c = _app(monkeypatch, settings, db, BN_RATE_LIMIT_SCALE="0.02", BN_RATE_LIMIT_ENABLED="0")
+        assert all(c.get("/sandbox/v1/brands").status_code == 401 for _ in range(10))
 
     def test_rate_limit_headers_in_module(self):
         """Rate limiter emits RFC 9110 rate-limit headers."""

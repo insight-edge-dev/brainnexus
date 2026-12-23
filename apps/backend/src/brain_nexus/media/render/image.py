@@ -111,6 +111,9 @@ class CreativeSpec(BaseModel):
     image_format: Literal["png", "jpeg"] = "png"
     jpeg_quality: int = Field(default=90, ge=50, le=95)
     background_image: bytes | None = None  # a stored, rights-checked asset (decoded by Pillow, cover-fit)
+    # M40 closure: True only when background_image was drawn by this module (a PROFESSIONAL_LAYOUTS background).
+    # Its pixels behind each text block are then measured (worst case); a third-party image stays unverified.
+    background_generated: bool = False
     layout_id: str = SANDBOX_LAYOUT["layout_id"]
     sandbox_label: bool = True
     # Batch 9 lane 4: brand template typography (a verified, sha256-pinned open font file) and the status label text
@@ -309,11 +312,23 @@ def _apply_professional_bg(img: Any, layout: dict[str, Any], pal: dict[str, str]
         _draw_decorations(d, w, h, pal, decor)
 
 
+def _worst_contrast(bg: Any, color: str, box: tuple[int, int, int, int]) -> float:
+    """Lowest contrast of ``color`` against any pixel colour of ``bg`` inside ``box`` (clamped to the frame)."""
+    x0, y0 = max(0, box[0]), max(0, box[1])
+    x1, y1 = min(bg.width, box[2]), min(bg.height, box[3])
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    region = bg.crop((x0, y0, x1, y1)).convert("RGB")
+    colors = region.getcolors(maxcolors=region.width * region.height) or []
+    return min((contrast_ratio(color, "#%02X%02X%02X" % c) for _, c in colors), default=0.0)
+
+
 def render_creative(spec: CreativeSpec) -> RenderedImage:
     from PIL import Image, ImageDraw
 
     img = (_cover(spec.background_image, spec.width, spec.height) if spec.background_image
            else Image.new("RGB", (spec.width, spec.height), spec.background))
+    measured_bg = img.copy() if spec.background_image and spec.background_generated else None
     d = ImageDraw.Draw(img)
     if spec.accent and not spec.background_image:
         z = spec.safe_zone
@@ -332,13 +347,18 @@ def render_creative(spec: CreativeSpec) -> RenderedImage:
             x = b.x + (b.w - int(f.getlength(ln))) // 2 if b.align == "center" else b.x
             d.text((x, y), ln, font=f, fill=b.color)
             y += int(size * LINE_HEIGHT)
-        cr = round(contrast_ratio(b.color, spec.background), 2)
+        if measured_bg is not None:
+            # worst case over every distinct background colour under the block's text area
+            cr = _worst_contrast(measured_bg, b.color, (b.x, b.y, b.x + b.w, min(y, b.y + b.h)))
+        else:
+            cr = round(contrast_ratio(b.color, spec.background), 2)
         large = size * DISPLAY_WIDTH_PX / spec.width >= LEGIBILITY["large_text_display_px"]
         need = LEGIBILITY["contrast_large"] if large else LEGIBILITY["contrast_normal"]
+        verifiable = spec.background_image is None or measured_bg is not None
         checks.append(BlockCheck(role=b.role, lines=tuple(lines), font_px=size, fits=fits,
                                  safe_area_ok=(not b.check_safe_area) or _inside(b, spec), contrast=cr,
-                                 # over an image the contrast is unverifiable here: never reported as OK
-                                 contrast_ok=spec.background_image is None and cr >= need))
+                                 # over a third-party image the contrast is unverifiable here: never reported as OK
+                                 contrast_ok=verifiable and cr >= need))
     if spec.sandbox_label:
         lf = font(max(12, spec.height // 90))
         d.text((8, spec.height - max(12, spec.height // 90) - 8), spec.label_text or SANDBOX_LABEL, font=lf,
@@ -411,7 +431,7 @@ def static_creative(*, headline: str, body: str = "", footer: str = "", profile_
         _apply_professional_bg(img, layout, pal)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
-        spec = spec.model_copy(update={"background_image": buf.getvalue()})
+        spec = spec.model_copy(update={"background_image": buf.getvalue(), "background_generated": True})
     return render_creative(spec)
 
 
@@ -437,15 +457,17 @@ def thumbnail(*, headline: str, variant: Literal["16:9", "9:16"], palette: dict[
                       w=max(1, right - left - 32), h=max(1, (bottom - top) // 2),
                       font_px=max(24, int(min(w, h) * 0.14)), color=text_color, align="center")
     bg_img = background_image
+    generated = False
     if layout and not bg_img:
         from PIL import Image
         img = Image.new("RGB", (w, h), pal["background"])
         _apply_professional_bg(img, layout, pal)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
-        bg_img = buf.getvalue()
+        bg_img, generated = buf.getvalue(), True
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=zone,
                         blocks=(block,), image_format=image_format, background_image=bg_img,
+                        background_generated=generated,
                         layout_id=(layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 
@@ -472,7 +494,7 @@ def scene_card(*, frame: tuple[int, int], safe_zone: dict[str, int], lines: tupl
         bg_img = buf.getvalue()
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=safe_zone,
                         blocks=_bands(w, h, safe_zone, texts, pal, align="center", layout=pro_layout),
-                        background_image=bg_img,
+                        background_image=bg_img, background_generated=bg_img is not None,
                         layout_id=(pro_layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 

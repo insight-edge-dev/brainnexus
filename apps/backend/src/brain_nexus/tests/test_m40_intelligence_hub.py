@@ -291,3 +291,15 @@ class TestMultiTenantIsolation:
 
         comps = [CompetitorCreate(name=f"Comp for tenant {i}") for i in range(3)]
         assert len({c.name for c in comps}) == 3
+
+
+class TestWireTimestamps:
+    def test_rows_serialize_timestamps_as_rfc3339_ms_z(self):
+        from brain_nexus.sandbox.intelligence_service import _wire
+
+        row = {"competitor_id": "c1", "created_at": datetime(2026, 12, 23, 10, 15, 18, 235161, tzinfo=timezone.utc),
+               "last_fetched_at": None, "tags": ["a"], "extracted_data": {"seen_at": "kept as stored"}}
+        out = _wire(row)
+        assert out["created_at"] == "2026-12-23T10:15:18.235Z"
+        assert out["last_fetched_at"] is None
+        assert out["tags"] == ["a"] and out["extracted_data"] == {"seen_at": "kept as stored"}

@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.intelligence_models import (
     BriefRequest,
@@ -36,6 +37,11 @@ WRITE_ROLES = frozenset({"publisher", "brand_editor", "platform_admin"})
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _wire(row: Any) -> dict[str, Any]:
+    """DB row -> response dict; timestamps in the wire format (RFC 3339 UTC, ms, Z), not Python isoformat."""
+    return {k: format_utc(v) if isinstance(v, datetime) else v for k, v in dict(row).items()}
 
 
 def _require_write(p: Principal) -> None:
@@ -64,7 +70,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT c.*, (SELECT count(*) FROM competitor_sources cs WHERE cs.competitor_id=c.competitor_id) AS source_count "
                 f"FROM competitors c WHERE {where} ORDER BY name LIMIT :lim OFFSET :off"), params).mappings().all()
-            return [dict(r) for r in rows]
+            return [_wire(r) for r in rows]
 
     def get_competitor(self, p: Principal, brand_id: str, competitor_id: str) -> dict[str, Any]:
         with self._scoped(p, brand_id) as conn:
@@ -74,7 +80,7 @@ class IntelligenceService:
                 {"id": competitor_id, "t": p.scope.tenant_id, "b": brand_id}).mappings().first()
             if not row:
                 raise SandboxError(404, "NOT_FOUND", "competitor not found")
-            return dict(row)
+            return _wire(row)
 
     def create_competitor(self, p: Principal, brand_id: str, body: CompetitorCreate) -> dict[str, Any]:
         _require_write(p)
@@ -139,7 +145,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM research_sources WHERE {where} ORDER BY name LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-            return [dict(r) for r in rows]
+            return [_wire(r) for r in rows]
 
     def create_source(self, p: Principal, brand_id: str, body: SourceCreate) -> dict[str, Any]:
         _require_write(p)
@@ -152,13 +158,19 @@ class IntelligenceService:
                 {"id": sid, "t": p.scope.tenant_id, "b": brand_id, "st": body.source_type,
                  "n": body.name, "url": body.url, "cfg": _json(body.config),
                  "fi": body.fetch_interval_minutes, "cb": p.actor_id})
-            for cid in body.competitor_ids:
-                conn.execute(text(
-                    "INSERT INTO competitor_sources (competitor_id, source_id) VALUES (:cid, :sid) ON CONFLICT DO NOTHING"),
-                    {"cid": str(cid), "sid": sid})
+            for cid in dict.fromkeys(body.competitor_ids):
+                # Only a competitor visible under this brand's RLS scope can be linked; anything else is refused
+                # (the whole create rolls back) instead of being linked or silently dropped.
+                linked = conn.execute(text(
+                    "INSERT INTO competitor_sources (competitor_id, source_id, tenant_id, brand_id) "
+                    "SELECT competitor_id, :sid, tenant_id, brand_id FROM competitors WHERE competitor_id = :cid "
+                    "ON CONFLICT DO NOTHING RETURNING competitor_id"),
+                    {"cid": str(cid), "sid": sid}).first()
+                if linked is None:
+                    raise SandboxError(404, "NOT_FOUND", "competitor not found for this brand")
 
             row = conn.execute(text("SELECT * FROM research_sources WHERE source_id=:id"), {"id": sid}).mappings().first()
-            return dict(row) if row else {"source_id": sid}
+            return _wire(row) if row else {"source_id": sid}
 
     def update_source(self, p: Principal, brand_id: str, source_id: str, body: SourceUpdate) -> dict[str, Any]:
         _require_write(p)
@@ -183,7 +195,7 @@ class IntelligenceService:
                 raise SandboxError(404, "NOT_FOUND", "source not found")
 
             row = conn.execute(text("SELECT * FROM research_sources WHERE source_id=:id"), {"id": source_id}).mappings().first()
-            return dict(row) if row else {}
+            return _wire(row) if row else {}
 
     def revoke_source(self, p: Principal, brand_id: str, source_id: str, reason: str) -> None:
         _require_write(p)
@@ -217,7 +229,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM research_items WHERE {where} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-            return [dict(r) for r in rows]
+            return [_wire(r) for r in rows]
 
     def create_item(self, p: Principal, brand_id: str, body: ResearchItemCreate) -> dict[str, Any]:
         _require_write(p)
@@ -234,7 +246,7 @@ class IntelligenceService:
                  "tags": _json(body.tags), "ed": _json(body.extracted_data), "syn": body.synthetic})
 
             row = conn.execute(text("SELECT * FROM research_items WHERE item_id=:id"), {"id": iid}).mappings().first()
-            return dict(row) if row else {"item_id": iid}
+            return _wire(row) if row else {"item_id": iid}
 
     # ---- Intelligence Briefs ----
 
@@ -249,7 +261,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM intelligence_briefs WHERE {where} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-            return [dict(r) for r in rows]
+            return [_wire(r) for r in rows]
 
     def generate_brief(self, p: Principal, brand_id: str, body: BriefRequest) -> dict[str, Any]:
         _require_write(p)
@@ -267,7 +279,7 @@ class IntelligenceService:
 
             row = conn.execute(text("SELECT * FROM intelligence_briefs WHERE brief_id=:id"),
                                {"id": bid}).mappings().first()
-            return dict(row) if row else {"brief_id": bid}
+            return _wire(row) if row else {"brief_id": bid}
 
     def _build_brief_sections(self, p: Principal, brand_id: str, brief_type: str) -> list[dict[str, Any]]:
         sections: list[dict[str, Any]] = []
@@ -318,7 +330,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM trend_signals WHERE {where} ORDER BY confidence DESC, created_at DESC LIMIT :lim"),
                 params).mappings().all()
-            return [dict(r) for r in rows]
+            return [_wire(r) for r in rows]
 
     # ---- Dashboard ----
 

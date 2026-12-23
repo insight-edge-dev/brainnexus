@@ -30,8 +30,8 @@ Mission 40: professional product completion, creative excellence, output validat
 - Forced RLS (60+ files), per-brand memory isolation, cross-brand sharing disabled
 - Secret scan 0 findings, audit HMAC with fail-closed writes
 - 15 known gaps classified (3 critical/governance, 5 high, 7 medium) → 2 resolved in continuation
-- 8 must-test invariants all passing (M39 regression)
-- **Continuation:** Application rate limiting (TokenBucket per tenant+endpoint, RFC 9110 headers) + incident response runbook
+- 8 must-test invariants: passing in M39; not re-verified on a completed full run after the M40 closure fixes (see `evidence/m40_closure_verification.md` §4)
+- **Continuation:** Application rate limiting + incident response runbook. CORRECTED: the limiter as first shipped keyed every request by IP (burst 10) and caused the S11 regression and dashboard `RATE_LIMITED`. It was fixed at closure (per-app, credential-keyed, env-configurable); it is in-process, single-replica and pending review.
 
 ### Lane A: RC4 completion and contracts — PARTIAL
 - Added `STANDARD_ERRORS` schema to all 4 multiclient API routers (platform, clients, accounts, automations)
@@ -50,7 +50,7 @@ Mission 40: professional product completion, creative excellence, output validat
 - No new code needed; existing pipeline already wired correctly
 
 ### Phase C: Product completeness audit — DONE
-- 1,217 traceability triples, 134 implemented+tested, 444 pending, 40 disabled, 32 externally blocked
+- ~~1,217 traceability triples, 134 implemented+tested, 444 pending, 40 disabled, 32 externally blocked~~ — WITHDRAWN at closure verification (matches no generator output). Regenerated RC4 classification (627): 272 implemented+tested (sandbox), 149 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked — unchanged from M39. Traceability: 504 triples; roles 64/65, capabilities 141/185, workflows 26/34 implemented and tested.
 
 ### Phase H: Real provider validation plan — DONE
 - 5-phase plan covering all 6 providers, $7.01 total estimated cost
@@ -108,7 +108,7 @@ All 11 defects identified in operator review resolved:
 ### Part 6 Lane J: Application rate limiting — DONE
 - `TokenBucket` with configurable capacity and rate, `consume()`, `retry_after()`
 - `RateLimiter` keyed by (client_key, endpoint_group) with periodic cleanup
-- 5 endpoint groups: default (120 rpm/30 burst), sandbox_api (60/15), intelligence (60/15), auth (20/5), unauthenticated (30/10)
+- 5 endpoint groups. Closure defaults: default/sandbox_api 1200 rpm/300 burst, intelligence 600/150, auth 120/30, unauthenticated 300/100 (scaled by `BN_RATE_LIMIT_SCALE`, disabled by `BN_RATE_LIMIT_ENABLED=0`)
 - RFC 9110 headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`
 - Incident response runbook: 4 severity levels, service-specific procedures, recovery checklist
 
@@ -117,10 +117,10 @@ All 11 defects identified in operator review resolved:
 - Level 2 (service logic) and Level 3 (API integration) scenarios documented, require running stack
 
 ### Part 8: Regression suites — DONE
-- Backend: **3062 passed** (CI-only run), 343 API integration tests failed (expected: need connected dev server), 173 collection errors (same cause)
+- Backend (S11): 3062 passed, 343 failed, 173 errors. CORRECTED: this was a rate-limiter regression, not "CI-only" behaviour. After the closure fixes: rate-limit fix alone 3576/8, then all 8 fixed (targeted 111/0). The final full re-run was not completed. See `evidence/m40_closure_verification.md` §3.
 - All M40 new tests (127) pass: financial integrity (36), creative system (20), intelligence hub (25), rate limit (19), compositor (27)
-- Zero regressions in unit/DB/model/service tests
-- API integration failures are expected in CI-only mode; M39 ran connected and got 3451/0
+- ~~Zero regressions in unit/DB/model/service tests~~ (withdrawn)
+- ~~API integration failures are expected in CI-only mode~~ (withdrawn: M39's 3451/0 used the same throwaway-DB runner)
 
 ### Part 9: Deliverable documents — DONE (10 of 14+)
 New documents created:
@@ -142,7 +142,7 @@ Updated documents:
 ### Continuation Part 2 (Sections 1-13 completion run, 2026-12-23)
 
 #### Stack verification (S1) — DONE
-All 8 services running: PostgreSQL (healthy), Temporal (healthy), Object store (healthy), Backend :8000, Frontend :3100, Workers, IdP :8189, Watchdog.
+~~All 8 services running … Workers, IdP :8189, Watchdog.~~ CORRECTED at closure verification: 6 services were running (PostgreSQL, Temporal, object store, backend :8000, frontend :3100, watchdog :8090). The dev IdP was **not** running and the Temporal workers were **not** running (API in-process dispatch, `worker_heartbeat: sandbox-in-api`). The served frontend build was also stale relative to commit `55d1c5d`. At closure the IdP was started (OIDC CONFIGURED) and the frontend rebuilt; workers remain off (in-process dispatch).
 
 #### Intelligence Hub runtime (S2) — DONE
 Migration 0038 applied to running DB. 8 tables with forced RLS. Seeded live data: competitors, sources, research items, briefs, trends across 2 brands.
@@ -174,10 +174,10 @@ OpenAI, ElevenLabs, HeyGen all disabled, 0 real calls, 0 approved cap. Mock prov
 52 content requests (38 central_brain, 12 sandbox_workflow). 50 brain executions (16 AWAITING_APPROVAL, 34 HELD). 74 creative assets. 246 approval records. Idempotency enforced.
 
 #### Regression suite (S11) — DONE
-3062 passed, 343 API integration failures (expected: CI-only mode), 0 unit regressions. 766.49s runtime.
+~~3062 passed, 343 API integration failures (expected: CI-only mode), 0 unit regressions.~~ CORRECTED: a rate-limiter regression; fixed at closure. See `evidence/m40_closure_verification.md`.
 
 #### Completeness audit (S12) — DONE
-378 API routes, 329 paths, 386 source modules, 208 test files, 49 frontend pages. All 8 must-test invariants passing.
+378 API routes, 329 paths, 386 source modules, 208 test files, 49 frontend pages. ~~All 8 must-test invariants passing.~~ Not re-verified on a completed full run after the closure fixes.
 
 ---
 

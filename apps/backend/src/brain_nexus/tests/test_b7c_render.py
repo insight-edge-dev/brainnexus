@@ -70,6 +70,24 @@ def test_text_checks_detect_low_contrast_overflow_and_safe_area():
     assert not foot.safe_area_ok and not r.ok
 
 
+def test_generated_layout_background_contrast_is_measured_on_real_pixels():
+    # M40 closure: a layout background drawn by the renderer is measured behind each block (worst pixel colour),
+    # not against the unused palette colour, and not auto-failed; real defects still fail.
+    dark = rimage.thumbnail(headline="Compound interest", variant="16:9", layout_name="dark_modern")
+    assert dark.ok and dark.checks[0].contrast_ok and dark.checks[0].contrast >= 3.0
+    split = rimage.thumbnail(headline="Compound interest", variant="16:9", layout_name="split_accent")
+    assert not split.ok and split.checks[0].contrast < 3.0  # primary text over the primary band: a true failure
+    grad = rimage.static_creative(headline="Emergency fund", body="Save three to six months of costs first.",
+                                  footer="Sandbox", layout_name="gradient_brand")
+    assert not grad.ok and any(not c.contrast_ok for c in grad.checks)
+    # an externally supplied image is still never verified automatically
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "#000000").save(buf, format="PNG")
+    ext = rimage.thumbnail(headline="Compound interest", variant="16:9", background_image=buf.getvalue(),
+                           layout_name="dark_modern")
+    assert not ext.checks[0].contrast_ok
+
+
 def test_thumbnails_16x9_and_9x16_from_proposed_profiles():
     t169 = rimage.thumbnail(headline="Compound interest: the basics", variant="16:9")
     t916 = rimage.thumbnail(headline="Compound interest: the basics", variant="9:16", image_format="png")

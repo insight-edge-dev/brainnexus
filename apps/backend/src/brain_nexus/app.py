@@ -122,19 +122,22 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         response.headers["X-Correlation-ID"] = cid
         return response
 
-    from brain_nexus.core.rate_limit import endpoint_group as _rl_group, get_limiter as _rl_get
+    from brain_nexus.core import rate_limit as _rl
+    from brain_nexus.core.sessions import SESSION_COOKIE as _RL_COOKIE
+
+    app.state.rate_limiter = _rl.RateLimiter(_rl.configs_from_env()) if _rl.enabled_from_env() else None
 
     @app.middleware("http")
     async def _rate_limit(request: Request, call_next):
-        if request.url.path in ("/healthz", "/readyz", "/livez", "/metrics"):
+        limiter = request.app.state.rate_limiter
+        if limiter is None or request.url.path in ("/healthz", "/readyz", "/livez", "/metrics"):
             return await call_next(request)
-        principal = getattr(request.state, "principal", None)
-        client_key = getattr(principal, "tenant_id", None) if principal else None
-        group = _rl_group(request.url.path)
+        client_key = _rl.credential_key(request.headers.get("authorization"), request.cookies.get(_RL_COOKIE))
+        group = _rl.endpoint_group(request.url.path)
         if client_key is None:
-            client_key = request.client.host if request.client else "unknown"
+            client_key = "ip:" + (request.client.host if request.client else "unknown")
             group = "unauthenticated"
-        allowed, headers = _rl_get().check(str(client_key), group)
+        allowed, headers = limiter.check(client_key, group)
         if not allowed:
             cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
             resp = JSONResponse(status_code=429, content={

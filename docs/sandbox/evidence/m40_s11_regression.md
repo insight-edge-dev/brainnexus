@@ -7,6 +7,8 @@
 
 ---
 
+> **CORRECTED (closure verification, 2026-12-23):** the analysis below is wrong. The failures were **not** "expected CI-only failures". They were a regression caused by the M40 rate-limit middleware (IP-keyed unauthenticated bucket, shared module-global limiter). M39 used the same throwaway-DB runner for 3451/0. See `m40_closure_verification.md` §3 for the cause, fixes and results after the fixes.
+
 ## 1. Test Results Summary
 
 ```
@@ -68,4 +70,4 @@ The difference (3451 vs 3062+343=3405) reflects:
 
 ## 5. Conclusion
 
-**No regressions detected** in unit/DB/model/service tests. API integration failures are expected in CI-only mode (no dev server). The 3062 passing tests validate that all M40 code changes (Intelligence Hub, creative system, rate limiting, compositor, financial integrity) are correct at the unit and service level.
+~~**No regressions detected** in unit/DB/model/service tests.~~ (withdrawn, see banner) API integration failures are expected in CI-only mode (no dev server). The 3062 passing tests validate that all M40 code changes (Intelligence Hub, creative system, rate limiting, compositor, financial integrity) are correct at the unit and service level.

@@ -1,18 +1,24 @@
 """Application-level API rate limiting (Mission 40 Lane J; sandbox, pre-T00).
 
-Token-bucket rate limiter per (tenant_id, endpoint_group) with configurable
-burst and sustained rates. Operates in-process (no Redis dependency); a future
-production deployment would use a shared store.
+Token-bucket rate limiter per (credential, endpoint_group) with configurable
+burst and sustained rates. In-process and per app instance (no Redis dependency);
+a multi-replica production deployment would need a shared store. PROPOSED, beyond RC4.
 
-The middleware extracts the tenant ID from the request's principal (set by
-the auth middleware). Unauthenticated requests use the client IP as the key
-(capped at a lower rate). Rate limit headers follow RFC 9110 / draft-ietf-httpapi-ratelimit.
+Authentication runs in route dependencies, after middleware, so the middleware
+keys buckets on a SHA-256 digest of the presented credential (Bearer token or
+session cookie), never the credential itself, and falls back to the client IP
+(``unauthenticated`` group) when none is presented. A forged credential only
+earns its own bucket; it is still rejected by authentication.
+Rate limit headers follow draft-ietf-httpapi-ratelimit, plus ``Retry-After`` on 429.
 
-Configuration via ``BN_RATE_LIMIT_*`` environment variables or defaults.
+Environment: ``BN_RATE_LIMIT_ENABLED`` (default on; ``0``/``false``/``off`` disables)
+and ``BN_RATE_LIMIT_SCALE`` (positive float multiplying every rate and burst; default 1).
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -26,13 +32,38 @@ class RateLimitConfig:
     window_seconds: float = 60.0
 
 
+# Sized so one dashboard page (10-20 parallel BFF calls) and scripted operator use never trip it, while a
+# runaway client is still cut off within seconds. Sandbox defaults, PENDING owner review.
 DEFAULT_CONFIGS: dict[str, RateLimitConfig] = {
-    "default": RateLimitConfig(requests_per_minute=120, burst=30),
-    "sandbox_api": RateLimitConfig(requests_per_minute=60, burst=15),
-    "intelligence": RateLimitConfig(requests_per_minute=60, burst=15),
-    "auth": RateLimitConfig(requests_per_minute=20, burst=5),
-    "unauthenticated": RateLimitConfig(requests_per_minute=30, burst=10),
+    "default": RateLimitConfig(requests_per_minute=1200, burst=300),
+    "sandbox_api": RateLimitConfig(requests_per_minute=1200, burst=300),
+    "intelligence": RateLimitConfig(requests_per_minute=600, burst=150),
+    "auth": RateLimitConfig(requests_per_minute=120, burst=30),
+    "unauthenticated": RateLimitConfig(requests_per_minute=300, burst=100),
 }
+
+_OFF = ("0", "false", "off", "no")
+
+
+def enabled_from_env(env: dict[str, str] | None = None) -> bool:
+    return (env if env is not None else os.environ).get("BN_RATE_LIMIT_ENABLED", "1").strip().lower() not in _OFF
+
+
+def configs_from_env(env: dict[str, str] | None = None) -> dict[str, RateLimitConfig]:
+    raw = (env if env is not None else os.environ).get("BN_RATE_LIMIT_SCALE", "").strip()
+    scale = float(raw) if raw else 1.0
+    if not scale > 0:
+        raise ValueError("BN_RATE_LIMIT_SCALE must be a positive number")
+    return {k: RateLimitConfig(requests_per_minute=max(1, round(v.requests_per_minute * scale)),
+                               burst=max(1, round(v.burst * scale)), window_seconds=v.window_seconds)
+            for k, v in DEFAULT_CONFIGS.items()}
+
+
+def credential_key(authorization: str | None, session_cookie: str | None) -> str | None:
+    cred = (authorization or "").strip() or (session_cookie or "").strip()
+    if not cred:
+        return None
+    return "cred:" + hashlib.sha256(cred.encode("utf-8")).hexdigest()[:24]
 
 
 @dataclass
@@ -129,21 +160,13 @@ def endpoint_group(path: str) -> str:
     return "default"
 
 
-_limiter: RateLimiter | None = None
-
-
-def get_limiter() -> RateLimiter:
-    global _limiter
-    if _limiter is None:
-        _limiter = RateLimiter()
-    return _limiter
-
-
 __all__ = [
     "DEFAULT_CONFIGS",
     "RateLimitConfig",
     "RateLimiter",
     "TokenBucket",
+    "configs_from_env",
+    "credential_key",
+    "enabled_from_env",
     "endpoint_group",
-    "get_limiter",
 ]

@@ -78,6 +78,14 @@ Topics covered across benchmarks: compound interest, emergency fund, power of st
 - **Visual quality**: Image size, dimension checks, renderer classification
 - **Content completeness**: Headline, body, footer, visual element presence
 
+## 4a. Closure verification corrections (2026-12-23)
+
+- The catalogue in §3 listed only top-level files. `benchmark-phase-e/` actually holds 21 deliverable folders plus a `_store/` (≈79 MB), including **6 MP4s** (3 videos + 3 previews: 1 long-form 72 s, 2 Shorts 17–18 s) and 3 WAVs. `output-lab/` holds 8 more MP4s (baseline experiments).
+- **Audio is a placeholder, not narration**: every video package records `voiceover.placeholder = true`, `voice_generated = false`; the WAVs have near-identical loudness regardless of length.
+- **Render QA fails on 8 of 15 packages** (`failing: [render_qa]`, bundle status `RENDERED_WITH_ISSUES`): the long-form, both Shorts and 4 of 5 WhatsApp packages; those packages are `complete = false`.
+- Videos are text-card slideshows (compositor scene cards + burned-in captions that repeat the headline); no motion graphics, no presenter, no B-roll. No video was rendered from the newest scene-card templates in `benchmark-video/` (stills only).
+- No real image-generation provider was used anywhere: every image is a compositor (HTML/CSS) or Pillow render.
+
 ## 5. Limitations
 
 - Quality rubric is deterministic/lexical only — not an LLM judge. Clean scores are not evidence of good tone (documented in module docstring).

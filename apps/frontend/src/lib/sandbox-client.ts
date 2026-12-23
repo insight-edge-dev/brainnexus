@@ -179,7 +179,15 @@ const YT_QUOTA_OPAQUE = /^\$\.project_usage$/;
 const WA_READINESS_OPAQUE = /^\$\.credentials$/;
 const WA_QR_OPAQUE = /^\$\.expires_at$/;
 const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
+/** Mission 40 closure: W03 audience context `audience.by_signal` is a map keyed by the caller-supplied signal id
+ * (e.g. "sig-cricket-trend-001"), wherever a W03 result/report is returned (brain/executions, research runs,
+ * readiness). Its keys are data, not wire field names; only that map is exempt. */
+const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
+  const own = pathOpaque(path);
+  return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
+}
+function pathOpaque(path: string): ((p: string) => boolean) | undefined {
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
@@ -190,7 +198,6 @@ export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
-  if (path.startsWith("intelligence/")) return () => true;
   return path.startsWith("brain/executions") ? (p) => STEP_OUTPUT.test(p) : undefined;
 }
 

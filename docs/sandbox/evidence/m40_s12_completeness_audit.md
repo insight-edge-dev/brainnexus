@@ -48,7 +48,7 @@
 
 | Section | Status | Evidence |
 |---|---|---|
-| S1: Stack verification | ✓ COMPLETE | All 8 services running |
+| S1: Stack verification | CORRECTED | 6 services were running; dev IdP and Temporal workers were NOT (see `m40_closure_verification.md`) |
 | S2: Intelligence Hub runtime | ✓ COMPLETE | 8 tables, 15 endpoints, live data |
 | S3: Research dashboard frontend | ✓ COMPLETE | IntelligenceView.tsx, 6 tabs |
 | S4: Central Brain integration | ✓ COMPLETE | W02+W03 executions, evidence doc |
@@ -58,7 +58,7 @@
 | S8: Provider readiness | ✓ COMPLETE | All real providers disabled, 0 calls |
 | S9: Website integration | ✓ COMPLETE | 29 articles, publishing off |
 | S10: Workload simulation | ✓ COMPLETE | 52 content requests, 50 executions |
-| S11: Regression suite | ✓ COMPLETE | 3062 passed, 0 unit regressions |
+| S11: Regression suite | CORRECTED | 3062 passed / 343 failed / 173 errors was a rate-limiter regression; fixed at closure (see `m40_closure_verification.md` §3) |
 | S12: Completeness audit | ✓ COMPLETE | This document |
 | S13: Deliverables | ✓ COMPLETE | Updated closure + status |
 
@@ -68,12 +68,12 @@
 |---|---|---|
 | Disabled platforms cannot publish | ✓ PASS | Instagram, X, Telegram: DISABLED_BY_SCOPE, publish_path: "none (denied)" |
 | Cross-brand memory access denied | ✓ PASS | Demo brand SCOPE_DENIED on operator data (S5) |
-| Unauthorized actor denied | ✓ PASS | Tokens rejected without valid bearer (S11 unit tests) |
+| Unauthorized actor denied | PASS in the 3576/8 closure run (not among the failures); not re-verified on a completed full run after the final fixes | backend authz tests |
 | Unapproved paid call denied | ✓ PASS | real_execution: DISABLED, 0 real calls (S8) |
 | Unapproved production action denied | ✓ PASS | live_publishing_enabled: false (S9) |
 | Duplicate execution never double-publishes | ✓ PASS | Idempotency-Key enforced on all POST (S10) |
 | Synthetic evidence rejected by gates | ✓ PASS | synthetic: true on all outputs (S8, S10) |
-| Failed tasks recover per contract | ✓ PASS | Recovery API tests exist (failed in CI-only but pass in connected mode per M39) |
+| Failed tasks recover per contract | PASS in the 3576/8 closure run (`test_recovery_api.py` not among the failures); the earlier "CI-only" explanation is withdrawn | `test_recovery_api.py` |
 
 ## 5. Standing Directive Compliance
 
