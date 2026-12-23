@@ -120,6 +120,21 @@ def test_content_hash_ignores_case_and_whitespace_only():
     assert h != C.content_hash("article", "sip basics", "a fixed amount!", "https://fixture.invalid/x")
 
 
+def test_api_created_item_extracted_data_is_wire_safe():
+    """extracted_data is echoed on the wire: snake_case keys only, no *_at/*_until keys, bounded depth and size."""
+    from pydantic import ValidationError
+
+    from brain_nexus.sandbox.intelligence_models import ResearchItemCreate
+
+    ok = ResearchItemCreate(item_type="article", title="t",
+                            extracted_data={"topics": ["sip"], "format": "article", "nested": {"cta_kind": "subscribe"}})
+    assert ok.extracted_data["nested"] == {"cta_kind": "subscribe"}
+    for bad in ({"seenAt": 1}, {"seen_at": "2026-12-24"}, {"valid_until": None}, {"a": {"b": {"c": {"d": {"e": {"f": 1}}}}}},
+                {f"k{i}": i for i in range(51)}, {"rows": list(range(101))}):
+        with pytest.raises(ValidationError):
+            ResearchItemCreate(item_type="article", title="t", extracted_data=bad)
+
+
 def test_real_collectors_fail_closed_before_any_io(monkeypatch):
     def no_network(*_a, **_k):
         raise AssertionError("a collector attempted network access")
