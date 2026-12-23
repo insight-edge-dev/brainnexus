@@ -43,6 +43,7 @@ import {
 import { settingsErrors } from "../../lib/automation-settings";
 import { automationsApi, microcredits, type AutomationDetail, type Catalog, type Definition, type Estimate, type Issue, type ValidationOut } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
+import { lengthText } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
@@ -113,6 +114,8 @@ function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: Wo
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "warn" | "bad" | "ok"; text: string } | null>(null);
   const [val, setVal] = useState<Validation>({ state: "idle", result: null, error: null });
+  // Mission 40 PB: a removed connection reports what the backend's validation says about exactly that new draft.
+  const afterEdit = useRef<{ text: string; of: Definition } | null>(null);
   const [dirty, setDirty] = useState(false);
   const save = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
@@ -131,8 +134,26 @@ function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: Wo
     const t = window.setTimeout(() => {
       setVal((v) => ({ ...v, state: "checking" }));
       automationsApi.validateDraft(tp, a.brand_id, d).then(
-        (result) => !cancelled && setVal({ state: "ok", result, error: null }),
-        (error: unknown) => !cancelled && setVal({ state: "error", result: null, error }),
+        (result) => {
+          if (cancelled) return;
+          setVal({ state: "ok", result, error: null });
+          const edit = afterEdit.current;
+          if (edit?.of !== d) return; // only the validation of the edited draft answers the edit, never a stale one
+          afterEdit.current = null;
+          setMessage(
+            result.valid
+              ? { tone: "ok", text: `${edit.text} The draft is still valid.` }
+              : { tone: "warn", text: `${edit.text} The draft now has ${lengthText(result.issues)} validation issue(s): fix them before saving (listed below).` },
+          );
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          setVal({ state: "error", result: null, error });
+          const edit = afterEdit.current;
+          if (edit?.of !== d) return;
+          afterEdit.current = null;
+          setMessage({ tone: "warn", text: `${edit.text} The backend could not validate the new draft (see the validation error).` });
+        },
       );
     }, 450);
     return () => {
@@ -155,8 +176,11 @@ function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: Wo
   };
 
   const removeEdge = (from: string, to: string) => {
-    update(disconnect(d, from, to));
-    setMessage({ tone: "ok", text: `Removed the connection ${from} → ${to}.` });
+    const next = disconnect(d, from, to);
+    update(next);
+    const text = `Removed the connection ${from} → ${to}.`;
+    setMessage({ tone: "ok", text: `${text} Re-validating the draft…` });
+    afterEdit.current = { text, of: next };
   };
 
   const tryRemove = (id: string) => {
@@ -374,6 +398,7 @@ function Canvas({
   onRemoveNode: (id: string) => void;
 }) {
   const drag = useRef<{ id: string; dx: number; dy: number; moved: boolean } | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const pos = (id: string) => d.nodes.find((n) => n.id === id)?.position ?? { x: 0, y: 0 };
   const width = Math.max(900, ...d.nodes.map((n) => (n.position?.x ?? 0) + NODE_W + 60));
   const height = Math.max(600, ...d.nodes.map((n) => (n.position?.y ?? 0) + NODE_H + 60));
@@ -393,7 +418,14 @@ function Canvas({
     drag.current = null;
   };
   return (
-    <div className="canvas" data-testid="editor-canvas" role="application" aria-label="Workflow canvas. Tab to a node; arrow keys move it, Delete removes it, C starts a connection and Enter on another node completes it, Escape cancels. Each connection has a remove button.">
+    <div
+      ref={canvasRef}
+      tabIndex={-1}
+      className="canvas"
+      data-testid="editor-canvas"
+      role="application"
+      aria-label="Workflow canvas. Tab to a node; arrow keys move it, Delete removes it, C starts a connection and Enter on another node completes it, Escape cancels. Each connection has a remove button: Enter, Space or Delete on it removes the connection."
+    >
       <div className="canvas-inner" style={{ width, height }}>
         <svg width={width} height={height} aria-hidden="true" data-testid="editor-edges">
           <defs>
@@ -437,8 +469,14 @@ function Canvas({
                   data-testid="edge-delete"
                   data-edge={`${e.from}->${e.to}`}
                   aria-label={`Remove the connection ${e.from} to ${e.to}`}
-                  title={`Remove ${e.from} → ${e.to}`}
+                  title={`Remove ${e.from} → ${e.to} (Delete)`}
                   onClick={() => onRemoveEdge(e.from, e.to)}
+                  onKeyDown={(ev) => {
+                    if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+                    ev.preventDefault();
+                    onRemoveEdge(e.from, e.to);
+                    window.requestAnimationFrame(() => canvasRef.current?.focus()); // keep keyboard focus on the canvas
+                  }}
                 >
                   ×
                 </button>

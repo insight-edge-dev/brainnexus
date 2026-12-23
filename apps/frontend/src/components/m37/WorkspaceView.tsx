@@ -222,6 +222,14 @@ const APPROVAL_POLICY_TEXT: Record<string, string> = {
   single_independent: "Single independent approver",
   dual_independent: "Dual independent (two distinct humans)",
 };
+// Mission 40 PB: the brand's monthly budget (core/clients.py MAX_BRAND_BUDGET; blank clears it). Whole microcredits.
+const MAX_BRAND_BUDGET = 1_000_000_000_000_000;
+function brandBudgetError(v: string): string | null {
+  const t = v.trim();
+  if (t === "") return null;
+  return /^\d{1,16}$/.test(t) && Number(t) <= MAX_BRAND_BUDGET ? null : "Brand monthly budget: a whole number of microcredits from 0 to 10^15, or blank for no brand budget";
+}
+const budgetText = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 
 function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
   const tid = scope.tenantId as string;
@@ -239,12 +247,15 @@ function BrandForm({ tid, b, roles, onSaved }: { tid: string; b: BrandOut; roles
   const [name, setName] = useState(b.name);
   const [status, setStatus] = useState(b.status);
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(SETTING_KEYS.map((k) => [k, typeof b.settings[k] === "string" ? (b.settings[k] as string) : ""])));
+  const [budget, setBudget] = useState(() => budgetText(b.settings.monthly_budget_microcredits));
   const [confirmArchive, setConfirmArchive] = useState(false);
   const a = useAction();
   const block = roleBlock(roles, ROLE_REQUIREMENTS.clientAdmin);
+  const budgetErr = brandBudgetError(budget);
   const save = () =>
     void a.run(async () => {
-      const changed = Object.fromEntries(SETTING_KEYS.filter((k) => settings[k] !== (typeof b.settings[k] === "string" ? b.settings[k] : "")).map((k) => [k, settings[k]]));
+      const changed: Record<string, string | number> = Object.fromEntries(SETTING_KEYS.filter((k) => settings[k] !== (typeof b.settings[k] === "string" ? b.settings[k] : "")).map((k) => [k, settings[k]]));
+      if (budget.trim() !== budgetText(b.settings.monthly_budget_microcredits)) changed.monthly_budget_microcredits = budget.trim() === "" ? "" : Number(budget.trim());
       const r = await clientsApi.updateBrand(tid, b.brand_id, {
         expected_version: b.version,
         ...(name.trim() !== b.name ? { name: name.trim() } : {}),
@@ -305,10 +316,22 @@ function BrandForm({ tid, b, roles, onSaved }: { tid: string; b: BrandOut; roles
             </div>
           ),
         )}
+        <div className="field">
+          <label htmlFor={`${id}-budget`}>Brand monthly budget (microcredits)</label>
+          <input id={`${id}-budget`} className="input" inputMode="numeric" data-testid="brand-setting-monthly_budget_microcredits" value={budget} maxLength={16} onChange={(e) => setBudget(e.target.value)} aria-describedby={`${id}-budget-h`} aria-invalid={budgetErr ? true : undefined} />
+          <span id={`${id}-budget-h`} className="field-hint">
+            Blank = no brand budget. Every automation run of this brand reserves its ceiling against it before execution; a run that would pass it is refused (BRAND_BUDGET_EXCEEDED). Sandbox credits, not prices.
+          </span>
+          {budgetErr ? (
+            <span className="field-hint" role="alert" style={{ color: "var(--danger)" }} data-testid="brand-budget-error">
+              {budgetErr}
+            </span>
+          ) : null}
+        </div>
       </div>
       <RoleNote reason={block} testId="brand-role-note" />
       <div>
-        <button type="submit" className="btn btn-primary" disabled={a.busy || !!block || !name.trim()} data-testid="brand-save">
+        <button type="submit" className="btn btn-primary" disabled={a.busy || !!block || !name.trim() || !!budgetErr} data-testid="brand-save">
           Save brand
         </button>
       </div>

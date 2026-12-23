@@ -390,7 +390,7 @@ function ConnectedPolicy() {
         )}
         <div className="grid grid-kpi">
           <KpiCard label="Current version" value={p.current ? `v${p.current.version}` : "none"} note={`${p.versions.length} version(s) recorded`} icon="shield" testId="kpi-policy-version" />
-          <KpiCard label="Rules in force" value={p.current?.rules.length ?? 0} note="Built-in content rules always apply too" icon="check" />
+          <KpiCard label="Rules in force" value={p.current ? lengthText(p.current.rules) : "none"} note="Built-in content rules always apply too" icon="check" testId="kpi-policy-rules" />
           <KpiCard label="Platforms disabled" value={p.disabled_platforms.length} note="Refused at planning" icon="lock" tone={p.disabled_platforms.length ? "amber" : ""} />
         </div>
         <CurrentPolicy policy={p} />

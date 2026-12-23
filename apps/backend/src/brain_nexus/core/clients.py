@@ -56,7 +56,9 @@ APPROVAL_POLICIES = ("single_independent", "dual_independent")
 # Mission 38 lane E: per-brand policies (validated; "" clears a key). Mission 39 lane H: approval_policy is enforced by
 # core.approval_decision (dual_independent = two distinct humans; docs/sandbox/ONBOARDING_AND_APPROVALS.md).
 BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
-                                 "content_pillars"})
+                                 "content_pillars",
+                                 "monthly_budget_microcredits"})  # Mission 40 PB: brand budget (run guard)
+MAX_BRAND_BUDGET = 10**15
 LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 _TEXT_LIMITS = {"tone": 200, "audience": 1000, "brand_voice": 500}
 
@@ -182,6 +184,12 @@ def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and 1 <= len(x) <= 80
                                                                    for x in v)):
                 raise ClientError(422, "VALIDATION_FAILED", "content_pillars must be up to 20 short strings")
+        elif k == "monthly_budget_microcredits":  # Mission 40 PB: whole microcredits (a digit string is accepted)
+            if isinstance(v, str) and v.strip().isdigit():
+                v = int(v.strip())
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_BRAND_BUDGET:
+                raise ClientError(422, "VALIDATION_FAILED", "monthly_budget_microcredits must be a whole number"
+                                  f" from 0 to {MAX_BRAND_BUDGET}")
         elif not isinstance(v, str):
             raise ClientError(422, "VALIDATION_FAILED", f"{k} must be a string")
         elif k == "approval_policy" and v not in APPROVAL_POLICIES:
@@ -468,6 +476,14 @@ class ClientStore:
                 "SELECT schedule_id FROM automation_schedules WHERE tenant_id=:t"), {"t": tenant_id})]
             conn.execute(text("UPDATE tenants SET status=:s, status_reason=:r, version=version+1, updated_at=now()"
                               " WHERE tenant_id=:t"), {"s": to, "r": reason[:500], "t": tenant_id})
+            if to == "active":  # Mission 40 PB: causes that cleared while the client was not active resume now
+                from brain_nexus.core.schedule_resume import resume_cleared
+
+                resumed = resume_cleared(conn, tenant_id, actor=p.actor_id, tenant_wide=True,
+                                         audit_fn=lambda c, b, ev, ref, d: self._audit(c, tenant_id, p.actor_id, ev,
+                                                                                     ref, d, brand=b))
+                if resumed:
+                    detail["auto_resumed_schedules"] = len(resumed)
             self._event(conn, tenant_id, cur["status"], to, reason, p.actor_id, detail)
             self._audit_both(conn, p, tenant_id, f"client.{to}", {"from": cur["status"], "reason": reason, **detail})
             # Mission 38 lane E: in-app notification in the same transaction (no email/SMS).
@@ -480,7 +496,9 @@ class ClientStore:
                 "archived": ("client.archived", "warning", "Client archived"),
                 "onboarding": ("client.onboarding", "info", "Client in onboarding")}[to]
             extra = (f"; {detail['cancelled_queued_runs']} queued run(s) cancelled, {detail['in_flight_runs']} in"
-                     f" flight for reconciliation") if detail else ""
+                     f" flight for reconciliation") if "cancelled_queued_runs" in detail else ""
+            if detail.get("auto_resumed_schedules"):  # Mission 40 PB
+                extra += f"; {detail['auto_resumed_schedules']} cascade-paused schedule(s) resumed"
             notify(conn, tenant_id, kind, sev, title, f"{cur['status']} -> {to}: {reason[:300]}{extra}", "client",
                    tenant_id)
         from brain_nexus.core.schedule_sync import sync_after_cascade

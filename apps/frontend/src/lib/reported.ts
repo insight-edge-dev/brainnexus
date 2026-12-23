@@ -38,3 +38,16 @@ export function lengthText(v: readonly unknown[] | null | undefined): string {
 export function percentText(v: number | null | undefined): string {
   return typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : NOT_REPORTED;
 }
+
+/**
+ * Mission 40 PB: the total length of lists that each item reports. If any item leaves its list out, the total is
+ * null (not reported): a partial sum would undercount and still read as a backend fact. No items → a reported 0.
+ */
+export function sumReportedLengths(lists: readonly (readonly unknown[] | null | undefined)[]): number | null {
+  let n = 0;
+  for (const l of lists) {
+    if (!Array.isArray(l)) return null;
+    n += l.length;
+  }
+  return n;
+}

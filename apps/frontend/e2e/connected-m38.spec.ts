@@ -8,7 +8,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, VALID, account, automation, client, err, installM37, posts, summary } from "./fixtures/m37-backend";
-import { ANALYTICS, UNREAD, m38Gets, member, notification, runDetail, scheduleDetail, stage } from "./fixtures/m38-backend";
+import { ANALYTICS, UNREAD, m38Gets, member, notification, runDetail, runRow, scheduleDetail, scheduleRow, stage } from "./fixtures/m38-backend";
 
 test.describe("Automation Studio: settings and accounts", () => {
   test("settings card: new fields save as a new draft version; mock-only providers; mandatory approval locked", async ({ page }) => {
@@ -96,7 +96,7 @@ test.describe("Automation Studio: Temporal schedules", () => {
     const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => {
       if (c.method === "PATCH" && c.path === "automations/schedules/fx-sched-1") {
         patches += 1;
-        return patches === 1 ? err(409, "VERSION_CONFLICT", "schedule changed since it was read") : { body: scheduleDetail({ version: 1, spec: { times: ["08:00", "19:30"] } }) };
+        return patches === 1 ? err(409, "VERSION_CONFLICT", "schedule changed since it was read") : { body: scheduleRow({ version: 1, spec: { times: ["08:00", "19:30"] } }) };
       }
       return undefined;
     });
@@ -187,7 +187,7 @@ test.describe("Automation Studio: runs", () => {
     const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => {
       if (c.path === "automations/runs/fx-run-failed/retry") {
         retries += 1;
-        return retries === 1 ? err(409, "RETRY_EXHAUSTED", "three attempts used") : { body: { ...runDetail("fx-run-failed", "queued", null), attempt: 2 } };
+        return retries === 1 ? err(409, "RETRY_EXHAUSTED", "three attempts used") : { body: runRow("fx-run-failed", "queued", { attempt: 2 }) };
       }
       return undefined;
     });
@@ -207,7 +207,7 @@ test.describe("Automation Studio: runs", () => {
 
   test("run detail: cancel needs a reason; viewer controls disabled with the role reason", async ({ page }) => {
     const gets = { ...m38Gets(CTX_EDITOR), "automations/runs/fx-run-held": runDetail("fx-run-held", "held", [stage("qa", "succeeded")]) };
-    const log = await installM37(page, gets, (c) => (c.path === "automations/runs/fx-run-held/cancel" ? { body: runDetail("fx-run-held", "cancelled", []) } : undefined));
+    const log = await installM37(page, gets, (c) => (c.path === "automations/runs/fx-run-held/cancel" ? { body: runRow("fx-run-held", "cancelled") } : undefined));
     await page.goto("/automations/fx-auto-1/runs/fx-run-held");
     await page.getByTestId("run-detail-cancel").click();
     await expect(page.getByTestId("run-detail-cancel-dialog-submit")).toBeDisabled();

@@ -266,6 +266,7 @@ export interface AnalyticsAttributionCreate {
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
+  "variant"?: "link_tag_validation" | null;
   "window_end_at": string;
   "window_start_at": string;
 }
@@ -816,6 +817,29 @@ export interface BriefRequest {
 export interface BriefReviewRequest {
   "decision": "reviewed" | "rejected";
   "note"?: string;
+}
+
+export interface BudgetCheckOut {
+  "ceiling": number;
+  "code": string;
+  "fits": boolean;
+  "limit": number;
+  "ref": string | null;
+  "remaining": number;
+  "reserved": number;
+  "scope": "account" | "automation" | "automation_runs_per_day" | "brand" | "client";
+}
+
+export interface BudgetOut {
+  "automation_id": string;
+  "basis": "approved" | "test";
+  "ceiling_microcredits": number | null;
+  "checks": BudgetCheckOut[];
+  "fits": boolean | null;
+  "refusal_code": string | null;
+  "reservation": string;
+  "synthetic": true;
+  "version": number | null;
 }
 
 export interface Cadence {
@@ -2756,7 +2780,7 @@ export interface JourneyRunCreate {
   "stages"?: Stage[];
   "tags"?: TagRequest[];
   "target_platform": string;
-  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | null;
+  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | "cta_copy_placement" | "conversion_ingestion" | "attribution_privacy" | null;
 }
 
 export interface K01Envelope {
@@ -5696,6 +5720,7 @@ export interface RunDetailOut {
   "stages": (Record<string, unknown>)[];
   "status": string;
   "synthetic": true;
+  "timing"?: Record<string, unknown> | null;
 }
 
 export interface RunIn {
@@ -5720,6 +5745,7 @@ export interface RunOut {
   "run_id": string;
   "status": string;
   "synthetic": true;
+  "timing"?: Record<string, unknown> | null;
   "trigger": string;
 }
 

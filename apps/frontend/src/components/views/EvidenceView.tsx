@@ -21,7 +21,7 @@ import { formatInt, formatUtc, humanize, platformLabel, shortId } from "../../li
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
-import { NOT_REPORTED, countText, percentText } from "../../lib/reported";
+import { NOT_REPORTED, countText, percentText, sumReportedLengths } from "../../lib/reported";
 
 type EvidencePlatform = "whatsapp" | "youtube";
 
@@ -700,7 +700,7 @@ function ConnectedEvidence() {
   const pending = items.filter((i) => outcomeOf(i).tone === "pending").length;
   const approved = items.filter((i) => i.approval_decision === "GO").length;
   const stopped = items.filter((i) => i.status !== "AWAITING_APPROVAL").length;
-  const refresh = items.reduce((n, i) => n + (i.refresh_tickets?.length ?? 0), 0);
+  const refresh = sumReportedLengths(items.map((i) => i.refresh_tickets)); // Mission 40 PB: never a partial sum
   const d = defs.state.data && defs.state.data.platform === platform ? defs.state.data : null;
   return (
     <>
@@ -722,7 +722,7 @@ function ConnectedEvidence() {
           <KpiCard label="Pending human approval" value={pending} note="Snapshots wait for an independent approver" icon="clock" tone={pending ? "amber" : ""} testId="kpi-evidence-pending" />
           <KpiCard label="Approved snapshots" value={approved} note="Manual evidence, never live data" icon="check" testId="kpi-evidence-approved" />
           <KpiCard label="Blocked or held" value={stopped} note="Recorded with their reasons" icon="ban" testId="kpi-evidence-stopped" />
-          <KpiCard label="Refresh tickets" value={refresh} note="Stale readings to re-read" icon="refresh" testId="kpi-evidence-refresh" />
+          <KpiCard label="Refresh tickets" value={countText(refresh)} note="Stale readings to re-read" icon="refresh" testId="kpi-evidence-refresh" />
         </div>
         {!channel ? (
           <EmptyState icon="platforms" title="No WhatsApp or YouTube channel in planning scope" testId="evidence-no-channel">

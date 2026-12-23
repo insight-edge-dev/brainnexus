@@ -2,9 +2,11 @@
 
 /**
  * /automations/[id]/runs/[runId]: one automation run (Mission 38; PROPOSED beyond RC4; sandbox, pre-T00).
- * GET /automations/runs/{run_id} (run + stages[{stage, status, started_at, finished_at, error_code, explanation}] +
- * production_run_id), polled while the run is still moving · POST /automations/runs/{run_id}/cancel {reason} ·
- * POST /automations/runs/{run_id}/retry. Runs are synthetic (mock providers); publication is always held.
+ * GET /automations/runs/{run_id} (RunDetailOut: run, status, stages[{stage, status, started_at, finished_at,
+ * error_code, explanation}], progress.waiting_for, failure, fire, timing; flattened by runDetailFromWire), polled while
+ * the run is still moving · POST /automations/runs/{run_id}/cancel {reason} · POST /automations/runs/{run_id}/retry.
+ * Mission 40 PB: the approval it waits for (decided in Approvals), the scheduler fire (slot, attempts, queueing delay,
+ * deferrals) and "started N min late". Runs are synthetic (mock providers); publication is always held.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -16,6 +18,8 @@ import {
   automationsApi,
   isRunMoving,
   microcredits,
+  secondsText,
+  startDelayText,
   type RunDetail,
   type RunStage,
 } from "../../lib/multiclient-client";
@@ -87,6 +91,59 @@ function duration(a?: string | null, b?: string | null): string | null {
 
 const DONE = new Set(["succeeded", "completed", "skipped", "awaiting_approval", "held"]);
 
+/** Mission 40 PB: the scheduler fire behind a scheduled run: slot, attempts, queueing delay and earlier attempts. */
+function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
+  const t = fire.timing ?? null;
+  const history = Array.isArray(fire.history) ? fire.history : [];
+  return (
+    <section className="card mt-2" aria-labelledby="fire-h" data-testid="run-fire" data-outcome={fire.outcome ?? ""}>
+      <div className="card-head">
+        <h2 id="fire-h">Scheduler fire</h2>
+        <StatusBadge value={fire.outcome ?? "not_reported"} />
+      </div>
+      <div className="card-body stack">
+        <dl className="kv">
+          <dt>Slot · source</dt>
+          <dd>
+            {fire.slot ? formatUtc(fire.slot) : NOT_REPORTED} · {reported(fire.source)}
+          </dd>
+          <dt>Attempts</dt>
+          <dd data-testid="run-fire-attempts">{reported(fire.attempts)}</dd>
+          <dt>Queueing delay</dt>
+          <dd data-testid="run-fire-delay">{t ? `${secondsText(t.queue_delay_s)} after the slot (attempt ${reported(t.attempt)})` : NOT_REPORTED}</dd>
+          <dt>Reason</dt>
+          <dd>
+            {fire.reason ? (
+              <>
+                <code>{fire.reason}</code>
+                {fire.explanation ? ` — ${fire.explanation}` : ERROR_TEXT[fire.reason] ? ` — ${ERROR_TEXT[fire.reason]}` : ""}
+              </>
+            ) : (
+              "none"
+            )}
+          </dd>
+        </dl>
+        {history.length ? (
+          <ol className="small" data-testid="run-fire-history" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+            {history.map((h, i) => (
+              <li key={`${h.at ?? i}-${i}`} data-testid="run-fire-history-row" data-reason={h.reason ?? ""}>
+                {h.at ? formatUtc(h.at) : NOT_REPORTED}: {humanize(h.outcome ?? "not_reported")}
+                {h.reason ? (
+                  <>
+                    {" "}
+                    (<code>{h.reason}</code>){h.explanation ? ` — ${h.explanation}` : ""}
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        <p className="small muted">One running scheduler fire per client: a second fire of the same client waits and retries (bounded), so other clients&apos; fires are never held up; if it gives up, the slot is recorded as deferred, never dropped silently.</p>
+      </div>
+    </section>
+  );
+}
+
 function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceScope; automationId: string; r: RunDetail; moving: boolean; onChanged: () => void }) {
   const tp = scope.tenantParam;
   const act = useAction();
@@ -95,7 +152,11 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const stages: RunStage[] | null = Array.isArray(r.stages) ? r.stages : null;
   const done = stages ? stages.filter((s) => DONE.has(s.status)).length : 0;
   const failedStage = stages?.find((s) => s.status === "failed") ?? null;
-  const detailErr = typeof r.detail?.error === "string" ? (r.detail.error as string) : null;
+  const detailErr = r.failure?.message ?? (typeof r.detail?.error === "string" ? (r.detail.error as string) : null);
+  const failCode = r.failure?.error_code ?? r.error_code ?? null;
+  const approvalId = typeof r.waiting_for?.approval_id === "string" ? r.waiting_for.approval_id : null;
+  const fire = r.fire ?? null;
+  const lateness = r.trigger === "schedule" ? startDelayText(r.timing?.start_delay_s) : null;
   const cancellable = (CANCELLABLE_RUN_STATUSES as readonly string[]).includes(r.status);
   const retryable = (RETRYABLE_RUN_STATUSES as readonly string[]).includes(r.status);
   const wrongAutomation = r.automation_id !== automationId;
@@ -158,7 +219,33 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
               {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED} · {r.finished_at ? formatUtc(r.finished_at) : NOT_REPORTED}
             </dd>
             <dt>Scheduled slot</dt>
-            <dd>{r.scheduled_for ? formatUtc(r.scheduled_for) : r.trigger === "schedule" ? NOT_REPORTED : "not scheduled (manual or test run)"}</dd>
+            <dd data-testid="run-slot">
+              {r.scheduled_for ? formatUtc(r.scheduled_for) : r.trigger === "schedule" ? NOT_REPORTED : "not scheduled (manual or test run)"}
+              {lateness ? (
+                <span className="small muted" data-testid="run-late" data-delay={r.timing?.start_delay_s ?? ""}>
+                  {" "}
+                  · {lateness}
+                </span>
+              ) : null}
+            </dd>
+            <dt>Duration</dt>
+            <dd data-testid="run-duration">{secondsText(r.timing?.duration_s)}</dd>
+            <dt>Approval</dt>
+            <dd data-testid="run-approval">
+              {approvalId ? (
+                <>
+                  waiting for approval <code title={approvalId}>{shortId(approvalId, 12)}</code>: an independent human decides it in{" "}
+                  <Link href="/approvals" data-testid="run-approval-link">
+                    Approvals
+                  </Link>{" "}
+                  (never here).
+                </>
+              ) : r.status === "awaiting_approval" ? (
+                "waiting for approval (request id not reported)"
+              ) : (
+                "no approval request reported for this run"
+              )}
+            </dd>
             <dt>Cost (synthetic)</dt>
             <dd data-testid="run-cost">
               estimated {microcredits(r.estimated_cost_microcredits)} · actual {microcredits(r.actual_cost_microcredits)}
@@ -168,13 +255,18 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <dt>Synthetic</dt>
             <dd>{r.synthetic === true ? "yes (mock providers; not evidence)" : NOT_REPORTED}</dd>
           </dl>
-          {r.error_code || r.status === "failed" ? (
-            <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={r.error_code ?? ""}>
+          {failCode || r.status === "failed" ? (
+            <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={failCode ?? ""}>
               <div>
                 <strong>
-                  <code>{r.error_code ?? "error not reported"}</code>
+                  <code>{failCode ?? "error not reported"}</code>
                 </strong>
-                {r.error_code && ERROR_TEXT[r.error_code] ? ` — ${ERROR_TEXT[r.error_code]}` : ""}
+                {failCode && (ERROR_TEXT[failCode] || r.failure?.explanation) ? ` — ${ERROR_TEXT[failCode] ?? r.failure?.explanation}` : ""}
+                {r.failure?.explanation && ERROR_TEXT[failCode ?? ""] && r.failure.explanation !== ERROR_TEXT[failCode ?? ""] ? (
+                  <div className="small" data-testid="run-failure-explanation">
+                    {r.failure.explanation}
+                  </div>
+                ) : null}
                 {failedStage ? <div>Failed at stage {humanize(failedStage.stage)}{failedStage.explanation ? `: ${failedStage.explanation}` : ""}</div> : null}
                 {detailErr ? <div>{detailErr}</div> : null}
                 {retryable ? <div className="small">Retry records a new attempt (at most 3; after that the backend refuses with RETRY_EXHAUSTED and a human decides).</div> : null}
@@ -185,6 +277,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           <ActionStatus a={act} testId="run-detail" />
         </div>
       </section>
+      {fire ? <FireCard fire={fire} /> : null}
       <section className="card mt-2" aria-labelledby="stages-h" data-testid="run-stages">
         <div className="card-head">
           <h2 id="stages-h">Stages</h2>

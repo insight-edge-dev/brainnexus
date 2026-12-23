@@ -10,6 +10,9 @@
  * POST /automations/runs/{rid}/cancel · /retry · POST /automations/scheduler/tick.
  * Mission 38: settings card (saves a new draft version) · GET/PATCH /automations/schedules/{sid} (Temporal state,
  * next fires, edit with expected_version) · GET /automations/runs?automation_id · run detail links · version diff.
+ * Mission 40 PB: the publication approval policy the runs will meet (dual independent = two distinct humans) ·
+ * GET /automations/{id}/budget (budget preflight) · GET/POST /automations/takeovers/{brand_id}[/take|/release]
+ * (manual takeover) · cascade pause causes ("keep paused" makes it a human pause) · "started N min late".
  * Runs execute the existing production-run pipeline in mock mode on the backend; publication is always held.
  */
 import Link from "next/link";
@@ -24,13 +27,17 @@ import {
   automationsApi,
   intentKey,
   microcredits,
+  pauseCauseText,
+  startDelayText,
   type AutomationDetail,
+  type BudgetPreflight,
   type Issue,
   type RunRow,
+  type TakeoverState,
   type ValidationOut,
 } from "../../lib/multiclient-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
-import { NOT_REPORTED, reported } from "../../lib/reported";
+import { NOT_REPORTED, lengthText, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
@@ -206,6 +213,10 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         <Schedules mode={mode} scope={scope} a={a} accounts={eligible} onChanged={refresh} />
         <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />
       </div>
+      <div className="grid grid-2 mt-2">
+        <BudgetCard mode={mode} scope={scope} a={a} key={`budget-${a.version}-${runs.state.data?.total ?? ""}`} />
+        <TakeoverCard mode={mode} scope={scope} a={a} onChanged={refreshAll} />
+      </div>
       <Runs scope={scope} a={a} runs={runs.state.data?.items ?? null} runsError={runs.state.error?.message ?? null} onChanged={refreshAll} />
       <VersionHistoryDiff tp={tp} a={a} />
     </>
@@ -229,6 +240,18 @@ function IssueList({ issues, testId }: { issues: Issue[]; testId: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Mission 40 PB: the brand / client approval policy that the content approvals of this automation's runs meet. */
+function ApprovalPolicyNote({ policy }: { policy?: AutomationDetail["approval_policy"] }) {
+  if (!policy) return <p className="small muted" data-testid="auto-approval-policy" data-policy="">Publication approval policy: not reported.</p>;
+  const source = policy.source === "brand" ? "set on the brand" : policy.source === "client" ? "set on the client" : "platform default";
+  return (
+    <p className="small muted" data-testid="auto-approval-policy" data-policy={policy.policy}>
+      A version needs one independent human approver. Each item its runs produce then needs{" "}
+      <strong>{policy.required_signers === 2 ? "two different human approvers" : "one independent human approver"}</strong> before it can be scheduled ({policy.policy.replace("_", " ")}, {source}).
+    </p>
   );
 }
 
@@ -331,6 +354,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
       )}
       <div className="card-body stack">
         <RoleNote reason={approver} testId="ver-approver-note" />
+        <ApprovalPolicyNote policy={a.approval_policy} />
         {result ? (
           <div data-testid="ver-validation" data-valid={String(result.r.valid)}>
             <strong>
@@ -364,6 +388,11 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
           }
         >
           <p>Approval lets this version run (synthetic only). Every produced item still needs its own independent human approval before anything is scheduled; publication stays held.</p>
+          {a.approval_policy?.policy === "dual_independent" ? (
+            <p className="small" data-testid="ver-dual-note">
+              This brand uses <strong>dual independent</strong> approval: every item this automation produces needs two different human approvers, neither the author, before it can be scheduled.
+            </p>
+          ) : null}
         </ReasonDialog>
       ) : null}
     </section>
@@ -409,7 +438,34 @@ function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMode; sco
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · missed: {reported(s.missed_policy)}
                     {s.account_id ? ` · ${s.account_id}` : ""}
                   </div>
+                  {s.status === "paused" && pauseCauseText(s.status_reason) ? (
+                    <div className="cell-sub" data-testid="sched-cause" data-reason={s.status_reason ?? ""}>
+                      {pauseCauseText(s.status_reason)}
+                    </div>
+                  ) : s.status === "paused" ? (
+                    <div className="cell-sub" data-testid="sched-cause" data-reason="">
+                      Paused by a person: it resumes only when someone resumes it.
+                    </div>
+                  ) : null}
                 </div>
+                {s.status === "paused" && (s.status_reason ?? "").startsWith("CASCADE:") ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    data-testid="sched-keep-paused"
+                    disabled={!!block || act.busy}
+                    title="Make this a human pause: it will not resume when the cause clears"
+                    onClick={() =>
+                      void act.run(async () => {
+                        await automationsApi.setScheduleStatus(tp, s.schedule_id, "paused", s.version);
+                        onChanged();
+                        return "Kept paused: it will not resume automatically when the cause clears.";
+                      })
+                    }
+                  >
+                    Keep paused
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
@@ -693,6 +749,11 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                     </td>
                     <td className="small">
                       {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED}
+                      {r.trigger === "schedule" ? (
+                        <div className="cell-sub" data-testid="run-late" data-delay={r.timing?.start_delay_s ?? ""}>
+                          slot {r.scheduled_for ? formatUtc(r.scheduled_for) : NOT_REPORTED} · {startDelayText(r.timing?.start_delay_s)}
+                        </div>
+                      ) : null}
                       {r.finished_at ? <div className="cell-sub">finished {formatUtc(r.finished_at)}</div> : null}
                     </td>
                     <td>
@@ -752,6 +813,203 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
               })
           }
         />
+      ) : null}
+    </section>
+  );
+}
+
+// ---- Mission 40 PB: budget preflight and manual takeover --------------------------------------------------------
+const BUDGET_SCOPE: Record<string, string> = {
+  account: "Account (monthly)",
+  automation: "Automation (monthly)",
+  automation_runs_per_day: "Automation runs per day",
+  brand: "Brand (monthly)",
+  client: "Client spending limit (monthly)",
+};
+
+function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail }) {
+  const id = useId();
+  const tp = scope.tenantParam;
+  const load = useCallback(() => automationsApi.budget(tp, a.automation_id), [tp, a.automation_id]);
+  const b = useSandbox<BudgetPreflight>(mode, load);
+  const d = b.state.data;
+  const verdict = d ? (d.fits === true ? "fits" : d.fits === false ? "refused" : "not_reported") : "";
+  return (
+    <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-budget" data-verdict={verdict}>
+      <div className="card-head">
+        <h2 id={`${id}-h`}>Budget</h2>
+        {d ? (
+          <span className={`badge ${d.fits === true ? "badge-ok" : d.fits === false ? "badge-bad" : "badge-neutral"}`} data-testid="budget-verdict">
+            {d.fits === true ? "next run fits every budget" : d.fits === false ? "next run would be refused" : "not reported"}
+          </span>
+        ) : null}
+      </div>
+      <div className="card-body stack">
+        {b.state.status === "error" && b.state.error ? (
+          <p className="small muted" data-testid="budget-error" data-code={b.state.error.error_code}>
+            Budget preflight not available: {b.state.error.message} (<code>{b.state.error.error_code}</code>).
+          </p>
+        ) : !d ? (
+          <p className="small muted" role="status">
+            <span className="spinner" aria-hidden="true" /> Checking the budgets…
+          </p>
+        ) : (
+          <>
+            <dl className="kv">
+              <dt>Reserved per run</dt>
+              <dd data-testid="budget-ceiling">
+                {microcredits(d.ceiling_microcredits)} ({d.basis === "test" ? "latest validated version: a test run" : `approved version v${reported(d.version)}`})
+              </dd>
+            </dl>
+            {d.refusal_code ? (
+              <div className="notice bad small" role="status" data-testid="budget-refusal" data-code={d.refusal_code}>
+                <div>
+                  <code>{d.refusal_code}</code>
+                  {ERROR_TEXT[d.refusal_code] ? ` — ${ERROR_TEXT[d.refusal_code]}` : ""}
+                </div>
+              </div>
+            ) : null}
+            {(d.checks ?? []).length === 0 ? (
+              <p className="small muted" data-testid="budget-none">
+                No account, automation, brand or client budget is set: only the per-run ceiling is reserved.
+              </p>
+            ) : (
+              <div className="table-wrap">
+                <table data-testid="budget-checks">
+                  <thead>
+                    <tr>
+                      <th scope="col">Budget</th>
+                      <th scope="col">Limit</th>
+                      <th scope="col">Reserved this period</th>
+                      <th scope="col">Remaining</th>
+                      <th scope="col">Next run</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(d.checks ?? []).map((c) => {
+                      const runs = c.scope === "automation_runs_per_day";
+                      const fmt = (n: number) => (runs ? `${n} run(s)` : microcredits(n));
+                      return (
+                        <tr key={`${c.scope}-${c.ref ?? ""}`} data-testid="budget-check" data-scope={c.scope} data-fits={String(c.fits)}>
+                          <td className="small">
+                            {BUDGET_SCOPE[c.scope] ?? humanize(c.scope)}
+                            {c.ref && c.scope === "account" ? <div className="cell-sub">{c.ref}</div> : null}
+                          </td>
+                          <td className="small">{fmt(c.limit)}</td>
+                          <td className="small">{fmt(c.reserved)}</td>
+                          <td className="small">{fmt(c.remaining)}</td>
+                          <td>
+                            <StatusBadge value={c.fits ? "fits" : "refused"} />
+                            {!c.fits ? <div className="cell-sub"><code>{c.code}</code></div> : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="small muted">
+              {d.reservation ?? "Each run reserves its ceiling before execution."} Checked by the backend in this order before every run; a refused run never starts. Sandbox credits, not prices.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; onChanged: () => void }) {
+  const id = useId();
+  const tp = scope.tenantParam;
+  const load = useCallback(() => automationsApi.takeover(tp, a.brand_id), [tp, a.brand_id]);
+  const t = useSandbox<TakeoverState>(mode, load);
+  const act = useAction();
+  const [taking, setTaking] = useState(false);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const d = t.state.data;
+  const done = () => {
+    t.refresh();
+    onChanged();
+  };
+  return (
+    <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-takeover" data-active={d ? String(d.active) : ""}>
+      <div className="card-head">
+        <h2 id={`${id}-h`}>Manual takeover</h2>
+        {d ? (
+          <span className={`badge ${d.active ? "badge-warn" : "badge-ok"}`} data-testid="takeover-state">
+            {d.active ? "a human has control" : "automation in control"}
+          </span>
+        ) : null}
+      </div>
+      <div className="card-body stack">
+        {t.state.status === "error" && t.state.error ? (
+          <p className="small muted" data-testid="takeover-error" data-code={t.state.error.error_code}>
+            Takeover state not available: {t.state.error.message} (<code>{t.state.error.error_code}</code>).
+          </p>
+        ) : !d ? (
+          <p className="small muted" role="status">
+            <span className="spinner" aria-hidden="true" /> Loading the takeover state…
+          </p>
+        ) : (
+          <>
+            <p className="small">
+              {d.active
+                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked (runs refused with TAKEOVER_ACTIVE, scheduler fires skipped); runs queued before the takeover never start.`
+                : `Taking over brand ${a.brand_id} blocks every automation of the brand at once, holds runs already queued and voids the approval requests of automated runs still in flight. Hand back to resume.`}
+            </p>
+            <div className="btn-row">
+              {d.active ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-success"
+                  data-testid="takeover-release"
+                  disabled={!!block || act.busy}
+                  onClick={() =>
+                    void act.run(async () => {
+                      const r = await automationsApi.handBack(tp, a.brand_id, d.fence);
+                      done();
+                      return `Handed back (fence ${r.fence}): automation resumes on its schedules.`;
+                    })
+                  }
+                >
+                  Hand back to automation
+                </button>
+              ) : (
+                <button type="button" className="btn btn-sm btn-danger" data-testid="takeover-take" disabled={!!block || act.busy} onClick={() => setTaking(true)}>
+                  Take manual control
+                </button>
+              )}
+            </div>
+            <p className="small muted">Fence {d.fence} · version {d.version}. The fence only grows: an automated result from before a takeover can never act after it.</p>
+          </>
+        )}
+        <RoleNote reason={block} testId="takeover-role-note" />
+        <ActionStatus a={act} testId="takeover" />
+      </div>
+      {taking && d ? (
+        <ReasonDialog
+          title={`Take manual control of brand ${a.brand_id}?`}
+          reasonLabel="Why (recorded with your identity)"
+          confirmLabel="Take control"
+          tone="danger"
+          busy={act.busy}
+          testId="takeover-dialog"
+          onCancel={() => setTaking(false)}
+          onConfirm={(reason) =>
+            void act
+              .run(async () => {
+                const r = await automationsApi.takeOver(tp, a.brand_id, reason);
+                return `Manual control taken (fence ${r.fence}): queued runs held ${lengthText(r.runs_held)}, automated approval requests voided ${lengthText(r.approvals_revoked)}.`;
+              })
+              .then(() => {
+                setTaking(false);
+                done();
+              })
+          }
+        >
+          <p>Every automation of this brand stops immediately; a human handles the brand until you hand back. Nothing already produced is published.</p>
+        </ReasonDialog>
       ) : null}
     </section>
   );

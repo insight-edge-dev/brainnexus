@@ -3,6 +3,8 @@
  * The lane A and lane E routes are being built in parallel: these shapes follow the lane D brief (team,
  * notifications, audit, media, analytics, schedule detail with `temporal`, run detail with `stages`) plus one ASSUMED
  * route (GET /automations/{id}/versions/{v}). Central reconciles at merge. Synthetic test data, never evidence.
+ * Mission 40 PB: the schedule detail and run detail fixtures follow the backend wire models (ScheduleStateOut,
+ * RunDetailOut); PATCH / cancel / retry answers are flat rows, as the backend returns them.
  */
 import { CATALOG, DEFINITION, T, account, automation, m37Gets, run } from "./m37-backend";
 
@@ -53,7 +55,8 @@ export const ANALYTICS = {
   totals: { runs: { total: 5, succeeded: 3, failed: 1, held: 0 }, content_packages: null, approvals_pending: 2, provider_requests: { mock: 12, real: 0 } },
 };
 
-export function scheduleDetail(over: Record<string, unknown> = {}, temporal: Record<string, unknown> | null = {}) {
+/** A flat schedule row (automation detail ``schedules[]``; the PATCH /automations/schedules/{id} response). */
+export function scheduleRow(over: Record<string, unknown> = {}) {
   return {
     schedule_id: "fx-sched-1",
     automation_id: "fx-auto-1",
@@ -61,24 +64,64 @@ export function scheduleDetail(over: Record<string, unknown> = {}, temporal: Rec
     spec: { times: ["09:00"] },
     timezone: "Asia/Kolkata",
     status: "active",
+    status_reason: null,
     next_run_at: "2026-12-22T03:30:00.000Z",
     production_enabled: false,
     version: 0,
     missed_policy: "skip",
     account_id: null,
+    ...over,
+  };
+}
+
+export const FIRE_WF = "bn-fire-fx-sched-1-20261221T0330";
+
+/** One scheduler fire row as GET /automations/schedules/{id} returns it in ``fires[]`` (detail jsonb included). */
+export function fireRow(over: Record<string, unknown> = {}) {
+  return {
+    fire_id: "fx-fire-1",
+    schedule_id: "fx-sched-1",
+    slot: "2026-12-21T03:30:00.000Z",
+    source: "temporal",
+    outcome: "executed",
+    reason: null,
+    explanation: null,
+    run_id: "fx-run-sched",
+    run_status: "awaiting_approval",
+    workflow_id: FIRE_WF,
+    attempts: 1,
+    escalated: false,
+    detail: { timing: { nominal_slot: "2026-12-21T03:30:00.000Z", activity_scheduled_at: "2026-12-21T03:30:01.000Z", activity_started_at: "2026-12-21T03:30:02.000Z", queue_delay_s: 2, attempt: 1 } },
+    created_at: "2026-12-21T03:30:02.000Z",
+    updated_at: "2026-12-21T03:30:05.000Z",
+    ...over,
+  };
+}
+
+/**
+ * Wire shape of GET /automations/schedules/{id} (automation_router.ScheduleStateOut: schedule, temporal, fires,
+ * in_sync). Temporal says ``present`` for a live Schedule and lists recent actions by workflow id; the Studio maps
+ * them to runs through the fire history. ``temporal === null`` models a backend that reports no Temporal block.
+ */
+export function scheduleDetail(over: Record<string, unknown> = {}, temporal: Record<string, unknown> | null = {}, fires: unknown[] | null = [fireRow()], inSync: boolean | null = true) {
+  return {
+    schedule: scheduleRow(over),
     temporal:
       temporal === null
         ? null
         : {
-            schedule_id: "bn-sched-fx-sched-1",
-            state: "active",
+            temporal_schedule_id: "bn-sched-fx-sched-1",
+            state: "present",
             next_action_times: ["2026-12-22T03:30:00.000Z", "2026-12-23T03:30:00.000Z", "2026-12-24T03:30:00.000Z"],
-            recent_actions: [{ scheduled_at: "2026-12-21T03:30:00.000Z", started_at: "2026-12-21T03:30:01.000Z", run_id: "fx-run-sched" }],
+            recent_actions: [{ scheduled_at: "2026-12-21T03:30:00.000Z", started_at: "2026-12-21T03:30:01.000Z", workflow_id: FIRE_WF }],
             overlap_policy: "skip",
             catchup_window_s: 900,
+            task_queue: "proto-core-scheduler",
             ...temporal,
           },
-    ...over,
+    fires,
+    in_sync: inSync,
+    synthetic: true,
   };
 }
 
@@ -86,8 +129,44 @@ export function stage(name: string, status: string, over: Record<string, unknown
   return { stage: name, status, started_at: status === "pending" ? null : T, finished_at: ["succeeded", "failed", "skipped"].includes(status) ? T2 : null, error_code: null, explanation: null, ...over };
 }
 
+/** A flat run row (POST /automations/runs/{id}/cancel and /retry return RunOut). */
+export function runRow(id: string, status: string, over: Record<string, unknown> = {}) {
+  return { ...run(id, status), created_at: T, started_at: T, finished_at: null, ...over };
+}
+
+const DETAIL_KEYS = new Set(["production_run_id", "failure", "fire", "timing", "waiting_for", "progress_error", "controls"]);
+
+/**
+ * Wire shape of GET /automations/runs/{id} (automation_router.RunDetailOut): the run row nested under ``run`` plus
+ * stage progress, failure, controls, fire and timing. ``stages === null`` models progress the backend could not read
+ * (``progress.error``). ``over`` keys for the detail itself (production_run_id, failure, fire, timing, waiting_for,
+ * progress_error, controls) go to the top level; everything else is a run-row field.
+ */
 export function runDetail(id: string, status: string, stages: unknown[] | null, over: Record<string, unknown> = {}) {
-  return { ...run(id, status), production_run_id: "fx-prod-run-1", stages, created_at: T, started_at: T, finished_at: null, ...over };
+  const runOver = Object.fromEntries(Object.entries(over).filter(([k]) => !DETAIL_KEYS.has(k)));
+  const r = runRow(id, status, runOver) as Record<string, unknown>;
+  const prod = "production_run_id" in over ? (over.production_run_id as string | null) : "fx-prod-run-1";
+  const code = (r.error_code as string | null | undefined) ?? null;
+  return {
+    run: r,
+    status,
+    production_run_id: prod,
+    stages: stages ?? [],
+    progress: {
+      production_run_id: prod,
+      stages: stages ?? [],
+      counts: {},
+      run_status: null,
+      waiting_for: over.waiting_for ?? null,
+      ...(stages === null ? { error: (over.progress_error as string | undefined) ?? "KeyError" } : {}),
+    },
+    failure: "failure" in over ? over.failure : code ? { error_code: code, explanation: "see the stage detail of the production run", message: null } : null,
+    controls: over.controls ?? { retry: { allowed: true, attempt: 1, max_attempts: 3, attempts_left: 2, reason: null }, cancel: { allowed: true } },
+    fire: over.fire ?? null,
+    timing: "timing" in over ? over.timing : { scheduled_for: r.scheduled_for ?? null, started_at: T, finished_at: r.finished_at ?? null, start_delay_s: null, duration_s: null },
+    synthetic: true,
+    published: false,
+  };
 }
 
 /** v1 of the fixture automation: no research node, a different budget (for the version diff). */

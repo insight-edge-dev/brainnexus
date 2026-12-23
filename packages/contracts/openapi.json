@@ -1686,6 +1686,18 @@
             "title": "Trigger",
             "type": "string"
           },
+          "variant": {
+            "anyOf": [
+              {
+                "const": "link_tag_validation",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
           "window_end_at": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Window End At",
@@ -5252,6 +5264,160 @@
           "decision"
         ],
         "title": "BriefReviewRequest",
+        "type": "object"
+      },
+      "BudgetCheckOut": {
+        "description": "One limit that bounds one more run (Mission 40 PB): reserved = month-to-date reserved ceilings.",
+        "properties": {
+          "ceiling": {
+            "title": "Ceiling",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fits": {
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "account",
+              "automation",
+              "automation_runs_per_day",
+              "brand",
+              "client"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "ref",
+          "code",
+          "limit",
+          "reserved",
+          "ceiling",
+          "remaining",
+          "fits"
+        ],
+        "title": "BudgetCheckOut",
+        "type": "object"
+      },
+      "BudgetOut": {
+        "additionalProperties": true,
+        "description": "Budget preflight (Mission 40 PB): read-only, nothing is reserved; the execution guard runs the same checks.",
+        "properties": {
+          "automation_id": {
+            "title": "Automation Id",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "approved",
+              "test"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "ceiling_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Microcredits"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fits"
+          },
+          "refusal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal Code"
+          },
+          "reservation": {
+            "title": "Reservation",
+            "type": "string"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "automation_id",
+          "version",
+          "basis",
+          "ceiling_microcredits",
+          "checks",
+          "fits",
+          "refusal_code",
+          "reservation",
+          "synthetic"
+        ],
+        "title": "BudgetOut",
         "type": "object"
       },
       "Cadence": {
@@ -17857,7 +18023,10 @@
                   "end_screen",
                   "youtube_diagnostics",
                   "whatsapp_channel_review",
-                  "whatsapp_invite"
+                  "whatsapp_invite",
+                  "cta_copy_placement",
+                  "conversion_ingestion",
+                  "attribution_privacy"
                 ],
                 "type": "string"
               },
@@ -37101,6 +37270,18 @@
             "const": true,
             "title": "Synthetic",
             "type": "boolean"
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing"
           }
         },
         "required": [
@@ -37237,6 +37418,18 @@
             "const": true,
             "title": "Synthetic",
             "type": "boolean"
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing"
           },
           "trigger": {
             "title": "Trigger",
@@ -53082,6 +53275,97 @@
           }
         },
         "summary": "Get Automation",
+        "tags": [
+          "automation-studio"
+        ]
+      }
+    },
+    "/sandbox/v1/automations/{automation_id}/budget": {
+      "get": {
+        "description": "Mission 40 PB: would one more run be admitted by every budget (account, automation, brand, client)?",
+        "operationId": "budget_sandbox_v1_automations__automation_id__budget_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Budget",
         "tags": [
           "automation-studio"
         ]
