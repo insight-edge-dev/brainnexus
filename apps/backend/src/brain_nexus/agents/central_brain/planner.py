@@ -887,3 +887,45 @@ for (_w, _i), _cids in {("W08", 3): {"C028"}, ("W09", 3): {"C028"}, ("W08", 4): 
                         ("W26", 2): {"C030"}}.items():
     STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | frozenset(_cids)
 # end Final mission fm-4-media
+
+# Mission 40 recovery S6A: RC4 creative placements (m40r_s6a_formats, skills_m40r_creative). Each format variant routes
+# exactly one W08/W09/W10 step to the variant capability (RC4 roleMappings (role, capability, workflow) for the step's
+# owner) on the listed platforms only; the variant receives the default capability's inputs and returns a superset of
+# its output. Every other format keeps today's selection: the steps that gain a second implemented capability are
+# pinned to the capability they select today (setdefault never moves an existing pin), so default plans select the
+# same capabilities (only rejection texts change). A variant format is refused before planning on any other
+# workflow/platform (HOLD), so it can never silently run the default plan. The two media capabilities (A22 C063 W10,
+# A43 C030 W12) run as one-step StepEngine plans after a render (media/render/production.py, media/composer/produce.py
+# S6A blocks) and are pin alternatives of exactly the step their role owns.
+from brain_nexus.agents.central_brain.m40r_s6a_formats import MEDIA_PLACEMENTS as _S6A_MEDIA  # noqa: E402
+from brain_nexus.agents.central_brain.m40r_s6a_formats import VARIANTS as _S6A_VARIANTS  # noqa: E402
+from brain_nexus.agents.central_brain.m40r_s6a_formats import variant_for as _s6a_variant_for  # noqa: E402
+
+for _v in _S6A_VARIANTS:
+    STEP_CAPABILITY.setdefault((_v.workflow_id, _v.step), _v.default_capability_id)
+    for _p in _v.platforms:
+        PLATFORM_STEP_CAPABILITY[(_v.workflow_id, _v.step, _p, _v.fmt)] = _v.capability_id
+    STEP_PIN_ALTERNATIVES[(_v.workflow_id, _v.step)] = (
+        STEP_PIN_ALTERNATIVES.get((_v.workflow_id, _v.step), frozenset()) | {_v.capability_id})
+    VARIANT_DEFAULTS[(_v.workflow_id, _v.capability_id)] = _v.default_capability_id
+for (_r, _c, _w), _i in _S6A_MEDIA.items():
+    STEP_PIN_ALTERNATIVES[(_w, _i)] = STEP_PIN_ALTERNATIVES.get((_w, _i), frozenset()) | {_c}
+# select_workflow and context.py read these names at call time: W08 variants are long-form, W10 variants creative.
+LONGFORM_FORMATS = LONGFORM_FORMATS + tuple(v.fmt for v in _S6A_VARIANTS if v.workflow_id == "W08")
+CREATIVE_FORMATS = CREATIVE_FORMATS + tuple(v.fmt for v in _S6A_VARIANTS if v.workflow_id == "W10")
+
+_s6a_select_workflow_before = Planner.select_workflow
+
+
+def _s6a_select_workflow(self: Planner, obj: NormalizedObjective, ctx: ExecutionContext) -> str:
+    wf = _s6a_select_workflow_before(self, obj, ctx)
+    v = _s6a_variant_for(obj.format)
+    if v is not None and (wf != v.workflow_id or obj.platform not in v.platforms):
+        raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
+                              f"format {obj.format!r} runs only as {v.workflow_id} step {v.step} ({v.role_id} "
+                              f"{v.capability_id}) on {'/'.join(v.platforms)}, not as {wf} on {obj.platform}")
+    return wf
+
+
+Planner.select_workflow = _s6a_select_workflow  # type: ignore[method-assign]
+# end S6A

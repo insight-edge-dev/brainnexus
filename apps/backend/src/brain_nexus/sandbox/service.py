@@ -1024,3 +1024,26 @@ def _is_uuid(value: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+# Mission 40 recovery S6A: the RC4 creative format variants (agents/central_brain/m40r_s6a_formats) run through the
+# Central Brain executions API, whose result view shows the variant step's full output. The studio content-request
+# view summarises a run by fixed capability roles (review = first C034/C039 step), which a variant does not fit, so a
+# studio request naming a variant format is refused before anything is planned (never run as something else).
+_s6a_create_via_central_brain_before = SandboxService._create_via_central_brain
+
+
+def _s6a_create_via_central_brain(self: SandboxService, p: Principal, body: ContentRequestCreate, idem_key: str,
+                                  correlation_id: str, property_risk: bool) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain.m40r_s6a_formats import BY_FORMAT
+
+    v = BY_FORMAT.get(body.format or "")
+    if v is not None:
+        raise SandboxError(422, "FORMAT_UNSUPPORTED",
+                           f"format {body.format!r} is a Central Brain format variant ({v.workflow_id} step {v.step}, "
+                           f"{v.role_id} {v.capability_id}); submit it with POST /sandbox/v1/brain/executions")
+    return _s6a_create_via_central_brain_before(self, p, body, idem_key, correlation_id, property_risk)
+
+
+SandboxService._create_via_central_brain = _s6a_create_via_central_brain  # type: ignore[method-assign]
+# end S6A

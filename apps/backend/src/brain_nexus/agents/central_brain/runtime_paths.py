@@ -135,3 +135,18 @@ def primary(eps: list[EntryPoint]) -> EntryPoint | None:
 
 
 __all__ = ["FM4_MEDIA_ENDPOINTS", "TYPED_ENDPOINTS", "fm4_media_runtime_present", "EntryPoint", "entry_points", "known_formats", "primary", "workflow_platforms"]
+
+# Mission 40 recovery S6A: two media capabilities run after a render as one-step StepEngine plans
+# (pipelines.invoke_capability -> capability_runtime) at the step their role owns: A22 C063 measures the YouTube
+# carousel slideshow MP4 (media/render/production.py S6A block), A43 C030 clears the audio of the WhatsApp motion
+# video (media/composer/produce.py S6A block). Both endpoints also run as media jobs (carousel / production_render).
+S6A_MEDIA_ENDPOINTS: dict[tuple[str, str, str], str] = {
+    ("A22", "C063", "W10"): f"POST {_C}/render/carousel (profile_key youtube:carousel, slideshow) | media job carousel "
+                            "(capability_runtime, StepEngine)",
+    ("A43", "C030", "W12"): f"POST {_C}/production/render (format whatsapp_motion) | media job production_render "
+                            "(capability_runtime, StepEngine)",
+}
+if fm4_media_runtime_present():
+    TYPED_ENDPOINTS.update(S6A_MEDIA_ENDPOINTS)
+__all__ += ["S6A_MEDIA_ENDPOINTS"]
+# end S6A
