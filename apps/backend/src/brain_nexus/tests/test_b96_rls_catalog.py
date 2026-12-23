@@ -43,6 +43,12 @@ POLICY_EXCEPTIONS = {
     # rows); the application role can never use it (same pattern as tenants_platform_directory).
     ("youtube_quota_ledger", "youtube_quota_ledger_project_total"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                     "app.quota_project_total"),
+    # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
+    # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
+    # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the
+    # niche-selection policy walks it with taxonomy_lineage); insert and update stay tenant-predicated (operator
+    # tenant) AND need the platform-admin claim. Rows are never deleted (trigger + no grant).
+    ("taxonomy_nodes", "taxonomy_nodes_read"): ("SELECT", "{public}", "true"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

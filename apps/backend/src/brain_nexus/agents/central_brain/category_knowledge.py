@@ -1,0 +1,278 @@
+"""Mission 41 Lane D (operator-approved beyond RC4; OP-08, OP-09): Central Brain use of category knowledge and the
+per-execution knowledge references (sandbox, pre-T00).
+
+``install(CentralBrain)`` (called once at the bottom of ``service.py``) wraps four methods, the same additive pattern
+as the B7-F / B8-B wrappers there:
+
+* ``__post_init__``: the context engine gets the ``CategoryKnowledgeAdapter`` (the authorization-first composer,
+  shared + client levels; brand memory keeps arriving through B7-F ``memory_evidence``). A brand without usable niches
+  and grants gets ``None``: its context stays byte-identical.
+* ``prepare``: once the run is PLANNED, every knowledge item assembled into its context is recorded in
+  ``knowledge_references`` (step ``context``, usage ``context``, purpose ``planning_context``).
+* ``build_inputs``: for W12 / W09 / W08 (the workflows whose steps take ``topic_knowledge``) the human-approved
+  (claim-support) category items join ``topic_knowledge`` after the existing items; the ids found in the step's
+  inputs are remembered for the step.
+* ``execute_step``: after the step returns, those references are recorded with usage ``cited`` (the id appears in the
+  step's output, e.g. a C018 key point) or ``provided`` (in its inputs only), the step's role / capability and purpose.
+
+The table is brand-predicated and append-only; recording is idempotent per (execution, step, item). ``why_this_topic``
+serves the references and a deterministic rationale only to principals of that tenant and brand; a shared-level
+reference shows its taxonomy node and source label, never another client's data.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import OrderedDict
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
+from brain_nexus.core.clients import ClientError, row
+from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
+from brain_nexus.memory.category_knowledge import COMPOSER_VERSION, CategoryKnowledgeAdapter
+from brain_nexus.memory.embeddings import normalize
+
+REFERENCE_WORKFLOWS = frozenset({"W12", "W09", "W08"})
+MIN_RELEVANCE_TO_GROUND = 0.10  # same sandbox floor as memory.retrieval.MIN_RELEVANCE (data, not owner policy)
+PURPOSE = {"C018": "topic_selection", "C096": "drafting", "C036": "editorial_review", "C034": "claim_review",
+           "C057": "claim_review", "C058": "claim_review", "C021": "scripting"}
+_PENDING_CAP = 2000
+
+
+def _ck(ctx: Any) -> dict[str, Any] | None:
+    it = ctx.get("category_knowledge")
+    return it.value if it is not None and it.value else None
+
+
+def with_category_knowledge(ctx: Any) -> Any:
+    """``ctx`` with the claim-support category items appended to ``topic_knowledge`` (existing items first; equal
+    normalized text is not added twice; relevance floor as in B7-F). Unchanged without category knowledge."""
+    ck = _ck(ctx)
+    if not ck:
+        return ctx
+    pts = []
+    for it in ck.get("items", []):
+        if it.get("usage") != "claim_support" or it.get("distance") is None:
+            continue
+        if 1.0 - float(it["distance"]) < MIN_RELEVANCE_TO_GROUND:
+            continue
+        prov = it.get("provenance") or {}
+        where = prov.get("node_path") or it["level"]
+        pts.append({"item_id": it["item_ref"], "kind": "knowledge", "title": (it.get("title") or it["item_ref"])[:120],
+                    "tags": [], "content": it["content"],
+                    "source_ref": f"{it['level']} knowledge: {prov.get('source_label')} ({where})"[:500],
+                    "version": 1, "category_level": it["level"]})
+    if not pts:
+        return ctx
+    tk = ctx.get("topic_knowledge")
+    existing = list((tk.value or []) if tk else [])
+    seen = {normalize(k.get("content") or "") for k in existing}
+    vals = existing + [p for p in pts if normalize(p["content"]) not in seen]
+    new = ContextItem(key="topic_knowledge", status=ContextStatus.AVAILABLE if vals else ContextStatus.MISSING,
+                      value=vals or None, source=(tk.source if tk else "db:memory_items") + "+db:category_knowledge",
+                      trust=Trust.TRUSTED, ref_ids=tuple(k["item_id"] for k in vals))
+    items = tuple(new if i.key == "topic_knowledge" else i for i in ctx.items) if tk else ctx.items + (new,)
+    return ctx.model_copy(update={"items": items})
+
+
+def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
+    """Every knowledge item in the context, keyed by the id steps see: category items (``kn:...``), brand memory
+    chunks (``mem:...``) and brand knowledge items (``memory_items`` ids)."""
+    out: dict[str, dict[str, Any]] = {}
+    ck = _ck(ctx)
+    for it in (ck or {}).get("items", []):
+        prov = it.get("provenance") or {}
+        out[it["item_ref"]] = {"level": it["level"], "item_id": it["item_ref"].split(":", 2)[-1],
+                               "title": it.get("title"), "node_id": prov.get("node_id"),
+                               "node_path": prov.get("node_path"), "source_label": prov.get("source_label"),
+                               "source_kind": prov.get("source_kind"), "permission_basis": prov.get("permission_basis"),
+                               "freshness": prov.get("freshness"), "synthetic": bool(it.get("synthetic", True)),
+                               "claim_support": it.get("usage") == "claim_support", "score": it.get("score"),
+                               "distance": it.get("distance"), "query_sha256": ck.get("query_sha256")}
+    me = ctx.get("memory_evidence")
+    for i in ((me.value or {}).get("items") or []) if me else []:
+        prov = i.get("provenance") or {}
+        out[f"mem:{i['chunk_id']}"] = {
+            "level": "brand", "item_id": str(i["chunk_id"]), "title": (i.get("content") or "")[:120] or None,
+            "node_id": None, "node_path": None, "source_label": prov.get("source_ref"),
+            "source_kind": prov.get("source_kind"), "permission_basis": "brand_owned", "freshness": None,
+            "synthetic": bool(i.get("synthetic", True)), "claim_support": i.get("usage") == "claim_support",
+            "score": i.get("score"), "distance": i.get("distance"), "query_sha256": None}
+    tk = ctx.get("topic_knowledge")
+    for k in (tk.value or []) if tk else []:
+        iid = str(k.get("item_id") or "")
+        if not iid or iid in out or iid.startswith(("mem:", "kn:")):
+            continue
+        out[iid] = {"level": "brand", "item_id": iid, "title": k.get("title"), "node_id": None, "node_path": None,
+                    "source_label": k.get("source_ref"), "source_kind": "memory_items",
+                    "permission_basis": "brand_owned", "freshness": None,
+                    "synthetic": True,  # not carried on the context item: labelled synthetic (never claimed real)
+                    "claim_support": True, "score": None, "distance": None, "query_sha256": None}
+    return out
+
+
+def _found(blob: str, cands: dict[str, dict[str, Any]]) -> list[str]:
+    return [ref for ref in cands if f'"{ref}"' in blob]
+
+
+def record(db: Any, tenant_id: str, brand_id: str, execution_id: str, rows: list[dict[str, Any]]) -> int:
+    if not rows:
+        return 0
+    n = 0
+    with db.scoped(tenant_id, brand_id) as conn:
+        for r in rows:
+            res = conn.execute(text(
+                "INSERT INTO knowledge_references (tenant_id, brand_id, execution_id, step_id, role_id, capability_id,"
+                " usage, purpose, level, item_ref, item_id, title, node_id, node_path, source_label, source_kind,"
+                " permission_basis, freshness, claim_support, synthetic, score, distance, query_sha256,"
+                " composer_version) VALUES (:t, :b, :e, :step, :role, :cap, :usage, :purpose, :level, :ref, :iid,"
+                " :title, :node, :path, :sl, :sk, :pb, :fr, :cs, :syn, :score, :dist, :q, :cv)"
+                " ON CONFLICT (execution_id, step_id, item_ref) DO NOTHING"),
+                {"t": tenant_id, "b": brand_id, "e": execution_id, "step": r["step_id"], "role": r.get("role_id"),
+                 "cap": r.get("capability_id"), "usage": r["usage"], "purpose": r["purpose"], "level": r["level"],
+                 "ref": r["item_ref"][:200], "iid": str(r["item_id"])[:200],
+                 "title": (r.get("title") or None) and str(r["title"])[:300], "node": r.get("node_id"),
+                 "path": (r.get("node_path") or None) and str(r["node_path"])[:600],
+                 "sl": (r.get("source_label") or None) and str(r["source_label"])[:200],
+                 "sk": (r.get("source_kind") or None) and str(r["source_kind"])[:64],
+                 "pb": (r.get("permission_basis") or None) and str(r["permission_basis"])[:64],
+                 "fr": r.get("freshness") if r.get("freshness") in ("fresh", "aging", "stale", "unknown") else None,
+                 "cs": bool(r.get("claim_support")), "syn": bool(r.get("synthetic", True)),
+                 "score": r.get("score"), "dist": r.get("distance"), "q": r.get("query_sha256"),
+                 "cv": COMPOSER_VERSION})
+            n += res.rowcount or 0
+    return n
+
+
+def install(cls: Any) -> None:
+    """Wrap ``CentralBrain`` once (idempotent)."""
+    if getattr(cls, "_m41ld_installed", False):
+        return
+    cls._m41ld_installed = True
+    post_init_before, prepare_before = cls.__post_init__, cls.prepare
+    build_inputs_before, execute_step_before = cls.build_inputs, cls.execute_step
+
+    def _post_init(self: Any) -> None:
+        post_init_before(self)
+        self.category_knowledge = CategoryKnowledgeAdapter(self.db, self.settings)
+        self.context_engine.category_knowledge = self.category_knowledge
+        self._m41ld_pending = OrderedDict()
+
+    def _prepare(self: Any, execution_id: str, tenant_id: str, brand_id: str) -> dict[str, Any]:
+        out = prepare_before(self, execution_id, tenant_id, brand_id)
+        if out.get("status") == "PLANNED":
+            from brain_nexus.agents.central_brain.contracts import ExecutionContext
+
+            r = self._row(tenant_id, brand_id, execution_id)
+            ctx = ExecutionContext.model_validate(r["context"])
+            cands = candidates(ctx)
+            record(self.db, tenant_id, brand_id, execution_id,
+                   [{**c, "item_ref": ref, "step_id": "context", "usage": "context", "purpose": "planning_context"}
+                    for ref, c in cands.items()])
+        return out
+
+    def _build_inputs(self: Any, plan: Any, step_id: str, ctx: Any, obj: Any, prior: dict[str, dict[str, Any]],
+                      execution_id: str = "") -> dict[str, Any]:
+        if plan.workflow_id in REFERENCE_WORKFLOWS and _ck(ctx):
+            # the brand's own knowledge first (memory_items, then the B7-F approved memory chunks, whose later merge
+            # finds them present and adds nothing), category knowledge after it: it supplements brand knowledge in
+            # the first key points and never displaces it. Without category knowledge nothing changes here.
+            from brain_nexus.agents.central_brain.service import b7f_with_memory_knowledge
+
+            ctx = with_category_knowledge(b7f_with_memory_knowledge(ctx))
+        inputs = build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+        if execution_id:
+            cands = candidates(ctx)
+            used = _found(json.dumps(inputs, default=str, sort_keys=True), cands)
+            pending = getattr(self, "_m41ld_pending", None)
+            if pending is not None:
+                pending[(str(execution_id), step_id)] = {ref: cands[ref] for ref in used}
+                while len(pending) > _PENDING_CAP:
+                    pending.popitem(last=False)
+        return inputs
+
+    def _execute_step(self: Any, execution_id: str, tenant_id: str, brand_id: str, step_id: str, *a: Any,
+                      **kw: Any) -> dict[str, Any]:
+        out = execute_step_before(self, execution_id, tenant_id, brand_id, step_id, *a, **kw)
+        pending = getattr(self, "_m41ld_pending", None)
+        used = pending.pop((str(execution_id), step_id), None) if pending is not None else None
+        if used:
+            from brain_nexus.agents.central_brain.contracts import ExecutionPlan
+
+            plan = ExecutionPlan.model_validate(self._row(tenant_id, brand_id, execution_id)["plan"])
+            step = next((s for s in plan.steps if s.step_id == step_id), None)
+            blob = json.dumps(out, default=str, sort_keys=True)
+            cap = step.capability_id if step is not None else None
+            record(self.db, tenant_id, brand_id, execution_id, [
+                {**c, "item_ref": ref, "step_id": step_id, "role_id": step.role_id if step else None,
+                 "capability_id": cap, "usage": "cited" if f'"{ref}"' in blob else "provided",
+                 "purpose": PURPOSE.get(cap or "", "step_input")} for ref, c in used.items()])
+        return out
+
+    cls.__post_init__ = _post_init
+    cls.prepare = _prepare
+    cls.build_inputs = _build_inputs
+    cls.execute_step = _execute_step
+
+
+# ---- "why this topic" ---------------------------------------------------------------------------------------------------
+REF_COLS = ("step_id, role_id, capability_id, usage, purpose, level, item_ref, item_id, title, node_id, node_path,"
+            " source_label, source_kind, permission_basis, freshness, claim_support, synthetic, score, distance,"
+            " composer_version, created_at")
+
+
+def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
+    """References + a deterministic rationale for one execution. Only principals of this tenant and brand (RLS on
+    both tables answers 404 for anything else)."""
+    brand_principal(p, tenant_id, brand_id)
+    eid = uuid_or_422(execution_id, "execution_id")
+    with db.scoped(tenant_id, brand_id) as conn:
+        ex = conn.execute(text("SELECT execution_id, status, spec_workflow_id, normalized, steps, created_at"
+                               " FROM brain_executions WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"),
+                          {"e": eid, "t": tenant_id, "b": brand_id}).mappings().first()
+        if ex is None:
+            raise ClientError(404, "NOT_FOUND", "execution not found in this brand")
+        refs = [row(r) for r in conn.execute(text(
+            f"SELECT {REF_COLS} FROM knowledge_references WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"
+            " ORDER BY created_at, step_id, level, item_ref"), {"e": eid, "t": tenant_id, "b": brand_id}).mappings()]
+    normalized = ex["normalized"] or {}
+    topic = ((normalized.get("intent") or {}).get("topic")) if isinstance(normalized, dict) else None
+    brief = next((s.get("output") for s in (ex["steps"] or []) if s.get("capability_id") == "C018"
+                  and isinstance(s.get("output"), dict)), None)
+    selected = None
+    if brief:
+        idea = next((i for i in brief.get("ideas", []) if i.get("idea_id") == brief.get("selected_idea_id")), None)
+        selected = {"idea_id": brief.get("selected_idea_id"), "title": (idea or {}).get("title"),
+                    "selection_reason": brief.get("selection_reason")}
+    for r in refs:
+        if r["level"] == "shared":  # the node and source only: shared content may come from another client
+            r["title"] = None
+    used = [r for r in refs if r["usage"] in ("cited", "provided")]
+    by_level = {lv: sorted({r["node_path"] or r["source_label"] or r["item_ref"] for r in used if r["level"] == lv})
+                for lv in ("shared", "client", "brand")}
+    parts = [f"The objective's topic is '{topic}'." if topic else "The objective's topic was not recorded."]
+    if selected and selected.get("title"):
+        parts.append(f"The editorial brief selected '{selected['title']}': {selected.get('selection_reason')}.")
+    elif brief is None:
+        parts.append("No editorial brief step ran for this execution (no selection to explain).")
+    if used:
+        names = {"shared": "shared industry knowledge", "client": "the client's private intelligence",
+                 "brand": "brand memory"}
+        parts.append("Knowledge used by the steps: " + "; ".join(
+            f"{names[lv]} ({len([r for r in used if r['level'] == lv])} reference(s): {', '.join(v[:4])})"
+            for lv, v in by_level.items() if v) + ".")
+    else:
+        parts.append("No step used category knowledge or brand memory (not reported means none was recorded).")
+    cited = sum(1 for r in refs if r["usage"] == "cited")
+    return {"execution_id": eid, "tenant_id": tenant_id, "brand_id": brand_id, "status": ex["status"],
+            "workflow_id": ex["spec_workflow_id"], "topic": topic, "selected": selected,
+            "rationale": " ".join(parts), "references": refs,
+            "counts": {"context": sum(1 for r in refs if r["usage"] == "context"),
+                       "provided": sum(1 for r in refs if r["usage"] == "provided"), "cited": cited},
+            "synthetic": any(r["synthetic"] for r in refs) if refs else None,
+            "rationale_method": "deterministic summary of recorded references (no model)", "label": LABEL}
+
+
+__all__ = ["REFERENCE_WORKFLOWS", "candidates", "install", "record", "why_this_topic", "with_category_knowledge"]
