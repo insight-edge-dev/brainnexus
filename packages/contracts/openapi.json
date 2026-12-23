@@ -3312,8 +3312,11 @@
             "type": "array"
           },
           "physical_purge": {
-            "const": "OWNER_OPERATION_PENDING",
             "default": "OWNER_OPERATION_PENDING",
+            "enum": [
+              "OWNER_OPERATION_PENDING",
+              "PURGED_BY_OPERATOR"
+            ],
             "title": "Physical Purge",
             "type": "string"
           },
@@ -18840,7 +18843,8 @@
               "SOFT_DELETED",
               "RESTORED",
               "EXPIRED",
-              "PURGE_REQUESTED"
+              "PURGE_REQUESTED",
+              "PURGED"
             ],
             "title": "Event",
             "type": "string"
@@ -18865,7 +18869,8 @@
               "ACTIVE",
               "SOFT_DELETED",
               "EXPIRED",
-              "PURGE_PENDING"
+              "PURGE_PENDING",
+              "PURGED"
             ],
             "title": "State After",
             "type": "string"
@@ -19005,10 +19010,21 @@
             "title": "Items",
             "type": "array"
           },
+          "storage_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStorageUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "store_backend": {
             "enum": [
               "local",
-              "s3"
+              "s3",
+              "cloudinary"
             ],
             "title": "Store Backend",
             "type": "string"
@@ -19817,7 +19833,8 @@
           "backend": {
             "enum": [
               "local",
-              "s3"
+              "s3",
+              "cloudinary"
             ],
             "title": "Backend",
             "type": "string"
@@ -19946,7 +19963,8 @@
               "ACTIVE",
               "SOFT_DELETED",
               "EXPIRED",
-              "PURGE_PENDING"
+              "PURGE_PENDING",
+              "PURGED"
             ],
             "title": "State",
             "type": "string"
@@ -19954,6 +19972,16 @@
           "storage_key": {
             "title": "Storage Key",
             "type": "string"
+          },
+          "storage_object": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStorageObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "synthetic": {
             "title": "Synthetic",
@@ -20747,6 +20775,185 @@
           "storage_key"
         ],
         "title": "MediaMetadata",
+        "type": "object"
+      },
+      "MediaStorageObject": {
+        "additionalProperties": false,
+        "description": "Mission 41 lane B: the provider identity of a stored object (``media_storage_objects``). Identity = public\nid + version + sha256; a delivery URL is never part of it (bytes go through the authorized routes).",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "delivery_type": {
+            "enum": [
+              "authenticated",
+              "private"
+            ],
+            "title": "Delivery Type",
+            "type": "string"
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "provider": {
+            "const": "cloudinary",
+            "title": "Provider",
+            "type": "string"
+          },
+          "public_id": {
+            "title": "Public Id",
+            "type": "string"
+          },
+          "resource_type": {
+            "enum": [
+              "image",
+              "video",
+              "raw"
+            ],
+            "title": "Resource Type",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "public_id",
+          "resource_type",
+          "delivery_type",
+          "version",
+          "bytes",
+          "synthetic"
+        ],
+        "title": "MediaStorageObject",
+        "type": "object"
+      },
+      "MediaStorageUsage": {
+        "additionalProperties": false,
+        "description": "Mission 41 lane B: Cloudinary usage of the brand from the NON_BILLABLE usage ledger. ``None`` = not reported\n(never zero); prices are PENDING_OWNER.",
+        "properties": {
+          "billing_scope": {
+            "const": "NON_BILLABLE",
+            "title": "Billing Scope",
+            "type": "string"
+          },
+          "client_urls_issued": {
+            "title": "Client Urls Issued",
+            "type": "integer"
+          },
+          "delivered_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Bytes"
+          },
+          "deliveries": {
+            "title": "Deliveries",
+            "type": "integer"
+          },
+          "derived_operations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derived Operations"
+          },
+          "price": {
+            "const": "PENDING_OWNER",
+            "title": "Price",
+            "type": "string"
+          },
+          "provider": {
+            "const": "cloudinary",
+            "title": "Provider",
+            "type": "string"
+          },
+          "purges": {
+            "title": "Purges",
+            "type": "integer"
+          },
+          "stored_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Bytes"
+          },
+          "stored_objects": {
+            "title": "Stored Objects",
+            "type": "integer"
+          },
+          "uploaded_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded Bytes"
+          },
+          "uploads": {
+            "title": "Uploads",
+            "type": "integer"
+          },
+          "uploads_uncertain": {
+            "title": "Uploads Uncertain",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "uploads",
+          "uploads_uncertain",
+          "deliveries",
+          "client_urls_issued",
+          "purges",
+          "stored_objects",
+          "price",
+          "billing_scope"
+        ],
+        "title": "MediaStorageUsage",
         "type": "object"
       },
       "MediaWorkersOut": {

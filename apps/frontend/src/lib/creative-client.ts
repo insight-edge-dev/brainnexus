@@ -37,6 +37,9 @@ import { absentReason, optionalGet, type Optional } from "./optional";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const STORE_NOT_CONFIGURED = "MEDIA_STORE_NOT_CONFIGURED";
+/** Mission 41 lane B: the Cloudinary store is selected but its human activation records are not live (fail closed). */
+export const STORE_NOT_AUTHORIZED = "CLOUDINARY_NOT_AUTHORIZED";
+const storeUnavailable = (status: number, code: string | null | undefined) => status === 503 && (code === STORE_NOT_CONFIGURED || code === STORE_NOT_AUTHORIZED);
 
 /** Store-backed reads: data, endpoint absent (plain 404/405), or the local media store is not configured (503). */
 export type StoreResult<T> = { state: "OK"; data: T } | { state: "UNAVAILABLE"; reason: string } | { state: "STORE_NOT_CONFIGURED"; message: string };
@@ -45,7 +48,7 @@ export async function storeGet<T>(path: string, what: string, fetchImpl: typeof 
   try {
     return { state: "OK", data: await sandboxGet<T>(path, fetchImpl) };
   } catch (e) {
-    if (e instanceof SandboxApiError && e.status === 503 && e.errorCode === STORE_NOT_CONFIGURED) return { state: "STORE_NOT_CONFIGURED", message: e.message };
+    if (e instanceof SandboxApiError && storeUnavailable(e.status, e.errorCode)) return { state: "STORE_NOT_CONFIGURED", message: e.message };
     const r = absentReason(e, what);
     if (r) return { state: "UNAVAILABLE", reason: r };
     throw e;
@@ -156,7 +159,7 @@ export async function probeDownload(brandId: string, sha: string, fetchImpl: typ
   }
   const code = typeof json.error_code === "string" ? json.error_code : `HTTP_${res.status}`;
   const msg = typeof json.message === "string" ? json.message : `HTTP ${res.status}`;
-  if (res.status === 503 && code === STORE_NOT_CONFIGURED) return { state: "STORE_NOT_CONFIGURED", message: msg };
+  if (storeUnavailable(res.status, code)) return { state: "STORE_NOT_CONFIGURED", message: msg };
   if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `the backend has no media download endpoint (HTTP ${res.status})` };
   throw new SandboxApiError(msg, res.status, code, typeof json.correlation_id === "string" ? json.correlation_id : null, json.retryable === true);
 }

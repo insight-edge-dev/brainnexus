@@ -158,11 +158,11 @@ class ClientInsights:
         from brain_nexus.media import s3_store
 
         root = os.environ.get("BN_MEDIA_STORE_DIR")
-        s3 = (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3"
-        if not root and not s3:
+        backend = s3_store.selected_backend()
+        if not root and backend == "local":
             return None
-        try:
-            return s3_store.store_from_env(root)
+        try:  # Mission 41 lane B: Cloudinary lists from its credential-free metadata index (no request)
+            return s3_store.store_from_env(root, index_only=backend == "cloudinary")
         except Exception:  # noqa: BLE001 - an unconfigured store means "no file-store listing", never an error page
             return None
 

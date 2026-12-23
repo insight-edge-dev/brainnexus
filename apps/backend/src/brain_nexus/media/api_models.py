@@ -194,11 +194,43 @@ class PublishEligibility(_Out):
     approval_effect: Literal["NONE"]
 
 
+class MediaStorageObject(_Out):
+    """Mission 41 lane B: the provider identity of a stored object (``media_storage_objects``). Identity = public
+    id + version + sha256; a delivery URL is never part of it (bytes go through the authorized routes)."""
+    provider: Literal["cloudinary"]
+    public_id: str
+    resource_type: Literal["image", "video", "raw"]
+    delivery_type: Literal["authenticated", "private"]
+    version: int
+    bytes: int
+    etag: str | None = None
+    format: str | None = None
+    synthetic: bool
+
+
+class MediaStorageUsage(_Out):
+    """Mission 41 lane B: Cloudinary usage of the brand from the NON_BILLABLE usage ledger. ``None`` = not reported
+    (never zero); prices are PENDING_OWNER."""
+    provider: Literal["cloudinary"]
+    uploads: int
+    uploads_uncertain: int
+    uploaded_bytes: int | None = None
+    deliveries: int
+    delivered_bytes: int | None = None
+    client_urls_issued: int
+    purges: int
+    stored_objects: int
+    stored_bytes: int | None = None
+    derived_operations: int | None = None
+    price: Literal["PENDING_OWNER"]
+    billing_scope: Literal["NON_BILLABLE"]
+
+
 class MediaAssetRecord(_Out):
     asset_id: str
     sha256: str
     brand_id: str
-    backend: Literal["local", "s3"]
+    backend: Literal["local", "s3", "cloudinary"]
     storage_key: str
     mime_type: str | None = None
     kind: str | None = None
@@ -215,16 +247,17 @@ class MediaAssetRecord(_Out):
     retention_days: int
     expires_at: str | None = None
     expired_by_date: bool
-    state: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    state: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED"]
     registered_by: str
     registered_human: bool
     created_at: str | None = None
+    storage_object: MediaStorageObject | None = None  # Mission 41 lane B
 
 
 class LifecycleEvent(_Out):
     event_id: str
-    event: Literal["REGISTERED", "SOFT_DELETED", "RESTORED", "EXPIRED", "PURGE_REQUESTED"]
-    state_after: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    event: Literal["REGISTERED", "SOFT_DELETED", "RESTORED", "EXPIRED", "PURGE_REQUESTED", "PURGED"]
+    state_after: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED"]
     actor_id: str
     actor_human: bool
     reason: str | None = None
@@ -235,13 +268,14 @@ class AssetLifecycleResponse(_Out):
     asset: MediaAssetRecord
     history: list[LifecycleEvent]
     publish: PublishEligibility
-    physical_purge: Literal["OWNER_OPERATION_PENDING"] = "OWNER_OPERATION_PENDING"
+    physical_purge: Literal["OWNER_OPERATION_PENDING", "PURGED_BY_OPERATOR"] = "OWNER_OPERATION_PENDING"
     synthetic: Literal[True] = True
 
 
 class LifecycleListResponse(_Out):
     items: list[MediaAssetRecord]
-    store_backend: Literal["local", "s3"]
+    store_backend: Literal["local", "s3", "cloudinary"]
+    storage_usage: MediaStorageUsage | None = None  # Mission 41 lane B: None when no Cloudinary usage is recorded
     synthetic: Literal[True] = True
 
 
@@ -251,7 +285,8 @@ class LifecycleExpireResponse(_Out):
 
 
 __all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "PresenterVideoResponse", "LifecycleEvent", "LifecycleExpireResponse",
-            "LifecycleListResponse", "MediaAssetRecord", "PublishEligibility", "SubtitleSyncResponse"]
+            "LifecycleListResponse", "MediaAssetRecord", "MediaStorageObject", "MediaStorageUsage",
+            "PublishEligibility", "SubtitleSyncResponse"]
 
 
 # ---- Batch 9 lane 4: renderer capabilities, brand templates, retention ------------------------------------------

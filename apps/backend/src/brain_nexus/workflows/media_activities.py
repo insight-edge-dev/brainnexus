@@ -300,15 +300,18 @@ def media_job_execute(inp: MediaJobExecInput) -> MediaJobExecResult:
     from brain_nexus.media.media_jobs import job_store
     from brain_nexus.media.render import engine, remote
     from brain_nexus.media.render.pipelines import RenderContext
-    from brain_nexus.media.s3_store import S3StoreError
-    from brain_nexus.media.store import LocalAssetStore, StoreScopeError, _check
+    from brain_nexus.media.store import LocalAssetStore, MediaStoreError, StoreScopeError, _check
 
     info = activity.info()
     ident = _identity()
     me = {"job_id": inp.job_id, "attempt": inp.attempt, "activity_attempt": info.attempt, "worker": ident}
     try:  # Mission 39 lane F: the shared local volume or (BN_MEDIA_STORE_BACKEND=s3) the S3-compatible store
-        real = job_store()
-    except S3StoreError as e:
+        real = job_store()  # Mission 41 lane B: or Cloudinary, authorized by the database-issued grant
+    except MediaStoreError as e:
+        code = getattr(e, "code", None)
+        if code == "CLOUDINARY_NOT_AUTHORIZED":  # fail closed and explicit: no silent fallback to another store
+            raise ApplicationError(f"media store not authorized: {str(e)[:200]}", type="CLOUDINARY_NOT_AUTHORIZED",
+                                   non_retryable=True) from None
         raise ApplicationError(f"media store misconfigured: {str(e)[:200]}", type="MEDIA_STORE_NOT_CONFIGURED",
                                non_retryable=False) from None
     if real is None:

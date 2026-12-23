@@ -282,13 +282,15 @@ def cancel(db: Any, tenant_id: str, brand_id: str, job_id: str, *, wait_s: float
 
 
 # ---- pipeline hook (queue mode) ------------------------------------------------------------------------------------
-def _shared_store(ctx: Any) -> Any:
+def _shared_store(ctx: Any, db: Any = None) -> Any:
     from brain_nexus.media.media_jobs import MediaJobUnavailable, job_store
-    from brain_nexus.media.s3_store import S3StoreError
+    from brain_nexus.media.store import MediaStoreError
 
     try:  # Mission 39 lane F: the local shared volume or the S3-compatible store (BN_MEDIA_STORE_BACKEND=s3)
-        store = job_store()
-    except S3StoreError as e:
+        # Mission 41 lane B: or Cloudinary, governed by the database here (the API process); the common
+        # MediaStoreError covers its refusals.
+        store = job_store(db=db)
+    except MediaStoreError as e:
         raise MediaJobUnavailable(f"media store misconfigured: {str(e)[:200]}") from None
     if store is None:
         raise MediaJobUnavailable("queue dispatch needs BN_MEDIA_STORE_DIR (the media volume shared with the media "
@@ -299,7 +301,8 @@ def _shared_store(ctx: Any) -> Any:
 def _same_store(a: Any, b: Any) -> bool:
     from pathlib import Path
 
-    ra, rb = getattr(a, "root", None), getattr(b, "root", None)
+    ra = getattr(a, "root", None) or getattr(a, "index_root", None)  # Mission 41 lane B: Cloudinary index root
+    rb = getattr(b, "root", None) or getattr(b, "index_root", None)
     try:
         return ra is not None and rb is not None and Path(ra).resolve() == Path(rb).resolve()
     except OSError:
@@ -331,7 +334,7 @@ def run_job(ctx: Any, job_type: str, params: dict[str, Any], *, internal: dict[s
     db = getattr(ctx, "db", None) or default_db()
     if db is None:
         raise mj.MediaJobUnavailable("no database is bound for media job records (API not initialised)")
-    shared = _shared_store(ctx)
+    shared = _shared_store(ctx, db)
     local_store = ctx.store
     if input_shas and not _same_store(local_store, shared):
         _copy(local_store, shared, ctx.tenant_id, ctx.brand_id, list(input_shas))

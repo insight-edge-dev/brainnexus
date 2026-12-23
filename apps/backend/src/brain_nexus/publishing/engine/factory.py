@@ -76,7 +76,7 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
     cfg = config or load_youtube_config()
     tr = transport or default_transport(cfg)
     conns = YouTubeConnectionStore(db, settings, cfg, tr)
-    src = assets or StoreAssetSource()
+    src = assets or StoreAssetSource(db)  # Mission 41 lane B: Cloudinary reads check the activation records
     yt = YouTubeAdapter(db, conns, src)
     wcfg = whatsapp_config or wa_config.load_whatsapp_config()
     wa_config.check_deployment(wcfg)  # fail closed: the experimental gateway can never be enabled when deployed

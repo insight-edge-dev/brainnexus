@@ -158,9 +158,51 @@ def review_table(data: dict[str, Any]) -> list[str]:
 
 
 # ---- commands -------------------------------------------------------------------------------------------------------
+def cmd_owner_verify_cloudinary(args: argparse.Namespace, io: dict[str, Any]) -> int:
+    """Mission 41 lane B: the owner verifies the Cloudinary media store config (delivery type, tenants, cost basis,
+    plan limits); its canonical SHA-256 is recorded. Nothing is sent to Cloudinary."""
+    from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.media import cloudinary_store as cs
+
+    path = cs.default_config_path(os.environ)
+    try:
+        s = cs.StoreSettings.load(path)
+    except cs.CloudinaryNotConfigured as e:
+        emit({"event": "refused", "codes": [e.code], "reasons": [e.message], "network_calls": 0,
+              "next": "./dev.sh cloudinary prepare-config --tenant <tenant>"})
+        return EXIT_REFUSED
+    if probs := cs.settings_problems(s):
+        emit({"event": "refused", "codes": probs, "network_calls": 0, "reasons": [
+            "edit the store config first: cost_basis needs your decision (OWNER_ATTESTED_FREE_PLAN or a rate card), "
+            "private delivery needs strict_transformations_confirmed"]})
+        return EXIT_REFUSED
+    if args.tenant not in s.allowed_tenants:
+        emit({"event": "refused", "codes": ["TENANT_NOT_ALLOWLISTED"], "network_calls": 0})
+        return EXIT_REFUSED
+    print("\n".join([f"Cloudinary media store config (sha256 {s.config_sha256()}):",
+                     f"  environment {s.environment}  public id root {s.public_id_root}  delivery {s.delivery_type}",
+                     f"  tenants {list(s.allowed_tenants)}  cost basis {s.cost_basis}  rate card {s.rate_card}",
+                     f"  plan limits (bytes) {s.max_bytes}  client URLs {s.direct_download_urls} "
+                     f"(ttl <= {s.max_download_url_ttl_s}s)", "Documentation the store follows:"]
+                    + [f"  {u}" for u in cs.DOCS]), file=io["stdout"], flush=True)
+    if (why := confirm("VERIFY THIS CLOUDINARY MEDIA STORE CONFIG", args.name, **_cio(io))) is not None:
+        return _refused(why)
+    db, settings = io["db_factory"]()
+    p = _principal(args.actor_id, "account_owner", args.tenant)
+    seq = act.owner_verify(db, settings, p, _human(args, "account_owner"), provider_id=PROVIDER,
+                           config_sha256=s.config_sha256(), models=[cs.CAPABILITY],
+                           expires_at=_expires(days=args.expires_days), evidence_ref=args.evidence_ref)
+    emit({"event": "owner-verified", "seq": seq, "config_sha256": s.config_sha256(), "models": [cs.CAPABILITY],
+          "network_calls": 0})
+    return EXIT_OK
+
+
 def cmd_owner_verify(args: argparse.Namespace, io: dict[str, Any]) -> int:
     from brain_nexus.connectors import activation_b91 as act
     from brain_nexus.connectors import model_routing as mr
+
+    if PROVIDER == "cloudinary":
+        return cmd_owner_verify_cloudinary(args, io)
 
     path = _config_path()
     if not path.is_file():
@@ -202,6 +244,9 @@ def cmd_authorize(args: argparse.Namespace, io: dict[str, Any]) -> int:
     seq, auth_seq = act.provider_approve(db, settings, p, _human(args, "account_owner"), provider_id=PROVIDER,
                                          allowed_models=models, expires_at=_expires(days=args.expires_days),
                                          evidence_ref=args.evidence_ref)
+    if PROVIDER == "cloudinary":  # the media store is not routed through the provider gateway: no override file
+        emit({"event": "provider-approved", "seq": seq, "staging_authorization_seq": auth_seq, "models": models})
+        return EXIT_OK
     gpath = _gateway_settings_path()
     cur = json.loads(gpath.read_text(encoding="utf-8")) if gpath.is_file() else {}
     _backup(gpath)
@@ -299,7 +344,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tenant", default="tenant-sandbox")
     # 2026-12-21 office HeyGen lane: the same human-only records for the HeyGen pilot (P06). Default unchanged.
-    ap.add_argument("--provider", default="openai", choices=["openai", "heygen", "elevenlabs"])  # M39 lane E: elevenlabs (P07)
+    ap.add_argument("--provider", default="openai",  # M39 lane E: elevenlabs (P07); M41 lane B: cloudinary (OP-12)
+                    choices=["openai", "heygen", "elevenlabs", "cloudinary"])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def human(sp: argparse.ArgumentParser) -> None:
@@ -383,6 +429,11 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     args = build_parser().parse_args(argv)
     global PROVIDER
     PROVIDER = args.provider
+    if getattr(args, "cmd", None) == "authorize" and PROVIDER == "cloudinary" and args.models is not None and \
+            sorted({m.strip() for m in args.models.split(",") if m.strip()}) != ["cloudinary-media-store"]:
+        emit({"event": "refused", "codes": ["MODEL_NOT_ALLOWLISTED"], "network_calls": 0,
+              "reasons": ["the Cloudinary media store has one capability: --models cloudinary-media-store"]})
+        return EXIT_REFUSED
     if getattr(args, "cmd", None) == "authorize" and args.models is None:
         if PROVIDER != "openai":
             emit({"event": "refused", "codes": ["MODELS_REQUIRED"], "network_calls": 0,

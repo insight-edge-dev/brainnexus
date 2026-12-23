@@ -442,20 +442,23 @@ class MediaJobStore:
 def register_outputs(db: Any, store: Any, tenant_id: str, brand_id: str, shas: list[str], *, actor_id: str,
                      actor_human: bool = False) -> int:
     from brain_nexus.media import lifecycle, retention
+    from brain_nexus.media.cloudinary_ops import storage_identity
 
     reg = lifecycle.MediaAssetRegistry(db)
     pol, _ = retention.load_policy(tenant_id)
     n = 0
     for sha in dict.fromkeys(shas):
         rec = store.head(tenant_id, brand_id, sha)
-        backend = getattr(store, "backend", "local")
-        key = store.storage_key(tenant_id, brand_id, sha) if hasattr(store, "storage_key") else \
-            f"{tenant_id}/{brand_id}/objects/{sha[:2]}/{sha}"
-        reg.register(tenant_id, brand_id, rec, backend=backend if backend in ("local", "s3") else "local",
-                     storage_key=key, actor_id=actor_id[:120],
-                     actor_human=actor_human, use="any",
+        # Mission 41 lane B: a Cloudinary-held output records its provider identity (public id + version) as well
+        backend, key, obj = storage_identity(store, tenant_id, brand_id, sha)
+        reg.register(tenant_id, brand_id, rec, backend=backend, storage_key=key, actor_id=actor_id[:120],
+                     actor_human=actor_human, use="any", storage_object=obj,
                      retention_days=pol.days_for(synthetic=rec.provenance.synthetic, source=rec.provenance.source))
         n += 1
+    if getattr(store, "backend", None) == "cloudinary":  # usage the database-less media worker journaled
+        from brain_nexus.media.cloudinary_ops import ingest_usage
+
+        ingest_usage(db, store.settings, store.index_root)
     return n
 
 
@@ -465,16 +468,29 @@ def shared_store_root(get: Callable[[str], str | None] | None = None) -> str | N
     return raw or None
 
 
-def job_store(get: Callable[[str], str | None] | None = None) -> Any:
+def job_store(get: Callable[[str], str | None] | None = None, *, db: Any = None, index_only: bool = False,
+              owner_check: Callable[[str, str, str], Any] | None = None) -> Any:
     """The media store media jobs commit into (Mission 39 lane F): ``BN_MEDIA_STORE_BACKEND=s3`` selects the
     S3-compatible store (every ``BN_MEDIA_S3_*`` name required; see ``media/s3_store.py``), otherwise the shared local
-    volume ``BN_MEDIA_STORE_DIR``. ``None`` = no store configured (the worker refuses jobs, retryably)."""
-    from brain_nexus.media import s3_store
+    volume ``BN_MEDIA_STORE_DIR``. ``None`` = no store configured (the worker refuses jobs, retryably).
+
+    Mission 41 lane B: ``cloudinary`` selects the Cloudinary store: governed by the database when ``db`` is given,
+    else by the database-issued grant (media worker); ``index_only`` = the credential-free metadata view (the core
+    worker registers outputs from it); ``owner_check`` (the API) runs the DB/RLS ownership + lifecycle check before
+    any provider read. Credentials come from the environment only, never from a job payload."""
+    from brain_nexus.media import cloudinary_store, s3_store
 
     g = get or os.environ.get
-    if ((g(s3_store.BACKEND_ENV) or "local").strip().lower()) == "s3":
+    backend = (g(s3_store.BACKEND_ENV) or "local").strip().lower()
+    if backend == "s3":
         env = {k: v for k in (s3_store.BACKEND_ENV, *s3_store.ENV.values()) if (v := g(k))}
         return s3_store.store_from_env(None, env)
+    if backend == "cloudinary":
+        names = (s3_store.BACKEND_ENV, "BN_MEDIA_STORE_DIR", cloudinary_store.CONFIG_ENV, cloudinary_store.INDEX_ENV,
+                 cloudinary_store.GRANT_ENV, *cloudinary_store.CRED_ENV)
+        env = {k: v for k in names if (v := g(k))}
+        return s3_store.store_from_env(shared_store_root(get), env, db=db, index_only=index_only,
+                                       owner_check=owner_check)
     root = shared_store_root(get)
     return s3_store.store_from_env(root, {}) if root else None
 

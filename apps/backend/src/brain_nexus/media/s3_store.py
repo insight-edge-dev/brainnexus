@@ -42,19 +42,21 @@ from brain_nexus.media.store import (
     MAX_ASSET_BYTES,
     AssetCorrupted,
     AssetNotFound,
+    MediaStoreError,
     StoredAsset,
     StoreScopeError,
     _check,
 )
 
-BACKEND_ENV = "BN_MEDIA_STORE_BACKEND"  # "local" (default) | "s3"
+BACKEND_ENV = "BN_MEDIA_STORE_BACKEND"  # "local" (default) | "s3" | "cloudinary" (Mission 41 lane B)
+BACKENDS = ("local", "s3", "cloudinary")
 ENV = {"endpoint": "BN_MEDIA_S3_ENDPOINT", "bucket": "BN_MEDIA_S3_BUCKET", "region": "BN_MEDIA_S3_REGION",
        "prefix": "BN_MEDIA_S3_PREFIX", "access_key_id": "BN_MEDIA_S3_ACCESS_KEY_ID",
        "secret_access_key": "BN_MEDIA_S3_SECRET_ACCESS_KEY"}
 _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 
 
-class S3StoreError(RuntimeError):
+class S3StoreError(MediaStoreError):
     pass
 
 
@@ -292,19 +294,36 @@ class S3AssetStore:
             raise S3StoreError(f"journal PUT failed: HTTP {r.status_code}")
 
 
-def store_from_env(local_root: str | None, env: dict[str, str] | None = None) -> Any:
-    """The configured media store: ``local`` (default; needs a root) or ``s3`` (needs every BN_MEDIA_S3_* name)."""
+def selected_backend(env: Any = None) -> str:
+    """The backend NAME selected by ``BN_MEDIA_STORE_BACKEND`` (``local`` when unset). Unknown values are returned
+    as given (lower case) so the factory refuses them explicitly; nothing is constructed here."""
+    e = os.environ if env is None else env
+    return ((e.get(BACKEND_ENV) if hasattr(e, "get") else None) or "local").strip().lower()
+
+
+def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *, db: Any = None,
+                   index_only: bool = False, owner_check: Any = None) -> Any:
+    """The configured media store: ``local`` (default; needs a root), ``s3`` (needs every BN_MEDIA_S3_* name) or,
+    Mission 41 lane B, ``cloudinary`` (credentials + owner-verified config + a live human activation, checked in the
+    database when ``db`` is given and through a database-issued grant otherwise; ``index_only`` returns the
+    credential-free metadata view). A refusal raises a ``MediaStoreError``; there is never a silent fallback."""
     from brain_nexus.media.store import LocalAssetStore
 
     e = os.environ if env is None else env
-    backend = (e.get(BACKEND_ENV) or "local").strip().lower()
+    backend = selected_backend(e)
     if backend == "s3":
         return S3AssetStore(S3Config.from_env(dict(e)))
+    if backend == "cloudinary":
+        from brain_nexus.media import cloudinary_store
+
+        return cloudinary_store.store_from_env(e, db=db, local_root=local_root, index_only=index_only,
+                                               owner_check=owner_check)
     if backend != "local":
-        raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3)")
+        raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3 | cloudinary)")
     if not local_root:
         raise S3StoreError("local media store root is not configured")
     return LocalAssetStore(local_root)
 
 
-__all__ = ["BACKEND_ENV", "ENV", "S3AssetStore", "S3Config", "S3StoreError", "sigv4_headers", "store_from_env"]
+__all__ = ["BACKENDS", "BACKEND_ENV", "ENV", "S3AssetStore", "S3Config", "S3StoreError", "selected_backend",
+           "sigv4_headers", "store_from_env"]

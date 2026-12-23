@@ -53,3 +53,33 @@ text (cap USD 5 or less), then ElevenLabs narration, then image generation. HeyG
 prepaid and the highest cost.
 
 Production HOLD still applies: provider activation is not T47/T50/T51 evidence.
+
+## Cloudinary media store (Mission 41 lane B, operator OP-12; PROPOSED beyond RC4)
+
+Ships disabled; the AI made **no Cloudinary request of any kind** (tests use a signature-verifying fake). Code:
+`apps/backend/src/brain_nexus/media/cloudinary_store.py` (store), `media/cloudinary_ops.py` (database side),
+migration `0041_cloudinary_media_store`, tool `scripts/cloudinary_tool.py`. Selected only with
+`BN_MEDIA_STORE_BACKEND=cloudinary` **and** live activation records; otherwise every media route answers
+`503 CLOUDINARY_NOT_AUTHORIZED` (codes listed) and nothing falls back to another store.
+
+Human sequence (provider `cloudinary`, capability `cloudinary-media-store`; the tools refuse AI/CI callers):
+1. `./dev.sh cloudinary prepare-config --tenant <tenant>` (writes `.local/cloudinary_store.json`, disabled).
+2. The owner edits `cost_basis` (`OWNER_ATTESTED_FREE_PLAN` only if the account really is on the free plan; any
+   paid plan needs a rate card first) and the plan limits (`max_bytes`, PENDING_OWNER defaults).
+3. `./dev.sh cloudinary owner-verify --tenant <tenant> --name "<full name>" --actor-id <id> --evidence-ref <ref>`
+4. `./dev.sh cloudinary authorize --tenant <tenant> --models cloudinary-media-store --name ... --actor-id ... --evidence-ref ...`
+5. `./dev.sh cloudinary billing-approve --tenant <tenant> ...` (independent approver), then `./dev.sh cloudinary go --tenant <tenant> --max-requests N ...`
+   (one upload = one GO request; at most 10 per GO, 24 h).
+6. `./dev.sh cloudinary check --name "<full name>"` (HUMAN ONLY: one free read-only Admin API ping).
+7. `BN_MEDIA_STORE_BACKEND=cloudinary` in the API environment (root `.env`); the default in-process dispatch needs
+   nothing else. `./dev.sh workers start` does not wire queue-mode workers for it (the shell never forwards a secret):
+   after `./dev.sh cloudinary grant --tenant <tenant> --write-tickets N`, start the media worker by hand as in
+   `docs/sandbox/M38_MEDIA_WORKERS.md` with the three `CLOUDINARY_*` names, `BN_MEDIA_STORE_BACKEND=cloudinary`,
+   `BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts` and the shared `BN_MEDIA_STORE_DIR`; the core worker needs the same
+   backend and store dir (job finalize reads the index only; without a credential a publish read that misses the
+   local cache is refused, fail closed). Use a dedicated Cloudinary product environment: an API secret is account-wide.
+8. `./dev.sh cloudinary readiness --db` must exit 0; `./dev.sh cloudinary reconcile --tenant <tenant>` (HUMAN ONLY,
+   report only) after the first uploads; `./dev.sh cloudinary revoke --tenant <tenant> --what ALL --reason ...` stops it.
+
+Back up and migrate the persistent database first (`./dev.sh sandbox backup`, then `./dev.sh sandbox migrate` to
+0041); existing local assets are not migrated (`./dev.sh cloudinary plan` lists what would be uploaded).

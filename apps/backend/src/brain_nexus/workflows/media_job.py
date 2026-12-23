@@ -125,7 +125,8 @@ class MediaJobCore:
         if row is None:
             raise ApplicationError("media job not found in its tenant scope", type="JOB_NOT_FOUND", non_retryable=True)
         registered = 0
-        store = mj.job_store() if fin.state == "SUCCEEDED" and fin.outputs else None
+        # Mission 41 lane B: the core worker registers from the credential-free index view (Cloudinary backend)
+        store = mj.job_store(db=self.db, index_only=True) if fin.state == "SUCCEEDED" and fin.outputs else None
         if store is not None:  # the same backend the media worker committed into (local volume or S3)
             registered = mj.register_outputs(self.db, store, fin.tenant_id, fin.brand_id,
                                              list(fin.outputs), actor_id=row["created_by"])

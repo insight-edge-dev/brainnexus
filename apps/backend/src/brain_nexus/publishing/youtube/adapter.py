@@ -386,17 +386,35 @@ class YouTubeAdapter:
 
 
 class StoreAssetSource:
-    """The configured media store (local ``BN_MEDIA_STORE_DIR`` or S3/Garage), resolved lazily."""
+    """The configured media store (local ``BN_MEDIA_STORE_DIR``, S3/Garage or, Mission 41 lane B, Cloudinary),
+    resolved lazily. Cloudinary reads are governed by the live activation records (``db``) and pass the DB/RLS owner
+    check (``artifacts.access_state``) before any provider request; a refusal is ``AssetUnavailable`` (fail closed)."""
+
+    def __init__(self, db: Any = None):
+        self.db = db
 
     def get(self, tenant_id: str, brand_id: str, sha: str) -> bytes:
         import os
 
         from brain_nexus.media import s3_store
-        from brain_nexus.media.store import LocalAssetStore
+        from brain_nexus.media.store import LocalAssetStore, MediaStoreError
 
         root = os.environ.get("BN_MEDIA_STORE_DIR")
-        if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3":
+        backend = s3_store.selected_backend()
+        if backend == "s3":
             return s3_store.store_from_env(root).get(tenant_id, brand_id, sha)
+        if backend == "cloudinary":
+            from brain_nexus.media import artifacts
+
+            if self.db is None:
+                raise AssetUnavailable("the Cloudinary store needs the database (activation records)")
+            try:
+                st = s3_store.store_from_env(root, db=self.db, owner_check=lambda t, b, s: artifacts.access_state(
+                    self.db, t, b, s))
+                return st.get(tenant_id, brand_id, sha)
+            except (MediaStoreError, artifacts.AccessRefused) as e:
+                raise AssetUnavailable(f"media store refused the read: {getattr(e, 'code', type(e).__name__)}") \
+                    from None
         if not root:
             raise AssetUnavailable("media store not configured")
         return LocalAssetStore(root).get(tenant_id, brand_id, sha)
