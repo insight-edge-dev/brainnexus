@@ -71,5 +71,96 @@ def clarity(text: str) -> Score:
     return Score(4, "sentences are short")
 
 
-__all__ = ["AVG_SENTENCE_WORDS", "LONG_SENTENCE_WORDS", "SLANG", "Score", "brand_voice", "clarity",
-           "personalised_advice", "register_markers"]
+MIN_IMAGE_BYTES = 10_000
+MAX_IMAGE_BYTES = 10_000_000
+MIN_DIMENSION = 320
+SOURCE_ATTRIBUTION_RE = re.compile(r"(?:source|via|from|credit|data)[:\s]", re.IGNORECASE)
+DISCLAIMER_RE = re.compile(
+    r"(?:not\s+financial\s+advice|educational\s+purposes?\s+only|consult\s+.*?advisor|"
+    r"past\s+performance|subject\s+to\s+market\s+risk|for\s+informational\s+purposes)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class OutputQuality:
+    dimensions: tuple[str, ...] = ()
+    total: int = 0
+    max_possible: int = 0
+
+    @property
+    def pct(self) -> float:
+        return (self.total / self.max_possible * 100) if self.max_possible else 0.0
+
+
+def visual_quality(image_bytes: int, width: int, height: int, *, renderer: str = "pillow") -> Score:
+    issues: list[str] = []
+    if image_bytes < MIN_IMAGE_BYTES:
+        issues.append(f"file too small ({image_bytes:,} B < {MIN_IMAGE_BYTES:,} B)")
+    if image_bytes > MAX_IMAGE_BYTES:
+        issues.append(f"file too large ({image_bytes:,} B > {MAX_IMAGE_BYTES:,} B)")
+    if width < MIN_DIMENSION or height < MIN_DIMENSION:
+        issues.append(f"dimension below {MIN_DIMENSION}px ({width}x{height})")
+    if renderer == "pillow":
+        issues.append("Pillow renderer (basic text cards)")
+    if issues:
+        return Score(max(1, 4 - len(issues)), "; ".join(issues), tuple(issues))
+    bonus = " (compositor)" if renderer == "compositor" else ""
+    return Score(4, f"visual checks passed{bonus}")
+
+
+def source_attribution(text: str) -> Score:
+    if SOURCE_ATTRIBUTION_RE.search(text):
+        return Score(4, "source attribution found")
+    return Score(2, "no source attribution; content should cite data sources")
+
+
+def disclaimer_present(text: str, *, financial: bool = True) -> Score:
+    if not financial:
+        return Score(4, "non-financial content; no disclaimer required")
+    if DISCLAIMER_RE.search(text):
+        return Score(4, "financial disclaimer present")
+    return Score(1, "financial content without disclaimer; add one", ("missing_disclaimer",))
+
+
+def content_completeness(*, has_headline: bool, has_body: bool, has_footer: bool,
+                         has_visual: bool = False) -> Score:
+    present = sum((has_headline, has_body, has_footer))
+    issues: list[str] = []
+    if not has_headline:
+        issues.append("missing headline")
+    if not has_body:
+        issues.append("missing body text")
+    if not has_visual:
+        issues.append("no visual element (chart, image)")
+    if present >= 3:
+        return Score(4 if has_visual else 3, "content sections complete" if not issues else "; ".join(issues))
+    return Score(max(1, present), "; ".join(issues), tuple(issues))
+
+
+def assess_output(text: str, *, financial: bool = True, image_bytes: int = 0,
+                  width: int = 0, height: int = 0, renderer: str = "pillow",
+                  has_headline: bool = True, has_body: bool = True,
+                  has_footer: bool = False, has_visual: bool = False) -> OutputQuality:
+    scores: list[tuple[str, Score]] = [
+        ("brand_voice", brand_voice(text)),
+        ("clarity", clarity(text)),
+        ("source_attribution", source_attribution(text)),
+        ("disclaimer", disclaimer_present(text, financial=financial)),
+        ("completeness", content_completeness(has_headline=has_headline, has_body=has_body,
+                                              has_footer=has_footer, has_visual=has_visual)),
+    ]
+    if image_bytes > 0:
+        scores.append(("visual_quality", visual_quality(image_bytes, width, height, renderer=renderer)))
+    if financial:
+        scores.append(("personalised_advice", personalised_advice(text)))
+    dims = tuple(f"{name}={s.score}" for name, s in scores)
+    total = sum(s.score for _, s in scores)
+    max_p = len(scores) * 5
+    return OutputQuality(dimensions=dims, total=total, max_possible=max_p)
+
+
+__all__ = ["AVG_SENTENCE_WORDS", "LONG_SENTENCE_WORDS", "OutputQuality", "SLANG", "Score",
+           "assess_output", "brand_voice", "clarity", "content_completeness",
+           "disclaimer_present", "personalised_advice", "register_markers",
+           "source_attribution", "visual_quality"]

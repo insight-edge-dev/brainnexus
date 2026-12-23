@@ -46,13 +46,49 @@ Mission 40 Lane C added 4 professional layout families to the image rendering pi
 3. **numpy acceleration**: Gradient rendering uses numpy when available (falls back to vertical band approximation).
 4. **Palette-driven**: All layouts use the brand palette from `skills_creative.SANDBOX_STYLE` — colors update automatically when the brand palette changes.
 
+## Compositor upgrade (Lane D — video scene cards)
+
+Lane D replaced Pillow text-on-white video scene cards with HTML/CSS compositor templates rendered via Playwright. 12 professional template families now cover all static, carousel, and video content.
+
+### Compositor video scene benchmarks
+
+| Scene | Aspect | File size | Visual quality |
+|---|---|---|---|
+| scene_title | 9:16 | 654 KB | Dark gradient, decorative circles/grid, centered title with accent bar |
+| scene_title | 16:9 | 697 KB | Same family, landscape adaptation |
+| scene_body | 9:16 | 410 KB | Glass-morphism card, left accent bar, info icon |
+| scene_body | 16:9 | 474 KB | Same family, landscape adaptation |
+| scene_end | 9:16 | 712 KB | Concentric rings, branded check icon in accent circle |
+| scene_disclosure | 9:16 | 28 KB | Dark with shield icon, "IMPORTANT DISCLOSURE" label |
+| scene_disclosure | 16:9 | 25 KB | Same family, landscape adaptation |
+
+**Visual quality**: Dramatic improvement over Pillow text-on-white. Professional dark gradients, geometric decorations, glass-morphism effects, and SVG icons. Output sizes (25-712 KB) indicate rich visual content vs baseline Pillow cards (~5-15 KB text-only).
+
+### Content quality scoring (Lane I)
+
+Added `assess_output()` to `quality_rubric.py` — deterministic multi-dimension scoring:
+
+| Dimension | Max | What it checks |
+|---|---|---|
+| brand_voice | 5 | Informal register markers (slang, emoji, punctuation) |
+| clarity | 5 | Sentence length distribution |
+| source_attribution | 5 | Presence of data source citation |
+| disclaimer | 5 | Financial disclaimer for regulated content |
+| completeness | 5 | Headline + body + footer + visual elements |
+| visual_quality | 5 | File size bounds, dimension minimums, renderer type |
+| personalised_advice | 5 | Claim gate (financial advice prohibition) |
+
+Compositor-rendered content scores higher on `visual_quality` (renderer="compositor" vs "pillow" penalty).
+
 ## Quality assessment
 
 ### Improved areas
 - Professional visual appearance for WhatsApp channel cards
 - Video thumbnails look like real YouTube thumbnails (gradient backgrounds, decorative elements)
-- Title/end cards in video have brand-consistent styling
+- Title/end cards in video have brand-consistent styling via HTML/CSS compositor
 - Distinct visual identity per content format (gradient for formal, dark for Shorts)
+- Video scene cards: dark gradient backgrounds, glass-morphism, decorative geometry, SVG icons
+- Deterministic quality scoring with compositor awareness
 
 ### Unchanged areas (not in scope for Lane C)
 - Static post and carousel go through the W10 creative design pipeline — they use the concept/deck/design agent chain rather than direct layout rendering. Future improvement: integrate professional layouts into the W10 path.
@@ -61,9 +97,10 @@ Mission 40 Lane C added 4 professional layout families to the image rendering pi
 
 ### Known limitations
 - Contrast check (`contrast_ok`) is false for all professional layout renders — by design, since contrast cannot be verified over a generated gradient background.
-- Only 4 layout families so far — additional layouts (e.g., magazine, editorial, minimal) are possible future work.
-- Font is the bundled system font only (DejaVu Sans) — no custom brand fonts.
+- 12 template families (8 static/carousel + 4 video scene) — additional layouts possible.
+- Font is the bundled system font only — no custom brand fonts in sandbox.
 - No imagery/photography — all backgrounds are geometric/gradient only (no provider calls).
+- Video scene compositor requires Playwright; falls back to Pillow when unavailable.
 
 ## Pipeline compliance
 

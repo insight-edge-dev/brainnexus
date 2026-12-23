@@ -27,11 +27,22 @@ from brain_nexus.core.client_insights import ClientInsights
 from brain_nexus.core.clients import ClientError, ClientStore, target_tenant
 from brain_nexus.core.team import TeamStore
 from brain_nexus.publishing.accounts import AccountStore
+from brain_nexus.sandbox.models import ErrorBody
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation.store import AutomationStore
 
 Slug = Field(min_length=2, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
+
+STANDARD_ERRORS: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorBody, "description": "Bad request (malformed input, constraint violation)"},
+    401: {"model": ErrorBody, "description": "Unauthenticated (missing or invalid token)"},
+    403: {"model": ErrorBody, "description": "Forbidden (insufficient permissions or scope)"},
+    404: {"model": ErrorBody, "description": "Resource not found"},
+    409: {"model": ErrorBody, "description": "Conflict (idempotency key reuse, state violation)"},
+    422: {"model": ErrorBody, "description": "Validation failed (contract schema mismatch)"},
+    503: {"model": ErrorBody, "description": "Service unavailable (dependency down or degraded)"},
+}
 
 
 class _In(BaseModel):
@@ -583,7 +594,7 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
                                         getattr(request.state, "correlation_id", None))
 
     # ---- platform --------------------------------------------------------------------------------------------
-    plat = APIRouter(prefix="/sandbox/v1/platform", tags=["platform-admin"])
+    plat = APIRouter(prefix="/sandbox/v1/platform", tags=["platform-admin"], responses=STANDARD_ERRORS)
 
     @plat.get("/overview", response_model=PlatformOverview)
     def overview(authorization: str | None = Header(default=None)):
@@ -629,7 +640,7 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
         return call(clients.upsert_plan, svc.principal(authorization), body.model_dump())
 
     # ---- client workspace ------------------------------------------------------------------------------------
-    cl = APIRouter(prefix="/sandbox/v1/clients", tags=["clients"])
+    cl = APIRouter(prefix="/sandbox/v1/clients", tags=["clients"], responses=STANDARD_ERRORS)
 
     @cl.get("/{tenant_id}", response_model=ClientOut)
     def get_client(tenant_id: str, authorization: str | None = Header(default=None)):
@@ -714,7 +725,7 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
         return call(insights.analytics, svc.principal(authorization, client_ok=True), tenant_id, month=month)
 
     # ---- accounts --------------------------------------------------------------------------------------------
-    ac = APIRouter(prefix="/sandbox/v1/accounts", tags=["accounts"])
+    ac = APIRouter(prefix="/sandbox/v1/accounts", tags=["accounts"], responses=STANDARD_ERRORS)
 
     @ac.get("", response_model=AccountList)
     def list_accounts(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
@@ -745,7 +756,7 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
                     body.expected_version, body.reason)
 
     # ---- automations -----------------------------------------------------------------------------------------
-    au = APIRouter(prefix="/sandbox/v1/automations", tags=["automation-studio"])
+    au = APIRouter(prefix="/sandbox/v1/automations", tags=["automation-studio"], responses=STANDARD_ERRORS)
 
     @au.get("/templates")
     def templates(authorization: str | None = Header(default=None)):

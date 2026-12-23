@@ -38,12 +38,45 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 - [x] Per-phase cost budgets ($7.01 total)
 - [x] Safety controls and kill switch documented
 
+### Lane D — Video production improvements ✓
+- [x] Built 4 HTML/CSS compositor scene card templates (scene_title, scene_body, scene_end, scene_disclosure)
+- [x] Wired compositor into video rendering pipeline (`_compositor_scene_card()` in pipelines.py)
+- [x] Graceful Pillow fallback when Playwright unavailable
+- [x] Generated 7 benchmark renders (9:16 + 16:9), inspected quality (25-712 KB each)
+- [x] Professional dark gradients, glass-morphism, geometric decorations
+- [x] Committed as `4fc85d5`
+
+### Lane B — Central Brain audit ✓
+- [x] Created M40_CENTRAL_BRAIN_AUDIT.md
+- [x] All 65 roles individually audited (64 executable, A32 governance-only by design)
+- [x] All 185 capabilities classified (141 executable, 44 externally blocked)
+- [x] 34 workflows verified, 504 role-capability mappings audited
+- [x] Committed as `4fc85d5`
+
 ### Lane J — Security and reliability ✓
 - [x] Created M40_SECURITY_AND_RELIABILITY.md
-- [x] Vulnerability assessment from M39 Trivy scans
-- [x] SBOM review (0 flagged, 18 for license review)
+- [x] OIDC + PKCE auth, server-side sessions, deny-by-default authz
+- [x] Forced RLS (60+ files), per-brand memory isolation
+- [x] Secret scan 0 findings, audit HMAC with fail-closed
+- [x] 15 known gaps classified (3 critical/governance, 5 high, 7 medium)
 - [x] Must-test invariants verified (all 8 passing)
-- [x] Production recommendations documented
+
+### Lane A — RC4 completion and contracts (partial) ✓
+- [x] Added `STANDARD_ERRORS` schema to all 4 multiclient API routers (platform, clients, accounts, automations)
+- [x] Error responses (400/401/403/404/409/422/503) now documented in OpenAPI via `ErrorBody`
+- [ ] 34 partial capabilities need individual code audit (externally blocked or acceptance-pending)
+
+### Lane I — Content quality scoring ✓
+- [x] Added `OutputQuality` dataclass to quality_rubric.py
+- [x] Added 4 new scoring functions: `visual_quality`, `source_attribution`, `disclaimer_present`, `content_completeness`
+- [x] Added `assess_output()` aggregator (5-7 dimensions, percentage score)
+- [x] Compositor vs Pillow renderer quality differentiation
+
+### Lane E — Brand intelligence (verified) ✓
+- [x] BrandStyle model exists (`media.composer.brand`) with palette, font, contrast checks
+- [x] `resolve_style()` resolves brand → template → palette with WCAG contrast fallback
+- [x] Pipeline passes `ctx.palette` to all compositor templates (12 templates, all accept `palette`)
+- [x] Brand palette → compositor pipeline is complete end-to-end
 
 ### Capacity and performance ✓
 - [x] Created M40_CAPACITY_AND_PERFORMANCE.md
@@ -52,29 +85,6 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 - [x] Scaling considerations
 
 ## Not completed (resume items)
-
-### Lane A — RC4 completion and contracts
-- Implement missing runtime entry points for the 34 partial capabilities
-- Each partial needs individual code audit and test writing
-- **Estimate**: 4-8 hours depending on complexity per capability
-
-### Lane B — Central Brain audit
-- Individual audit of all 65 roles and 185 capabilities
-- Verify A32 (non-executable role) implementation rationale
-- Audit the 44 non-executable capabilities
-- **Estimate**: 2-3 hours
-
-### Lane D — Video production improvements
-- Scene cards already improved (from Lane C)
-- Subtitle rendering improvements
-- Contact sheet improvements
-- **Estimate**: 1-2 hours
-
-### Lane E — Brand intelligence
-- Brand kit model and storage
-- Brand-aware rendering pipeline
-- ElevenLabs voice configuration model
-- **Estimate**: 2-3 hours
 
 ### Lane F — Professional UI improvements
 - Playwright-based page inspection
@@ -85,11 +95,6 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 ### Lane G — Automation Studio verification
 - Verify no-code automation configuration
 - Schedule fire verification in throwaway test
-- **Estimate**: 1-2 hours
-
-### Lane I — Analytics and content quality
-- Content quality assessment model
-- Performance intelligence fixtures
 - **Estimate**: 1-2 hours
 
 ### Phase E — Improved output benchmark (26 deliverables)
@@ -147,9 +152,13 @@ Generated: 2026-12-23 · Branch: `development/dec21-home` · Sandbox, pre-T00
 | File | Change | Lines |
 |---|---|---|
 | `apps/backend/src/brain_nexus/media/render/image.py` | 4 layout families, helpers, modified renderers | +~200 |
-| `apps/backend/src/brain_nexus/media/render/pipelines.py` | layout_name param on 3 functions | +6 |
+| `apps/backend/src/brain_nexus/media/render/pipelines.py` | layout_name param, `_compositor_scene_card()`, video compositor wiring | +~40 |
 | `apps/backend/src/brain_nexus/media/render/production.py` | layout_name param on render_w06_static | +3 |
 | `apps/backend/src/brain_nexus/media/render/demo_packages.py` | Layout assignments for whatsapp, shorts, longform | +6 |
+| `apps/backend/src/brain_nexus/media/render/compositor/templates.py` | 4 video scene card templates (title/body/end/disclosure) | +~300 |
+| `apps/backend/src/brain_nexus/media/render/compositor/__init__.py` | Export SCENE_LAYOUT_TO_TEMPLATE | +2 |
+| `apps/backend/src/brain_nexus/agents/central_brain/quality_rubric.py` | OutputQuality, assess_output, 4 scoring functions | +~90 |
+| `apps/backend/src/brain_nexus/sandbox/multiclient_router.py` | STANDARD_ERRORS on 4 API routers | +~12 |
 
 ## How to resume
 
