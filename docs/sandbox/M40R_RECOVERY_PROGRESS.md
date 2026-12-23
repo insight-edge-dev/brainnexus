@@ -45,8 +45,10 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 |---|---|---|---|
 | S6A | `bn-worktrees/m40r-s6` / `feat/M40R-S6A-rc4-creative` | 16 placed RC4 triples (W06-W10, W12 creative) | 55661/57461 |
 | S6B | merged `7b89fb3` (worktree removed) | 4 of 10 placed: A35 C044 W15, A36 C125 W15, A36 C126 W15, A36 C122 W17. Not placed (owner/L00 decision needed): A42 C037 W04/W16/W26 (no approval subject in those flows), A42 C046 W14 (format slot taken, no body), A35 C060 W18 (YouTube excluded from analytics labels), A35 C121 W18 (no CTA destination in W18) | 55671/57471 |
-| PB | `bn-worktrees/m40r-auto` / `feat/M40R-PB-automation-studio` | Automation Studio: connected edit/save, run filter, edge deletion, 404s, dual approval, cascade auto-resume, budget refusal, fire lateness + per-tenant guard, "not reported" counts | 55691/57491 |
-| PA | `bn-worktrees/m40r-intel` / `feat/M40R-PA-intelligence-hub` | Intelligence Hub: migration 0040, fixture collectors, Temporal schedules, analysis, briefs, knowledge, Central Brain context, UI | 55681/57481 (tests only after the full run ends) |
+| PB | merged `84b0517` (contracts regenerated centrally: ok, tsc clean) | Automation Studio: wire-shape run/schedule detail, fire lateness, per-client fire lock (`TENANT_BUSY` retry, `DEFERRED_TENANT_BUSY`), cascade auto-resume on client reactivation, brand monthly budget refusal, "not reported" fixes. Version approval stays single independent approver (existing contract). Lane tests: backend 41+36+63, frontend 517/0 | 55691/57491 |
+| LB | `bn-worktrees/m41-cloudinary` / `feat/M41-LB-cloudinary` | Cloudinary store (activation-gated, private, content-addressed, reconcile, usage, readiness), fake-transport tests | 55701/57501 |
+| LA | `bn-worktrees/m41-dashboards` / `feat/M41-LA-dashboards` | Content Command Center (identity, lifecycle, filters, timeline, previews), Super Admin vs Client portals, Published library | 55711/57511 |
+| PA | merged `572f6fc` | Intelligence Hub: migration 0040, fixture collectors (real collectors disabled), Temporal research schedules, analysis, daily briefs, knowledge promotion (independent review), Central Brain `market_research` context, `/intelligence` console. Lane tests: backend 75/0 (+133/0, 135/0), frontend 517/0, migrations ok | 55681/57481 |
 
 Placing the 26 S6 triples makes 19 capabilities fully executable (C019 C022 C023 C024 C030 C033 C037 C039 C044 C046
 C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 partial requirements.
