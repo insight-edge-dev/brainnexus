@@ -25,6 +25,7 @@ from brain_nexus.tests.conftest import B1, B2, B3, T1, T2
 
 I = "/sandbox/v1/intelligence"
 PREV, HEAD = "0038_intelligence_hub", "0039_competitor_sources_rls"
+TIP = "0040_intelligence_collection"  # the chain continues past 0039; the suite runs at the tip
 TOK = {k: f"m40r-0039-{k}-{uuid.uuid4().hex}" for k in ("a1", "a2", "b3", "tenant")}
 TABLE = {
     TOK["a1"]: {"actor_id": "m40r-a1", "roles": ["publisher"], "tenant_id": T1, "brand_id": B1},
@@ -80,7 +81,7 @@ def _rls_flags(conn) -> dict[str, tuple[bool, bool]]:
 
 # ---- data migration: backfill, fail-closed guard, downgrade with data ------------------------------------------------
 def test_backfill_guard_and_downgrade_with_real_rows(settings, admin_engine):
-    assert bootstrap.current_revision(settings) == HEAD
+    assert bootstrap.current_revision(settings) == TIP
     try:
         _alembic("downgrade", PREV)
         assert bootstrap.current_revision(settings) == PREV
@@ -115,8 +116,8 @@ def test_backfill_guard_and_downgrade_with_real_rows(settings, admin_engine):
                                      "competitor_sources": (False, False)}
             c.execute(text("DELETE FROM competitor_sources WHERE competitor_id = :c"), {"c": bad_c})
     finally:
-        _alembic("upgrade", HEAD)
-    assert bootstrap.current_revision(settings) == HEAD
+        _alembic("upgrade", "head")
+    assert bootstrap.current_revision(settings) == TIP
     with admin_engine.connect() as c:  # forced RLS and both composite keys are back after the round trip
         rls = _rls_flags(c)
         fks = {r[0] for r in c.execute(text(

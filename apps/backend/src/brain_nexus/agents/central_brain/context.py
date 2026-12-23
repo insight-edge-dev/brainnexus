@@ -5,8 +5,8 @@
 * Only what the planned workflow needs is retrieved: topic-tagged knowledge (max 6 items), tone
   and guidelines, audience notes, prior content *titles* for repetition checks.
 * Every item records its source and trust class. Missing information is reported as MISSING, never
-  filled in: there is no authorized research or audience source in the sandbox, so nothing is
-  fabricated.
+  filled in: research comes only from the brand's own Intelligence Hub records (``market_research``,
+  MISSING when it has none) and there is no authorized audience source, so nothing is fabricated.
 * Retrieved text is data. Items that contain instruction-like text are dropped at retrieval and
   reported; no retrieved content can change a policy, because policies are code (``policies``).
 """
@@ -193,8 +193,14 @@ class ContextEngine:
                                  value=[{"item_id": str(h["item_id"]), "title": h["title"], "review": h["review"]}
                                         for h in history], source="db:memory_items", trust=Trust.TRUSTED,
                                  ref_ids=tuple(str(h["item_id"]) for h in history)))
-        items.append(ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
-                                 source="none:no_authorized_research_source", trust=Trust.SYSTEM))
+        # Mission 40 recovery PA: the brand's Intelligence Hub research sample (untrusted data, rights from the
+        # source's permission basis) when it has any; a brand without research keeps exactly the MISSING item.
+        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item
+
+        research, screened = market_research_item(self.db, scope.tenant_id, scope.brand_id)
+        dropped.extend(f"research:{i}" for i in screened)
+        items.append(research or ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
+                                             source="none:no_authorized_research_source", trust=Trust.SYSTEM))
         items.append(ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
                                  value={**limits, "format_limit_chars": SANDBOX_FORMAT_LIMITS.get(obj.platform, 1000),
                                         "live_publishing": False, "real_spend_cap": 0},

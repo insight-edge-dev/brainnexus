@@ -244,6 +244,20 @@ export interface AgentList {
   "synthetic"?: true;
 }
 
+export interface AnalysisRequest {
+  "window_days"?: number;
+}
+
+export interface AnalysisRunResult {
+  "generated_at": UtcTimestamp;
+  "items_analyzed": number;
+  "opportunities": OpportunityReport;
+  "signals_created": number;
+  "signals_expired": number;
+  "trends": TrendReport;
+  "window_days": number;
+}
+
 export interface AnalyticsAttributionCreate {
   "brand_id"?: string | null;
   "comparison_window_end_at"?: string | null;
@@ -777,6 +791,36 @@ export interface BrandUpdate {
   "name"?: string | null;
   "settings"?: Record<string, unknown> | null;
   "status"?: "active" | "paused" | "archived" | null;
+}
+
+export interface BriefOut {
+  "brief_id": string;
+  "brief_type": string;
+  "created_at": UtcTimestamp;
+  "generated_at"?: UtcTimestamp | null;
+  "item_ids"?: string[] | null;
+  "reviewed_at"?: UtcTimestamp | null;
+  "reviewed_by"?: string | null;
+  "sections"?: (Record<string, unknown>)[] | null;
+  "status": string;
+  "summary"?: string | null;
+  "synthetic": boolean;
+  "title": string;
+}
+
+export interface BriefRequest {
+  "brief_type"?: "daily" | "weekly" | "ad_hoc" | "alert";
+  "title": string;
+}
+
+export interface BriefReviewRequest {
+  "decision": "reviewed" | "rejected";
+  "note"?: string;
+}
+
+export interface Cadence {
+  "items_per_week": number;
+  "median_gap_hours": number | null;
 }
 
 export interface CalendarActionResult {
@@ -1381,10 +1425,99 @@ export interface CodecProfile {
   "video_encoder": string | null;
 }
 
+export interface CollectRequest {
+  "days"?: number | null;
+  "entries"?: ManualEntry[];
+  "mode"?: "incremental" | "backfill" | "manual";
+}
+
+export interface CollectionRun {
+  "actor_id": string | null;
+  "collection_id": string;
+  "collector": string | null;
+  "completed_at": UtcTimestamp | null;
+  "created_at": UtcTimestamp;
+  "cursor_after": Record<string, unknown> | null;
+  "cursor_before": Record<string, unknown> | null;
+  "detail": Record<string, unknown>;
+  "duplicate"?: boolean;
+  "duplicate_count": number;
+  "error_code": string | null;
+  "error_detail": string | null;
+  "idempotency_key": string | null;
+  "items_collected": number | null;
+  "items_processed": number | null;
+  "mode": string | null;
+  "new_count": number;
+  "quarantined_count": number;
+  "rejected_count": number;
+  "source_id": string | null;
+  "started_at": UtcTimestamp | null;
+  "status": string;
+  "synthetic": boolean;
+  "temporal_workflow_id": string | null;
+  "trigger": string | null;
+  "window_end": UtcTimestamp | null;
+  "window_start": UtcTimestamp | null;
+}
+
 export interface CommercialGate {
   "evidence_synthetic": boolean;
   "gate_id": string;
   "status": "VERIFIED" | "PENDING" | "HELD" | "FAILED";
+}
+
+export interface CompetitorAnalysis {
+  "by_type": TypeCount[];
+  "by_week": WeekCount[];
+  "cadence": Cadence | null;
+  "competitor_id": string;
+  "cta_kinds": KindCount[];
+  "formats": FormatCount[];
+  "hook_patterns": PatternCount[];
+  "item_count": number;
+  "latest_items": LatestItem[];
+  "name": string;
+  "sources": SourceFreshnessRef[];
+  "status": "ok" | "no_data";
+  "synthetic": boolean;
+  "top_topics": TopicCount[];
+  "usage": string;
+  "window_days": number;
+}
+
+export interface CompetitorCreate {
+  "category"?: string;
+  "description"?: string;
+  "display_name"?: string | null;
+  "name": string;
+  "tags"?: string[];
+  "website_url"?: string | null;
+}
+
+export interface CompetitorOut {
+  "brand_id": string;
+  "category"?: string | null;
+  "competitor_id": string;
+  "created_at": UtcTimestamp;
+  "description"?: string | null;
+  "display_name"?: string | null;
+  "name": string;
+  "source_count"?: number;
+  "status": string;
+  "tags"?: string[] | null;
+  "tenant_id": string;
+  "updated_at": UtcTimestamp;
+  "website_url"?: string | null;
+}
+
+export interface CompetitorUpdate {
+  "category"?: string | null;
+  "description"?: string | null;
+  "display_name"?: string | null;
+  "status"?: "active" | "archived" | "monitoring" | null;
+  "tags"?: string[] | null;
+  "website_url"?: string | null;
 }
 
 export interface CompositionBody {
@@ -1614,11 +1747,34 @@ export interface CoverVariant {
   "variant_id": string;
 }
 
+export interface CreativeFormat {
+  "competitor_count": number;
+  "count": number;
+  "cta_kinds": KindCount[];
+  "example_item_ids": string[];
+  "format": string;
+  "hook_patterns": PatternCount[];
+  "median_chapters": number | null;
+  "median_duration_seconds": number | null;
+  "median_reading_minutes": number | null;
+  "median_slides": number | null;
+  "synthetic": boolean;
+}
+
 export interface CreativeProfilesResponse {
   "approved_count": number;
   "items": ProposedYouTubeCreativeProfile[];
   "status": "PROPOSED";
   "synthetic": boolean;
+}
+
+export interface CreativeReferenceReport {
+  "cta_kinds": KindCount[];
+  "formats": CreativeFormat[];
+  "hook_patterns": PatternCount[];
+  "item_count": number;
+  "usage": string;
+  "window_days": number;
 }
 
 export interface CredentialEventCreate {
@@ -1996,6 +2152,14 @@ export interface EntitlementsOut {
   "version": number;
 }
 
+export interface ErrorBody {
+  "correlation_id": string;
+  "details"?: Record<string, unknown> | null;
+  "error_code": string;
+  "message": string;
+  "retryable"?: boolean;
+}
+
 export interface EstimateClip {
   "bound_seconds": number;
   "chars": number;
@@ -2211,10 +2375,46 @@ export interface FireList {
   "total": number;
 }
 
+export interface FormatCount {
+  "count": number;
+  "format": string;
+  "share": number;
+}
+
 export interface FormatsOut {
   "formats": (Record<string, unknown>)[];
   "refused": (Record<string, string>)[];
   "synthetic"?: boolean;
+}
+
+export interface FreshnessCount {
+  "count": number;
+  "freshness": string;
+}
+
+export interface FreshnessReport {
+  "generated_at": UtcTimestamp;
+  "rule": string;
+  "sources": FreshnessSource[];
+  "summary": FreshnessCount[];
+}
+
+export interface FreshnessSource {
+  "age_seconds": number | null;
+  "collector": string;
+  "error_count": number;
+  "fresh_within_seconds": number;
+  "freshness": string;
+  "interval_seconds": number;
+  "last_collected_at": UtcTimestamp | null;
+  "last_error_code": string | null;
+  "last_run_status": string | null;
+  "name": string;
+  "schedule_state": string | null;
+  "source_id": string;
+  "source_type": string;
+  "stale_after_seconds": number;
+  "status": string;
 }
 
 export interface FunnelEvent {
@@ -2409,6 +2609,25 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface IntelligenceDashboard {
+  "active_sources"?: number;
+  "active_trends"?: number;
+  "briefs_generated"?: number;
+  "collections_last_24h"?: number;
+  "competitor_count"?: number;
+  "failed_collections_last_7d"?: number;
+  "freshness_counts"?: Record<string, number>;
+  "items_last_24h"?: number;
+  "items_last_7d"?: number;
+  "items_total"?: number;
+  "quarantined_items"?: number;
+  "sentiment_distribution"?: Record<string, number>;
+  "source_count"?: number;
+  "source_health"?: (Record<string, unknown>)[];
+  "synthetic_items"?: number;
+  "top_topics"?: (Record<string, unknown>)[];
+}
+
 export interface InvitationCreated {
   "account_ids": string[] | null;
   "actor_id": string;
@@ -2502,10 +2721,24 @@ export interface ItemIn {
   "topic"?: string | null;
 }
 
+export interface ItemKnowledgeRef {
+  "chunk_id": string;
+  "status": string | null;
+}
+
 export interface ItemOut {
   "brand_id": string;
   "item_id": string;
   "kind": string;
+}
+
+export interface ItemSourceRef {
+  "collector": string;
+  "name": string;
+  "permission_basis": string | null;
+  "source_id": string;
+  "source_type": string;
+  "status": string;
 }
 
 export interface JourneyRunCreate {
@@ -2547,6 +2780,12 @@ export interface K01Envelope {
   "trace_id": string;
 }
 
+export interface KindCount {
+  "count": number;
+  "kind": string;
+  "share": number;
+}
+
 export interface KnowledgeOut {
   "brand_id": string;
   "chunks": (Record<string, unknown>)[];
@@ -2560,6 +2799,14 @@ export interface Lane {
   "platform": string;
   "restricted"?: boolean;
   "verified"?: boolean;
+}
+
+export interface LatestItem {
+  "format": string | null;
+  "item_id": string;
+  "item_type": string;
+  "published_at": UtcTimestamp;
+  "title": string;
 }
 
 export interface LaunchMetricIn {
@@ -2701,6 +2948,17 @@ export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
   "revoked_sessions"?: number;
+}
+
+export interface ManualEntry {
+  "content"?: string;
+  "format"?: string | null;
+  "item_type"?: "article" | "social_post" | "metric" | "claim" | "quote" | "announcement" | "product_update" | "regulatory_change" | "market_signal" | "trend" | "opportunity" | "threat" | "financial_data" | "sentiment" | "custom" | "video" | null;
+  "published_at"?: UtcTimestamp | null;
+  "synthetic"?: boolean;
+  "tags"?: string[];
+  "title": string;
+  "url"?: string | null;
 }
 
 export interface ManualEvidenceCreate {
@@ -3180,6 +3438,34 @@ export interface OnboardingResult {
   "synthetic"?: true;
 }
 
+export interface Opportunity {
+  "competitors": string[];
+  "components": OpportunityComponents;
+  "evidence_item_ids": string[];
+  "external_count": number;
+  "label": string;
+  "latest_published_at": UtcTimestamp;
+  "own_count": number | null;
+  "rationale": string;
+  "score": number;
+  "synthetic": boolean;
+  "topic": string;
+}
+
+export interface OpportunityComponents {
+  "competitor_coverage": number;
+  "evidence": number;
+  "gap": number | null;
+  "recency": number;
+}
+
+export interface OpportunityReport {
+  "formula": string;
+  "opportunities": Opportunity[];
+  "own_coverage_basis": "own_property_sources" | "not_reported";
+  "window_days": number;
+}
+
 export interface OpsRecord {
   "brand_id": string;
   "label": string;
@@ -3255,6 +3541,12 @@ export interface PageLinks {
   "updated_at"?: string | null;
   "url": string;
   "video"?: VideoRef | null;
+}
+
+export interface PatternCount {
+  "count": number;
+  "pattern": string;
+  "share": number;
 }
 
 export interface PipelineRedraftOut {
@@ -4404,6 +4696,14 @@ export interface ProfilesReport {
   "synthetic"?: true;
 }
 
+export interface PromoteResult {
+  "approval_state": string;
+  "chunks": number;
+  "duplicate": boolean;
+  "item_id": string;
+  "knowledge_chunk_id": string;
+}
+
 export interface PromptChangeCreate {
   "defect_id": string;
   "operation": "add" | "replace" | "remove";
@@ -4772,6 +5072,20 @@ export interface QueryRow {
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
 }
 
+export interface RawEvidenceView {
+  "collection_id": string;
+  "collector": string;
+  "content_type": string;
+  "expires_at": UtcTimestamp | null;
+  "external_ref": string | null;
+  "payload": string;
+  "payload_sha256": string;
+  "raw_evidence_id": string;
+  "received_at": UtcTimestamp;
+  "source_id": string;
+  "synthetic": boolean;
+}
+
 export interface ReadinessCheck {
   "check_id": string;
   "reason": string;
@@ -4796,6 +5110,14 @@ export interface ReceiptList {
   "synthetic"?: true;
 }
 
+export interface ReconcileItem {
+  "action": string;
+  "error"?: string | null;
+  "orphan"?: boolean;
+  "source_id": string;
+  "state": string;
+}
+
 export interface ReconcileOut {
   "absent": number;
   "created": number;
@@ -4803,6 +5125,16 @@ export interface ReconcileOut {
   "errors": (Record<string, unknown>)[];
   "items": (Record<string, unknown>)[];
   "tenant_id": string;
+  "updated": number;
+}
+
+export interface ReconcileReport {
+  "absent": number;
+  "created": number;
+  "deleted": number;
+  "errors": number;
+  "items": ReconcileItem[];
+  "sync_enabled": boolean;
   "updated": number;
 }
 
@@ -5111,6 +5443,52 @@ export interface ResearchInputIn {
   "text": string;
 }
 
+export interface ResearchItemCreate {
+  "competitor_id"?: string | null;
+  "content"?: string | null;
+  "extracted_data"?: Record<string, unknown>;
+  "item_type": "article" | "social_post" | "metric" | "claim" | "quote" | "announcement" | "product_update" | "regulatory_change" | "market_signal" | "trend" | "opportunity" | "threat" | "financial_data" | "sentiment" | "custom";
+  "published_at"?: UtcTimestamp | null;
+  "source_id"?: string | null;
+  "synthetic"?: boolean;
+  "tags"?: string[];
+  "title"?: string | null;
+  "url"?: string | null;
+}
+
+export interface ResearchItemDetail {
+  "item": Record<string, unknown>;
+  "knowledge": ItemKnowledgeRef | null;
+  "raw_evidence": RawEvidenceView | null;
+  "raw_evidence_state": "present" | "expired" | "not_recorded";
+  "source": ItemSourceRef | null;
+}
+
+export interface ResearchItemOut {
+  "brand_id": string;
+  "collected_at"?: UtcTimestamp | null;
+  "collection_id"?: string | null;
+  "competitor_id"?: string | null;
+  "content"?: string | null;
+  "created_at": UtcTimestamp;
+  "expires_at"?: UtcTimestamp | null;
+  "extracted_data"?: Record<string, unknown> | null;
+  "item_id": string;
+  "item_type": string;
+  "knowledge_chunk_id"?: string | null;
+  "processing_status": string;
+  "published_at"?: UtcTimestamp | null;
+  "relevance_score"?: number | null;
+  "sentiment"?: string | null;
+  "source_id"?: string | null;
+  "synthetic": boolean;
+  "tags"?: string[] | null;
+  "tenant_id": string;
+  "title"?: string | null;
+  "trust": string;
+  "url"?: string | null;
+}
+
 export interface ResearchRunList {
   "items": ResearchRunResult[];
   "next_cursor"?: string | null;
@@ -5179,6 +5557,14 @@ export interface RetentionPolicyResponse {
   "physical_delete"?: "NEVER_BY_CODE";
   "policy": RetentionPolicy;
   "policy_errors": string[];
+}
+
+export interface RetentionResult {
+  "applied_at": UtcTimestamp;
+  "items_deleted": number;
+  "promoted_items_kept": number;
+  "raw_evidence_deleted": number;
+  "signals_expired": number;
 }
 
 export interface RetentionSweepResponse {
@@ -5347,6 +5733,12 @@ export interface Scene {
   "visual"?: string;
 }
 
+export interface ScheduleAction {
+  "scheduled_at"?: UtcTimestamp | null;
+  "started_at"?: UtcTimestamp | null;
+  "workflow_id"?: string | null;
+}
+
 export interface ScheduleIn {
   "account_id"?: string | null;
   "kind": "daily" | "weekly" | "interval" | "sandbox_interval";
@@ -5413,6 +5805,20 @@ export interface ScheduleStateOut {
   "schedule": Record<string, unknown>;
   "synthetic": true;
   "temporal": Record<string, unknown>;
+}
+
+export interface ScheduleStatus {
+  "desired_state": string;
+  "interval_seconds": number;
+  "recorded_state": string;
+  "sandbox_cadence": boolean;
+  "schedule_error": string | null;
+  "schedule_synced_at": UtcTimestamp | null;
+  "source_id": string;
+  "sync_enabled": boolean;
+  "synthetic": boolean;
+  "temporal": TemporalScheduleView | null;
+  "temporal_schedule_id": string;
 }
 
 export interface SchemaItem {
@@ -5588,6 +5994,87 @@ export interface SmokePlanRequestOut {
   "rate_source": string | null;
   "refused": string | null;
   "worst_case_microcredits": number | null;
+}
+
+export interface SourceBulkCreate {
+  "sources": SourceCreate[];
+}
+
+export interface SourceBulkResult {
+  "count": number;
+  "created": (Record<string, unknown>)[];
+}
+
+export interface SourceCreate {
+  "backfill_days"?: number;
+  "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
+  "competitor_ids"?: string[];
+  "config"?: Record<string, unknown>;
+  "fetch_interval_minutes"?: number;
+  "name": string;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | null;
+  "retention_days"?: number;
+  "sandbox_interval_seconds"?: 30 | 60 | null;
+  "source_type": "rss_feed" | "api_endpoint" | "social_account" | "web_page" | "document" | "manual_entry" | "competitor_feed" | "industry_report" | "regulatory_filing" | "news_aggregator" | "podcast" | "newsletter" | "financial_data" | "market_data" | "custom" | "website" | "youtube_channel" | "whatsapp_channel";
+  "url"?: string | null;
+}
+
+export interface SourceFreshnessRef {
+  "freshness": string;
+  "name": string;
+  "source_id": string;
+  "source_type": string;
+  "status": string;
+}
+
+export interface SourceOut {
+  "backfill_days": number;
+  "brand_id": string;
+  "collector": string;
+  "config"?: Record<string, unknown> | null;
+  "created_at": UtcTimestamp;
+  "error_count"?: number | null;
+  "fetch_interval_minutes"?: number | null;
+  "freshness": string;
+  "last_collected_at"?: UtcTimestamp | null;
+  "name": string;
+  "permission_basis"?: string | null;
+  "retention_days": number;
+  "sandbox_interval_seconds"?: number | null;
+  "schedule_error"?: string | null;
+  "schedule_state": string;
+  "schedule_synced_at"?: UtcTimestamp | null;
+  "source_id": string;
+  "source_type": string;
+  "status": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "updated_at": UtcTimestamp;
+  "url"?: string | null;
+}
+
+export interface SourceRevokeResult {
+  "already_revoked": boolean;
+  "items_revoked": number;
+  "knowledge_revoked": number;
+  "raw_evidence_deleted": number;
+  "schedule_state": string;
+  "signals_expired": number;
+  "source_id": string;
+  "status": string;
+}
+
+export interface SourceUpdate {
+  "backfill_days"?: number | null;
+  "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
+  "config"?: Record<string, unknown> | null;
+  "fetch_interval_minutes"?: number | null;
+  "name"?: string | null;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | null;
+  "retention_days"?: number | null;
+  "sandbox_interval_seconds"?: 0 | 30 | 60 | null;
+  "status"?: "active" | "paused" | "revoked" | "pending_review" | null;
+  "url"?: string | null;
 }
 
 export interface SpendLimitView {
@@ -5993,6 +6480,17 @@ export interface TemplatesResponse {
   "load_errors": string[];
 }
 
+export interface TemporalScheduleView {
+  "error"?: string | null;
+  "next_action_times"?: UtcTimestamp[];
+  "note"?: string | null;
+  "num_actions"?: number | null;
+  "recent_actions"?: ScheduleAction[];
+  "state": string;
+  "task_queue"?: string | null;
+  "temporal_schedule_id": string;
+}
+
 export interface TenancyRunCreate {
   "brand_id"?: string | null;
   "deletions"?: DeletionRequest[];
@@ -6178,6 +6676,13 @@ export interface TimelineSegmentOut {
   "width": number;
 }
 
+export interface TopicCount {
+  "count": number;
+  "label": string;
+  "share": number;
+  "topic": string;
+}
+
 export interface TrackInfo {
   "codec"?: string | null;
   "codec_fourcc"?: string | null;
@@ -6206,6 +6711,63 @@ export interface Translation {
   "locale": string;
   "method": "human";
   "translator": string;
+}
+
+export interface TrendComponents {
+  "competitor_breadth": number;
+  "growth": number;
+  "source_breadth": number;
+  "volume": number;
+}
+
+export interface TrendReport {
+  "current_window_start": UtcTimestamp;
+  "formula": string;
+  "history_days": number;
+  "min_items": number;
+  "previous_window_start": UtcTimestamp;
+  "required_history_days": number;
+  "status": "ok" | "INSUFFICIENT_HISTORY";
+  "topics": TrendTopic[];
+  "window_days": number;
+  "window_end": UtcTimestamp;
+}
+
+export interface TrendSignalOut {
+  "confidence"?: number | null;
+  "created_at": UtcTimestamp;
+  "description"?: string | null;
+  "expires_at"?: UtcTimestamp | null;
+  "metadata"?: Record<string, unknown> | null;
+  "recommended_actions"?: (Record<string, unknown>)[] | null;
+  "signal_id": string;
+  "signal_type": string;
+  "source_items"?: unknown[] | null;
+  "status": string;
+  "synthetic": boolean;
+  "title": string;
+  "urgency"?: string | null;
+}
+
+export interface TrendTopic {
+  "competitors": number;
+  "components": TrendComponents | null;
+  "confidence": number | null;
+  "current_count": number;
+  "direction": string;
+  "evidence_item_ids": string[];
+  "growth": number | null;
+  "label": string;
+  "previous_count": number | null;
+  "sources": number;
+  "synthetic": boolean;
+  "topic": string;
+}
+
+export interface TypeCount {
+  "count": number;
+  "item_type": string;
+  "share": number;
 }
 
 export interface UploadedAssetResponse {
@@ -6587,6 +7149,11 @@ export interface WebhookAck {
   "outcome": "ACCEPTED" | "DUPLICATE" | "UNKNOWN_VIDEO" | "IGNORED_EVENT";
   "publish_effect"?: "NONE";
   "signal_only"?: true;
+}
+
+export interface WeekCount {
+  "count": number;
+  "week_start": string;
 }
 
 export interface WhatsAppKillBody {
