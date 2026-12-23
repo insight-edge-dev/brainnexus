@@ -42,8 +42,12 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # Batch 9 lane 2: only the W06 step 4 rejection text of A16 C019 changed ("'Source claim ledger' has no sandbox
 # implementation" -> "implementation is declared for ['W11'] only, not W06"), verified by a field diff of both plans
 # (regulated False/True); every selected pair is unchanged. Before: False 9ac5a314..., True 91f66efd....
-WHATSAPP_PLAN_DIGEST = {False: "daa14fcd6693acf42b6934bc369abd7088371af78b80202ba944355dd8530810",
-                        True: "1c33f08b1fb1163b8541f0c4a163cf987912bcb69d291687407c76e8f2d7f628"}
+# Mission 40 recovery S6A: only the W06 step 5 rejection text of A18 C022 changed ("implementation is declared for
+# ['W07', 'W08', 'W09'] only, not W06" -> "... ['W07', 'W08', 'W09', 'W10'] only, not W06": the W10 carousel
+# storyboard variant), verified by a field diff of both plans (regulated False/True); every selected pair is
+# unchanged (asserted below). Before: False daa14fcd..., True 1c33f08b....
+WHATSAPP_PLAN_DIGEST = {False: "dbeb24855c767b49ccb0ec8c5a588053be049404a23e0516233ae1b21d80c2db",
+                        True: "bde2a743e7260a10bea135ccea1b3ad091ab7b082ba0003588fd1d0d623cc98e"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

@@ -544,3 +544,57 @@ def storyboard_digest(sb: ProductionStoryboard) -> str:
 
 __all__ = ["NarrationRef", "PresenterRef", "PresenterRoute", "ProductionError", "ProductionRequest", "missing_rights",
            "presenter_route_for", "produce", "produce_dispatch", "rights_manifest", "thumbnail"]
+
+
+# Mission 40 recovery S6A: A43 C030 (W12 step 4 owner; RC4 roleMapping (A43, C030, W12)) clears the audio muxed into
+# the WhatsApp motion video (``whatsapp_motion``, the W12 motion format) right after the mix, through the StepEngine
+# (one-step plan, pipelines.invoke_capability): every narration input (and a presenter clip that carries the voice)
+# and, when one was mixed, the synthetic music bed inside ``audio_mix`` (same condition as _produce_video). The
+# persisted run record becomes an output asset before the rights manifest is built, so the manifest and the media
+# lifecycle cover it; the result carries ``audio_clearance``. A HELD clearance (anything not provably cleared) never
+# changes the preview render, approves or publishes anything. Every other format is unchanged.
+_s6a_produce_video_before = _produce_video
+S6A_AUDIO_CLEARANCE_FORMATS = ("whatsapp_motion",)
+
+
+def _s6a_produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: BrandStyle, safe_areas: dict,
+                       out: _Out, loaded: dict[str, bytes], narr: dict[int, NarrationRef],
+                       pres: dict[int, PresenterRef]) -> dict[str, Any]:
+    result = _s6a_produce_video_before(ctx, r, spec, style, safe_areas, out, loaded, narr, pres)
+    mix = next((a for a in out.assets if a["role"] == "audio_mix"), None)
+    if spec.key not in S6A_AUDIO_CLEARANCE_FORMATS or spec.workflow_id != "W12" or mix is None:
+        return result
+    from brain_nexus.media.render.pipelines import invoke_capability
+
+    placements = list(result.get("audio_placements") or [])
+    clip_voice = any(p.get("role") == "presenter_clip_audio" for p in placements)
+    assets: list[dict[str, Any]] = [
+        {"asset_sha256": i["asset_sha256"], "role": "voice", "title": f"{i['role']} input",
+         "provenance": i["provenance"].model_dump(mode="json")}
+        for i in out.inputs if i["role"] == "narration" or (i["role"] == "presenter_clip" and clip_voice)]
+    if r.music == "synthetic_bed" or not placements:
+        assets.append({"asset_sha256": mix["asset_sha256"], "role": "music",
+                       "title": "synthetic music bed (generated locally, mixed into audio_mix)",
+                       "provenance": Provenance(source="synthetic", license_status="SYNTHETIC", synthetic=True,
+                                                recorded_by="media.render.audio.synthetic_bed").model_dump(
+                           mode="json")})
+    run = invoke_capability(ctx, "A43", "C030", "W12", {"use": spec.use, "as_of": ctx.as_of, "assets": assets})
+    if run.record_sha256:
+        rec = ctx.store.head(ctx.tenant_id, ctx.brand_id, run.record_sha256)
+        out.assets.append({"role": "capability_run", "asset_sha256": rec.sha256, "mime_type": "application/json",
+                           "bytes": rec.byte_size, "width": None, "height": None, "duration_ms": None,
+                           "video_codec": None, "audio_codec": None, "label": rec.label,
+                           "synthetic": rec.provenance.synthetic, "publish_status": "BLOCKED"})
+    o = run.output or {}
+    clearance = {"role_id": run.role_id, "capability_id": run.capability_id, "workflow_id": run.workflow_id,
+                 "status": run.status, "all_cleared": bool(o.get("all_cleared")), "blocked": list(o.get("blocked", [])),
+                 "assets": [{"asset_sha256": a["asset_sha256"], "role": a["role"], "title": a["title"]}
+                            for a in assets],
+                 "approval": o.get("approval"), "record_sha256": run.record_sha256,
+                 "decided_by": "media.rights.rights_decision (deterministic)", "approval_effect": "NONE"}
+    return {**result, "audio_clearance": clearance,
+            "capability_runs": [*(result.get("capability_runs") or []), run.model_dump(mode="json")]}
+
+
+_produce_video = _s6a_produce_video
+# end S6A

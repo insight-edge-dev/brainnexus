@@ -544,3 +544,47 @@ def sha256_hex(data: bytes) -> str:
 
 __all__ = ["CAROUSEL_PROFILES", "PLACEHOLDER_VOICE_LABEL", "generate_image", "prepare_voiceover", "render_carousel",
            "render_w06_static", "segments_from_shots", "subtitle_sync_report"]
+
+
+# Mission 40 recovery S6A: A22 C063 (W10 step 4 owner; RC4 roleMapping (A22, C063, W10)) runs the encoding QA of the
+# YouTube carousel slideshow MP4 right after it is rendered, through the StepEngine (one-step plan, invoke_capability),
+# on the container metadata measured from the stored bytes. Only a ``youtube:carousel`` slideshow (the YouTube
+# variant of the W10 sequence) is measured; a WhatsApp carousel, a carousel without slideshow and a failed render are
+# unchanged. A HELD / DENIED / FAILED QA run marks the bundle RENDERED_WITH_ISSUES; nothing is approved or published.
+_s6a_render_carousel_before = render_carousel
+S6A_SLIDESHOW_QA_PROFILES = ("youtube:carousel",)
+
+
+def _s6a_render_carousel(ctx: RenderContext, design: Any, *, profile_key: str = "whatsapp:carousel",
+                         slideshow: bool = False, slide_ms: int = 3000,
+                         audio_inputs: tuple[raudio.AudioInput | None, raudio.AudioInput | None] = (None, None),
+                         dims: tuple[int, int] | None = None) -> RenderBundle:
+    b = _s6a_render_carousel_before(ctx, design, profile_key=profile_key, slideshow=slideshow, slide_ms=slide_ms,
+                                    audio_inputs=audio_inputs, dims=dims)
+    if (not slideshow or profile_key not in S6A_SLIDESHOW_QA_PROFILES
+            or b.status not in ("RENDERED", "RENDERED_WITH_ISSUES")
+            or any((r.role_id, r.capability_id) == ("A22", "C063") for r in b.capability_runs)):
+        return b  # not a YouTube slideshow, nothing rendered, or already measured (e.g. on the media worker)
+    video = next((a for a in b.assets if a.role == "slideshow"), None)
+    slides = [a for a in b.assets if a.role.startswith("slide_")]
+    if video is None or not slides:
+        return b
+    w, h = dims or (int(slides[0].width or 0), int(slides[0].height or 0))
+    info = inspect_bytes(ctx.store.get(ctx.tenant_id, ctx.brand_id, video.asset_sha256))
+    run = invoke_capability(ctx, "A22", "C063", "W10", {
+        "profile_key": profile_key, "measured": info.model_dump(mode="json") if info.kind == "video" else None,
+        "frame": [w - w % 2, h - h % 2], "slides": len(slides), "slide_ms": slide_ms})
+    checks = dict(b.checks)
+    checks["slideshow"] = {**(checks.get("slideshow") or {}), "encoding_qa": {
+        "role_id": run.role_id, "capability_id": run.capability_id, "workflow_id": run.workflow_id,
+        "status": run.status, "defects": list((run.output or {}).get("defects", [])),
+        "record_sha256": run.record_sha256, "approval_effect": "NONE"}}
+    ok = run.status in ("COMPLETED", "NEEDS_REVIEW")
+    return b.model_copy(update={
+        "capability_runs": (*b.capability_runs, run), "checks": checks,
+        "status": b.status if ok else "RENDERED_WITH_ISSUES",
+        "reason": f"{b.reason}; slideshow encoding QA A22 C063: {run.status}"})
+
+
+render_carousel = _s6a_render_carousel
+# end S6A

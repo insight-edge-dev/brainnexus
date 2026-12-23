@@ -626,3 +626,15 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + S6B_JOURNEY_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in S6B_JOURNEY_IMPLEMENTATIONS)
 # end Mission 40 recovery S6B
+
+# Mission 40 recovery S6A: RC4 creative placements (skills_m40r_creative). Format variants of W08/W09/W10 steps
+# (A18 C023 W08/W09, A20 C024 W08/W09, A22 C033 W08/W09 on the claims-wired C039 inspection, A19 C051 W08, A18 C022
+# W10, A20 C056 W10, A22 C039 W10) and two media runs (A22 C063 W10, A43 C030 W12). No new (role, capability) pair:
+# the execution policy and the 141 implemented capabilities are unchanged; only declared workflows grow.
+from brain_nexus.agents.central_brain.skills_m40r_creative import s6a_implementations  # noqa: E402
+
+S6A_CREATIVE_IMPLEMENTATIONS = s6a_implementations(IMPLEMENTATIONS)
+IMPLEMENTATIONS = IMPLEMENTATIONS + S6A_CREATIVE_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in S6A_CREATIVE_IMPLEMENTATIONS)
+# end S6A

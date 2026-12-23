@@ -1529,3 +1529,60 @@ def _s6b_submit_analytics(self: CentralBrain, p: Principal, brand_id: str, param
 
 CentralBrain.submit_analytics = _s6b_submit_analytics  # type: ignore[method-assign]
 # end Mission 40 recovery S6B
+
+# Mission 40 recovery S6A: RC4 creative format variants (planner S6A block, skills_m40r_creative). A variant step
+# receives its default capability's inputs (Batch 6 lane C substitution); W10 builders see the variant's base format
+# (carousel / static_post: same creative profile); the W08/W09 A22 C033 accessibility review is a review step like
+# the C039 inspection it extends (brand policy rules, claims-pipeline inputs and report) and also receives the
+# package's caption cues, shots, cut list and visual identity. The reviewer's media summary names the variant step.
+from brain_nexus.agents.central_brain.m40r_s6a_formats import BASE_FORMAT as _S6A_BASE_FORMAT  # noqa: E402
+from brain_nexus.agents.central_brain.m40r_s6a_formats import variant_steps as _s6a_variant_steps  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import A11Y_STEPS as _S6A_A11Y_STEPS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import a11y_extras as _s6a_a11y_extras  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import variant_summary as _s6a_variant_summary  # noqa: E402
+
+POLICY_REVIEW_STEPS = POLICY_REVIEW_STEPS | _S6A_A11Y_STEPS  # read at call time by CentralBrain.build_inputs
+_B8B_WIRED = _B8B_WIRED | _S6A_A11Y_STEPS  # read at call time by _b8b_build_inputs / _b8b_finalize
+_s6a_w10_inputs_before = CentralBrain._w10_inputs
+_s6a_media_summary_before = CentralBrain._media_summary
+_s6a_build_inputs_before = CentralBrain.build_inputs
+
+
+def _s6a_w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                    obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+    base = _S6A_BASE_FORMAT.get(obj.format or "")
+    if base is not None:
+        obj = obj.model_copy(update={"format": base})
+    return _s6a_w10_inputs_before(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+
+
+def _s6a_media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+    out = _s6a_media_summary_before(plan, role_out)
+    if out is None:
+        return out
+    # the base format the run produced: W10's ready package manifest (carousel / static_post); W08/W09 have one
+    base = {"W08": "long_video", "W09": "short_video"}.get(plan.workflow_id) or out.get("format")
+    steps = _s6a_variant_steps(plan.workflow_id)
+    v = next((steps[(s.workflow_step_index, s.capability_id, base)] for s in plan.steps
+              if (s.workflow_step_index, s.capability_id, base) in steps), None)
+    if v is None:
+        return out
+    return {**out, "format_variant": _s6a_variant_summary(v, role_out.get(v.role_id) or {})}
+
+
+def _s6a_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                      execution_id: str = "") -> dict[str, Any]:
+    inputs = _s6a_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    if (plan.workflow_id, step.role_id, step.capability_id) in _S6A_A11Y_STEPS:
+        by_role = {s.role_id: prior.get(s.step_id) for s in plan.steps}
+        inputs = {**inputs, **_s6a_a11y_extras(plan.workflow_id, by_role)}
+    return inputs
+
+
+CentralBrain._w10_inputs = staticmethod(_s6a_w10_inputs)  # type: ignore[method-assign,assignment]
+CentralBrain._media_summary = staticmethod(_s6a_media_summary)  # type: ignore[method-assign,assignment]
+CentralBrain.build_inputs = _s6a_build_inputs  # type: ignore[method-assign]
+# end S6A
