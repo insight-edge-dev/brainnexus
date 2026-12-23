@@ -64,6 +64,21 @@ C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 par
 4. One integrated full regression (backend, frontend, connected integration, contracts, migrations, security).
 5. Next batch: Automation Studio (Priority B), Content Studio (C), creative production (D).
 
+## Mission 41 (queued 2026-12-24; operator asleep, autonomous within boundaries)
+
+- Requirements persisted: `docs/sandbox/PRODUCT_REQUIREMENTS_OPERATOR.md` (OP-01..OP-17), AGENTS.md, CLAUDE.md (`baa3cb5`).
+- Real-provider authorization: none exists (no owner verification, rate, route, cap or GO for OpenAI, ElevenLabs or
+  HeyGen; no Cloudinary activation record). No paid call or external upload is made: implement and mock-verify the
+  full path, then hand the operator the exact activation steps and maximum costs.
+- Slot plan (max 3 agents; each slot is reused as soon as it frees): Lane B Cloudinary store/delivery (backend-only) → Lane A dual
+  dashboards + Content Command Center (after PB, frontend shell) → Lane D category intelligence (after PA merges) →
+  Lane C creative production → Lane E real benchmark path (mock until authorized).
+- Central RC4 regeneration after merges (fixes the stale classification): `build_traceability.py` →
+  `rc4_audit_m37.py TRACEABILITY_MATRIX.csv RC4_AUDIT_M37.json` → `rc4_requirements_m38.py` → `rc4_partials_m40r.py`.
+  Dry run with S6B only: implemented+tested capabilities 78 → 82, partial 46 → 42.
+- Background task `wa up | tail` is a stalled shell wrapper, not the service: the gateway (PID 8832, :47811) is
+  healthy. It ends by itself at the planned stack restart; stopping the wrapper could take the gateway down with it.
+
 ## Cleanup owed
 
 - Final worktree (and S6A, S6B, PA worktrees after merge), after its runs: `cmd //c rmdir "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/bn-worktrees/m40r-final/apps/frontend/node_modules"`,
