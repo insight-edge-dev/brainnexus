@@ -134,7 +134,10 @@ def _whatsapp(ctx: Any, d: Path, small: bool) -> dict[str, Any]:  # noqa: ARG001
             f"_{FINANCE_DISCLAIMER}_\n\n(SYNTHETIC SAMPLE: not client content)")
     card = X.render_w06_static(ctx, headline=title, body="Interest earns interest over time.",
                                footer="Educational content only. Not financial advice.",
-                               layout_name="gradient_brand")
+                               layout_name="gradient_brand",
+                               compositor_template="editorial_news",
+                               compositor_kwargs={"category": "Education", "source": "Inside Edge",
+                                                  "pull_quote": "Interest earns interest over time"})
     w, h = provider_tasks.provider_image_size(1080, 1080)
     img = request_image(ctx, provider_tasks.ImageTask(task_id="demo-wa-card", brief="Flat abstract shapes, no text",
                                                       width=w, height=h, purpose="feed_visual"))

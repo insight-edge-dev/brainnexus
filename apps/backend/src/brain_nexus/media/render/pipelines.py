@@ -246,11 +246,43 @@ def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
     return {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
 
 
+def _compositor_static(ctx: RenderContext, template: str, extra: dict[str, Any], *,
+                       headline: str, body: str, prof: dict[str, Any],
+                       image_format: str, workflow_id: str | None,
+                       tasks: tuple[Any, ...]) -> RenderBundle | None:
+    from brain_nexus.media.render.compositor.renderer import playwright_available, render_html_to_image
+    from brain_nexus.media.render.compositor.templates import compose_creative
+
+    if not playwright_available():
+        return None
+
+    w = int(prof.get("width", 1080))
+    h = int(prof.get("height", 1080))
+    kw: dict[str, Any] = {"headline": headline, "body": body, "width": w, "height": h, **extra}
+    if ctx.palette:
+        kw.setdefault("palette", ctx.palette)
+    try:
+        html = compose_creative(template, **kw)
+        data = render_html_to_image(html, w, h, image_format=image_format)
+    except Exception:
+        return None
+    a = _store(ctx, "static_creative", data, synthetic=True, label=f"compositor:{template}")
+    size_ok = a.byte_size <= int(prof["max_bytes"])
+    return RenderBundle(kind="static_creative", workflow_id=workflow_id,
+                        status="RENDERED" if size_ok else "RENDERED_WITH_ISSUES",
+                        reason=f"compositor:{template}" if size_ok else "compositor output exceeds max_bytes",
+                        profile_id=str(prof["profile_id"]), profile_status="SANDBOX_CONFIG", assets=(a,),
+                        provider_tasks=tasks,
+                        checks={"ok": size_ok, "layout_id": f"compositor:{template}", "max_bytes_ok": size_ok})
+
+
 def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "", footer: str = "",
                            profile_key: str = "whatsapp:static_post", image_format: Literal["png", "jpeg"] = "png",
                            workflow_id: str | None = "W10",
                            image_task: provider_tasks.ImageTask | None = None,
-                           layout_name: str | None = None) -> RenderBundle:
+                           layout_name: str | None = None,
+                           compositor_template: str | None = None,
+                           compositor_kwargs: dict[str, Any] | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES
 
     if image_task is None and _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
@@ -263,10 +295,18 @@ def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "",
     if profile_key not in CREATIVE_PROFILES:
         return RenderBundle(kind="static_creative", workflow_id=workflow_id, status="INPUT_INVALID",
                             reason=f"unknown creative profile {profile_key!r}")
+    prof = CREATIVE_PROFILES[profile_key]
     tasks = (request_image(ctx, image_task),) if image_task is not None else ()
+
+    if compositor_template is not None:
+        result = _compositor_static(ctx, compositor_template, compositor_kwargs or {},
+                                    headline=headline, body=body, prof=prof,
+                                    image_format=image_format, workflow_id=workflow_id, tasks=tasks)
+        if result is not None:
+            return result
+
     r = rimage.static_creative(headline=headline, body=body, footer=footer, profile_key=profile_key,
                                palette=ctx.palette, image_format=image_format, layout_name=layout_name)
-    prof = CREATIVE_PROFILES[profile_key]
     a = _store(ctx, "static_creative", r.data, synthetic=True, label=f"{profile_key} {r.layout_id}")
     size_ok = a.byte_size <= int(prof["max_bytes"])
     ok = r.ok and size_ok
