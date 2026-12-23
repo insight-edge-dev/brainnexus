@@ -122,6 +122,33 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         response.headers["X-Correlation-ID"] = cid
         return response
 
+    from brain_nexus.core.rate_limit import endpoint_group as _rl_group, get_limiter as _rl_get
+
+    @app.middleware("http")
+    async def _rate_limit(request: Request, call_next):
+        if request.url.path in ("/healthz", "/readyz", "/livez", "/metrics"):
+            return await call_next(request)
+        principal = getattr(request.state, "principal", None)
+        client_key = getattr(principal, "tenant_id", None) if principal else None
+        group = _rl_group(request.url.path)
+        if client_key is None:
+            client_key = request.client.host if request.client else "unknown"
+            group = "unauthenticated"
+        allowed, headers = _rl_get().check(str(client_key), group)
+        if not allowed:
+            cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+            resp = JSONResponse(status_code=429, content={
+                "error_code": "RATE_LIMITED", "message": "too many requests",
+                "correlation_id": cid, "retryable": True,
+            })
+            for k, v in headers.items():
+                resp.headers[k] = v
+            return resp
+        response = await call_next(request)
+        for k, v in headers.items():
+            response.headers[k] = v
+        return response
+
     def _sandbox_error(status: int, code: str, message: str, cid: str, retryable: bool = False,
                        details: dict | None = None) -> JSONResponse:
         return JSONResponse(status_code=status, content={

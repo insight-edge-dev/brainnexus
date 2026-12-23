@@ -182,13 +182,29 @@ def art_direction_from_brief(brief: CreativeBrief) -> ArtDirection:
     )
 
 
+_PALETTE_DEFAULTS: dict[str, dict[str, str]] = {
+    "cool": {"primary": "#1a365d", "accent": "#2b6cb0", "bg": "#f7fafc", "text": "#1a202c"},
+    "warm": {"primary": "#c05621", "accent": "#dd6b20", "bg": "#fffaf0", "text": "#1a202c"},
+    "vibrant": {"primary": "#6b46c1", "accent": "#d53f8c", "bg": "#faf5ff", "text": "#1a202c"},
+    "neutral": {"primary": "#2d3748", "accent": "#4a5568", "bg": "#f7fafc", "text": "#1a202c"},
+    "muted": {"primary": "#4a5568", "accent": "#718096", "bg": "#edf2f7", "text": "#2d3748"},
+    "dark": {"primary": "#0a1628", "accent": "#2b6cb0", "bg": "#1a202c", "text": "#f7fafc"},
+}
+
+
 def to_compositor_kwargs(ad: ArtDirection) -> dict[str, Any]:
     """Extract kwargs that the HTML compositor templates accept."""
+    palette = _PALETTE_DEFAULTS.get(ad.color_mood.value, _PALETTE_DEFAULTS["cool"])
     return {
         "currency": {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}.get(
             ad.chart_style.currency, "₹"
         ),
         "locale": ad.chart_style.locale,
+        "art_palette": palette,
+        "art_layout": ad.layout_strategy.value,
+        "art_card_style": ad.card_style,
+        "art_bg": ad.background_treatment,
+        "art_accent_pos": ad.accent_position,
     }
 
 

@@ -46,8 +46,9 @@ def compound_growth_chart(
     cw = width - pad_l - pad_r
     ch = height - pad_t - pad_b
 
-    compound = [principal * (1 + rate) ** y for y in range(years + 1)]
-    simple = [principal * (1 + rate * y) for y in range(years + 1)]
+    r = rate / 100 if rate > 1 else rate
+    compound = [principal * (1 + r) ** y for y in range(years + 1)]
+    simple = [principal * (1 + r * y) for y in range(years + 1)]
     max_v = max(compound[-1], simple[-1]) * 1.1
 
     def x(yr: int) -> float:

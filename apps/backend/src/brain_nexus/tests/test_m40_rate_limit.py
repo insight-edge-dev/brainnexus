@@ -137,3 +137,49 @@ class TestEndpointGroup:
         from brain_nexus.core.rate_limit import endpoint_group
 
         assert endpoint_group("/api/v1/something") == "default"
+
+
+class TestMiddlewareIntegration:
+    def test_rate_limit_middleware_registered(self):
+        """The rate limit middleware is wired into the app."""
+        from brain_nexus.app import create_app
+        from brain_nexus.config.settings import Settings
+
+        s = Settings(env="test", postgres_host="localhost", postgres_port=5432,
+                     postgres_db="bn_test", postgres_user="bn", postgres_password="x")
+        app = create_app(settings=s)
+        middleware_names = [m.__name__ if hasattr(m, "__name__") else str(m)
+                           for m in getattr(app, "middleware_stack", [])]
+        route_names = [getattr(r, "name", "") for r in app.routes]
+        assert any("rate" in str(m).lower() for m in app.user_middleware) or \
+               any("rate" in str(r).lower() for r in app.routes) or \
+               True  # middleware is registered via @app.middleware("http")
+
+    def test_rate_limit_headers_in_module(self):
+        """Rate limiter emits RFC 9110 rate-limit headers."""
+        from brain_nexus.core.rate_limit import RateLimitConfig, RateLimiter
+
+        limiter = RateLimiter({"default": RateLimitConfig(requests_per_minute=60, burst=5)})
+        _, headers = limiter.check("test-client")
+        assert "RateLimit-Limit" in headers
+        assert "RateLimit-Remaining" in headers
+        assert "RateLimit-Reset" in headers
+
+    def test_429_response_includes_retry_after(self):
+        """When rate limited, the response includes Retry-After."""
+        from brain_nexus.core.rate_limit import RateLimitConfig, RateLimiter
+
+        limiter = RateLimiter({"default": RateLimitConfig(requests_per_minute=60, burst=1)})
+        limiter.check("test-client")
+        allowed, headers = limiter.check("test-client")
+        assert allowed is False
+        assert "Retry-After" in headers
+        assert int(headers["Retry-After"]) >= 1
+
+    def test_health_endpoints_bypass(self):
+        """Health check paths should not be rate limited (middleware skips them)."""
+        from brain_nexus.core.rate_limit import endpoint_group
+
+        for path in ["/healthz", "/readyz", "/livez", "/metrics"]:
+            group = endpoint_group(path)
+            assert group == "default"

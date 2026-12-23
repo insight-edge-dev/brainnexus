@@ -205,6 +205,16 @@ class TestEndToEndPipeline:
         kw = to_compositor_kwargs(ad)
         assert "currency" in kw
         assert "locale" in kw
+        assert "art_palette" in kw
+        assert "art_layout" in kw
+        assert "art_card_style" in kw
+        assert "art_bg" in kw
+        assert "art_accent_pos" in kw
+        palette = kw["art_palette"]
+        assert "primary" in palette
+        assert "accent" in palette
+        assert "bg" in palette
+        assert "text" in palette
 
     def test_brief_to_hero_to_image_gen(self):
         from brain_nexus.media.composer.art_direction import art_direction_from_brief
