@@ -23,7 +23,7 @@ from brain_nexus.agents.central_brain.quality_rubric import (
     assess_output,
     financial_accuracy,
 )
-from brain_nexus.media.render.compositor.charts import _fmt, compound_growth_chart, bar_chart
+from brain_nexus.media.render.compositor.charts import _fmt, compound_growth_chart, bar_chart, donut_chart
 from brain_nexus.media.render.compositor.financial_spec import (
     CalculationMethod,
     Currency,
@@ -74,6 +74,27 @@ class TestCurrencyFormatting:
         svg = bar_chart(["A"], [100], value_format="{:.1f}%")
         assert "%" in svg
         assert "₹" not in svg
+
+    def test_donut_chart_renders_segments(self) -> None:
+        svg = donut_chart([("Equity", 60, "#2563eb"), ("Debt", 40, "#94a3b8")])
+        assert "<svg" in svg
+        assert "circle" in svg
+
+    def test_donut_chart_center_label(self) -> None:
+        svg = donut_chart(
+            [("A", 50, "#000"), ("B", 50, "#fff")],
+            center_label="Total",
+        )
+        assert "Total" in svg
+
+    def test_donut_chart_empty_returns_svg(self) -> None:
+        svg = donut_chart([])
+        assert "<svg" in svg
+
+    def test_compound_chart_rate_normalization_percentage(self) -> None:
+        svg = compound_growth_chart(10_000, 12, 25, currency="₹", locale="IN")
+        assert "₹" in svg
+        assert "Cr" not in svg
 
 
 class TestFinancialVizSpec:
