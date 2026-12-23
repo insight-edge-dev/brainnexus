@@ -54,5 +54,19 @@ RC4 is the **mandatory minimum**, not the ceiling. Implement every applicable RC
 - Beyond-RC4 work is labelled **PROPOSED** and never misrepresented as client-approved scope. Governance gates above still apply.
 - Never put confidential specification text in the repository; reference it by path/ID only.
 
+## Operator-approved product requirements (Mission 41, 2026-12-24; beyond RC4)
+Authoritative list: `docs/sandbox/PRODUCT_REQUIREMENTS_OPERATOR.md` (OP-01…OP-17). RC4 stays the minimum and its gates
+still apply; these items are operator-approved enhancements, labelled as such and never presented as RC4 requirements.
+- Separate **Super Admin** and **Client** dashboards; isolation enforced server-side (API, RLS, object ownership, media
+  delivery), never by frontend filtering. Content Command Center with full lifecycle in both.
+- Category intelligence (Industry → Category → Subcategory → Niche, dynamic), permitted historical + continuous data
+  acquisition, Creative DNA, three knowledge levels (shared approved / private client / brand memory), Central Brain
+  must use collected knowledge and record which references it used.
+- **Cloudinary** is the primary managed media store/delivery (PostgreSQL stays authoritative for ownership/metadata);
+  private/authenticated delivery, short-lived authorized access, never persist expiring URLs as asset identity.
+- Real OpenAI/ElevenLabs/HeyGen content only through the provider gateway and the guarded activation records;
+  credentials in `.env` authorize nothing. External uploads, real data collection and publishing need explicit
+  authorization. Learning is RAG/memory/proposal based with human-approved promotion; no automatic fine-tuning.
+
 ## Production gate
 T19 staging → T47 independent gate → T50 named human GO → T51 single exact canary; T48 later. No deadline overrides this.
