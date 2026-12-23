@@ -87,6 +87,7 @@ class OutputQuality:
     dimensions: tuple[str, ...] = ()
     total: int = 0
     max_possible: int = 0
+    hold: bool = False
 
     @property
     def pct(self) -> float:
@@ -138,10 +139,35 @@ def content_completeness(*, has_headline: bool, has_body: bool, has_footer: bool
     return Score(max(1, present), "; ".join(issues), tuple(issues))
 
 
+FABRICATED_SOURCE_RE = re.compile(
+    r"(?:HDFC\s+Bank\s+target|NSE\s+sector\s+data|analyst[s']?\s+(?:recommend|target|price)|"
+    r"broker\s+report|internal\s+research)",
+    re.IGNORECASE,
+)
+
+
+def financial_accuracy(text: str, *, viz_spec: object | None = None) -> Score:
+    """Hard HOLD: currency inconsistency or fabricated attribution in financial content."""
+    issues: list[str] = []
+    if FABRICATED_SOURCE_RE.search(text):
+        issues.append("fabricated source attribution detected (names real entities without evidence)")
+    if viz_spec is not None:
+        from brain_nexus.media.render.compositor.financial_spec import FinancialVizSpec
+        if isinstance(viz_spec, FinancialVizSpec):
+            cur_issues = viz_spec.validate_currency_consistency()
+            attr_issues = viz_spec.validate_attribution()
+            issues.extend(cur_issues)
+            issues.extend(attr_issues)
+    if issues:
+        return Score(1, "HOLD: " + "; ".join(issues[:3]), tuple(issues))
+    return Score(4, "no financial accuracy issues detected (deterministic check only)")
+
+
 def assess_output(text: str, *, financial: bool = True, image_bytes: int = 0,
                   width: int = 0, height: int = 0, renderer: str = "pillow",
                   has_headline: bool = True, has_body: bool = True,
-                  has_footer: bool = False, has_visual: bool = False) -> OutputQuality:
+                  has_footer: bool = False, has_visual: bool = False,
+                  viz_spec: object | None = None) -> OutputQuality:
     scores: list[tuple[str, Score]] = [
         ("brand_voice", brand_voice(text)),
         ("clarity", clarity(text)),
@@ -156,13 +182,15 @@ def assess_output(text: str, *, financial: bool = True, image_bytes: int = 0,
         pa = personalised_advice(text)
         scores.append(("personalised_advice", Score(1 if pa else 4,
                                                     "personalised advice detected" if pa else "no personalised advice")))
+        scores.append(("financial_accuracy", financial_accuracy(text, viz_spec=viz_spec)))
     dims = tuple(f"{name}={s.score}" for name, s in scores)
     total = sum(s.score for _, s in scores)
     max_p = len(scores) * 5
-    return OutputQuality(dimensions=dims, total=total, max_possible=max_p)
+    hold = any(s.score == 1 and name == "financial_accuracy" for name, s in scores)
+    return OutputQuality(dimensions=dims, total=total, max_possible=max_p, hold=hold)
 
 
 __all__ = ["AVG_SENTENCE_WORDS", "LONG_SENTENCE_WORDS", "OutputQuality", "SLANG", "Score",
            "assess_output", "brand_voice", "clarity", "content_completeness",
-           "disclaimer_present", "personalised_advice", "register_markers",
-           "source_attribution", "visual_quality"]
+           "disclaimer_present", "financial_accuracy", "personalised_advice",
+           "register_markers", "source_attribution", "visual_quality"]

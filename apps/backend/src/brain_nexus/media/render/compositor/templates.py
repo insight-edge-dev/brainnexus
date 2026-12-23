@@ -55,68 +55,78 @@ def editorial_news(
     headline: str,
     pull_quote: str = "",
     body: str = "",
+    key_points: list[str] | None = None,
     source: str = "",
     disclaimer: str = "",
+    chart_svg: str = "",
     palette: dict[str, str] | None = None,
 ) -> str:
     p = palette or {}
     primary = p.get("primary", "#1e3a5f")
     accent = p.get("accent", "#c8811a")
-    text = p.get("text", "#1a1a2e")
+    text_color = p.get("text", "#1a1a2e")
 
     body_html = f'<p class="body">{body}</p>' if body else ""
     quote_html = (f'<div class="quote"><div class="quote-bar"></div>'
                   f'<p>{pull_quote}</p></div>') if pull_quote else ""
-    source_html = f'<p class="source">{source}</p>' if source else ""
-    disc_html = f'<p class="disclaimer">{disclaimer}</p>' if disclaimer else ""
+    source_html = f'<span class="source">{source}</span>' if source else ""
+    disc_html = f'<span class="disclaimer"> · {disclaimer}</span>' if disclaimer else ""
+
+    kp = key_points or []
+    kp_html = ""
+    if kp:
+        items = "".join(f'<li>{pt}</li>' for pt in kp[:4])
+        kp_html = f'<ul class="key-points">{items}</ul>'
+
+    chart_html = f'<div class="chart-area">{chart_svg}</div>' if chart_svg else ""
 
     return _html_page(f"""
 <div class="container">
-  <div class="left-panel">
-    <div class="badge">{category}</div>
+  <div class="accent-bar"></div>
+  <div class="main">
+    <div class="top-row">
+      <div class="badge">{category}</div>
+    </div>
     <h1>{headline}</h1>
     {quote_html}
     {body_html}
+    {kp_html}
+    {chart_html}
     <div class="footer">
-      {source_html}
-      {disc_html}
+      {source_html}{disc_html}
     </div>
-  </div>
-  <div class="right-panel">
-    <div class="deco-circle deco-1"></div>
-    <div class="deco-circle deco-2"></div>
-    <div class="deco-line"></div>
-    <div class="accent-label">{category}</div>
   </div>
 </div>
 <style>
 .container {{ width: 100%; height: 100%; display: flex; position: relative; }}
-.left-panel {{ width: 68%; padding: 56px 50px 40px; display: flex; flex-direction: column;
-  justify-content: center; background: #fafbfc; border-right: 5px solid {accent}; }}
-.right-panel {{ width: 32%; background: linear-gradient(160deg, {primary} 0%, #0f172a 100%);
-  position: relative; overflow: hidden; display: flex; align-items: flex-end;
-  justify-content: center; padding: 40px 24px; flex-shrink: 0; }}
-.deco-circle {{ position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,0.08); }}
-.deco-1 {{ width: 220px; height: 220px; top: -40px; right: -60px; }}
-.deco-2 {{ width: 160px; height: 160px; bottom: 100px; left: -40px; }}
-.deco-line {{ position: absolute; top: 50%; left: 20%; width: 60%;
-  height: 1px; background: rgba(255,255,255,0.1); transform: rotate(-45deg); }}
-.accent-label {{ color: rgba(255,255,255,0.15); font-size: 16px; font-weight: 700;
-  letter-spacing: 4px; text-transform: uppercase; writing-mode: vertical-rl;
-  position: absolute; right: 20px; top: 50%; transform: translateY(-50%); }}
-.badge {{ display: inline-block; background: {primary}; color: #fff; font-size: 12px;
-  font-weight: 700; padding: 6px 16px; border-radius: 4px; letter-spacing: 1.5px;
-  text-transform: uppercase; margin-bottom: 24px; align-self: flex-start; }}
-h1 {{ font-size: 44px; font-weight: 900; color: {text}; line-height: 1.1;
-  letter-spacing: -1.5px; margin-bottom: 20px; }}
-.quote {{ display: flex; align-items: stretch; gap: 14px; margin: 12px 0 16px; }}
+.accent-bar {{ width: 8px; background: linear-gradient(180deg, {accent} 0%, {primary} 100%);
+  flex-shrink: 0; }}
+.main {{ flex: 1; padding: 48px 56px 36px; display: flex; flex-direction: column;
+  background: #fafbfc; }}
+.top-row {{ display: flex; align-items: center; margin-bottom: 20px; }}
+.badge {{ display: inline-block; background: {primary}; color: #fff; font-size: 11px;
+  font-weight: 700; padding: 5px 14px; border-radius: 4px; letter-spacing: 1.5px;
+  text-transform: uppercase; }}
+h1 {{ font-size: 42px; font-weight: 900; color: {text_color}; line-height: 1.1;
+  letter-spacing: -1.5px; margin-bottom: 16px; }}
+.quote {{ display: flex; align-items: stretch; gap: 14px; margin: 8px 0 14px; }}
 .quote-bar {{ width: 4px; min-height: 100%; background: {accent}; border-radius: 2px;
   flex-shrink: 0; }}
-.quote p {{ font-size: 21px; color: #475569; line-height: 1.45; font-style: italic; }}
-.body {{ font-size: 19px; color: #475569; line-height: 1.6; }}
-.footer {{ margin-top: 32px; padding-top: 16px; border-top: 1px solid #e2e8f0; }}
-.source {{ font-size: 13px; color: {accent}; font-weight: 600; margin-bottom: 4px; }}
-.disclaimer {{ font-size: 10px; color: #94a3b8; }}
+.quote p {{ font-size: 20px; color: #475569; line-height: 1.4; font-style: italic; }}
+.body {{ font-size: 17px; color: #475569; line-height: 1.65; margin-bottom: 12px; }}
+.key-points {{ list-style: none; padding: 0; margin: 12px 0; display: grid;
+  grid-template-columns: 1fr 1fr; gap: 10px; }}
+.key-points li {{ font-size: 14px; color: #334155; padding: 12px 16px;
+  background: #f1f5f9; border-radius: 8px; border-left: 3px solid {accent};
+  line-height: 1.4; }}
+.chart-area {{ flex: 1; min-height: 200px; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.02); border-radius: 10px; margin: 12px 0;
+  border: 1px solid rgba(0,0,0,0.04); }}
+.chart-area svg {{ max-width: 100%; max-height: 100%; }}
+.footer {{ margin-top: auto; padding-top: 14px; border-top: 1px solid #e2e8f0;
+  font-size: 11px; color: #94a3b8; }}
+.source {{ color: {accent}; font-weight: 600; }}
+.disclaimer {{ color: #94a3b8; }}
 </style>
 """, width=width, height=height)
 
@@ -269,21 +279,23 @@ def step_explanation(
 .eyebrow {{ font-size: 11px; font-weight: 700; color: {accent}; letter-spacing: 2px;
   margin-bottom: 4px; }}
 h1 {{ font-size: 30px; font-weight: 800; color: #fff; letter-spacing: -0.5px; line-height: 1.2; }}
-.steps {{ flex: 1; padding: 24px 56px; display: flex; flex-direction: column;
-  justify-content: space-evenly; }}
-.step {{ display: flex; align-items: stretch; gap: 20px; padding: 22px 28px;
+.steps {{ flex: 1; padding: 20px 56px 16px; display: flex; flex-direction: column;
+  gap: 0; }}
+.step {{ display: flex; align-items: stretch; gap: 20px; padding: 20px 28px; flex: 1;
   background: #fff; border-radius: 14px; border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04); }}
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04); margin-bottom: 10px; }}
+.step:last-child {{ margin-bottom: 0; }}
 .step-track {{ display: flex; flex-direction: column; align-items: center; }}
 .step-num {{ width: 40px; height: 40px; border-radius: 50%; background: {accent};
   color: #fff; display: flex; align-items: center; justify-content: center;
   font-size: 17px; font-weight: 800; flex-shrink: 0; }}
-.connector {{ flex: 1; width: 2px; background: {accent}44; margin: 4px 0 -26px; min-height: 10px; }}
-.step-content {{ flex: 1; }}
+.connector {{ flex: 1; width: 2px; background: {accent}44; margin: 4px 0 -14px; min-height: 10px; }}
+.step-content {{ flex: 1; display: flex; flex-direction: column; justify-content: center; }}
 .step-content h3 {{ font-size: 19px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }}
 .step-content p {{ font-size: 15px; color: #64748b; line-height: 1.55; }}
 .footer {{ padding: 14px 56px; border-top: 1px solid #e2e8f0;
-  display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; }}
+  display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8;
+  flex-shrink: 0; }}
 .disclaimer {{ font-size: 10px; color: #94a3b8; }}
 </style>
 """, width=width, height=height)
@@ -364,6 +376,7 @@ def carousel_cover(
     title: str,
     subtitle: str = "",
     slide_count: int = 5,
+    tags: list[str] | None = None,
     palette: dict[str, str] | None = None,
 ) -> str:
     p = palette or {}
@@ -373,22 +386,39 @@ def carousel_cover(
     dots = "".join(f'<div class="dot{" active" if i == 0 else ""}"></div>' for i in range(slide_count))
     sub_html = f'<p class="subtitle">{subtitle}</p>' if subtitle else ""
 
+    tags_list = tags or []
+    tags_html = ""
+    if tags_list:
+        items = "".join(f'<span class="tag">{t}</span>' for t in tags_list[:5])
+        tags_html = f'<div class="tags">{items}</div>'
+
+    icon_svg = (f'<svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                f'<rect x="4" y="4" width="72" height="72" rx="16" stroke="{accent}" stroke-width="2" opacity="0.3"/>'
+                f'<rect x="16" y="16" width="48" height="48" rx="10" stroke="{accent}" stroke-width="2" opacity="0.5"/>'
+                f'<circle cx="40" cy="40" r="12" fill="{accent}" opacity="0.15"/>'
+                f'<circle cx="40" cy="40" r="6" fill="{accent}" opacity="0.6"/></svg>')
+
     return _html_page(f"""
 <div class="container">
-  <div class="bg-shapes">
-    <div class="shape s1"></div>
-    <div class="shape s2"></div>
-    <div class="shape s3"></div>
-    <div class="shape s4"></div>
-    <div class="grid-lines"></div>
+  <div class="bg-pattern">
+    <svg width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+      <defs><pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+        <path d="M 60 0 L 0 0 0 60" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
+      </pattern></defs>
+      <rect width="100%" height="100%" fill="url(#grid)"/>
+    </svg>
   </div>
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
   <div class="top-area">
     <div class="slide-label">01 / {slide_count:02d}</div>
+    <div class="eyebrow">SWIPE TO LEARN →</div>
   </div>
   <div class="content">
-    <div class="eyebrow">SWIPE TO LEARN →</div>
+    <div class="icon">{icon_svg}</div>
     <h1>{title}</h1>
     {sub_html}
+    {tags_html}
   </div>
   <div class="bottom-area">
     <div class="dots">{dots}</div>
@@ -398,31 +428,30 @@ def carousel_cover(
 <style>
 .container {{ width: 100%; height: 100%; background: linear-gradient(160deg, {primary} 0%, #0f172a 100%);
   display: flex; flex-direction: column; position: relative; overflow: hidden; }}
-.bg-shapes {{ position: absolute; inset: 0; }}
-.shape {{ position: absolute; border-radius: 50%; }}
-.s1 {{ width: 400px; height: 400px; top: -120px; right: -80px;
-  background: radial-gradient(circle, {accent}18 0%, transparent 70%); }}
-.s2 {{ width: 300px; height: 300px; bottom: -60px; left: -80px;
-  background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, transparent 70%); }}
-.s3 {{ width: 200px; height: 200px; top: 40%; left: 70%;
-  border: 1px solid rgba(255,255,255,0.06); }}
-.s4 {{ width: 2px; height: 160px; top: 15%; left: 85%;
-  background: {accent}30; border-radius: 0; transform: rotate(30deg); }}
-.grid-lines {{ position: absolute; inset: 0;
-  background: repeating-linear-gradient(0deg, transparent, transparent 79px,
-  rgba(255,255,255,0.015) 79px, rgba(255,255,255,0.015) 80px); }}
-.top-area {{ padding: 44px 56px 0; position: relative; z-index: 1; }}
+.bg-pattern {{ position: absolute; inset: 0; z-index: 0; }}
+.glow {{ position: absolute; border-radius: 50%; filter: blur(60px); }}
+.glow-1 {{ width: 400px; height: 400px; top: -100px; right: -60px;
+  background: {accent}; opacity: 0.06; }}
+.glow-2 {{ width: 300px; height: 300px; bottom: -60px; left: -40px;
+  background: {primary}; opacity: 0.12; }}
+.top-area {{ padding: 40px 56px 0; position: relative; z-index: 1;
+  display: flex; justify-content: space-between; align-items: center; }}
 .slide-label {{ font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.3);
   letter-spacing: 2px; font-variant-numeric: tabular-nums; }}
+.eyebrow {{ font-size: 12px; font-weight: 700; color: {accent}; letter-spacing: 2.5px;
+  text-transform: uppercase; }}
 .content {{ flex: 1; display: flex; flex-direction: column; justify-content: center;
-  align-items: center; text-align: center; padding: 0 56px; position: relative; z-index: 1; }}
-.eyebrow {{ font-size: 14px; font-weight: 700; color: {accent}; letter-spacing: 3px;
-  text-transform: uppercase; margin-bottom: 24px; }}
-h1 {{ font-size: 52px; font-weight: 900; color: #fff; line-height: 1.12;
-  letter-spacing: -1.5px; margin-bottom: 16px; }}
-.subtitle {{ font-size: 22px; color: rgba(255,255,255,0.6); line-height: 1.4; }}
-.bottom-area {{ padding: 0 56px 44px; position: relative; z-index: 1;
-  display: flex; flex-direction: column; align-items: center; gap: 20px; }}
+  align-items: center; text-align: center; padding: 0 64px; position: relative; z-index: 1; }}
+.icon {{ margin-bottom: 28px; }}
+h1 {{ font-size: 48px; font-weight: 900; color: #fff; line-height: 1.12;
+  letter-spacing: -1.5px; margin-bottom: 14px; }}
+.subtitle {{ font-size: 20px; color: rgba(255,255,255,0.55); line-height: 1.4; margin-bottom: 20px; }}
+.tags {{ display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }}
+.tag {{ font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.7);
+  background: rgba(255,255,255,0.08); padding: 6px 16px; border-radius: 20px;
+  letter-spacing: 0.5px; border: 1px solid rgba(255,255,255,0.06); }}
+.bottom-area {{ padding: 0 56px 40px; position: relative; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 16px; }}
 .dots {{ display: flex; gap: 8px; }}
 .dot {{ width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,0.2); }}
 .dot.active {{ background: {accent}; width: 28px; border-radius: 5px; }}

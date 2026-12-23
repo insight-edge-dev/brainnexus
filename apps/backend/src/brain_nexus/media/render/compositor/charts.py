@@ -10,12 +10,20 @@ import math
 from typing import Sequence
 
 
-def _fmt(v: float) -> str:
+def _fmt(v: float, *, currency: str = "₹", locale: str = "IN") -> str:
+    if locale == "IN":
+        if v >= 1_00_00_000:
+            return f"{currency}{v / 1_00_00_000:.1f}Cr"
+        if v >= 1_00_000:
+            return f"{currency}{v / 1_00_000:.1f}L"
+        if v >= 1_000:
+            return f"{currency}{v / 1_000:.0f}K"
+        return f"{currency}{v:,.0f}"
     if v >= 1_000_000:
-        return f"${v / 1_000_000:.1f}M"
+        return f"{currency}{v / 1_000_000:.1f}M"
     if v >= 1_000:
-        return f"${v / 1_000:.0f}K"
-    return f"${v:,.0f}"
+        return f"{currency}{v / 1_000:.0f}K"
+    return f"{currency}{v:,.0f}"
 
 
 def compound_growth_chart(
@@ -25,6 +33,8 @@ def compound_growth_chart(
     *,
     width: int = 600,
     height: int = 340,
+    currency: str = "₹",
+    locale: str = "IN",
     color_compound: str = "#2563eb",
     color_simple: str = "#94a3b8",
     color_text: str = "#334155",
@@ -55,7 +65,7 @@ def compound_growth_chart(
         lines.append(f'<line x1="{pad_l}" y1="{gy}" x2="{width - pad_r}" y2="{gy}" '
                      f'stroke="{color_grid}" stroke-width="1"/>')
         lines.append(f'<text x="{pad_l - 8}" y="{gy + 4}" text-anchor="end" '
-                     f'fill="{color_text}" font-size="11">{_fmt(gv)}</text>')
+                     f'fill="{color_text}" font-size="11">{_fmt(gv, currency=currency, locale=locale)}</text>')
 
     step = max(1, years // 6)
     for yr in range(0, years + 1, step):
@@ -78,15 +88,15 @@ def compound_growth_chart(
     diff = end_c - end_s
     lines.append(f'<circle cx="{x(years)}" cy="{y(end_c)}" r="5" fill="{color_compound}"/>')
     lines.append(f'<text x="{x(years) - 10}" y="{y(end_c) - 12}" text-anchor="end" '
-                 f'fill="{color_compound}" font-size="13" font-weight="600">{_fmt(end_c)}</text>')
+                 f'fill="{color_compound}" font-size="13" font-weight="600">{_fmt(end_c, currency=currency, locale=locale)}</text>')
     lines.append(f'<circle cx="{x(years)}" cy="{y(end_s)}" r="4" fill="{color_simple}"/>')
     lines.append(f'<text x="{x(years) - 10}" y="{y(end_s) + 18}" text-anchor="end" '
-                 f'fill="{color_simple}" font-size="12">{_fmt(end_s)}</text>')
+                 f'fill="{color_simple}" font-size="12">{_fmt(end_s, currency=currency, locale=locale)}</text>')
 
     mid_y = (y(compound[years // 2]) + y(simple[years // 2])) / 2
     lines.append(f'<text x="{x(years // 2)}" y="{mid_y}" text-anchor="middle" '
                  f'fill="{color_compound}" font-size="12" font-weight="600" opacity="0.7">'
-                 f'+{_fmt(diff)} difference</text>')
+                 f'+{_fmt(diff, currency=currency, locale=locale)} difference</text>')
 
     leg_x = pad_l + 10
     lines.append(f'<line x1="{leg_x}" y1="{pad_t + 8}" x2="{leg_x + 20}" y2="{pad_t + 8}" '
@@ -108,12 +118,14 @@ def bar_chart(
     *,
     width: int = 500,
     height: int = 300,
+    currency: str = "₹",
+    locale: str = "IN",
     color: str = "#2563eb",
     color_text: str = "#334155",
     color_grid: str = "#e2e8f0",
     font: str = "Segoe UI, system-ui, sans-serif",
     title: str = "",
-    value_format: str = "${:,.0f}",
+    value_format: str | None = None,
 ) -> str:
     """SVG horizontal bar chart."""
     pad_l, pad_r, pad_t, pad_b = 120, 50, 40 if title else 20, 20
@@ -138,7 +150,7 @@ def bar_chart(
                      f'fill="{color_text}" font-size="12">{lab}</text>')
         lines.append(f'<rect x="{pad_l}" y="{cy - bar_h / 2}" width="{bw}" height="{bar_h}" '
                      f'rx="4" fill="{color}" opacity="{opacity:.2f}"/>')
-        formatted = value_format.format(val)
+        formatted = value_format.format(val) if value_format else _fmt(val, currency=currency, locale=locale)
         lines.append(f'<text x="{pad_l + bw + 8}" y="{cy + 4}" fill="{color_text}" '
                      f'font-size="12" font-weight="600">{formatted}</text>')
 

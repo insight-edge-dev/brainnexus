@@ -49,6 +49,7 @@ from brain_nexus.sandbox.watchdog_router import build_watchdog_router
 from brain_nexus.sandbox.providers_router import build_providers_router  # Batch 5 lane A
 from brain_nexus.agents.central_brain.intelligence.router import build_brain_intelligence_router  # Batch 6 lane B
 from brain_nexus.sandbox.staging_eval_router import build_staging_eval_router  # Batch 7 lane A
+from brain_nexus.sandbox.intelligence_router import build_intelligence_router  # Mission 40: Intelligence Hub
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -192,6 +193,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
     app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
     app.include_router(build_staging_eval_router(sandbox))  # Batch 7 lane A: /sandbox/v1/staging-eval
+    app.include_router(build_intelligence_router(sandbox))  # Mission 40: /sandbox/v1/intelligence
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
