@@ -111,10 +111,13 @@ real pixels). The render/media targeted run: **198/0**.
 | Run | Code | Result | Log |
 |---|---|---|---|
 | Baseline full backend (worktree `m40r-baseline`, ports 55641/57441) | `2d74922` (pre-recovery) | **3589 passed, 0 failed**, exit 0, 4194 s (1:09:54). The three-client E2E passed inside the suite. Docker volumes before/after: 15 total / 9 dangling → 15 / 9 (no leak). | `.run/m40r/backend-baseline-2d74922.log` |
-| Final full backend (worktree `m40r-final`, ports 55641/57441) | `d6aa6c0` (recovery commit) | PENDING (running) | `.run/m40r/backend-final-d6aa6c0.log` |
+| Final full backend (worktree `m40r-final`, ports 55641/57441) | `d6aa6c0` (recovery commit) | **3626 passed, 0 failed**, exit 0, 3843 s (1:04:03). Volumes 15/9 → 15/9 (no leak). | `.run/m40r/backend-final-d6aa6c0.log` |
+| Migrations (`./dev.sh test migrations`) | `d6aa6c0` | ok: single head `0039_competitor_sources_rls`; upgrade → downgrade base → upgrade round trip | `.run/m40r/final-migrations.log` |
+| Deploy check (`./dev.sh deploy check`) | `d6aa6c0` | ok: topology (8 combinations), rollback template (17 refusals), recovery-evidence self-test, backup templates | `.run/m40r/final-deploy-check.log` |
+| Contracts (`./dev.sh test contracts`) | `d6aa6c0` | **FAIL: `packages/contracts/openapi.json` stale.** The cause predates the recovery: the contract was last regenerated in Mission 39 (`f391a3c`). Mission 40 added 10 Intelligence Hub paths and 7 schemas and changed 39 paths without regenerating. The recovery changed no API schema. Fixed by the central regeneration after the lane merges. | `.run/m40r/final-contracts.log` |
 
-The other steps (frontend, contracts, migrations, deploy check, connected integration on a restarted stack) are
-PENDING and are filled in from `.run/m40r/` when each run ends. Nothing is claimed before then.
+Frontend tests were not run on `d6aa6c0`: the recovery changed no frontend code. They run in the integrated
+regression after the lane merges, together with connected integration on a restarted stack.
 
 ## 4. RC4 (Section 6): why M40 moved zero requirements
 

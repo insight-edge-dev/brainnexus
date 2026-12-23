@@ -44,7 +44,8 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 | Lane | Worktree / branch | Scope | CI ports |
 |---|---|---|---|
 | S6A | `bn-worktrees/m40r-s6` / `feat/M40R-S6A-rc4-creative` | 16 placed RC4 triples (W06-W10, W12 creative) | 55661/57461 |
-| S6B | `bn-worktrees/m40r-s6b` / `feat/M40R-S6B-rc4-governance` | 10 placed RC4 triples (W04, W14-W18, W26) | 55671/57471 |
+| S6B | merged `7b89fb3` (worktree removed) | 4 of 10 placed: A35 C044 W15, A36 C125 W15, A36 C126 W15, A36 C122 W17. Not placed (owner/L00 decision needed): A42 C037 W04/W16/W26 (no approval subject in those flows), A42 C046 W14 (format slot taken, no body), A35 C060 W18 (YouTube excluded from analytics labels), A35 C121 W18 (no CTA destination in W18) | 55671/57471 |
+| PB | `bn-worktrees/m40r-auto` / `feat/M40R-PB-automation-studio` | Automation Studio: connected edit/save, run filter, edge deletion, 404s, dual approval, cascade auto-resume, budget refusal, fire lateness + per-tenant guard, "not reported" counts | 55691/57491 |
 | PA | `bn-worktrees/m40r-intel` / `feat/M40R-PA-intelligence-hub` | Intelligence Hub: migration 0040, fixture collectors, Temporal schedules, analysis, briefs, knowledge, Central Brain context, UI | 55681/57481 (tests only after the full run ends) |
 
 Placing the 26 S6 triples makes 19 capabilities fully executable (C019 C022 C023 C024 C030 C033 C037 C039 C044 C046
@@ -52,8 +53,10 @@ C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 par
 
 ## Next steps (in order)
 
-1. Final full backend at `d6aa6c0` (worktree `bn-worktrees/m40r-final`, log `.run/m40r/backend-final-d6aa6c0.log`):
-   running. Then in that worktree: frontend, contracts, migrations, deploy check (fast).
+1. Done: final full backend at `d6aa6c0` 3626/0; migrations ok; deploy check ok; contracts stale since Mission 40
+   (fixed by the central regeneration). Note: the RC4 classifier reads the frozen `docs/sandbox/RC4_AUDIT_M37.json`,
+   so placed triples move RC4 rows only after that audit is regenerated centrally (S6B dry run: C044/C122/C125/C126
+   move to implemented+tested).
 2. Merge S6A, S6B, PA locally into `development/dec21-home`. Regenerate contracts (`export_openapi.py`, `npm run gen:api`)
    and traceability (`build_traceability.py` → `rc4_requirements_m38.py` → `rc4_partials_m40r.py`) centrally.
 3. Back up (`./dev.sh sandbox backup`), then migrate the persistent DB to 0040. Restart the stack once (`./dev.sh stop`,
