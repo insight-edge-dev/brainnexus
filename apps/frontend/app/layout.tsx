@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { SafetyBanner } from "../src/components/SafetyBanner";
 import { SyntheticLabel } from "../src/components/SyntheticLabel";
+import { PortalGuard } from "../src/components/m41/PortalGuard";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
 import { Sidebar } from "../src/components/shell/Sidebar";
 import { Topbar } from "../src/components/shell/Topbar";
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Topbar />
               <SafetyBanner />
               <main id="main" tabIndex={-1}>
-                {children}
+                <PortalGuard>{children}</PortalGuard>
               </main>
               <footer className="app-footer">
                 <p>

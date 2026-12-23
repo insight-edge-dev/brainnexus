@@ -1,0 +1,899 @@
+"""/sandbox/v1/content: Content Command Center, and /sandbox/v1/portal/me (Mission 41 lane A; sandbox, pre-T00;
+operator-approved OP-02/OP-04/OP-13/OP-14, beyond RC4).
+
+* ``GET  /content/items``                                  content items with filters, status counts and facets
+* ``GET  /content/items/{content_id}``                     one item: versions, timeline, assets, script, QC, approval,
+                                                            schedule, publication, performance, revisions, actions
+* ``GET  /content/items/{content_id}/media/{sha}/preview`` inline bytes of one of the item's assets (Range supported)
+* ``GET  /content/items/{content_id}/media/{sha}/download`` the same bytes as an attachment
+* ``POST /content/items/{content_id}/approve|reject``      the existing approval decision (``decide_approval``)
+* ``POST /content/items/{content_id}/revision``            reject with reviewer feedback, recorded as a revision request
+* ``POST /content/items/{content_id}/regenerate``          a new production run that becomes the item's next version
+* ``GET  /content/published``                              verified publications only (empty while live is OFF)
+* ``GET  /content/overview``                               real counts for the portal overviews
+* ``GET  /portal/me``                                       which portal the principal gets, and its permissions
+
+Reads accept client principals (read-only). Scope always comes from the principal (``core.content_items``); a
+platform administrator reads every client, audited, and never acts on a client's content. Every action goes through
+the existing deterministic path: the approval decision function (roles, separation of duties, asset hash, content
+version, dual/financial policy) and the production coordinator (scope, client lifecycle, provider gateway).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Query, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
+from brain_nexus.core.content_items import STATUSES, ContentCenter
+
+ContentStatus = Literal["researching", "planning", "generating", "rendering", "quality_review", "revision_required",
+                        "awaiting_approval", "approved", "scheduled", "publishing", "published", "failed", "held",
+                        "cancelled"]
+assert tuple(ContentStatus.__args__) == STATUSES  # type: ignore[attr-defined]  # one vocabulary
+
+
+class _Out(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---- response models -----------------------------------------------------------------------------------------------
+class ContentDestination(_Out):
+    kind: Literal["account", "channel"]
+    id: str
+    label: str | None
+    platform: str | None
+    handle: str | None
+    status: str | None
+
+
+class ContentAutomationRef(_Out):
+    automation_id: str
+    name: str | None
+    run_id: str
+    trigger: str
+    attempt: int
+
+
+class ContentItemSummary(_Out):
+    content_id: str
+    tenant_id: str
+    client_name: str | None
+    brand_id: str | None
+    brand_name: str | None
+    property_id: str | None
+    title: str
+    topic: str | None
+    format: str | None
+    format_label: str | None
+    platform: str | None
+    destination: ContentDestination | None
+    automation: ContentAutomationRef | None
+    origin: Literal["automation", "retry", "manual", "regeneration"]
+    status: ContentStatus
+    status_label: str
+    status_reason: str
+    required_action: str | None
+    stalled: bool
+    version: int
+    versions_count: int
+    production_run_id: str | None
+    approval_id: str | None
+    approval_decision: str | None
+    scheduled_at: str | None
+    published_at: str | None
+    thumbnail_sha256: str | None
+    asset_count: int
+    real_asset_count: int
+    synthetic: bool
+    holds: int
+    created_at: str | None
+    updated_at: str | None
+
+
+class ContentStatusCount(_Out):
+    status: ContentStatus
+    label: str
+    count: int
+
+
+class ContentFacet(_Out):
+    id: str
+    label: str
+
+
+class ContentFacets(_Out):
+    clients: list[ContentFacet]
+    brands: list[ContentFacet]
+    platforms: list[ContentFacet]
+    formats: list[ContentFacet]
+    destinations: list[ContentFacet]
+    automations: list[ContentFacet]
+
+
+class ContentItemList(_Out):
+    items: list[ContentItemSummary]
+    total: int
+    limit: int
+    offset: int
+    status_counts: list[ContentStatusCount]
+    facets: ContentFacets
+    live_publishing: Literal["OFF"]
+    synthetic: Literal[True]
+
+
+class ContentVersion(_Out):
+    version: int
+    origin: Literal["automation", "retry", "manual", "regeneration"]
+    status: ContentStatus
+    status_label: str
+    status_reason: str
+    created_at: str | None
+    production_run_id: str | None
+    automation_run_id: str | None
+    run_status: str | None
+    requested_by: str | None
+    title: str | None
+    payload_sha256: str | None
+    approval_id: str | None
+    approval_decision: str | None
+    asset_count: int
+    package_complete: bool | None
+
+
+class ContentStageRef(_Out):
+    index: int
+    key: str
+    name: str
+    status: str
+    reason: str
+    started_at: str | None
+    finished_at: str | None
+    duration_ms: int | None
+
+
+class ContentStageError(_Out):
+    code: str
+    message: str
+    recoverable: bool
+    recovery: str
+    stage_index: int
+    stage_key: str
+
+
+class ContentEvent(_Out):
+    kind: str
+    at: str | None
+    detail: str | None
+
+
+class ContentPhase(_Out):
+    key: str
+    name: str
+    status: str
+    reason: str
+    started_at: str | None
+    finished_at: str | None
+    duration_ms: int | None
+    errors: list[ContentStageError]
+    stages: list[ContentStageRef]
+    events: list[ContentEvent]
+
+
+class ContentAsset(_Out):
+    sha256: str
+    role: str | None
+    kind: Literal["image", "video", "audio", "subtitle", "manifest", "document"]
+    mime_type: str | None
+    stage_key: str
+    width: int | None
+    height: int | None
+    duration_ms: int | None
+    synthetic: bool
+    slide_index: int | None
+    previewable: bool
+    version: int
+
+
+class ContentScript(_Out):
+    generation_execution_id: str
+    workflow_id: str | None
+    title: str | None
+    text: str
+    chars: int
+    truncated: bool
+    payload_sha256: str | None
+    caption: str | None
+    metadata_title: str | None
+    metadata_description: str | None
+    tags: list[str]
+    alt_texts: list[str]
+    synthetic: bool
+
+
+class ContentScore(_Out):
+    criterion: str
+    score: float
+
+
+class ContentCheck(_Out):
+    key: str
+    group: str | None
+    required: bool
+    present: bool
+    ok: bool
+    detail: str
+
+
+class ContentHold(_Out):
+    stage_index: int
+    stage_key: str
+    status: str
+    reason: str
+
+
+class ContentQuality(_Out):
+    evaluation_status: str | None
+    evaluation_reason: str | None
+    scores: list[ContentScore]
+    advisory: bool
+    package_complete: bool | None
+    package_missing: list[str]
+    package_failing: list[str]
+    checks: list[ContentCheck]
+    holds: list[ContentHold]
+    note: str
+
+
+class ContentSignoff(_Out):
+    approver_id: str
+    human: bool
+    capacity: str
+    decision: str
+    content_version: int
+    policy: str
+    note: str | None
+    signed_at: str | None
+
+
+class ContentApproval(_Out):
+    approval_id: str
+    decision: str
+    asset_hash: str
+    content_version: int
+    requested_at: str | None
+    expires_at: str | None
+    approver_id: str | None
+    approver_kind: str | None
+    note: str | None
+    revoked_reason: str | None
+    signoffs: list[ContentSignoff]
+    rule: str
+
+
+class ContentSchedule(_Out):
+    intent_id: str
+    state: str
+    scheduled_at: str | None
+    timezone: str
+    local_time: str
+    channel_id: str
+    platform: str
+    publish_state: str
+    manual_only: bool
+    cancel_reason: str | None
+    created_at: str | None
+
+
+class ContentVerifiedPublication(_Out):
+    job_id: str
+    platform: str
+    account_id: str
+    platform_ref: str
+    published_at: str | None
+
+
+class ContentPublicationJob(_Out):
+    job_id: str
+    platform: str
+    state: str
+    synthetic: bool
+    attempts: int
+    last_code: str | None
+    updated_at: str | None
+
+
+class ContentPublication(_Out):
+    verified: list[ContentVerifiedPublication]
+    synthetic_deliveries: int
+    jobs: list[ContentPublicationJob]
+    note: str
+
+
+class ContentObservation(_Out):
+    metric: str
+    value: float | None
+
+
+class ContentPerformance(_Out):
+    status: str
+    reason: str | None
+    observations: list[ContentObservation]
+    synthetic: bool
+    verified_analytics: bool
+    note: str
+
+
+class ContentRevisionOut(_Out):
+    revision_id: str
+    kind: Literal["revision_requested", "regeneration"]
+    source_version: int
+    new_version: int | None
+    feedback: str | None
+    requested_by: str
+    requested_human: bool
+    created_at: str | None
+
+
+class ContentRetry(_Out):
+    automation_run_id: str | None
+    attempt: int | None
+    max_attempts: int | None
+    automation_status: str | None
+    error_code: str | None
+    error: str | None
+    retryable: bool
+
+
+class ContentActionState(_Out):
+    allowed: bool
+    reason: str | None
+
+
+class ContentRunAction(ContentActionState):
+    run_id: str | None
+
+
+class ContentActions(_Out):
+    approve: ContentActionState
+    reject: ContentActionState
+    request_revision: ContentActionState
+    regenerate: ContentActionState
+    retry_automation: ContentRunAction
+    resume: ContentRunAction
+    asset_hash: str | None
+    content_version: int | None
+    expected_version: int
+
+
+class ContentCosts(_Out):
+    provider_requests: int | None
+    mock_requests: int | None
+    real_requests: int | None
+    real_spent_microcredits: int | None
+    estimated_upper_bound_units: int | None
+    automation_estimated_microcredits: int | None
+    automation_actual_microcredits: int | None
+    real_spend_authorized: Literal[False]
+
+
+class ContentLinks(_Out):
+    production_run: str | None
+    automation: str | None
+
+
+class ContentItemDetail(ContentItemSummary):
+    selected_version: int
+    selected_status: ContentStatus
+    selected_status_label: str
+    selected_status_reason: str
+    selected_required_action: str | None
+    versions: list[ContentVersion]
+    timeline: list[ContentPhase]
+    assets: list[ContentAsset]
+    script: ContentScript | None
+    quality: ContentQuality
+    approval: ContentApproval | None
+    schedule: ContentSchedule | None
+    publication: ContentPublication
+    performance: ContentPerformance
+    knowledge_references: int | None
+    revisions: list[ContentRevisionOut]
+    retry: ContentRetry
+    actions: ContentActions
+    costs: ContentCosts | None
+    costs_visible: bool
+    links: ContentLinks
+    live_publishing: Literal["OFF"]
+    publication_note: str
+
+
+class ContentActionOut(_Out):
+    content_id: str
+    action: Literal["approve", "reject", "request_revision", "regenerate"]
+    outcome: str
+    approval_decision: str | None
+    new_version: int | None
+    production_run_id: str | None
+    item: ContentItemDetail
+
+
+class PublishedItem(_Out):
+    tenant_id: str
+    job_id: str
+    brand_id: str
+    platform: str
+    account_id: str
+    platform_ref: str
+    format: str
+    approval_id: str | None
+    asset_sha256: str
+    published_at: str | None
+
+
+class NotPublications(_Out):
+    synthetic_deliveries: int
+    synthetic_receipts: int
+    prepared_schedules: int
+
+
+class PublishedList(_Out):
+    items: list[PublishedItem]
+    total: int
+    limit: int
+    offset: int
+    not_publications: NotPublications
+    live_publishing: Literal["OFF"]
+    explanation: str
+    rule: str
+
+
+class OverviewClient(_Out):
+    tenant_id: str
+    name: str | None
+    items: int
+    awaiting_approval: int
+    revision_required: int
+    failed: int
+    held: int
+    scheduled: int
+    published: int
+    pending_approvals: int
+
+
+class OverviewPerformance(_Out):
+    reported: bool
+    views: int | None
+    engagement_rate: float | None
+    reason: str
+
+
+class ContentOverview(_Out):
+    items: int
+    in_production: int
+    status_counts: list[ContentStatusCount]
+    scheduled_next_7_days: int
+    pending_approvals: int
+    published_verified: int
+    clients: list[OverviewClient]
+    performance: OverviewPerformance
+    live_publishing: Literal["OFF"]
+    synthetic: Literal[True]
+    generated_at: str
+
+
+class PortalMe(_Out):
+    portal: Literal["super_admin", "client"]
+    platform_role: Literal["platform_admin", "platform_operator", "platform_reviewer", "platform_member"] | None
+    client_role: Literal["client_admin", "approver", "editor", "client_viewer", "member"] | None
+    actor_id: str
+    human: bool
+    roles: list[str]
+    tenant_id: str
+    brand_id: str | None
+    property_id: str | None
+    operator_tenant_id: str
+    permissions: list[str]
+    notes: list[str]
+
+
+# ---- request models ------------------------------------------------------------------------------------------------
+class ContentDecisionIn(_In):
+    asset_hash: str = Field(min_length=1, max_length=128)
+    content_version: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ContentRevisionIn(_In):
+    asset_hash: str = Field(min_length=1, max_length=128)
+    content_version: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
+    feedback: str = Field(min_length=3, max_length=2000)
+
+
+class ContentRegenerateIn(_In):
+    expected_version: int = Field(ge=1)
+    feedback: str | None = Field(default=None, min_length=3, max_length=2000)
+
+
+# ---- portal ----------------------------------------------------------------------------------------------------------
+OPERATOR_ROLES = frozenset({"publisher", "brand_editor", "tenant_admin", "automation_runner", "account_admin"})
+REVIEWER_ROLES = frozenset({"sandbox_approver", "financial_reviewer", "billing_approver"})
+
+
+def portal_view(p: Principal) -> dict[str, Any]:
+    """Deterministic portal + permission summary for the shell. Every endpoint still enforces its own rule."""
+    from brain_nexus.core.approval_decision import DECIDER_ROLES, is_workload
+    from brain_nexus.core.clients import ClientStore
+    from brain_nexus.core.content_items import AUTHOR_ROLES, REGEN_ROLES
+
+    op = operator_tenant()
+    in_op = p.scope.tenant_id == op and not is_client(p)
+    admin = is_platform_admin(p)
+    platform_role = ("platform_admin" if admin else
+                     "platform_operator" if in_op and p.roles & OPERATOR_ROLES else
+                     "platform_reviewer" if in_op and p.roles & REVIEWER_ROLES else
+                     "platform_member" if in_op else None)
+    client_role = None
+    if not in_op:
+        client_role = ("client_viewer" if is_client(p) else
+                       "client_admin" if "tenant_admin" in p.roles and p.scope.brand_id is None else
+                       "approver" if p.roles & DECIDER_ROLES else
+                       "editor" if p.roles & AUTHOR_ROLES else "member")
+    internal = not is_client(p)
+    perms = {"content.read"}
+    if admin:
+        perms |= {"clients.manage", "clients.read_all", "content.read_all_clients", "plans.manage",
+                  "intelligence.taxonomy.manage"}
+    if in_op:
+        perms |= {"platform.health", "platform.providers", "platform.agents"}
+    if internal and p.roles & DECIDER_ROLES and not is_workload(p):
+        perms.add("content.decide")
+    if internal and p.roles & AUTHOR_ROLES:
+        perms.add("automations.author")
+    if internal and p.roles & REGEN_ROLES:
+        perms.add("content.regenerate")
+    if internal and p.roles & {"sandbox_approver", "tenant_admin"}:
+        perms.add("automations.approve")
+    if admin or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and internal):
+        perms.add("costs.supplier")
+    if internal and "tenant_admin" in p.roles and p.scope.brand_id is None:
+        perms |= {"team.manage", "client.settings"}
+    notes = []
+    if in_op and not admin:
+        notes.append("Cross-client reads need a human platform_admin with a tenant-wide membership in the platform "
+                     "operator tenant; this membership reads the operator tenant only.")
+    if is_client(p):
+        notes.append("Client viewer accounts are read-only: approvals and changes are made by the client's team.")
+    return {"portal": "super_admin" if in_op else "client", "platform_role": platform_role, "client_role": client_role,
+            "actor_id": p.actor_id, "human": bool(p.human), "roles": sorted(p.roles), "tenant_id": p.scope.tenant_id,
+            "brand_id": p.scope.brand_id, "property_id": p.scope.property_id, "operator_tenant_id": op,
+            "permissions": sorted(perms), "notes": notes}
+
+
+# ---- router ----------------------------------------------------------------------------------------------------------
+def _media_store(*, optional: bool = False) -> Any:
+    """The one configured media store (local / s3 / any backend the factory adds). ``optional``: ``None`` when no
+    store is configured (the run's own artifacts may still serve the bytes); otherwise a 503, never a leak."""
+    from brain_nexus.media import s3_store
+
+    root = os.environ.get("BN_MEDIA_STORE_DIR")
+    if optional and not root and (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "local":
+        return None
+    try:
+        return s3_store.store_from_env(root)
+    except Exception as e:  # noqa: BLE001 - an unconfigured store is a 503, never a 500 or a leak
+        from brain_nexus.sandbox.service import SandboxError
+
+        raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"the media store is not configured "
+                                                              f"({type(e).__name__})") from None
+
+
+def _parse_day(v: str | None, name: str) -> datetime | None:
+    from brain_nexus.sandbox.service import SandboxError
+
+    if v is None or v == "":
+        return None
+    try:
+        d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        raise SandboxError(422, "VALIDATION_FAILED",
+                           f"{name} must be a date (YYYY-MM-DD) or an RFC 3339 time") from None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def build_content_router(svc: Any) -> APIRouter:
+    from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
+    from brain_nexus.sandbox.service import SandboxError
+
+    center = ContentCenter(svc.db, svc.settings)
+    r = APIRouter(prefix="/sandbox/v1", tags=["content"], responses=STANDARD_ERRORS)
+
+    def call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
+    def reader(authorization: str | None) -> Principal:
+        return svc.principal(authorization, client_ok=True)
+
+    def actor(authorization: str | None) -> Principal:
+        p = svc.principal(authorization, client_ok=True)
+        if is_client(p):
+            raise SandboxError(403, "FORBIDDEN", "client viewer accounts are read-only")
+        return p
+
+    def corr(request: Request) -> str:
+        return getattr(request.state, "correlation_id", "missing-correlation-id")
+
+    def idempotent(p: Principal, request: Request, op: str, body: BaseModel, fn) -> JSONResponse:
+        key = request.headers.get("Idempotency-Key")
+        if not key or not key.strip() or len(key) > 200:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        h = hashlib.sha256(json.dumps({"op": op, "path": request.url.path, "query": str(request.url.query),
+                                       "body": body.model_dump(mode="json")}, sort_keys=True,
+                                      separators=(",", ":")).encode()).hexdigest()
+        with svc.state.key_lock(p.scope.tenant_id, op, key):
+            prior = svc._check_idem(p, op, key, h)
+            if prior is not None:
+                return JSONResponse(status_code=prior[0], content=prior[1])
+            result = fn()
+            svc._save_idem(p, op, key, h, 200, result)
+            return JSONResponse(status_code=200, content=result)
+
+    # ---- reads -------------------------------------------------------------------------------------------------
+    @r.get("/content/items", response_model=ContentItemList)
+    def items(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
+              destination: str | None = None, format: str | None = None,
+              status: list[ContentStatus] | None = Query(default=None), automation_id: str | None = None,
+              created_from: str | None = None, created_to: str | None = None,
+              q: str | None = Query(default=None, max_length=200), limit: int = Query(default=25, ge=1, le=100),
+              offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
+        p = reader(authorization)
+        return call(center.list, p, tenant_id=tenant_id, brand_id=brand_id, platform=platform,
+                    destination=destination, fmt=format, status=list(status or []), automation_id=automation_id,
+                    created_from=_parse_day(created_from, "created_from"),
+                    created_to=_parse_day(created_to, "created_to"), q=q, limit=limit, offset=offset)
+
+    @r.get("/content/items/{content_id}", response_model=ContentItemDetail)
+    def item(content_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),
+             authorization: str | None = Header(default=None)):
+        p = reader(authorization)
+        return call(center.get, p, content_id, tenant_id=tenant_id, version=version)
+
+    def _bytes(request: Request, p: Principal, content_id: str, sha: str, tenant_id: str | None,
+               inline: bool) -> Response:
+        """Object ownership first (the asset must belong to an item in the caller's scope), then the registered
+        lifecycle (deleted / expired / held assets are refused), then the bytes: the configured media store, else
+        the production run's own artifact file. Either way the bytes must hash to ``sha`` before one is served."""
+        from brain_nexus.agents.central_brain.production_b9c import runs_dir
+        from brain_nexus.media import artifacts as art
+        from brain_nexus.media.lifecycle import MediaAssetRegistry
+        from brain_nexus.media.store import AssetCorrupted, AssetNotFound
+        from brain_nexus.sandbox.media_router import _EXT, _download_mime, _ranged
+
+        rng = request.headers.get("range") or ""
+        src = call(center.media_asset, p, content_id, sha, tenant_id=tenant_id,
+                   audit=not rng or rng.replace(" ", "").startswith("bytes=0-"))
+        tid, brand, asset = src["tenant_id"], src["brand_id"], src["asset"]
+        if MediaAssetRegistry(svc.db).get(tid, brand, sha) is not None:  # registered: its lifecycle decides
+            try:
+                art.access_state(svc.db, tid, brand, sha)
+            except art.AccessRefused as e:
+                raise SandboxError(e.status, e.code, e.message) from None
+        data: bytes | None = None
+        mime: str | None = None
+        synthetic = bool(asset["synthetic"])
+        store = _media_store(optional=True)
+        if store is not None:
+            try:
+                rec = store.head(tid, brand, sha)
+                data = store.get(tid, brand, sha)  # verifies the content hash before serving
+                mime, synthetic = _download_mime(rec.info.mime_type, data), bool(rec.provenance.synthetic)
+            except AssetNotFound:
+                data = None
+            except AssetCorrupted:
+                raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from None
+            except Exception as e:  # noqa: BLE001 - a store outage is a 503 with the error type only (no leak)
+                raise SandboxError(503, "MEDIA_STORE_UNAVAILABLE", f"the media store refused the read "
+                                                                   f"({type(e).__name__})") from None
+        if data is None and src["file"] and src["pipeline"]:
+            root = (runs_dir() / src["run_id"] / src["pipeline"] / "artifacts" / "media").resolve()
+            path = (root / src["file"]).resolve()
+            if path.parent == root and path.is_file():
+                raw = path.read_bytes()
+                if hashlib.sha256(raw).hexdigest() != sha:
+                    raise SandboxError(409, "ASSET_CORRUPTED", "the run artifact does not match its recorded hash")
+                data, mime = raw, asset["mime_type"] or _download_mime(None, raw)
+        if data is None:
+            raise SandboxError(404, "NOT_STORED", "the asset is recorded on the run but its bytes are in neither the "
+                                                  "media store nor the run's artifacts")
+        mime = mime or "application/octet-stream"
+        headers = {"X-Content-SHA256": sha, "X-Synthetic": "true" if synthetic else "false",
+                   "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        if inline:
+            if mime not in asset_previewable():
+                raise SandboxError(415, "NOT_PREVIEWABLE", f"{mime} has no inline preview; use the download")
+            headers.update({"Content-Disposition": "inline",
+                            "Content-Security-Policy": "default-src 'none'; sandbox"})
+        else:
+            headers["Content-Disposition"] = (f'attachment; filename="{content_id[:11]}-{sha[:12]}.'
+                                              f'{_EXT.get(mime, "bin")}"')
+        return _ranged(request, data, mime, sha, headers)
+
+    def asset_previewable() -> frozenset[str]:
+        from brain_nexus.core.content_items import PREVIEWABLE
+
+        return PREVIEWABLE
+
+    _MEDIA = {200: {"description": "the stored bytes; X-Content-SHA256 carries the verified hash, X-Synthetic the "
+                                   "provenance", "content": {"application/octet-stream": {}}},
+              206: {"description": "one byte range"}, 416: {"description": "range not satisfiable"}}
+
+    @r.get("/content/items/{content_id}/media/{sha}/preview", response_class=Response, responses=_MEDIA)
+    def preview(content_id: str, sha: str, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)) -> Response:
+        return _bytes(request, reader(authorization), content_id, sha, tenant_id, inline=True)
+
+    @r.get("/content/items/{content_id}/media/{sha}/download", response_class=Response, responses=_MEDIA)
+    def download(content_id: str, sha: str, request: Request, tenant_id: str | None = None,
+                 authorization: str | None = Header(default=None)) -> Response:
+        return _bytes(request, reader(authorization), content_id, sha, tenant_id, inline=False)
+
+    @r.get("/content/published", response_model=PublishedList)
+    def published(tenant_id: str | None = None, limit: int = Query(default=25, ge=1, le=100),
+                  offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
+        return call(center.published, reader(authorization), tenant_id=tenant_id, limit=limit, offset=offset)
+
+    @r.get("/content/overview", response_model=ContentOverview)
+    def overview(tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        return call(center.overview, reader(authorization), tenant_id=tenant_id)
+
+    @r.get("/portal/me", response_model=PortalMe)
+    def portal_me(authorization: str | None = Header(default=None)):
+        return portal_view(reader(authorization))
+
+    # ---- actions -----------------------------------------------------------------------------------------------
+    def _current(p: Principal, content_id: str, tenant_id: str | None, expected: int):
+        d, versions, ctx, actions = call(center.current_for_action, p, content_id, tenant_id)
+        if is_platform_admin(p) or p.scope.tenant_id != d.tid:
+            raise SandboxError(403, "SCOPE_DENIED", "a platform administrator reads client content; only the "
+                                                    "client's own team acts on it")
+        if expected != len(versions):
+            raise SandboxError(409, "VERSION_CHANGED", f"the item is now at version {len(versions)}; review it "
+                                                       "again before acting", details={"version": len(versions)})
+        return d, versions, ctx, actions
+
+    def _decide(p: Principal, request: Request, content_id: str, tenant_id: str | None, decision: str,
+                asset_hash: str, content_version: int | None, expected: int, note: str | None):
+        from brain_nexus.sandbox.models import ApprovalDecisionRequest
+
+        d, versions, ctx, _ = _current(p, content_id, tenant_id, expected)
+        ap = ctx["approval"]
+        if ap is None:
+            raise SandboxError(409, "NO_APPROVAL_REQUEST", "this version has no approval request yet")
+        out = svc.decide_approval(p, str(ap["approval_id"]), ApprovalDecisionRequest(
+            decision=decision, asset_hash=asset_hash, note=note, content_version=content_version),
+            correlation_id=corr(request))
+        return d, versions, ap, out
+
+    def _result(p: Principal, content_id: str, tenant_id: str | None, action: str, outcome: str,
+                decision: str | None, new_version: int | None, run_id: str | None) -> dict[str, Any]:
+        item_view = call(center.get, p, content_id, tenant_id=tenant_id)
+        return ContentActionOut.model_validate(
+            {"content_id": content_id, "action": action, "outcome": outcome, "approval_decision": decision,
+             "new_version": new_version, "production_run_id": run_id, "item": item_view}).model_dump(mode="json")
+
+    @r.post("/content/items/{content_id}/approve", response_model=ContentActionOut)
+    def approve(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)):
+        p = actor(authorization)
+
+        def run() -> dict[str, Any]:
+            _, _, _, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
+                                   body.content_version, body.expected_version, body.note)
+            return _result(p, content_id, tenant_id, "approve", out["decision"], out["decision"], None, None)
+
+        return idempotent(p, request, f"content_approve:{content_id}", body, run)
+
+    @r.post("/content/items/{content_id}/reject", response_model=ContentActionOut)
+    def reject(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,
+               authorization: str | None = Header(default=None)):
+        p = actor(authorization)
+
+        def run() -> dict[str, Any]:
+            _, _, _, out = _decide(p, request, content_id, tenant_id, "reject", body.asset_hash,
+                                   body.content_version, body.expected_version, body.note)
+            return _result(p, content_id, tenant_id, "reject", out["decision"], out["decision"], None, None)
+
+        return idempotent(p, request, f"content_reject:{content_id}", body, run)
+
+    @r.post("/content/items/{content_id}/revision", response_model=ContentActionOut)
+    def revision(content_id: str, body: ContentRevisionIn, request: Request, tenant_id: str | None = None,
+                 authorization: str | None = Header(default=None)):
+        p = actor(authorization)
+
+        def run() -> dict[str, Any]:
+            d, versions, ap, out = _decide(p, request, content_id, tenant_id, "reject", body.asset_hash,
+                                           body.content_version, body.expected_version, body.feedback[:1000])
+            call(center.record_revision, p, d, content_id, versions, kind="revision_requested",
+                 feedback=body.feedback, approval_id=str(ap["approval_id"]))
+            return _result(p, content_id, tenant_id, "request_revision", "REVISION_REQUESTED", out["decision"],
+                           None, None)
+
+        return idempotent(p, request, f"content_revision:{content_id}", body, run)
+
+    @r.post("/content/items/{content_id}/regenerate", response_model=ContentActionOut)
+    def regenerate(content_id: str, body: ContentRegenerateIn, request: Request, tenant_id: str | None = None,
+                   authorization: str | None = Header(default=None)):
+        from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
+                                                                     ProductionRunCreate)
+        from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, forwarded_headers
+
+        p = actor(authorization)
+
+        def run() -> dict[str, Any]:
+            d, versions, _, actions = _current(p, content_id, tenant_id, body.expected_version)
+            prior = center.regeneration_of(d, content_id, versions)
+            if prior is not None:
+                raise SandboxError(409, "ALREADY_REGENERATED", f"version {len(versions)} was already regenerated")
+            if not actions["regenerate"]["allowed"]:
+                reason = actions["regenerate"]["reason"] or "regeneration is not available"
+                code, status = (("FORBIDDEN", 403) if reason.startswith("Needs") else ("NOT_REGENERABLE", 409))
+                raise SandboxError(status, code, reason)
+            src = versions[-1].prun
+            obj = src["objective"] or {}
+            svc.require_client_executable(d.tid)
+            # One active calendar entry per topic and channel: the superseded version's entry is released through
+            # the existing calendar cancel route (caller's credentials, writer roles, audited) before the new run
+            # plans the same topic again. Already released (409) or gone (404) is fine; anything else refuses.
+            entry_id = ((src.get("state") or {}).get("entry") or {}).get("entry_id")
+            if entry_id:
+                rel = AsgiClient(request.app).request(
+                    "POST", f"/sandbox/v1/calendar/entries/{entry_id}/cancel",
+                    headers={**forwarded_headers(request.headers), "X-Correlation-ID": corr(request),
+                             "Idempotency-Key": f"content-regen-release:{content_id}:v{len(versions)}"},
+                    json={"reason": f"superseded by a regeneration of {content_id} (version {len(versions) + 1})"})
+                if rel.status_code not in (200, 404, 409):
+                    try:
+                        err = rel.json() or {}
+                    except ValueError:
+                        err = {}
+                    raise SandboxError(rel.status_code, str(err.get("error_code") or "CALENDAR_RELEASE_FAILED"),
+                                       str(err.get("message") or "the previous version's calendar entry could not"
+                                                                 " be released"))
+            create = ProductionRunCreate.model_validate({
+                "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": obj["pipeline"],
+                **({"topic": obj["topic"]} if obj.get("topic") else {}),
+                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "narration_language",
+                                       "narration_voice_id") if obj.get(k) is not None}})
+            co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
+            try:
+                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request))
+            except ProductionError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
+            call(center.record_revision, p, d, content_id, versions, kind="regeneration", feedback=body.feedback,
+                 new_run_id=view["run_id"])
+            return _result(p, content_id, tenant_id, "regenerate", "REGENERATED", None, len(versions) + 1,
+                           view["run_id"])
+
+        return idempotent(p, request, f"content_regenerate:{content_id}", body, run)
+
+    return r
+
+
+__all__ = ["build_content_router", "portal_view"]

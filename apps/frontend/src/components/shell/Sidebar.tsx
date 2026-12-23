@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_GROUPS, PROTOTYPE_VERSION, RELEASE_REF, findNav } from "../../lib/nav";
+import { PROTOTYPE_VERSION, RELEASE_REF } from "../../lib/nav";
+import { PORTAL_LABEL, findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import { Icon } from "../ui/Icon";
 import { summarizeHealth, useShellStatus } from "./ShellStatus";
 
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
-  const active = findNav(pathname)?.entry.href;
-  const { mode, health } = useShellStatus();
+  const { mode, health, portal } = useShellStatus();
+  // Mission 41 lane A: the portal's navigation (Super Admin or Client); unknown portal = the full console. UX only.
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const groups = portalNav(kind);
+  const active = findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);
   const connLabel =
     mode === "offline-demo" ? "Offline" : conn.tone === "bad" ? "Disconnected" : conn.tone === "idle" ? "Connecting…" : "Connected";
@@ -25,8 +29,13 @@ export function Sidebar() {
           <span className="brand-sub">AI Content Intelligence</span>
         </span>
       </Link>
-      <nav aria-label="Primary">
-        {NAV_GROUPS.map((g) => (
+      {kind ? (
+        <div className="nav-section" data-testid="portal-label" data-portal={kind}>
+          {PORTAL_LABEL[kind]}
+        </div>
+      ) : null}
+      <nav aria-label="Primary" data-portal={kind ?? "console"}>
+        {groups.map((g) => (
           <div key={g.label}>
             <div className="nav-section" aria-hidden="true">{g.label}</div>
             <ul className="nav-list">

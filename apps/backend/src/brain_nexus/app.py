@@ -243,6 +243,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
+    from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
+    app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)

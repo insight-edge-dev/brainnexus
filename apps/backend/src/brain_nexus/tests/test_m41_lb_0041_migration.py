@@ -17,10 +17,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.core.content_items import SCHEMA_REVISION
 from brain_nexus.infra import bootstrap
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 PREV, HEAD = "0040_intelligence_collection", "0041_cloudinary_media_store"
+TIP = SCHEMA_REVISION  # Mission 41 central merge: 0042 (content items) follows 0041; the suite runs at the tip
 TN, BR, BR2 = "tenant-m41lb-mig", "brand-m41lb-mig", "brand-m41lb-mig2"
 
 
@@ -92,7 +94,7 @@ def _event(c, aid: str, event: str, state: str, *, human: bool, brand: str = BR)
 
 
 def test_round_trip_then_downgrade_refused_while_cloudinary_rows_exist(settings, admin_engine, scope_rows):
-    assert bootstrap.current_revision(settings) == HEAD
+    assert bootstrap.current_revision(settings) == TIP
     try:
         _alembic("downgrade", PREV)
         assert bootstrap.current_revision(settings) == PREV
@@ -130,7 +132,7 @@ def test_round_trip_then_downgrade_refused_while_cloudinary_rows_exist(settings,
                              {"a": caid}).scalar_one() == 1
     finally:
         _alembic("upgrade", "head")
-    assert bootstrap.current_revision(settings) == HEAD
+    assert bootstrap.current_revision(settings) == TIP
 
 
 def test_storage_objects_are_scoped_content_addressed_and_append_only(db, admin_engine, scope_rows):

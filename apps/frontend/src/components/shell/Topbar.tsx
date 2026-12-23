@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { authApi, safeIdpUrl } from "../../lib/auth-client";
 import { sessionDisplayName } from "../../lib/session-reader";
-import { findNav } from "../../lib/nav";
+import { PORTAL_LABEL, findPortalNav, portalKind } from "../../lib/portal";
 import { ModeIndicator } from "../ModeIndicator";
 import { summarizeHealth, useShellStatus } from "./ShellStatus";
 
@@ -16,9 +16,10 @@ function initials(id: string): string {
 
 export function Topbar() {
   const pathname = usePathname() ?? "/";
-  const found = findNav(pathname);
+  const { mode, health, context, auth, refreshAuth, portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const found = findPortalNav(kind, pathname);
   const title = found?.entry.label ?? "Not found";
-  const { mode, health, context, auth, refreshAuth } = useShellStatus();
   const h = summarizeHealth(mode, health);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -74,6 +75,12 @@ export function Topbar() {
       </div>
       <div className="topbar-right">
         <ModeIndicator mode={mode} />
+        {kind ? (
+          <span className={`pill ${kind === "super_admin" ? "warn" : ""}`} data-testid="portal-indicator" data-portal={kind} title="From GET /sandbox/v1/portal/me; every page's data is still authorized by the backend">
+            {PORTAL_LABEL[kind]}
+            {kind !== "super_admin" && portal.data?.tenant_id ? ` · ${portal.data.tenant_id}` : ""}
+          </span>
+        ) : null}
         <span className={`pill ${h.tone === "idle" ? "" : h.tone}`} data-testid="health-indicator" title="Live result of GET /sandbox/v1/system/health">
           <span className={`dot ${h.tone}`} aria-hidden="true" />
           {h.label}

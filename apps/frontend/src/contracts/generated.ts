@@ -1593,6 +1593,321 @@ export interface ContainmentActionOut {
   "target": string;
 }
 
+export interface ContentActionOut {
+  "action": "approve" | "reject" | "request_revision" | "regenerate";
+  "approval_decision": string | null;
+  "content_id": string;
+  "item": ContentItemDetail;
+  "new_version": number | null;
+  "outcome": string;
+  "production_run_id": string | null;
+}
+
+export interface ContentActionState {
+  "allowed": boolean;
+  "reason": string | null;
+}
+
+export interface ContentActions {
+  "approve": ContentActionState;
+  "asset_hash": string | null;
+  "content_version": number | null;
+  "expected_version": number;
+  "regenerate": ContentActionState;
+  "reject": ContentActionState;
+  "request_revision": ContentActionState;
+  "resume": ContentRunAction;
+  "retry_automation": ContentRunAction;
+}
+
+export interface ContentApproval {
+  "approval_id": string;
+  "approver_id": string | null;
+  "approver_kind": string | null;
+  "asset_hash": string;
+  "content_version": number;
+  "decision": string;
+  "expires_at": string | null;
+  "note": string | null;
+  "requested_at": string | null;
+  "revoked_reason": string | null;
+  "rule": string;
+  "signoffs": ContentSignoff[];
+}
+
+export interface ContentAsset {
+  "duration_ms": number | null;
+  "height": number | null;
+  "kind": "image" | "video" | "audio" | "subtitle" | "manifest" | "document";
+  "mime_type": string | null;
+  "previewable": boolean;
+  "role": string | null;
+  "sha256": string;
+  "slide_index": number | null;
+  "stage_key": string;
+  "synthetic": boolean;
+  "version": number;
+  "width": number | null;
+}
+
+export interface ContentAutomationRef {
+  "attempt": number;
+  "automation_id": string;
+  "name": string | null;
+  "run_id": string;
+  "trigger": string;
+}
+
+export interface ContentCheck {
+  "detail": string;
+  "group": string | null;
+  "key": string;
+  "ok": boolean;
+  "present": boolean;
+  "required": boolean;
+}
+
+export interface ContentCosts {
+  "automation_actual_microcredits": number | null;
+  "automation_estimated_microcredits": number | null;
+  "estimated_upper_bound_units": number | null;
+  "mock_requests": number | null;
+  "provider_requests": number | null;
+  "real_requests": number | null;
+  "real_spend_authorized": false;
+  "real_spent_microcredits": number | null;
+}
+
+export interface ContentDecisionIn {
+  "asset_hash": string;
+  "content_version"?: number | null;
+  "expected_version": number;
+  "note"?: string | null;
+}
+
+export interface ContentDestination {
+  "handle": string | null;
+  "id": string;
+  "kind": "account" | "channel";
+  "label": string | null;
+  "platform": string | null;
+  "status": string | null;
+}
+
+export interface ContentEvent {
+  "at": string | null;
+  "detail": string | null;
+  "kind": string;
+}
+
+export interface ContentFacet {
+  "id": string;
+  "label": string;
+}
+
+export interface ContentFacets {
+  "automations": ContentFacet[];
+  "brands": ContentFacet[];
+  "clients": ContentFacet[];
+  "destinations": ContentFacet[];
+  "formats": ContentFacet[];
+  "platforms": ContentFacet[];
+}
+
+export interface ContentHold {
+  "reason": string;
+  "stage_index": number;
+  "stage_key": string;
+  "status": string;
+}
+
+export interface ContentItemDetail {
+  "actions": ContentActions;
+  "approval": ContentApproval | null;
+  "approval_decision": string | null;
+  "approval_id": string | null;
+  "asset_count": number;
+  "assets": ContentAsset[];
+  "automation": ContentAutomationRef | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "costs": ContentCosts | null;
+  "costs_visible": boolean;
+  "created_at": string | null;
+  "destination": ContentDestination | null;
+  "format": string | null;
+  "format_label": string | null;
+  "holds": number;
+  "knowledge_references": number | null;
+  "links": ContentLinks;
+  "live_publishing": "OFF";
+  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "performance": ContentPerformance;
+  "platform": string | null;
+  "production_run_id": string | null;
+  "property_id": string | null;
+  "publication": ContentPublication;
+  "publication_note": string;
+  "published_at": string | null;
+  "quality": ContentQuality;
+  "real_asset_count": number;
+  "required_action": string | null;
+  "retry": ContentRetry;
+  "revisions": ContentRevisionOut[];
+  "schedule": ContentSchedule | null;
+  "scheduled_at": string | null;
+  "script": ContentScript | null;
+  "selected_required_action": string | null;
+  "selected_status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+  "selected_status_label": string;
+  "selected_status_reason": string;
+  "selected_version": number;
+  "stalled": boolean;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+  "status_label": string;
+  "status_reason": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "thumbnail_sha256": string | null;
+  "timeline": ContentPhase[];
+  "title": string;
+  "topic": string | null;
+  "updated_at": string | null;
+  "version": number;
+  "versions": ContentVersion[];
+  "versions_count": number;
+}
+
+export interface ContentItemList {
+  "facets": ContentFacets;
+  "items": ContentItemSummary[];
+  "limit": number;
+  "live_publishing": "OFF";
+  "offset": number;
+  "status_counts": ContentStatusCount[];
+  "synthetic": true;
+  "total": number;
+}
+
+export interface ContentItemSummary {
+  "approval_decision": string | null;
+  "approval_id": string | null;
+  "asset_count": number;
+  "automation": ContentAutomationRef | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "created_at": string | null;
+  "destination": ContentDestination | null;
+  "format": string | null;
+  "format_label": string | null;
+  "holds": number;
+  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "platform": string | null;
+  "production_run_id": string | null;
+  "property_id": string | null;
+  "published_at": string | null;
+  "real_asset_count": number;
+  "required_action": string | null;
+  "scheduled_at": string | null;
+  "stalled": boolean;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+  "status_label": string;
+  "status_reason": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "thumbnail_sha256": string | null;
+  "title": string;
+  "topic": string | null;
+  "updated_at": string | null;
+  "version": number;
+  "versions_count": number;
+}
+
+export interface ContentLinks {
+  "automation": string | null;
+  "production_run": string | null;
+}
+
+export interface ContentObservation {
+  "metric": string;
+  "value": number | null;
+}
+
+export interface ContentOverview {
+  "clients": OverviewClient[];
+  "generated_at": string;
+  "in_production": number;
+  "items": number;
+  "live_publishing": "OFF";
+  "pending_approvals": number;
+  "performance": OverviewPerformance;
+  "published_verified": number;
+  "scheduled_next_7_days": number;
+  "status_counts": ContentStatusCount[];
+  "synthetic": true;
+}
+
+export interface ContentPerformance {
+  "note": string;
+  "observations": ContentObservation[];
+  "reason": string | null;
+  "status": string;
+  "synthetic": boolean;
+  "verified_analytics": boolean;
+}
+
+export interface ContentPhase {
+  "duration_ms": number | null;
+  "errors": ContentStageError[];
+  "events": ContentEvent[];
+  "finished_at": string | null;
+  "key": string;
+  "name": string;
+  "reason": string;
+  "stages": ContentStageRef[];
+  "started_at": string | null;
+  "status": string;
+}
+
+export interface ContentPublication {
+  "jobs": ContentPublicationJob[];
+  "note": string;
+  "synthetic_deliveries": number;
+  "verified": ContentVerifiedPublication[];
+}
+
+export interface ContentPublicationJob {
+  "attempts": number;
+  "job_id": string;
+  "last_code": string | null;
+  "platform": string;
+  "state": string;
+  "synthetic": boolean;
+  "updated_at": string | null;
+}
+
+export interface ContentQuality {
+  "advisory": boolean;
+  "checks": ContentCheck[];
+  "evaluation_reason": string | null;
+  "evaluation_status": string | null;
+  "holds": ContentHold[];
+  "note": string;
+  "package_complete": boolean | null;
+  "package_failing": string[];
+  "package_missing": string[];
+  "scores": ContentScore[];
+}
+
+export interface ContentRegenerateIn {
+  "expected_version": number;
+  "feedback"?: string | null;
+}
+
 export interface ContentRequestCreate {
   "brand_id": string;
   "brief": string;
@@ -1641,6 +1956,139 @@ export interface ContentRequestOut {
   "steps": StepItem[];
   "synthetic"?: true;
   "workflow_id": string;
+}
+
+export interface ContentRetry {
+  "attempt": number | null;
+  "automation_run_id": string | null;
+  "automation_status": string | null;
+  "error": string | null;
+  "error_code": string | null;
+  "max_attempts": number | null;
+  "retryable": boolean;
+}
+
+export interface ContentRevisionIn {
+  "asset_hash": string;
+  "content_version"?: number | null;
+  "expected_version": number;
+  "feedback": string;
+}
+
+export interface ContentRevisionOut {
+  "created_at": string | null;
+  "feedback": string | null;
+  "kind": "revision_requested" | "regeneration";
+  "new_version": number | null;
+  "requested_by": string;
+  "requested_human": boolean;
+  "revision_id": string;
+  "source_version": number;
+}
+
+export interface ContentRunAction {
+  "allowed": boolean;
+  "reason": string | null;
+  "run_id": string | null;
+}
+
+export interface ContentSchedule {
+  "cancel_reason": string | null;
+  "channel_id": string;
+  "created_at": string | null;
+  "intent_id": string;
+  "local_time": string;
+  "manual_only": boolean;
+  "platform": string;
+  "publish_state": string;
+  "scheduled_at": string | null;
+  "state": string;
+  "timezone": string;
+}
+
+export interface ContentScore {
+  "criterion": string;
+  "score": number;
+}
+
+export interface ContentScript {
+  "alt_texts": string[];
+  "caption": string | null;
+  "chars": number;
+  "generation_execution_id": string;
+  "metadata_description": string | null;
+  "metadata_title": string | null;
+  "payload_sha256": string | null;
+  "synthetic": boolean;
+  "tags": string[];
+  "text": string;
+  "title": string | null;
+  "truncated": boolean;
+  "workflow_id": string | null;
+}
+
+export interface ContentSignoff {
+  "approver_id": string;
+  "capacity": string;
+  "content_version": number;
+  "decision": string;
+  "human": boolean;
+  "note": string | null;
+  "policy": string;
+  "signed_at": string | null;
+}
+
+export interface ContentStageError {
+  "code": string;
+  "message": string;
+  "recoverable": boolean;
+  "recovery": string;
+  "stage_index": number;
+  "stage_key": string;
+}
+
+export interface ContentStageRef {
+  "duration_ms": number | null;
+  "finished_at": string | null;
+  "index": number;
+  "key": string;
+  "name": string;
+  "reason": string;
+  "started_at": string | null;
+  "status": string;
+}
+
+export interface ContentStatusCount {
+  "count": number;
+  "label": string;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+}
+
+export interface ContentVerifiedPublication {
+  "account_id": string;
+  "job_id": string;
+  "platform": string;
+  "platform_ref": string;
+  "published_at": string | null;
+}
+
+export interface ContentVersion {
+  "approval_decision": string | null;
+  "approval_id": string | null;
+  "asset_count": number;
+  "automation_run_id": string | null;
+  "created_at": string | null;
+  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "package_complete": boolean | null;
+  "payload_sha256": string | null;
+  "production_run_id": string | null;
+  "requested_by": string | null;
+  "run_status": string | null;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+  "status_label": string;
+  "status_reason": string;
+  "title": string | null;
+  "version": number;
 }
 
 export interface ContextHandoffCreate {
@@ -3348,6 +3796,12 @@ export interface NewPageRequest {
   "title": string;
 }
 
+export interface NotPublications {
+  "prepared_schedules": number;
+  "synthetic_deliveries": number;
+  "synthetic_receipts": number;
+}
+
 export interface NotificationList {
   "items": NotificationOut[];
   "total": number;
@@ -3555,6 +4009,26 @@ export interface OrchestrationSegment {
   "state": string;
   "synthetic": boolean;
   "task_id": string;
+}
+
+export interface OverviewClient {
+  "awaiting_approval": number;
+  "failed": number;
+  "held": number;
+  "items": number;
+  "name": string | null;
+  "pending_approvals": number;
+  "published": number;
+  "revision_required": number;
+  "scheduled": number;
+  "tenant_id": string;
+}
+
+export interface OverviewPerformance {
+  "engagement_rate": number | null;
+  "reason": string;
+  "reported": boolean;
+  "views": number | null;
 }
 
 export interface PacingRules {
@@ -4197,6 +4671,21 @@ export interface PolicyVersionOut {
   "summary": string;
   "synthetic"?: true;
   "version": number;
+}
+
+export interface PortalMe {
+  "actor_id": string;
+  "brand_id": string | null;
+  "client_role": "client_admin" | "approver" | "editor" | "client_viewer" | "member" | null;
+  "human": boolean;
+  "notes": string[];
+  "operator_tenant_id": string;
+  "permissions": string[];
+  "platform_role": "platform_admin" | "platform_operator" | "platform_reviewer" | "platform_member" | null;
+  "portal": "super_admin" | "client";
+  "property_id": string | null;
+  "roles": string[];
+  "tenant_id": string;
 }
 
 export interface PreparedRequestView {
@@ -5061,6 +5550,30 @@ export interface PublishEligibility {
   "eligible": boolean;
   "reasons": string[];
   "status": "BLOCKED" | "NEEDS_HUMAN_APPROVAL";
+}
+
+export interface PublishedItem {
+  "account_id": string;
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "brand_id": string;
+  "format": string;
+  "job_id": string;
+  "platform": string;
+  "platform_ref": string;
+  "published_at": string | null;
+  "tenant_id": string;
+}
+
+export interface PublishedList {
+  "explanation": string;
+  "items": PublishedItem[];
+  "limit": number;
+  "live_publishing": "OFF";
+  "not_publications": NotPublications;
+  "offset": number;
+  "rule": string;
+  "total": number;
 }
 
 export interface PublishingCapabilityList {

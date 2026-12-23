@@ -143,7 +143,7 @@ function buildActivity(
   return items.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
 }
 
-function ConnectedDashboard() {
+function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
   const health = useSandbox<HealthResponse>("connected-sandbox", sandboxApi.systemHealth);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
@@ -266,6 +266,8 @@ function ConnectedDashboard() {
         />
       </div>
 
+      {insights ? <div className="section">{insights}</div> : null}
+
       <div className="section">
         <PipelineCard />
       </div>
@@ -308,6 +310,7 @@ function ConnectedDashboard() {
   );
 }
 
-export function DashboardView({ mode }: { mode: ApiMode }) {
-  return mode === "offline-demo" ? <OfflineDashboard /> : <ConnectedDashboard />;
+/** `insights`: an extra connected section after the KPI grid (Mission 41 lane A: the portal's content overview). */
+export function DashboardView({ mode, insights }: { mode: ApiMode; insights?: ReactNode }) {
+  return mode === "offline-demo" ? <OfflineDashboard /> : <ConnectedDashboard insights={insights} />;
 }

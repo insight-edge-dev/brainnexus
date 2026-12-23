@@ -16,11 +16,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from brain_nexus.core.content_items import SCHEMA_REVISION
 from brain_nexus.infra import bootstrap
 from brain_nexus.tests.conftest import B1, T1, T2
 
 PREV, HEAD = "0039_competitor_sources_rls", "0040_intelligence_collection"
-TIP = "0041_cloudinary_media_store"  # Mission 41 lane B: the chain continues past 0040; the suite runs at the tip
+TIP = SCHEMA_REVISION  # Mission 41: the chain continues past 0040; the suite runs at the tip
 BR, BR_OTHER = "m40r-0040-brand", "m40r-0040-other"
 
 

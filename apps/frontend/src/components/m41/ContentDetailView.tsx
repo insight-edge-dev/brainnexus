@@ -1,0 +1,1059 @@
+"use client";
+
+/**
+ * Mission 41 lane A (operator-approved, beyond RC4: OP-03/OP-04): one content item in the Content Command Center.
+ *
+ * Shows the item's versions, its stage timeline (real timestamps, errors, retry state, the next required action),
+ * previews of the selected version's media (full image, carousel slides, video and audio with seeking), the script and
+ * captions, quality checks, the approval and its sign-offs, the schedule and an honest publication state.
+ *
+ * Every control calls an existing, validated backend path and is disabled with the backend's own reason when this
+ * principal may not use it: approve / reject / request revision (the one approval decision path: separation of
+ * duties, asset hash, content version), regenerate (a new production run, version n+1), resume (the run requester's
+ * production advance) and retry (the automation retry path). The backend re-checks everything.
+ */
+import Link from "next/link";
+import { useCallback, useId, useMemo, useState } from "react";
+import type { ContentAsset, ContentItemDetail, ContentPhase } from "../../contracts/generated";
+import {
+  CONTENT_ERROR_TEXT,
+  contentApi,
+  contentMediaUrl,
+  durationText,
+  slides as slidesOf,
+  stageBadgeClass,
+  statusBadgeClass,
+  versionAssets,
+} from "../../lib/content-client";
+import { formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
+import type { ApiMode } from "../../lib/mode";
+import { automationsApi, intentKey, microcredits, registerErrorText } from "../../lib/multiclient-client";
+import { productionApi } from "../../lib/production-client";
+import { useSandbox } from "../../lib/use-sandbox";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
+import { SyntheticLabel } from "../SyntheticLabel";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { Icon } from "../ui/Icon";
+import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { Kv, SectionGate } from "./common";
+
+registerErrorText(CONTENT_ERROR_TEXT);
+
+type Tab = "preview" | "script" | "timeline" | "quality" | "versions" | "history";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "preview", label: "Preview" },
+  { key: "script", label: "Script & captions" },
+  { key: "timeline", label: "Timeline" },
+  { key: "quality", label: "Quality" },
+  { key: "versions", label: "Versions" },
+  { key: "history", label: "Revisions" },
+];
+type Dialog = "approve" | "reject" | "revision" | "regenerate" | "resume" | "retry";
+
+export function ContentDetailView({ mode, contentId, tenant, version }: { mode: ApiMode; contentId: string; tenant: string | null; version: number | null }) {
+  if (mode !== "connected-sandbox") {
+    return (
+      <>
+        <PageHeader eyebrow="Content Command Center" title="Content item" />
+        <ConnectedOnly what="The Content Command Center" />
+      </>
+    );
+  }
+  return <Detail mode={mode} contentId={contentId} tenant={tenant} initialVersion={version} />;
+}
+
+function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; contentId: string; tenant: string | null; initialVersion: number | null }) {
+  const [version, setVersion] = useState<number | null>(initialVersion);
+  const [tab, setTab] = useState<Tab>("preview");
+  const load = useCallback(() => contentApi.get(contentId, tenant, version), [contentId, tenant, version]);
+  const detail = useSandbox<ContentItemDetail>(mode, load);
+
+  const choose = useCallback(
+    (v: number | null) => {
+      setVersion(v);
+      const p = new URLSearchParams();
+      if (tenant) p.set("tenant", tenant);
+      if (v) p.set("version", String(v));
+      const s = p.toString();
+      window.history.replaceState(null, "", `/content/${encodeURIComponent(contentId)}${s ? `?${s}` : ""}`);
+    },
+    [contentId, tenant],
+  );
+
+  const back = (
+    <Link className="btn" href="/content" data-testid="content-back">
+      <Icon name="arrow" size={15} /> All content
+    </Link>
+  );
+  return (
+    <SectionGate state={detail.state} retry={detail.retry} what="Content item" testId="content-detail-state" rows={3}>
+      {(d) => (
+        <div className="stack" data-testid="content-detail" data-content-id={d.content_id} data-status={d.status} data-version={d.selected_version}>
+          <PageHeader
+            eyebrow={`Content Command Center${d.client_name ? ` · ${d.client_name}` : ""}`}
+            title={d.title}
+            subtitle={
+              <>
+                {d.format_label ?? "Format not reported"} · {d.brand_name ?? d.brand_id ?? "brand not reported"}
+                {d.destination ? ` · ${d.destination.label ?? d.destination.id} (${d.destination.platform ?? "platform not reported"})` : " · destination not reported"}
+                {d.automation ? ` · automation ${d.automation.name ?? shortId(d.automation.automation_id)}` : " · started manually"}
+              </>
+            }
+            actions={back}
+          />
+          <StatusCard d={d} onVersion={choose} />
+          <div className="grid grid-main">
+            <div className="stack">
+              <div className="tabs" role="tablist" aria-label="Content sections" data-testid="content-tabs" style={{ flexWrap: "wrap" }}>
+                {TABS.map((t) => (
+                  <button key={t.key} type="button" role="tab" className="tab" aria-selected={tab === t.key} data-testid={`content-tab-${t.key}`} onClick={() => setTab(t.key)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div role="tabpanel" data-testid={`content-panel-${tab}`}>
+                {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}`} d={d} tenant={tenant} /> : null}
+                {tab === "script" ? <ScriptPanel d={d} /> : null}
+                {tab === "timeline" ? <TimelinePanel d={d} /> : null}
+                {tab === "quality" ? <QualityPanel d={d} /> : null}
+                {tab === "versions" ? <VersionsPanel mode={mode} d={d} tenant={tenant} onVersion={choose} /> : null}
+                {tab === "history" ? <HistoryPanel d={d} /> : null}
+              </div>
+            </div>
+            <div className="stack">
+              <ActionsCard d={d} tenant={tenant} onDone={detail.refresh} onVersion={choose} />
+              <ApprovalCard d={d} />
+              <ScheduleCard d={d} />
+              <DetailsCard d={d} />
+            </div>
+          </div>
+        </div>
+      )}
+    </SectionGate>
+  );
+}
+
+// ---- status -------------------------------------------------------------------------------------------------------
+function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: number | null) => void }) {
+  const latest = d.selected_version === d.versions_count;
+  return (
+    <section className="card card-pad" data-testid="content-status" aria-label="Lifecycle status">
+      <div className="row" style={{ justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+        <div className="stack" style={{ gap: "0.35rem", minWidth: 0 }}>
+          <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+            <span className={`badge ${statusBadgeClass(d.selected_status)}`} data-testid="content-status-badge" data-status={d.selected_status}>
+              {d.selected_status_label}
+            </span>
+            {d.stalled && latest ? <span className="badge badge-warn">stalled</span> : null}
+            {d.synthetic ? <SyntheticLabel /> : null}
+            <span className="small muted">
+              Version {d.selected_version} of {d.versions_count}
+              {latest ? " (current)" : ""}
+            </span>
+          </div>
+          <p style={{ margin: 0 }} data-testid="content-status-reason">
+            {d.selected_status_reason}
+          </p>
+          {d.selected_required_action ? (
+            <p className="small" style={{ margin: 0 }} data-testid="content-required-action">
+              <Icon name="arrow" size={13} /> <strong>Next:</strong> {d.selected_required_action}
+            </p>
+          ) : null}
+        </div>
+        {d.versions_count > 1 ? (
+          <div className="tabs" role="tablist" aria-label="Version" data-testid="content-version-switch" style={{ flexWrap: "wrap" }}>
+            {d.versions.map((v) => (
+              <button key={v.version} type="button" role="tab" className="tab" aria-selected={v.version === d.selected_version} onClick={() => onVersion(v.version === d.versions_count ? null : v.version)} data-testid={`content-version-${v.version}`}>
+                v{v.version}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {d.selected_status === "scheduled" || d.selected_status === "approved" ? (
+        <div className="mt-2">
+          <Notice tone="info">
+            Scheduled is not published. {d.publication_note}
+          </Notice>
+        </div>
+      ) : null}
+      {!latest ? (
+        <div className="mt-2">
+          <Notice tone="warn">
+            You are viewing an earlier version. Actions apply to the current version only.{" "}
+            <button type="button" className="btn btn-sm" onClick={() => onVersion(null)} data-testid="content-version-current">
+              View the current version
+            </button>
+          </Notice>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+// ---- preview ------------------------------------------------------------------------------------------------------
+function AssetView({ a, url, label }: { a: ContentAsset; url: string | null; label: string }) {
+  if (!url || !a.previewable) {
+    return (
+      <div className="media-thumb" style={{ aspectRatio: "16 / 9", padding: "1rem", textAlign: "center" }} data-testid="content-preview-none">
+        {a.mime_type ? `${a.mime_type}: no inline preview. Use the download.` : "Type not reported: no inline preview."}
+      </div>
+    );
+  }
+  if (a.kind === "image") {
+    return (
+      <div style={{ background: "var(--bg)", borderRadius: 10, display: "flex", justifyContent: "center" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item */}
+        <img src={url} alt={label} style={{ maxWidth: "100%", maxHeight: "70vh", objectFit: "contain", display: "block" }} data-testid="content-preview-image" />
+      </div>
+    );
+  }
+  if (a.kind === "video") {
+    return <video src={url} controls preload="metadata" style={{ width: "100%", maxHeight: "70vh", background: "#000", borderRadius: 10 }} aria-label={label} data-testid="content-preview-video" />;
+  }
+  if (a.kind === "audio") {
+    return <audio src={url} controls preload="metadata" style={{ width: "100%" }} aria-label={label} data-testid="content-preview-audio" />;
+  }
+  return (
+    <div className="media-thumb" style={{ aspectRatio: "16 / 9" }} data-testid="content-preview-none">
+      {a.mime_type ?? "type not reported"}: no inline preview
+    </div>
+  );
+}
+
+function assetLabel(a: ContentAsset): string {
+  if (a.slide_index !== null) return `Slide ${a.slide_index}`;
+  return a.role ? humanize(a.role) : humanize(a.kind);
+}
+
+function PreviewPanel({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
+  const assets = useMemo(() => versionAssets(d.assets, d.selected_version), [d.assets, d.selected_version]);
+  const deck = useMemo(() => slidesOf(assets), [assets]);
+  // The caller keys this panel by item and version, so the selection starts fresh for each version.
+  const [current, setCurrent] = useState<string | null>(null);
+  const [slide, setSlide] = useState(0);
+  const t = tenant;
+  if (assets.length === 0) {
+    return (
+      <div className="card">
+        <EmptyState title="No media for this version" testId="content-preview-empty">
+          {d.production_run_id
+            ? "The run has not rendered media yet, or the stages that produce it are held: see the timeline."
+            : "This version never started a production run, so no media exists (see the timeline and the retry state)."}
+        </EmptyState>
+      </div>
+    );
+  }
+  const carousel = deck.length > 1;
+  const picked = current ? (assets.find((a) => a.sha256 === current) ?? null) : null;
+  const shown = picked ?? (carousel ? deck[Math.min(slide, deck.length - 1)] : (assets.find((a) => a.previewable) ?? assets[0]));
+  const toSlide = (i: number) => {
+    setCurrent(null);
+    setSlide(Math.max(0, Math.min(deck.length - 1, i)));
+  };
+  return (
+    <div className="card" data-testid="content-preview">
+      <div className="card-head">
+        <h2>{carousel ? "Carousel" : "Preview"}</h2>
+        <span className="small muted">
+          {assets.length} asset(s) · {assets.some((a) => a.synthetic) ? "synthetic (sandbox renders, not real media)" : "real media"}
+        </span>
+      </div>
+      <div className="card-body stack">
+        <AssetView a={shown} url={contentMediaUrl(d.content_id, shown.sha256, "preview", t)} label={`${assetLabel(shown)} of ${d.title}`} />
+        {carousel ? (
+          <div className="row" style={{ justifyContent: "space-between" }} data-testid="content-carousel">
+            <button type="button" className="btn btn-sm" disabled={!picked && slide <= 0} onClick={() => toSlide(picked ? slide : slide - 1)} data-testid="content-slide-prev">
+              Previous slide
+            </button>
+            <span className="small" data-testid="content-slide-position">
+              {picked ? `Showing ${assetLabel(picked).toLowerCase()} · ` : ""}Slide {Math.min(slide, deck.length - 1) + 1} of {deck.length}
+            </span>
+            <button type="button" className="btn btn-sm" disabled={!picked && slide >= deck.length - 1} onClick={() => toSlide(picked ? slide : slide + 1)} data-testid="content-slide-next">
+              Next slide
+            </button>
+          </div>
+        ) : null}
+        <div className="table-wrap">
+          <table data-testid="content-assets">
+            <thead>
+              <tr>
+                <th scope="col">Asset</th>
+                <th scope="col">Type</th>
+                <th scope="col">Size</th>
+                <th scope="col">Hash</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {assets.map((a) => {
+                const dl = contentMediaUrl(d.content_id, a.sha256, "download", t);
+                return (
+                  <tr key={a.sha256} data-testid="content-asset" data-sha={a.sha256} data-kind={a.kind} aria-current={a.sha256 === shown.sha256 ? "true" : undefined}>
+                    <td>
+                      <div className="cell-title">{assetLabel(a)}</div>
+                      <div className="cell-sub">
+                        {humanize(a.stage_key)} {a.synthetic ? <span className="badge badge-neutral">synthetic</span> : <span className="badge badge-ok">real</span>}
+                      </div>
+                    </td>
+                    <td>
+                      {humanize(a.kind)}
+                      <div className="cell-sub">{a.mime_type ?? "mime not reported"}</div>
+                    </td>
+                    <td className="nowrap">
+                      {a.width && a.height ? `${a.width}×${a.height}` : "dimensions not reported"}
+                      <div className="cell-sub">{a.duration_ms !== null ? durationText(a.duration_ms) : ""}</div>
+                    </td>
+                    <td className="mono small">{shortId(a.sha256, 12)}</td>
+                    <td className="nowrap">
+                      <span className="btn-row">
+                        {a.previewable ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => (carousel && a.slide_index !== null ? toSlide(deck.findIndex((s) => s.sha256 === a.sha256)) : setCurrent(a.sha256))}
+                            data-testid="content-asset-view"
+                          >
+                            View
+                          </button>
+                        ) : null}
+                        {dl ? (
+                          <a className="btn btn-sm" href={dl} download data-testid="content-asset-download">
+                            <Icon name="arrow" size={13} /> Download
+                          </a>
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- script -------------------------------------------------------------------------------------------------------
+function ScriptPanel({ d }: { d: ContentItemDetail }) {
+  const s = d.script;
+  if (!s) {
+    return (
+      <div className="card">
+        <EmptyState title="No script for this version" testId="content-script-empty">
+          The script is written by the generation stage; this version has not reached it (or never started a production run).
+        </EmptyState>
+      </div>
+    );
+  }
+  return (
+    <div className="card" data-testid="content-script">
+      <div className="card-head">
+        <h2>{s.title ?? "Script"}</h2>
+        <span className="small muted">
+          {s.chars} characters{s.truncated ? " (shown truncated)" : ""} · {s.synthetic ? "synthetic sandbox output" : "generated"}
+        </span>
+      </div>
+      <div className="card-body stack">
+        <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.85rem", lineHeight: 1.5 }} data-testid="content-script-text">
+          {s.text || "The script is empty."}
+        </pre>
+        <dl className="kv">
+          <Kv label="Caption" value={s.caption} testId="content-script-caption" />
+          <Kv label="Metadata title" value={s.metadata_title} />
+          <Kv label="Description" value={s.metadata_description} />
+          <Kv label="Tags" value={s.tags.length ? s.tags.join(", ") : null} />
+          <Kv label="Alt text" value={s.alt_texts.length ? s.alt_texts.join(" · ") : null} />
+          <Kv label="Workflow" value={s.workflow_id} mono />
+          <Kv label="Payload hash" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+// ---- timeline -----------------------------------------------------------------------------------------------------
+function PhaseRow({ p }: { p: ContentPhase }) {
+  return (
+    <li className="list-row" style={{ alignItems: "flex-start" }} data-testid="content-phase" data-phase={p.key} data-status={p.status}>
+      <span className={`badge ${stageBadgeClass(p.status)}`} style={{ minWidth: 88, justifyContent: "center" }}>
+        {humanize(p.status.toLowerCase())}
+      </span>
+      <div className="grow stack" style={{ gap: "0.3rem" }}>
+        <strong>{p.name}</strong>
+        <span className="small muted">
+          {p.started_at ? `started ${formatUtc(p.started_at)}` : "not started"}
+          {p.finished_at ? ` · finished ${formatUtc(p.finished_at)}` : ""}
+          {p.duration_ms !== null ? ` · ${durationText(p.duration_ms)}` : ""}
+        </span>
+        {p.reason ? <span className="small">{p.reason}</span> : null}
+        {p.errors.map((e) => (
+          <div key={`${e.stage_index}-${e.code}`} className="notice bad" data-testid="content-phase-error">
+            <Icon name="alert" size={14} />
+            <div className="small">
+              <strong>
+                [{e.stage_index}] {e.code}
+              </strong>{" "}
+              {e.message}
+              {e.recovery ? <div>Recovery: {e.recovery}</div> : null}
+              <div className="muted">{e.recoverable ? "Recoverable" : "Not recoverable"}</div>
+            </div>
+          </div>
+        ))}
+        {p.events.length ? (
+          <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
+            {p.events.map((e, i) => (
+              <li key={`${e.kind}-${i}`}>
+                {humanize(e.kind)}
+                {e.at ? ` · ${formatUtc(e.at)}` : ""}
+                {e.detail ? ` · ${e.detail}` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {p.stages.length ? (
+          <details>
+            <summary className="small">{p.stages.length} stage(s)</summary>
+            <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
+              {p.stages.map((s) => (
+                <li key={s.index}>
+                  [{s.index}] {s.name}: {s.status}
+                  {s.reason ? ` · ${s.reason}` : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function TimelinePanel({ d }: { d: ContentItemDetail }) {
+  return (
+    <div className="card" data-testid="content-timeline">
+      <div className="card-head">
+        <h2>Timeline</h2>
+        <span className="small muted">Real stage timestamps and errors of version {d.selected_version}.</span>
+      </div>
+      {d.retry.automation_run_id ? (
+        <div className="card-body" data-testid="content-retry">
+          <Notice tone={d.retry.retryable ? "warn" : "info"}>
+            Automation run attempt {d.retry.attempt ?? "not reported"} of {d.retry.max_attempts ?? "not reported"} · {d.retry.automation_status ?? "status not reported"}
+            {d.retry.error ? ` · ${d.retry.error}` : ""}
+            {d.retry.retryable ? " · can be retried" : ""}
+          </Notice>
+        </div>
+      ) : null}
+      <ul className="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {d.timeline.map((p) => (
+          <PhaseRow key={p.key} p={p} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ---- quality ------------------------------------------------------------------------------------------------------
+function QualityPanel({ d }: { d: ContentItemDetail }) {
+  const q = d.quality;
+  return (
+    <div className="card" data-testid="content-quality">
+      <div className="card-head">
+        <h2>Quality</h2>
+        <span className="small muted">{q.note}</span>
+      </div>
+      <div className="card-body stack">
+        <dl className="kv">
+          <Kv label="Evaluation" value={q.evaluation_status} testId="content-quality-status" />
+          <Kv label="Evaluation note" value={q.evaluation_reason} />
+          <Kv label="Package complete" value={q.package_complete === null ? null : q.package_complete ? "yes" : "no"} testId="content-quality-package" />
+          <Kv label="Missing" value={q.package_missing.length ? q.package_missing.join(", ") : "none"} />
+          <Kv label="Failing" value={q.package_failing.length ? q.package_failing.join(", ") : "none"} />
+        </dl>
+        {q.scores.length ? (
+          <div className="table-wrap">
+            <table data-testid="content-quality-scores">
+              <caption className="small muted">Advisory scores (never a gate or an approval)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Criterion</th>
+                  <th scope="col">Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.scores.map((s) => (
+                  <tr key={s.criterion}>
+                    <td>{humanize(s.criterion)}</td>
+                    <td>{s.score}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="small muted">Evaluation scores: not reported.</p>
+        )}
+        {q.checks.length ? (
+          <div className="table-wrap">
+            <table data-testid="content-quality-checks">
+              <caption className="small muted">Deterministic package checks</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Check</th>
+                  <th scope="col">Required</th>
+                  <th scope="col">Result</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.checks.map((c) => (
+                  <tr key={c.key} data-ok={c.ok}>
+                    <td>
+                      {humanize(c.key)}
+                      {c.group ? <div className="cell-sub">{humanize(c.group)}</div> : null}
+                    </td>
+                    <td>{c.required ? "required" : "optional"}</td>
+                    <td>
+                      <span className={`badge ${c.ok ? "badge-ok" : c.present ? "badge-warn" : "badge-bad"}`}>{c.ok ? "ok" : c.present ? "failing" : "missing"}</span>
+                    </td>
+                    <td className="small">{c.detail || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {q.holds.length ? (
+          <div data-testid="content-quality-holds">
+            <strong className="small">Held or blocked stages</strong>
+            <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
+              {q.holds.map((h) => (
+                <li key={h.stage_index}>
+                  [{h.stage_index}] {humanize(h.stage_key)} {h.status}: {h.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ---- versions + comparison ---------------------------------------------------------------------------------------
+function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: ContentItemDetail; tenant: string | null; onVersion: (v: number | null) => void }) {
+  const id = useId();
+  const [other, setOther] = useState<number | null>(null);
+  const candidates = d.versions.filter((v) => v.version !== d.selected_version);
+  const target = other !== null && other !== d.selected_version ? other : null;
+  const loadOther = useCallback(() => (target ? contentApi.get(d.content_id, tenant, target) : Promise.resolve(null)), [d.content_id, tenant, target]);
+  const cmp = useSandbox<ContentItemDetail | null>(mode, loadOther);
+  return (
+    <div className="stack">
+      <div className="card" data-testid="content-versions">
+        <div className="card-head">
+          <h2>Versions</h2>
+          <span className="small muted">A retry or a regeneration is a new version of the same item.</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Version</th>
+                <th scope="col">Status</th>
+                <th scope="col">Created</th>
+                <th scope="col">Approval</th>
+                <th scope="col">Assets</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.versions.map((v) => (
+                <tr key={v.version} data-testid="content-version-row" data-version={v.version} aria-current={v.version === d.selected_version ? "true" : undefined}>
+                  <td>
+                    <div className="cell-title">v{v.version}</div>
+                    <div className="cell-sub">
+                      {humanize(v.origin)}
+                      {v.requested_by ? ` · by ${v.requested_by}` : ""}
+                    </div>
+                  </td>
+                  <td style={{ maxWidth: 280 }}>
+                    <span className={`badge ${statusBadgeClass(v.status)}`}>{v.status_label}</span>
+                    <div className="cell-sub">{v.status_reason}</div>
+                  </td>
+                  <td className="nowrap" title={formatUtc(v.created_at)}>
+                    {relativeTime(v.created_at)}
+                  </td>
+                  <td>{v.approval_decision ?? "no request"}</td>
+                  <td>
+                    {v.asset_count}
+                    <div className="cell-sub">{v.package_complete === null ? "package not reported" : v.package_complete ? "package complete" : "package incomplete"}</div>
+                  </td>
+                  <td>
+                    {v.version !== d.selected_version ? (
+                      <button type="button" className="btn btn-sm" onClick={() => onVersion(v.version === d.versions_count ? null : v.version)} data-testid="content-version-view">
+                        View
+                      </button>
+                    ) : (
+                      <span className="small muted">shown</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {candidates.length ? (
+        <div className="card" data-testid="content-compare">
+          <div className="card-head">
+            <h2>Compare versions</h2>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor={id} className="sr-only">
+                Compare with
+              </label>
+              <select id={id} className="select" value={other ?? ""} onChange={(e) => setOther(e.target.value ? Number(e.target.value) : null)} data-testid="content-compare-select">
+                <option value="">Compare v{d.selected_version} with…</option>
+                {candidates.map((v) => (
+                  <option key={v.version} value={v.version}>
+                    v{v.version} ({v.status_label})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {target ? (
+            <SectionGate state={cmp.state} retry={cmp.retry} what={`Version ${target}`} testId="content-compare-state" rows={1}>
+              {(o) => (o ? <Comparison a={d} b={o} tenant={tenant} /> : null)}
+            </SectionGate>
+          ) : (
+            <p className="small muted" style={{ padding: "0 1.25rem 1rem" }}>
+              Choose a version to see its script, media and status next to version {d.selected_version}.
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDetail; tenant: string | null }) {
+  const va = a.versions.find((v) => v.version === a.selected_version);
+  const vb = b.versions.find((v) => v.version === b.selected_version);
+  const sameScript = !!(va?.payload_sha256 && va.payload_sha256 === vb?.payload_sha256);
+  const side = (d: ContentItemDetail) => {
+    const img = versionAssets(d.assets, d.selected_version).find((x) => x.kind === "image" && x.previewable);
+    const url = img ? contentMediaUrl(d.content_id, img.sha256, "preview", tenant) : null;
+    return (
+      <div className="stack" data-testid="content-compare-side" data-version={d.selected_version}>
+        <strong>
+          v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
+        </strong>
+        <span className="small muted">{d.selected_status_reason}</span>
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item
+          <img src={url} alt={`version ${d.selected_version}`} style={{ width: "100%", borderRadius: 8 }} />
+        ) : (
+          <div className="media-thumb">no image</div>
+        )}
+        <pre className="mono small" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto", margin: 0 }}>
+          {d.script?.text || "No script for this version."}
+        </pre>
+      </div>
+    );
+  };
+  return (
+    <div className="card-body stack">
+      <Notice tone="info">
+        {sameScript ? "The two versions carry the same script (identical payload hash)." : "The scripts differ (different or missing payload hashes)."}
+      </Notice>
+      <div className="grid grid-2">
+        {side(a)}
+        {side(b)}
+      </div>
+    </div>
+  );
+}
+
+// ---- revision history ---------------------------------------------------------------------------------------------
+function HistoryPanel({ d }: { d: ContentItemDetail }) {
+  return (
+    <div className="card" data-testid="content-history">
+      <div className="card-head">
+        <h2>Revisions</h2>
+        <span className="small muted">Append-only: revision requests and regenerations of this item.</span>
+      </div>
+      {d.revisions.length === 0 ? (
+        <EmptyState title="No revisions yet" testId="content-history-empty">
+          A revision request (with the reviewer&apos;s feedback) or a regeneration is recorded here.
+        </EmptyState>
+      ) : (
+        <ul className="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {d.revisions.map((r) => (
+            <li key={r.revision_id} className="list-row" style={{ alignItems: "flex-start" }} data-testid="content-revision" data-kind={r.kind}>
+              <span className={`badge ${r.kind === "regeneration" ? "badge-accent" : "badge-warn"}`}>{r.kind === "regeneration" ? "Regenerated" : "Revision requested"}</span>
+              <div className="grow stack" style={{ gap: "0.25rem" }}>
+                <span className="small">
+                  From v{r.source_version}
+                  {r.new_version ? ` → v${r.new_version}` : ""} · by {r.requested_by}
+                  {r.requested_human ? "" : " (workload)"} · {formatUtc(r.created_at)}
+                </span>
+                {r.feedback ? <blockquote style={{ margin: 0 }}>{r.feedback}</blockquote> : <span className="small muted">No feedback recorded.</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---- side cards ---------------------------------------------------------------------------------------------------
+function ApprovalCard({ d }: { d: ContentItemDetail }) {
+  const a = d.approval;
+  return (
+    <section className="card" data-testid="content-approval" aria-labelledby="content-approval-h">
+      <div className="card-head">
+        <h2 id="content-approval-h">Approval</h2>
+      </div>
+      <div className="card-body">
+        {!a ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No approval request for this version yet.
+          </p>
+        ) : (
+          <div className="stack">
+            <dl className="kv">
+              <Kv label="Decision" value={a.decision} testId="content-approval-decision" />
+              <Kv label="Requested" value={a.requested_at ? formatUtc(a.requested_at) : null} />
+              <Kv label="Expires" value={a.expires_at ? formatUtc(a.expires_at) : null} />
+              <Kv label="Approver" value={a.approver_id} />
+              <Kv label="Note" value={a.note} />
+              <Kv label="Content version" value={a.content_version} />
+              <Kv label="Asset hash" value={shortId(a.asset_hash, 16)} mono />
+            </dl>
+            {a.signoffs.length ? (
+              <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }} data-testid="content-signoffs">
+                {a.signoffs.map((s, i) => (
+                  <li key={`${s.approver_id}-${i}`}>
+                    {s.decision} by {s.approver_id} ({s.human ? "human" : "workload"}, {humanize(s.capacity)}) · {formatUtc(s.signed_at)}
+                    {s.note ? ` · ${s.note}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="small muted" style={{ margin: 0 }}>
+              {a.rule}
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ScheduleCard({ d }: { d: ContentItemDetail }) {
+  const s = d.schedule;
+  const p = d.publication;
+  return (
+    <section className="card" data-testid="content-schedule" aria-labelledby="content-schedule-h">
+      <div className="card-head">
+        <h2 id="content-schedule-h">Schedule & publication</h2>
+      </div>
+      <div className="card-body stack">
+        {s ? (
+          <dl className="kv">
+            <Kv label="Schedule" value={s.state} testId="content-schedule-state" />
+            <Kv label="Scheduled for" value={s.scheduled_at ? formatUtc(s.scheduled_at) : null} />
+            <Kv label="Local time" value={`${s.local_time} (${s.timezone})`} />
+            <Kv label="Channel" value={s.channel_id} mono />
+            <Kv label="Publish state" value={s.publish_state} testId="content-schedule-publish-state" />
+            <Kv label="Manual only" value={s.manual_only ? "yes" : "no"} />
+            {s.cancel_reason ? <Kv label="Cancelled" value={s.cancel_reason} /> : null}
+          </dl>
+        ) : (
+          <p className="small muted" style={{ margin: 0 }}>
+            No schedule prepared for this version.
+          </p>
+        )}
+        <div data-testid="content-publication" data-verified={p.verified.length}>
+          {p.verified.length ? (
+            <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
+              {p.verified.map((v) => (
+                <li key={v.job_id}>
+                  Published on {v.platform} ({v.platform_ref}) · {formatUtc(v.published_at)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Notice tone="info">
+              <strong>Not published.</strong> {p.note}
+              {p.synthetic_deliveries ? ` ${p.synthetic_deliveries} synthetic delivery record(s) exist; they are never a publication.` : ""}
+            </Notice>
+          )}
+        </div>
+        <div data-testid="content-performance">
+          <strong className="small">Performance</strong>
+          <p className="small muted" style={{ margin: 0 }}>
+            {d.performance.verified_analytics ? "Verified analytics." : "Not reported: no verified platform analytics exist."} {d.performance.reason ?? ""}
+          </p>
+          {d.performance.observations.length ? (
+            <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
+              {d.performance.observations.map((o) => (
+                <li key={o.metric}>
+                  {humanize(o.metric)}: {o.value ?? "not reported"} {d.performance.synthetic ? "(synthetic observation)" : ""}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DetailsCard({ d }: { d: ContentItemDetail }) {
+  const c = d.costs;
+  return (
+    <section className="card" data-testid="content-details" aria-labelledby="content-details-h">
+      <div className="card-head">
+        <h2 id="content-details-h">Details</h2>
+      </div>
+      <div className="card-body stack">
+        <dl className="kv">
+          <Kv label="Content id" value={d.content_id} mono />
+          {d.client_name ? <Kv label="Client" value={`${d.client_name} (${d.tenant_id})`} /> : null}
+          <Kv label="Topic" value={d.topic} />
+          <Kv label="Created" value={d.created_at ? formatUtc(d.created_at) : null} />
+          <Kv label="Updated" value={d.updated_at ? formatUtc(d.updated_at) : null} />
+          <Kv label="Knowledge used" value={d.knowledge_references === null ? null : `${d.knowledge_references} reference(s)`} />
+          <Kv label="Production run" value={d.production_run_id ? shortId(d.production_run_id, 12) : null} mono />
+        </dl>
+        <div className="btn-row">
+          {d.links.production_run ? (
+            <Link className="btn btn-sm" href={d.links.production_run} data-testid="content-link-run">
+              Open the production run
+            </Link>
+          ) : null}
+          {d.links.automation ? (
+            <Link className="btn btn-sm" href={d.links.automation} data-testid="content-link-automation">
+              Automation Studio
+            </Link>
+          ) : null}
+        </div>
+        {d.costs_visible && c ? (
+          <div data-testid="content-costs">
+            <strong className="small">Supplier usage (internal)</strong>
+            <dl className="kv">
+              <Kv label="Provider requests" value={c.provider_requests} />
+              <Kv label="Mock requests" value={c.mock_requests} />
+              <Kv label="Real requests" value={c.real_requests} />
+              <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : microcredits(c.real_spent_microcredits)} />
+              <Kv label="Automation estimate" value={c.automation_estimated_microcredits === null ? null : microcredits(c.automation_estimated_microcredits)} />
+              <Kv label="Automation actual" value={c.automation_actual_microcredits === null ? null : microcredits(c.automation_actual_microcredits)} />
+              <Kv label="Real spend authorized" value="no" />
+            </dl>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+// ---- actions ------------------------------------------------------------------------------------------------------
+function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDetail; tenant: string | null; onDone: () => void; onVersion: (v: number | null) => void }) {
+  const a = useAction();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [key, setKey] = useState("");
+  const [note, setNote] = useState("");
+  const noteId = useId();
+  const acts = d.actions;
+  const latest = d.selected_version === d.versions_count;
+  const open = (k: Dialog) => {
+    a.reset();
+    setNote("");
+    setKey(intentKey(`content-${k}`));
+    setDialog(k);
+  };
+  const close = () => setDialog(null);
+  const decision = { asset_hash: acts.asset_hash ?? "", content_version: acts.content_version, expected_version: acts.expected_version };
+  const finish = (msg: string) => {
+    setDialog(null);
+    onDone();
+    return msg;
+  };
+
+  const buttons: { k: Dialog; label: string; state: { allowed: boolean; reason: string | null }; tone: string }[] = [
+    { k: "approve", label: "Approve", state: acts.approve, tone: "btn-success" },
+    { k: "reject", label: "Reject", state: acts.reject, tone: "btn-danger" },
+    { k: "revision", label: "Request revision", state: acts.request_revision, tone: "" },
+    { k: "regenerate", label: "Regenerate", state: acts.regenerate, tone: "" },
+    { k: "resume", label: "Resume the run", state: acts.resume, tone: "" },
+    { k: "retry", label: "Retry the automation run", state: acts.retry_automation, tone: "" },
+  ];
+  // Resume is offered only while a run waits on something; retry only for automation items.
+  const visible = buttons.filter((b) =>
+    b.k === "resume" ? !!acts.resume.run_id && !(acts.resume.reason ?? "").startsWith("Nothing to resume") : b.k === "retry" ? !!acts.retry_automation.run_id : true,
+  );
+  return (
+    <section className="card" data-testid="content-actions" aria-labelledby="content-actions-h">
+      <div className="card-head">
+        <h2 id="content-actions-h">Actions</h2>
+        <span className="small muted">Version {acts.expected_version}</span>
+      </div>
+      <div className="card-body stack">
+        {!latest ? (
+          <Notice tone="warn">
+            Actions apply to the current version.{" "}
+            <button type="button" className="btn btn-sm" onClick={() => onVersion(null)}>
+              View it
+            </button>
+          </Notice>
+        ) : null}
+        {visible.map((b) => (
+          <div key={b.k} data-testid={`content-action-${b.k}`} data-allowed={b.state.allowed}>
+            <button type="button" className={`btn ${b.tone}`} style={{ width: "100%" }} disabled={!b.state.allowed || a.busy || !latest} onClick={() => open(b.k)} data-testid={`content-action-${b.k}-button`}>
+              {b.label}
+            </button>
+            {!b.state.allowed ? <RoleNote reason={b.state.reason} testId={`content-action-${b.k}-reason`} /> : null}
+          </div>
+        ))}
+        {!dialog ? <ActionStatus a={a} testId="content-action" /> : null}
+      </div>
+      {dialog === "approve" ? (
+        <ConfirmDialog
+          title={`Approve version ${acts.expected_version}`}
+          confirmLabel="Approve"
+          confirmTone="success"
+          busy={a.busy}
+          onCancel={close}
+          testId="content-approve-dialog"
+          onConfirm={() =>
+            void a.run(async () => {
+              const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null }, key);
+              return finish(`Approved (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
+            })
+          }
+        >
+          <p className="small">
+            You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The backend refuses
+            self-approval and a changed item. Approval never publishes anything.
+          </p>
+          <div className="field">
+            <label htmlFor={noteId}>Note (optional, recorded with the decision)</label>
+            <textarea id={noteId} className="textarea" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="content-approve-note" />
+          </div>
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-approve" /> : null}
+        </ConfirmDialog>
+      ) : null}
+      {dialog === "reject" ? (
+        <ReasonDialog
+          title={`Reject version ${acts.expected_version}`}
+          confirmLabel="Reject"
+          tone="danger"
+          busy={a.busy}
+          reasonLabel="Reason (recorded with the decision)"
+          onCancel={close}
+          testId="content-reject-dialog"
+          onConfirm={(reason) =>
+            void a.run(async () => {
+              const r = await contentApi.reject(d.content_id, tenant, { ...decision, note: reason }, key);
+              return finish(`Rejected (${r.approval_decision ?? r.outcome}). The item now needs a new version.`);
+            })
+          }
+        >
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-reject" /> : null}
+        </ReasonDialog>
+      ) : null}
+      {dialog === "revision" ? (
+        <ReasonDialog
+          title={`Request a revision of version ${acts.expected_version}`}
+          confirmLabel="Request revision"
+          busy={a.busy}
+          reasonLabel="Feedback for the next version (recorded and shown to the team)"
+          onCancel={close}
+          testId="content-revision-dialog"
+          onConfirm={(feedback) =>
+            void a.run(async () => {
+              await contentApi.requestRevision(d.content_id, tenant, { ...decision, feedback }, key);
+              return finish("Revision requested: this version is rejected with your feedback. A writer regenerates it as a new version.");
+            })
+          }
+        >
+          <p className="small">This rejects the current version through the approval path and records your feedback on the item.</p>
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-revision" /> : null}
+        </ReasonDialog>
+      ) : null}
+      {dialog === "regenerate" ? (
+        <ConfirmDialog
+          title={`Regenerate as version ${acts.expected_version + 1}`}
+          confirmLabel="Start the new version"
+          busy={a.busy}
+          onCancel={close}
+          testId="content-regenerate-dialog"
+          onConfirm={() =>
+            void a.run(async () => {
+              const r = await contentApi.regenerate(d.content_id, tenant, { expected_version: acts.expected_version, feedback: note.trim() || null }, key);
+              onVersion(null);
+              return finish(`Version ${r.new_version ?? "?"} started (production run ${shortId(r.production_run_id)}). It follows the same stages and needs its own approval.`);
+            })
+          }
+        >
+          <p className="small">
+            A new production run starts with the same brand, property, format and topic (mock or deterministic AI mode as before; no paid call). The superseded version&apos;s calendar entry is released
+            first. The new version needs its own independent approval.
+          </p>
+          <div className="field">
+            <label htmlFor={noteId}>Note (optional)</label>
+            <textarea id={noteId} className="textarea" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="content-regenerate-note" />
+          </div>
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-regenerate" /> : null}
+        </ConfirmDialog>
+      ) : null}
+      {dialog === "resume" && acts.resume.run_id ? (
+        <ConfirmDialog
+          title="Resume the production run"
+          confirmLabel="Resume"
+          busy={a.busy}
+          onCancel={close}
+          testId="content-resume-dialog"
+          onConfirm={() =>
+            void a.run(async () => {
+              const r = await productionApi.advance(acts.resume.run_id as string, key);
+              return finish(`Run resumed: ${humanize(r.run_status)}.`);
+            })
+          }
+        >
+          <p className="small">The run continues from the stage it waits on (for example scheduling preparation after the approval). Nothing is published: live publishing is OFF.</p>
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-resume" /> : null}
+        </ConfirmDialog>
+      ) : null}
+      {dialog === "retry" && acts.retry_automation.run_id ? (
+        <ConfirmDialog
+          title="Retry the automation run"
+          confirmLabel="Retry"
+          busy={a.busy}
+          onCancel={close}
+          testId="content-retry-dialog"
+          onConfirm={() =>
+            void a.run(async () => {
+              await automationsApi.retryRun(tenant, acts.retry_automation.run_id as string);
+              return finish("Retry queued: it becomes the next version of this item.");
+            })
+          }
+        >
+          <p className="small">
+            The automation run is retried through its own retry path (attempt {d.retry.attempt ?? "?"} of {d.retry.max_attempts ?? "?"}). Budgets and the client&apos;s lifecycle are checked again.
+          </p>
+          {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="content-retry" /> : null}
+        </ConfirmDialog>
+      ) : null}
+    </section>
+  );
+}
