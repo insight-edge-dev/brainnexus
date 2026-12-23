@@ -133,7 +133,8 @@ def _whatsapp(ctx: Any, d: Path, small: bool) -> dict[str, Any]:  # noqa: ARG001
             "computed on the larger balance.\n• Time matters more than the starting amount.\n\n"
             f"_{FINANCE_DISCLAIMER}_\n\n(SYNTHETIC SAMPLE: not client content)")
     card = X.render_w06_static(ctx, headline=title, body="Interest earns interest over time.",
-                               footer="Educational content only. Not financial advice.")
+                               footer="Educational content only. Not financial advice.",
+                               layout_name="gradient_brand")
     w, h = provider_tasks.provider_image_size(1080, 1080)
     img = request_image(ctx, provider_tasks.ImageTask(task_id="demo-wa-card", brief="Flat abstract shapes, no text",
                                                       width=w, height=h, purpose="feed_visual"))
@@ -156,13 +157,15 @@ def _video(ctx: Any, d: Path, small: bool, long: bool) -> dict[str, Any]:
         sb, cap, cover = samples.w08_outputs()
         beats = samples._beats(True)
         video = P.render_longform_from_w08(ctx, sb, cap, dims=(480, 270) if small else None)
-        thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="long_video", workflow_id="W08")
+        thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="long_video", workflow_id="W08",
+                                              layout_name="gradient_brand")
         frame, wf, kind = (1280, 720), "W08", "longform"
     else:
         sb, cap, cover = samples.w09_outputs()
         beats = samples._beats(False)
         video = P.render_short_from_w09(ctx, sb, cap, dims=(270, 480) if small else None)
-        thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="short_video", workflow_id="W09")
+        thumb = P.render_thumbnail_from_cover(ctx, cover, fmt="short_video", workflow_id="W09",
+                                              layout_name="dark_modern")
         frame, wf, kind = (1080, 1920), "W09", "shorts"
     vo = X.prepare_voiceover(ctx, segments=X.segments_from_shots(sb.shots), workflow_id=wf, task_id=f"demo-{kind}-vo")
     w, h = provider_tasks.provider_image_size(*frame)

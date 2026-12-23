@@ -249,7 +249,8 @@ def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
 def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "", footer: str = "",
                            profile_key: str = "whatsapp:static_post", image_format: Literal["png", "jpeg"] = "png",
                            workflow_id: str | None = "W10",
-                           image_task: provider_tasks.ImageTask | None = None) -> RenderBundle:
+                           image_task: provider_tasks.ImageTask | None = None,
+                           layout_name: str | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES
 
     if image_task is None and _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
@@ -264,7 +265,7 @@ def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "",
                             reason=f"unknown creative profile {profile_key!r}")
     tasks = (request_image(ctx, image_task),) if image_task is not None else ()
     r = rimage.static_creative(headline=headline, body=body, footer=footer, profile_key=profile_key,
-                               palette=ctx.palette, image_format=image_format)
+                               palette=ctx.palette, image_format=image_format, layout_name=layout_name)
     prof = CREATIVE_PROFILES[profile_key]
     a = _store(ctx, "static_creative", r.data, synthetic=True, label=f"{profile_key} {r.layout_id}")
     size_ok = a.byte_size <= int(prof["max_bytes"])
@@ -316,12 +317,12 @@ def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "wh
 
 def render_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:9", "9:16"],
                      image_format: Literal["png", "jpeg"] = "jpeg", workflow_id: str | None = None,
-                     dims: tuple[int, int] | None = None) -> RenderBundle:
+                     dims: tuple[int, int] | None = None, layout_name: str | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
 
     prof = PROPOSED_YOUTUBE_CREATIVE_PROFILES["long_video" if variant == "16:9" else "short_video"]
     r = rimage.thumbnail(headline=headline, variant=variant, palette=ctx.palette, image_format=image_format,
-                         dims=dims)
+                         dims=dims, layout_name=layout_name)
     a = _store(ctx, "thumbnail_16x9" if variant == "16:9" else "thumbnail_9x16", r.data, synthetic=True,
                label=f"thumbnail {variant} {prof.profile_id}")
     return RenderBundle(kind="thumbnail", workflow_id=workflow_id, status="RENDERED" if r.ok else
@@ -330,7 +331,8 @@ def render_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:
 
 
 def render_thumbnail_from_cover(ctx: RenderContext, cover: Any, *, fmt: Fmt, workflow_id: str = "W09",
-                                image_format: Literal["png", "jpeg"] = "jpeg") -> RenderBundle:
+                                image_format: Literal["png", "jpeg"] = "jpeg",
+                                layout_name: str | None = None) -> RenderBundle:
     """W08/W09 ``CoverOutput`` variants -> A20 C025 concept selection -> render the selected concept."""
     from brain_nexus.agents.central_brain.skills_video import CoverOutput
 
@@ -351,7 +353,7 @@ def render_thumbnail_from_cover(ctx: RenderContext, cover: Any, *, fmt: Fmt, wor
                             reason="no eligible thumbnail concept (C025): nothing rendered", capability_runs=(run,))
     headline = next(x["headline"] for x in concepts if x["concept_id"] == sel)
     b = render_thumbnail(ctx, headline=headline, variant="9:16" if fmt == "short_video" else "16:9",
-                         image_format=image_format, workflow_id=workflow_id)
+                         image_format=image_format, workflow_id=workflow_id, layout_name=layout_name)
     return b.model_copy(update={"capability_runs": (run,), "checks": {**b.checks, "selected_concept_id": sel}})
 
 

@@ -17,6 +17,7 @@ video frame per storyboard shot).
 from __future__ import annotations
 
 import io
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,9 +40,47 @@ SANDBOX_LAYOUT: dict[str, Any] = {
     "brand_approved": False,
     "palette": dict(SANDBOX_STYLE["palette"]),
     "typeface": "Aileron Regular (Pillow bundled default)",
-    "bands": {"headline": (0.18, 0.50), "body": (0.52, 0.80), "footer": (0.84, 0.95)},  # fractions of safe height
-    "font_px": {"headline": 0.075, "body": 0.042, "footer": 0.030},  # fraction of the frame's short side
+    "bands": {"headline": (0.18, 0.50), "body": (0.52, 0.80), "footer": (0.84, 0.95)},
+    "font_px": {"headline": 0.075, "body": 0.042, "footer": 0.030},
     "note": "sandbox layout for local rendering tests; the owner must supply a brand profile before any real use",
+}
+
+PROFESSIONAL_LAYOUTS: dict[str, dict[str, Any]] = {
+    "gradient_brand": {
+        "layout_id": "sandbox.gradient_brand.v1",
+        "bg_type": "gradient",
+        "gradient_angle": 135,
+        "text_on_dark": True,
+        "bands": {"headline": (0.08, 0.38), "body": (0.42, 0.72), "footer": (0.78, 0.92)},
+        "font_px": {"headline": 0.085, "body": 0.044, "footer": 0.028},
+        "decor": ("top_bar", "corner_circle"),
+    },
+    "split_accent": {
+        "layout_id": "sandbox.split_accent.v1",
+        "bg_type": "split",
+        "split_ratio": 0.38,
+        "text_on_dark": False,
+        "headline_on_dark": True,
+        "bands": {"headline": (0.08, 0.34), "body": (0.42, 0.72), "footer": (0.80, 0.93)},
+        "font_px": {"headline": 0.080, "body": 0.044, "footer": 0.028},
+        "decor": ("accent_stripe",),
+    },
+    "dark_modern": {
+        "layout_id": "sandbox.dark_modern.v1",
+        "bg_type": "solid_dark",
+        "text_on_dark": True,
+        "bands": {"headline": (0.12, 0.42), "body": (0.46, 0.74), "footer": (0.80, 0.94)},
+        "font_px": {"headline": 0.085, "body": 0.044, "footer": 0.028},
+        "decor": ("accent_line", "corner_dot"),
+    },
+    "card_elevated": {
+        "layout_id": "sandbox.card_elevated.v1",
+        "bg_type": "card",
+        "text_on_dark": False,
+        "bands": {"headline": (0.12, 0.38), "body": (0.42, 0.70), "footer": (0.76, 0.90)},
+        "font_px": {"headline": 0.078, "body": 0.044, "footer": 0.028},
+        "decor": ("card_shadow",),
+    },
 }
 
 
@@ -160,13 +199,123 @@ def _cover(img_bytes: bytes, w: int, h: int):
     return rs.crop((left, top, left + w, top + h))
 
 
+def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _lerp_color(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))  # type: ignore[return-value]
+
+
+def _draw_gradient(img: Any, c1: str, c2: str, angle_deg: float = 135) -> None:
+    """Fill img with a linear gradient from c1 to c2 at the given angle."""
+    from PIL import ImageDraw
+
+    w, h = img.size
+    rgb1, rgb2 = _hex_to_rgb(c1), _hex_to_rgb(c2)
+    rad = math.radians(angle_deg)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    d = ImageDraw.Draw(img)
+    for y in range(h):
+        for x in range(0, w, max(1, w // 100)):
+            t = max(0.0, min(1.0, (x * cos_a + y * sin_a) / (w * abs(cos_a) + h * abs(sin_a) + 1)))
+            c = _lerp_color(rgb1, rgb2, t)
+            x_end = min(x + max(1, w // 100), w)
+            d.rectangle((x, y, x_end - 1, y), fill=c)
+
+
+def _draw_gradient_fast(img: Any, c1: str, c2: str, angle_deg: float = 135) -> None:
+    """Fast gradient using numpy if available, otherwise vertical bands."""
+    w, h = img.size
+    rgb1, rgb2 = _hex_to_rgb(c1), _hex_to_rgb(c2)
+    try:
+        import numpy as np
+        rad = math.radians(angle_deg)
+        cos_a, sin_a = math.cos(rad), math.sin(rad)
+        xs = np.arange(w, dtype=np.float32)
+        ys = np.arange(h, dtype=np.float32)
+        xg, yg = np.meshgrid(xs, ys)
+        proj = xg * cos_a + yg * sin_a
+        t = (proj - proj.min()) / (proj.max() - proj.min() + 1e-6)
+        pixels = np.zeros((h, w, 3), dtype=np.uint8)
+        for i in range(3):
+            pixels[:, :, i] = (rgb1[i] + (rgb2[i] - rgb1[i]) * t).astype(np.uint8)
+        from PIL import Image
+        img.paste(Image.fromarray(pixels), (0, 0))
+    except ImportError:
+        from PIL import ImageDraw
+        d = ImageDraw.Draw(img)
+        for x in range(w):
+            t = x / max(1, w - 1)
+            c = _lerp_color(rgb1, rgb2, t)
+            d.line([(x, 0), (x, h - 1)], fill=c)
+
+
+def _draw_decorations(d: Any, w: int, h: int, pal: dict[str, str], decor: tuple[str, ...]) -> None:
+    """Draw decorative geometric elements on the image."""
+    accent = pal.get("accent", "#C8811A")
+    primary = pal.get("primary", "#1F4E79")
+    secondary = pal.get("secondary", "#3E7CB1")
+    for elem in decor:
+        if elem == "top_bar":
+            bar_h = max(6, h // 80)
+            d.rectangle((0, 0, w, bar_h), fill=accent)
+        elif elem == "accent_stripe":
+            stripe_w = max(8, w // 50)
+            d.rectangle((w - stripe_w, 0, w, h), fill=accent)
+        elif elem == "accent_line":
+            line_y = int(h * 0.40)
+            d.rectangle((int(w * 0.08), line_y, int(w * 0.35), line_y + max(3, h // 200)), fill=accent)
+        elif elem == "corner_circle":
+            r = min(w, h) // 6
+            d.ellipse((w - r - int(w * 0.05), int(h * 0.05), w - int(w * 0.05), int(h * 0.05) + r),
+                      fill=secondary + "40", outline=secondary + "60")
+        elif elem == "corner_dot":
+            r = max(6, min(w, h) // 25)
+            cx, cy = w - int(w * 0.08), int(h * 0.08)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent)
+        elif elem == "card_shadow":
+            margin = int(min(w, h) * 0.06)
+            shadow_off = max(3, min(w, h) // 100)
+            d.rounded_rectangle((margin + shadow_off, margin + shadow_off, w - margin + shadow_off,
+                                 h - margin + shadow_off), radius=max(8, min(w, h) // 50),
+                                fill="#00000020")
+            d.rounded_rectangle((margin, margin, w - margin, h - margin),
+                                radius=max(8, min(w, h) // 50), fill="#FFFFFF")
+
+
+def _apply_professional_bg(img: Any, layout: dict[str, Any], pal: dict[str, str]) -> None:
+    """Apply a professional background based on layout type."""
+    from PIL import ImageDraw
+
+    w, h = img.size
+    bg_type = layout.get("bg_type", "solid")
+    d = ImageDraw.Draw(img)
+
+    if bg_type == "gradient":
+        angle = layout.get("gradient_angle", 135)
+        _draw_gradient_fast(img, pal["primary"], pal.get("secondary", pal["primary"]), angle)
+    elif bg_type == "split":
+        ratio = layout.get("split_ratio", 0.35)
+        d.rectangle((0, 0, w, int(h * ratio)), fill=pal["primary"])
+    elif bg_type == "solid_dark":
+        d.rectangle((0, 0, w, h), fill="#1A1A2E")
+    elif bg_type == "card":
+        _draw_gradient_fast(img, "#F0F4F8", "#E2E8F0", 180)
+
+    decor = layout.get("decor", ())
+    if decor:
+        _draw_decorations(d, w, h, pal, decor)
+
+
 def render_creative(spec: CreativeSpec) -> RenderedImage:
     from PIL import Image, ImageDraw
 
     img = (_cover(spec.background_image, spec.width, spec.height) if spec.background_image
            else Image.new("RGB", (spec.width, spec.height), spec.background))
     d = ImageDraw.Draw(img)
-    if spec.accent:
+    if spec.accent and not spec.background_image:
         z = spec.safe_zone
         d.rectangle((z.get("left_px", 0), z.get("top_px", 0), z.get("left_px", 0) + max(8, spec.width // 120),
                      spec.height - z.get("bottom_px", 0)), fill=spec.accent)
@@ -213,41 +362,62 @@ def _palette(palette: dict[str, str] | None) -> dict[str, str]:
 
 
 def _bands(width: int, height: int, zone: dict[str, int], texts: dict[str, str], pal: dict[str, str],
-           align: Literal["left", "center"] = "left") -> tuple[TextBlock, ...]:
+           align: Literal["left", "center"] = "left",
+           layout: dict[str, Any] | None = None) -> tuple[TextBlock, ...]:
     left, right = zone.get("left_px", 0), width - zone.get("right_px", 0)
     top, bottom = zone.get("top_px", 0), height - zone.get("bottom_px", 0)
     pad = max(8, width // 60)
     short = min(width, height)
+    band_def = (layout or SANDBOX_LAYOUT)["bands"]
+    font_def = (layout or SANDBOX_LAYOUT)["font_px"]
+    text_on_dark = (layout or {}).get("text_on_dark", False)
+    headline_on_dark = (layout or {}).get("headline_on_dark", False)
     blocks = []
-    for role, (a, b) in SANDBOX_LAYOUT["bands"].items():
+    for role, (a, b) in band_def.items():
         t = texts.get(role, "")
         if not t:
             continue
         y0, y1 = top + int((bottom - top) * a), top + int((bottom - top) * b)
-        color = pal["primary"] if role == "headline" else pal["text"]
+        if text_on_dark:
+            color = "#FFFFFF" if role == "headline" else "#E8E8E8" if role == "body" else "#CCCCCC"
+        elif headline_on_dark and role == "headline":
+            color = "#FFFFFF"
+        else:
+            color = pal["primary"] if role == "headline" else pal["text"]
         blocks.append(TextBlock(role=role, text=t, x=left + pad * 2, y=y0, w=max(1, right - left - pad * 3),
-                                h=max(1, y1 - y0), font_px=max(12, int(short * SANDBOX_LAYOUT["font_px"][role])),
+                                h=max(1, y1 - y0), font_px=max(12, int(short * font_def.get(role, 0.042))),
                                 color=color, align=align))
     return tuple(blocks)
 
 
 def static_creative(*, headline: str, body: str = "", footer: str = "", profile_key: str = "whatsapp:static_post",
                     palette: dict[str, str] | None = None, image_format: Literal["png", "jpeg"] = "png",
-                    background_image: bytes | None = None) -> RenderedImage:
-    """W10/W12 static post at the dimensions of ``skills_creative.CREATIVE_PROFILES[profile_key]``."""
+                    background_image: bytes | None = None,
+                    layout_name: str | None = None) -> RenderedImage:
+    """W10/W12 static post. With ``layout_name`` uses a professional layout from PROFESSIONAL_LAYOUTS."""
     prof = CREATIVE_PROFILES[profile_key]
     w, h, m = int(prof["width"]), int(prof["height"]), int(prof["safe_margin_px"])
     pal = _palette(palette)
     zone = {"top_px": m, "bottom_px": m, "left_px": m, "right_px": m}
+    layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
+    texts = {"headline": headline, "body": body, "footer": footer}
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=zone,
-                        blocks=_bands(w, h, zone, {"headline": headline, "body": body, "footer": footer}, pal),
-                        image_format=image_format, background_image=background_image)
+                        blocks=_bands(w, h, zone, texts, pal, layout=layout),
+                        image_format=image_format, background_image=background_image,
+                        layout_id=(layout or SANDBOX_LAYOUT)["layout_id"])
+    if layout and not background_image:
+        from PIL import Image
+        img = Image.new("RGB", (w, h), pal["background"])
+        _apply_professional_bg(img, layout, pal)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        spec = spec.model_copy(update={"background_image": buf.getvalue()})
     return render_creative(spec)
 
 
 def thumbnail(*, headline: str, variant: Literal["16:9", "9:16"], palette: dict[str, str] | None = None,
               image_format: Literal["png", "jpeg"] = "jpeg", background_image: bytes | None = None,
-              dims: tuple[int, int] | None = None) -> RenderedImage:
+              dims: tuple[int, int] | None = None, layout_name: str | None = None) -> RenderedImage:
     """YouTube thumbnail/cover from the PROPOSED profiles: 16:9 = long-form thumbnail (1280x720), 9:16 = Shorts cover.
     ``dims`` overrides the frame (configurable); the profile's safe zone is scaled to it."""
     from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
@@ -260,16 +430,29 @@ def thumbnail(*, headline: str, variant: Literal["16:9", "9:16"], palette: dict[
     pal = _palette(palette)
     left, right = zone["left_px"], w - zone["right_px"]
     top, bottom = zone["top_px"], h - zone["bottom_px"]
+    layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
+    text_on_dark = (layout or {}).get("text_on_dark", False)
+    text_color = "#FFFFFF" if text_on_dark else pal["primary"]
     block = TextBlock(role="headline", text=headline, x=left + 16, y=top + (bottom - top) // 4,
                       w=max(1, right - left - 32), h=max(1, (bottom - top) // 2),
-                      font_px=max(24, int(min(w, h) * 0.12)), color=pal["primary"], align="center")
+                      font_px=max(24, int(min(w, h) * 0.14)), color=text_color, align="center")
+    bg_img = background_image
+    if layout and not bg_img:
+        from PIL import Image
+        img = Image.new("RGB", (w, h), pal["background"])
+        _apply_professional_bg(img, layout, pal)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        bg_img = buf.getvalue()
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=zone,
-                        blocks=(block,), image_format=image_format, background_image=background_image)
+                        blocks=(block,), image_format=image_format, background_image=bg_img,
+                        layout_id=(layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 
 
 def scene_card(*, frame: tuple[int, int], safe_zone: dict[str, int], lines: tuple[str, ...], layout: str,
-               palette: dict[str, str] | None = None, scene_label: str = "") -> RenderedImage:
+               palette: dict[str, str] | None = None, scene_label: str = "",
+               layout_name: str | None = None) -> RenderedImage:
     """One video frame for a storyboard shot (title/text/end/disclosure card); PNG at the full frame size."""
     w, h = frame
     pal = _palette(palette)
@@ -278,10 +461,21 @@ def scene_card(*, frame: tuple[int, int], safe_zone: dict[str, int], lines: tupl
              else {"footer": text} if layout == "disclosure_card" else {"body": text})
     if scene_label:
         texts.setdefault("footer", scene_label)
+    pro_layout = PROFESSIONAL_LAYOUTS.get(layout_name) if layout_name else None
+    bg_img = None
+    if pro_layout:
+        from PIL import Image
+        img = Image.new("RGB", (w, h), pal["background"])
+        _apply_professional_bg(img, pro_layout, pal)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        bg_img = buf.getvalue()
     spec = CreativeSpec(width=w, height=h, background=pal["background"], accent=pal["accent"], safe_zone=safe_zone,
-                        blocks=_bands(w, h, safe_zone, texts, pal, align="center"))
+                        blocks=_bands(w, h, safe_zone, texts, pal, align="center", layout=pro_layout),
+                        background_image=bg_img,
+                        layout_id=(pro_layout or SANDBOX_LAYOUT)["layout_id"])
     return render_creative(spec)
 
 
-__all__ = ["BlockCheck", "CreativeSpec", "RenderedImage", "SANDBOX_LABEL", "SANDBOX_LAYOUT", "TextBlock",
-           "render_creative", "scene_card", "static_creative", "thumbnail"]
+__all__ = ["BlockCheck", "CreativeSpec", "PROFESSIONAL_LAYOUTS", "RenderedImage", "SANDBOX_LABEL", "SANDBOX_LAYOUT",
+           "TextBlock", "render_creative", "scene_card", "static_creative", "thumbnail"]

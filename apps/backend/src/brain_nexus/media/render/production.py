@@ -512,10 +512,12 @@ def _carousel_slideshow(ctx: RenderContext, data: list[bytes], shas: tuple[str, 
 
 # ---- W06 static, image generation -------------------------------------------------------------------------------
 def render_w06_static(ctx: RenderContext, *, headline: str, body: str = "", footer: str = "",
-                      image_format: Literal["png", "jpeg"] = "png") -> RenderBundle:
+                      image_format: Literal["png", "jpeg"] = "png",
+                      layout_name: str | None = None) -> RenderBundle:
     """W06 WhatsApp post image. No media capability is mapped to a W06 step (pinned registry): render only."""
     return render_static_creative(ctx, headline=headline, body=body, footer=footer,
-                                  profile_key="whatsapp:static_post", image_format=image_format, workflow_id="W06")
+                                  profile_key="whatsapp:static_post", image_format=image_format, workflow_id="W06",
+                                  layout_name=layout_name)
 
 
 def generate_image(ctx: RenderContext, task: provider_tasks.ImageTask, *, provider_id: str = "mock") -> dict[str, Any]:

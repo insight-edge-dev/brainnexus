@@ -2,9 +2,9 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-23 (AI agent) · checkpoint #39 (Mission 39 closure)
+- **Updated:** 2026-12-23 (AI agent) · Mission 40 in progress (checkpoint pending commit)
 - **Latest local commit:** see `git log`; branch `development/dec21-home` local only, not pushed
-- **Current task:** Mission 39 complete. Full product completion, publishing integration and production hardening. All lanes merged, all regressions passed. See `docs/sandbox/M39_CLOSURE.md` and `CURRENT_STATUS.md`.
+- **Current task:** Mission 40 — professional product completion, creative excellence, output validation. Phases A, B, C, H complete. Lane C (creative) and Lane J (security) done. Code changes in image.py, pipelines.py, production.py, demo_packages.py. 13 deliverable documents created. See `docs/sandbox/M40_PROGRESS_AND_RESUME.md` and `CURRENT_STATUS.md` for details.
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
