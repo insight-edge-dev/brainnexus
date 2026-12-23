@@ -106,9 +106,15 @@ real pixels). The render/media targeted run: **198/0**.
 - **WhatsApp gateway** `npm test`: a fixed 20 ms sleep raced the async revoke (a recursive delete under the parallel suite on Windows). The test now waits with a bound and also asserts that sends are refused the moment `LOGGED_OUT` arrives. **41/41, three runs in a row**, typecheck clean.
 - **Recorded, not fixed (latent):** `runtime_paths.entry_points()` mutates `os.environ` process-wide during its sweep. Only a test calls it today. It must never be put on a request path.
 
-## 3. Final regression (working tree)
+## 3. Final regression
 
-PENDING: filled in from `.run/m40r/` when each run ends. Nothing is claimed before then.
+| Run | Code | Result | Log |
+|---|---|---|---|
+| Baseline full backend (worktree `m40r-baseline`, ports 55641/57441) | `2d74922` (pre-recovery) | **3589 passed, 0 failed**, exit 0, 4194 s (1:09:54). The three-client E2E passed inside the suite. Docker volumes before/after: 15 total / 9 dangling → 15 / 9 (no leak). | `.run/m40r/backend-baseline-2d74922.log` |
+| Final full backend (worktree `m40r-final`, ports 55641/57441) | `d6aa6c0` (recovery commit) | PENDING (running) | `.run/m40r/backend-final-d6aa6c0.log` |
+
+The other steps (frontend, contracts, migrations, deploy check, connected integration on a restarted stack) are
+PENDING and are filled in from `.run/m40r/` when each run ends. Nothing is claimed before then.
 
 ## 4. RC4 (Section 6): why M40 moved zero requirements
 
@@ -116,9 +122,32 @@ PENDING: filled in from `.run/m40r/` when each run ends. Nothing is claimed befo
 - M40's features (Intelligence Hub, Output Lab, compositor, creative system) are PROPOSED beyond RC4 and were never mapped to requirement IDs, so no row could move.
 - The 149 partial requirements are derived: each inherits "partial" from 34 partial capabilities, or from workflows with no runtime entry.
 
-New audit (`tools/sandbox/rc4_partials_m40r.py`, output `docs/sandbox/RC4_PARTIALS_AUDIT_M40R.csv`, one row per
-partial requirement and per blocking triple):
-- **67 of 73 blocking triples are "placed":** the RC4 workflow has a step owned by the triple's role and the handler exists, but it is not declared or routed for that workflow. That is engineering work.
-- **6 are "unplaced":** no step reaches the role. They need an owner/L00 decision, which is not fabricated.
-- **Requirements:** 100 placed-only, 8 unplaced-only, 2 mixed, 39 linked through roles/workflows.
-- **Caveat:** most placed triples have a different typed contract from the capability the step runs today. Each needs an adapter or a format variant plus a plan-step test before it is declared. This is the next implementation lane.
+New audit (`tools/sandbox/rc4_partials_m40r.py`, output `docs/sandbox/RC4_PARTIALS_AUDIT_M40R.csv`: 222 rows, one
+per partial requirement and one per blocking triple). A capability is partial when some of its (role, capability,
+workflow) triples are not executable; there are 34 such capabilities and 73 blocking triples:
+
+| Triple verdict | Count | Meaning | Who can move it |
+|---|---|---|---|
+| `placed` | 50 | The RC4 workflow has a step owned by the triple's role, before the first publication step (A29). The handler exists but is not declared or routed for that workflow. | Engineering (this lane) |
+| `placed-post-publication` | 17 | The role's only steps are at or after the first A29 publication step (W06 7, W14 4, W12 2, W15 2, W24 1, W26 1). Running them needs a real publication. | Gated by T47 → T50 → T51. A handler here would only run on synthetic publications, so none is written. |
+| `unplaced` | 6 | No step of the workflow reaches the role: A11/C007/W05, A11/C007/W18, A08/C008/W05, A08/C009/W05, A11/C015/W05, A33/C059/W08. | Owner/L00 routing or out-of-scope decision (not fabricated) |
+
+The 50 placed triples by workflow: W08 5, W09 5, W10 5, W18 5, W04 4, W13 4, W16 4, W17 4, W15 3, W19 3, W06 2,
+W12 2, W07 1, W11 1, W14 1, W26 1.
+
+The 149 partial requirements by verdict: 48 placed-only, 29 placed + post-publication, 23 post-publication-only,
+8 unplaced-only, 2 mixed with unplaced, 39 with no capability link (they inherit "partial" through roles or workflows).
+
+**The 44 non-executable capabilities** (none counted as partial) were reviewed one by one: 31 are disabled by scope
+(Instagram, Facebook, Telegram, X), 11 are governance-blocked (C012 is A32's W12 step 6, after publication; C097,
+C098, C099, C100, C102, C120, C123, C124, C128 and C129 are website scope), and 2 are externally blocked (C053, C054).
+The classifications are correct. Handlers for them would be meaningless, so none is written. A32 stays
+governance-only.
+
+**Caveat:** most placed triples have a typed contract different from the capability the step runs today (for example
+W08 step 5 runs C024 `DesignInput → DesignOutput`, while C056 is `CoverInput → CoverOutput`). Each needs an input
+builder or format variant plus a plan-step test before it is declared. This is the next implementation lane.
+
+**Correction owed:** `CURRENT_STATUS.md` says the 34 partial capabilities "remain externally blocked" and that the 44
+non-executable capabilities are "all blocked externally". Both are inaccurate (see above) and are corrected with this
+recovery's status update.

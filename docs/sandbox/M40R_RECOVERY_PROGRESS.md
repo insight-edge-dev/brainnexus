@@ -29,18 +29,26 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 | + | `worker_heartbeat` hardcoded `"sandbox-in-api"` in queue mode | Fixed: Temporal poller list, cached, "not reported" on failure, degraded when a queue has no live poller. | `test_m40r_worker_heartbeat.py` |
 | + | WhatsApp gateway: no start command; flaky revoke test | `./dev.sh wa up|status|stop` added (fake mode only). Test now waits for the async revoke with a bound and asserts the immediate send refusal. | gateway `npm test` 41/41 ×3 |
 
+## Checkpoints
+
+- `d6aa6c0` (local commit, not pushed): recovery fixes for defects B, C, D, the heartbeat, the gateway command and the
+  E2E teardown. Final full regression PENDING when committed.
+- Baseline full backend at `2d74922`: **3589 passed / 0 failed** (1:09:54), no volume leak. Worktree removed
+  (junction unlinked first).
+
 ## Next steps (in order)
 
-1. Baseline full run at `2d74922` (worktree `bn-worktrees/m40r-baseline`, ports 55641/57441): record the result.
-2. Restart the stack on the current code (`./dev.sh stop` stops everything, IdP and gateway included). Then
-   `./dev.sh idp up`, `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`, `./dev.sh wa up`.
-3. Final regression on the working tree, each step with `tools/sandbox/run_suite_logged.sh`: full backend, frontend,
-   integration, contracts, migrations, security, deploy check, volume-leak check.
+1. Final full backend at `d6aa6c0` (worktree `bn-worktrees/m40r-final`, ports 55641/57441, log
+   `.run/m40r/backend-final-d6aa6c0.log`): running. Do not start another full suite while it runs (memory).
+2. Then in that worktree, one at a time: frontend, contracts, migrations, deploy check, volume-leak check.
+3. Restart the stack on the current code (`./dev.sh stop` stops everything, IdP and gateway included). Then
+   `./dev.sh idp up`, `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`, `./dev.sh wa up`, each redirected to a file under
+   `.run/m40r/`, never piped. Then connected integration, and check `worker_heartbeat` in live system health.
 4. Evidence doc, then `CURRENT_STATUS.md` / `TASK_QUEUE.md` / `docs/h0/TASK_ALLOCATION.csv`, then a local commit (no push).
 5. Then Sections 6-17 (RC4 partials, Intelligence Hub completion, automation UI, creative engine, Output Lab,
    provider readiness, security gaps, final deliverables).
 
 ## Cleanup owed
 
-- Baseline worktree: `cmd //c rmdir "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/bn-worktrees/m40r-baseline/apps/frontend/node_modules"`,
-  list any other reparse points, then `git worktree remove`. Only after the baseline run has finished.
+- Final worktree, after its runs: `cmd //c rmdir "C:/Users/ABHISHEK KUMAR/Desktop/InsideEdge/bn-worktrees/m40r-final/apps/frontend/node_modules"`,
+  list any other reparse points, then `git worktree remove`.
