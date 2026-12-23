@@ -252,6 +252,7 @@ export interface AnalyticsAttributionCreate {
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
+  "variant"?: "link_tag_validation" | null;
   "window_end_at": string;
   "window_start_at": string;
 }
@@ -777,6 +778,34 @@ export interface BrandUpdate {
   "name"?: string | null;
   "settings"?: Record<string, unknown> | null;
   "status"?: "active" | "paused" | "archived" | null;
+}
+
+export interface BriefRequest {
+  "brief_type"?: "daily" | "weekly" | "ad_hoc" | "alert";
+  "title": string;
+}
+
+export interface BudgetCheckOut {
+  "ceiling": number;
+  "code": string;
+  "fits": boolean;
+  "limit": number;
+  "ref": string | null;
+  "remaining": number;
+  "reserved": number;
+  "scope": "account" | "automation" | "automation_runs_per_day" | "brand" | "client";
+}
+
+export interface BudgetOut {
+  "automation_id": string;
+  "basis": "approved" | "test";
+  "ceiling_microcredits": number | null;
+  "checks": BudgetCheckOut[];
+  "fits": boolean | null;
+  "refusal_code": string | null;
+  "reservation": string;
+  "synthetic": true;
+  "version": number | null;
 }
 
 export interface CalendarActionResult {
@@ -1385,6 +1414,24 @@ export interface CommercialGate {
   "evidence_synthetic": boolean;
   "gate_id": string;
   "status": "VERIFIED" | "PENDING" | "HELD" | "FAILED";
+}
+
+export interface CompetitorCreate {
+  "category"?: string;
+  "description"?: string;
+  "display_name"?: string | null;
+  "name": string;
+  "tags"?: string[];
+  "website_url"?: string | null;
+}
+
+export interface CompetitorUpdate {
+  "category"?: string | null;
+  "description"?: string | null;
+  "display_name"?: string | null;
+  "status"?: "active" | "archived" | "monitoring" | null;
+  "tags"?: string[] | null;
+  "website_url"?: string | null;
 }
 
 export interface CompositionBody {
@@ -1996,6 +2043,14 @@ export interface EntitlementsOut {
   "version": number;
 }
 
+export interface ErrorBody {
+  "correlation_id": string;
+  "details"?: Record<string, unknown> | null;
+  "error_code": string;
+  "message": string;
+  "retryable"?: boolean;
+}
+
 export interface EstimateClip {
   "bound_seconds": number;
   "chars": number;
@@ -2523,7 +2578,7 @@ export interface JourneyRunCreate {
   "stages"?: Stage[];
   "tags"?: TagRequest[];
   "target_platform": string;
-  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | null;
+  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | "cta_copy_placement" | "conversion_ingestion" | "attribution_privacy" | null;
 }
 
 export interface K01Envelope {
@@ -5111,6 +5166,19 @@ export interface ResearchInputIn {
   "text": string;
 }
 
+export interface ResearchItemCreate {
+  "competitor_id"?: string | null;
+  "content"?: string | null;
+  "extracted_data"?: Record<string, unknown>;
+  "item_type": "article" | "social_post" | "metric" | "claim" | "quote" | "announcement" | "product_update" | "regulatory_change" | "market_signal" | "trend" | "opportunity" | "threat" | "financial_data" | "sentiment" | "custom";
+  "published_at"?: UtcTimestamp | null;
+  "source_id"?: string | null;
+  "synthetic"?: boolean;
+  "tags"?: string[];
+  "title"?: string | null;
+  "url"?: string | null;
+}
+
 export interface ResearchRunList {
   "items": ResearchRunResult[];
   "next_cursor"?: string | null;
@@ -5310,6 +5378,7 @@ export interface RunDetailOut {
   "stages": (Record<string, unknown>)[];
   "status": string;
   "synthetic": true;
+  "timing"?: Record<string, unknown> | null;
 }
 
 export interface RunIn {
@@ -5334,6 +5403,7 @@ export interface RunOut {
   "run_id": string;
   "status": string;
   "synthetic": true;
+  "timing"?: Record<string, unknown> | null;
   "trigger": string;
 }
 
@@ -5588,6 +5658,23 @@ export interface SmokePlanRequestOut {
   "rate_source": string | null;
   "refused": string | null;
   "worst_case_microcredits": number | null;
+}
+
+export interface SourceCreate {
+  "competitor_ids"?: string[];
+  "config"?: Record<string, unknown>;
+  "fetch_interval_minutes"?: number;
+  "name": string;
+  "source_type": "rss_feed" | "api_endpoint" | "social_account" | "web_page" | "document" | "manual_entry" | "competitor_feed" | "industry_report" | "regulatory_filing" | "news_aggregator" | "podcast" | "newsletter" | "financial_data" | "market_data" | "custom";
+  "url"?: string | null;
+}
+
+export interface SourceUpdate {
+  "config"?: Record<string, unknown> | null;
+  "fetch_interval_minutes"?: number | null;
+  "name"?: string | null;
+  "status"?: "active" | "paused" | "revoked" | "pending_review" | null;
+  "url"?: string | null;
 }
 
 export interface SpendLimitView {

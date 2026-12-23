@@ -2,20 +2,23 @@
 
 /**
  * Mission 38 (PROPOSED beyond RC4; sandbox, pre-T00): one schedule's Temporal state and its editor.
- * GET /automations/schedules/{id} (schedule + temporal: state, next_action_times, recent_actions, overlap_policy,
- * catchup_window_s) · PATCH /automations/schedules/{id} {spec?, timezone?, missed_policy?, overlap_policy?,
- * expected_version} (VERSION_CONFLICT when someone changed it first).
+ * GET /automations/schedules/{id} (ScheduleStateOut: schedule, temporal {state present|paused|absent|unknown|
+ * sync_disabled, next_action_times, recent_actions, overlap_policy, catchup_window_s}, fires, in_sync; flattened by
+ * scheduleDetailFromWire) · PATCH /automations/schedules/{id} {spec?, timezone?, missed_policy?, overlap_policy?,
+ * expected_version} (VERSION_CONFLICT when someone changed it first; returns the schedule row).
+ * Mission 40 PB: recent fires with outcome, reason, attempts and queueing delay (fairness deferrals included), the
+ * DB/Temporal sync state, and a 404 shown as "not found" (no retry).
  * Firing is automatic: Temporal Schedules start the runs on the backend. Nothing here starts a run.
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { INTERVALS, automationsApi, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
+import { ERROR_TEXT, INTERVALS, automationsApi, secondsText, type FireRow, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { OVERLAP_POLICIES, WEEKDAYS, buildSpec, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
-import { Notice } from "../ui/primitives";
+import { Notice, StatusBadge } from "../ui/primitives";
 import { ActionError, RoleNote, useAction } from "../m37/common";
 
 export function TemporalBadge({ state }: { state: string | null | undefined }) {
@@ -46,6 +49,12 @@ export function SchedulePanel({
   const d = useSandbox<ScheduleDetail>(mode, load);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  if (d.state.status === "error" && d.state.error && d.state.error.status === 404)
+    return (
+      <div className="notice warn small" data-testid="sched-detail-not-found" data-code={d.state.error.error_code}>
+        <div>Schedule not found: it no longer exists or is outside this principal&apos;s brand scope (<code>{d.state.error.error_code}</code>).</div>
+      </div>
+    );
   if (d.state.status === "error" && d.state.error)
     return (
       <div className="notice bad small" data-testid="sched-detail-error" data-code={d.state.error.error_code}>
@@ -74,6 +83,11 @@ export function SchedulePanel({
           automatic (Temporal)
         </span>
         <TemporalBadge state={t?.state ?? null} />
+        {typeof s.in_sync === "boolean" ? (
+          <span className={`badge ${s.in_sync ? "badge-ok" : "badge-warn"}`} data-testid="sched-in-sync" data-in-sync={String(s.in_sync)}>
+            {s.in_sync ? "in sync with Temporal" : "drift: the backend reconciles it"}
+          </span>
+        ) : null}
         <span className="small muted">
           overlap {reported(t?.overlap_policy ?? s.overlap_policy)} · catch-up window {typeof t?.catchup_window_s === "number" ? `${t.catchup_window_s} s` : NOT_REPORTED} · version {s.version}
         </span>
@@ -127,6 +141,7 @@ export function SchedulePanel({
           )}
         </div>
       </div>
+      <FireHistory fires={s.fires ?? null} automationId={automationId} />
       {s.status !== "archived" ? (
         <div>
           <button type="button" className="btn btn-sm" data-testid="sched-edit" aria-expanded={editing} disabled={!!block} onClick={() => setEditing((v) => !v)}>
@@ -152,6 +167,57 @@ export function SchedulePanel({
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** Mission 40 PB: the schedule's recent fires (latest first): outcome, reason, attempts, queueing delay, run. */
+function FireHistory({ fires, automationId }: { fires: FireRow[] | null; automationId: string }) {
+  if (fires === null)
+    return (
+      <p className="small muted" data-testid="sched-fires-missing">
+        Fire history {NOT_REPORTED}.
+      </p>
+    );
+  if (fires.length === 0)
+    return (
+      <p className="small muted" data-testid="sched-fires-empty">
+        No fires recorded yet.
+      </p>
+    );
+  return (
+    <div>
+      <strong className="small">Recent fires</strong>
+      <ul className="small" data-testid="sched-fires" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        {fires.slice(0, 10).map((f, i) => {
+          const t = f.detail?.timing ?? null;
+          const busy = f.detail?.tenant_busy ?? null;
+          return (
+            <li key={f.fire_id ?? `${f.slot}-${f.source}-${i}`} data-testid="sched-fire" data-outcome={f.outcome ?? ""} data-reason={f.reason ?? ""}>
+              {f.slot ? formatUtc(f.slot) : NOT_REPORTED} · {reported(f.source)} · <StatusBadge value={f.outcome ?? "not_reported"} />
+              {f.reason ? (
+                <>
+                  {" "}
+                  <code>{f.reason}</code>
+                  {f.explanation ? ` — ${f.explanation}` : ERROR_TEXT[f.reason] ? ` — ${ERROR_TEXT[f.reason]}` : ""}
+                </>
+              ) : null}
+              {" "}· attempts {reported(f.attempts)}
+              {t ? <span data-testid="sched-fire-delay"> · queued {secondsText(t.queue_delay_s)} after the slot</span> : null}
+              {busy && busy.retry_in_s ? <span> · retry in {busy.retry_in_s} s (attempt {reported(busy.attempt)} of {reported(busy.max_attempts)})</span> : null}
+              {f.run_id ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link href={`/automations/${encodeURIComponent(automationId)}/runs/${encodeURIComponent(f.run_id)}`} data-testid="sched-fire-run">
+                    run {shortId(f.run_id)}
+                  </Link>
+                </>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -189,7 +255,7 @@ function ScheduleEditForm({ tp, s, onSaved }: { tp: string | null; s: ScheduleDe
         if (errs.length || !changed) return;
         void act.run(async () => {
           const r = await automationsApi.patchSchedule(tp, s.schedule_id, build());
-          const next = r.temporal?.next_action_times?.[0] ?? r.next_run_at ?? null;
+          const next = r.next_run_at ?? null;
           onSaved(`Schedule saved (version ${reported(r.version)}); Temporal fires it automatically, next ${next ? formatUtc(next) : NOT_REPORTED}.`);
         });
       }}

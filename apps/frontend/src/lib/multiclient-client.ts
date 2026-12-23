@@ -43,6 +43,7 @@ import type {
   RunOut,
   ScheduleIn,
   ScheduleOut,
+  TakeoverOut,
   TickOut,
   UsageOut,
   ValidationOut,
@@ -196,6 +197,7 @@ export interface Issue {
   message?: string;
   node?: string | null;
 }
+/** Mission 40 PB: the version's approval progress under the brand / client policy (absent = not reported). */
 export interface VersionRow {
   version: number;
   state: string;
@@ -214,9 +216,19 @@ export type AutomationDetail = AutomationOut & {
   mandatory_controls?: string[];
   created_by?: string;
   updated_at?: string;
+  /** Mission 40 PB: the brand's, else the client's, approval_policy that the content approvals of the runs meet. */
+  approval_policy?: { policy: string; source: "brand" | "client" | "default" | string; required_signers: number } | null;
 };
 export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
-export type RunRow = RunOut & {
+/** Mission 40 PB: start delay vs the nominal slot and run duration, in seconds (null = not reported, never 0). */
+export interface RunTiming {
+  scheduled_for?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  start_delay_s?: number | null;
+  duration_s?: number | null;
+}
+export type RunRow = Omit<RunOut, "timing"> & {
   brand_id?: string;
   schedule_id?: string | null;
   account_id?: string | null;
@@ -227,6 +239,7 @@ export type RunRow = RunOut & {
   finished_at?: string | null;
   created_by?: string;
   detail?: Record<string, unknown>;
+  timing?: RunTiming | null;
 };
 export type AccountRow = AccountOut & {
   publishing_method?: string;
@@ -254,8 +267,70 @@ export interface TemporalScheduleState {
   overlap_policy?: string | null;
   catchup_window_s?: number | null;
 }
-export type ScheduleRow = ScheduleOut & { missed_policy?: string; overlap_policy?: string | null; account_id?: string | null; last_run_at?: string | null };
-export type ScheduleDetail = ScheduleRow & { temporal?: TemporalScheduleState | null };
+export type ScheduleRow = ScheduleOut & {
+  missed_policy?: string;
+  overlap_policy?: string | null;
+  account_id?: string | null;
+  last_run_at?: string | null;
+  /** Why the schedule is paused: CASCADE:* (automatic; resumes when the cause clears), ESCALATED_*, or none (a human). */
+  status_reason?: string | null;
+  temporal_state?: string | null;
+  consecutive_failures?: number | null;
+};
+/** Mission 40 PB: fire timing (seconds; null = not reported). */
+export interface FireTiming {
+  nominal_slot?: string | null;
+  activity_scheduled_at?: string | null;
+  activity_started_at?: string | null;
+  queue_delay_s?: number | null;
+  attempt?: number | null;
+  run_start_delay_s?: number | null;
+  run_duration_s?: number | null;
+}
+/** One scheduler fire (GET /automations/schedules/{id} fires[] and the run detail's fire). */
+export interface FireRow {
+  fire_id?: string;
+  slot?: string | null;
+  source?: string | null;
+  outcome?: string | null;
+  reason?: string | null;
+  explanation?: string | null;
+  run_id?: string | null;
+  run_status?: string | null;
+  workflow_id?: string | null;
+  attempts?: number | null;
+  escalated?: boolean | null;
+  timing?: FireTiming | null;
+  history?: { outcome?: string | null; reason?: string | null; at?: string | null; explanation?: string | null }[] | null;
+  detail?: { timing?: FireTiming; tenant_busy?: { attempt?: number; max_attempts?: number; retry_in_s?: number | null }; history?: { outcome?: string | null; reason?: string | null; at?: string | null }[] } | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+export type ScheduleDetail = ScheduleRow & { temporal?: TemporalScheduleState | null; fires?: FireRow[] | null; in_sync?: boolean | null };
+/** Wire shape of GET /automations/schedules/{id} (automation_router.ScheduleStateOut). */
+export interface ScheduleStateWire {
+  schedule?: ScheduleRow;
+  temporal?: (Omit<TemporalScheduleState, "recent_actions"> & { recent_actions?: { scheduled_at?: string | null; started_at?: string | null; workflow_id?: string | null; run_id?: string | null }[] | null; task_queue?: string | null }) | null;
+  fires?: FireRow[] | null;
+  in_sync?: boolean | null;
+  synthetic?: boolean;
+}
+/** The backend says "present" for a live Temporal Schedule; the Studio says "active". Recent actions get their run from the fire history. */
+export function scheduleDetailFromWire(w: ScheduleStateWire): ScheduleDetail {
+  const fires = Array.isArray(w.fires) ? w.fires : null;
+  const t = w.temporal;
+  const temporal: TemporalScheduleState | null =
+    t === null || t === undefined
+      ? null
+      : {
+          ...t,
+          state: t.state === "present" ? "active" : (t.state ?? null),
+          recent_actions: Array.isArray(t.recent_actions)
+            ? t.recent_actions.map((x) => ({ scheduled_at: x.scheduled_at ?? null, started_at: x.started_at ?? null, run_id: x.run_id ?? fires?.find((f) => f.workflow_id && f.workflow_id === x.workflow_id)?.run_id ?? null }))
+            : null,
+        };
+  return { ...(w.schedule as ScheduleRow), temporal, fires, in_sync: typeof w.in_sync === "boolean" ? w.in_sync : null };
+}
 export interface SchedulePatch {
   spec?: Record<string, unknown>;
   timezone?: string;
@@ -271,7 +346,94 @@ export interface RunStage {
   error_code?: string | null;
   explanation?: string | null;
 }
-export type RunDetail = RunRow & { stages?: RunStage[] | null; production_run_id?: string | null };
+export type RunDetail = RunRow & {
+  stages?: RunStage[] | null;
+  production_run_id?: string | null;
+  /** Mission 40 PB: the backend's failure block (code, plain-language explanation, message). */
+  failure?: { error_code?: string | null; explanation?: string | null; message?: string | null } | null;
+  /** The scheduler fire that created the run (slot, outcome, attempts, timing, earlier attempts). */
+  fire?: FireRow | null;
+  /** The independent human approval the run waits for (decided in Approvals, never here). */
+  waiting_for?: { approval_id?: string | null; [k: string]: unknown } | null;
+  published?: boolean;
+};
+/** Wire shape of GET /automations/runs/{id} (automation_router.RunDetailOut). */
+export interface RunDetailWire {
+  run?: RunRow;
+  status?: string;
+  production_run_id?: string | null;
+  stages?: RunStage[] | null;
+  progress?: { production_run_id?: string | null; run_status?: string | null; waiting_for?: RunDetail["waiting_for"]; error?: string | null } | null;
+  failure?: RunDetail["failure"];
+  controls?: Record<string, unknown> | null;
+  fire?: FireRow | null;
+  timing?: RunTiming | null;
+  synthetic?: boolean;
+  published?: boolean;
+}
+/** Flatten the run detail: the run row plus stages, failure, fire, timing and the approval it waits for. A progress
+ * read error, or no production run at all, means stage progress is not reported (null), never an empty list. */
+export function runDetailFromWire(w: RunDetailWire): RunDetail {
+  const run = (w.run ?? {}) as RunRow;
+  return {
+    ...run,
+    status: w.status ?? run.status,
+    production_run_id: w.production_run_id ?? null,
+    stages: w.progress?.error || !w.production_run_id ? null : Array.isArray(w.stages) ? w.stages : null,
+    failure: w.failure ?? null,
+    fire: w.fire ?? null,
+    timing: w.timing ?? run.timing ?? null,
+    waiting_for: w.progress?.waiting_for ?? null,
+    published: w.published,
+  };
+}
+/** Mission 38 central: the brand's manual-takeover fence (GET/POST /automations/takeovers/{brand_id}). */
+export type TakeoverState = TakeoverOut;
+/** Mission 40 PB: GET /automations/{id}/budget (read-only preflight: nothing is reserved). */
+export interface BudgetCheck {
+  scope: "account" | "automation" | "automation_runs_per_day" | "brand" | "client" | string;
+  ref?: string | null;
+  code: string;
+  limit: number;
+  reserved: number;
+  ceiling: number;
+  remaining: number;
+  fits: boolean;
+}
+export interface BudgetPreflight {
+  automation_id: string;
+  version?: number | null;
+  basis?: "approved" | "test" | string;
+  ceiling_microcredits?: number | null;
+  checks?: BudgetCheck[] | null;
+  fits?: boolean | null;
+  refusal_code?: string | null;
+  reservation?: string;
+  synthetic?: boolean;
+}
+/** "started N min late" for a scheduled run (seconds after its nominal slot); null → not reported, never 0. */
+export function startDelayText(s: number | null | undefined): string {
+  if (typeof s !== "number" || !Number.isFinite(s)) return "not reported";
+  if (s < 60) return "started on time";
+  const m = Math.round(s / 60);
+  return m < 120 ? `started ${m} min late` : `started ${Math.round(m / 60)} h late`;
+}
+/** A duration in seconds as text; null → not reported. */
+export function secondsText(s: number | null | undefined): string {
+  if (typeof s !== "number" || !Number.isFinite(s) || s < 0) return "not reported";
+  return s < 1 ? `${Math.round(s * 1000)} ms` : s < 120 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : `${Math.round(s / 60)} min`;
+}
+/** Plain words for a schedule's pause cause (core/schedule_resume.py; store.EXPLAIN). */
+export function pauseCauseText(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  if (reason.startsWith("CASCADE:")) {
+    const c = reason.slice("CASCADE:".length);
+    const what = c === "YOUTUBE_REVOKED" ? "the YouTube channel connection was revoked" : c.startsWith("BRAND_") ? `the brand is ${c.slice(6).toLowerCase()}` : c.startsWith("ACCOUNT_") ? `the account is ${c.slice(8).toLowerCase()}` : c.toLowerCase();
+    return `Paused automatically because ${what}; it resumes by itself when every cause clears.`;
+  }
+  if (reason === "ESCALATED_CONSECUTIVE_FAILURES") return "Paused after repeated consecutive failures; a human must resume it.";
+  return reason;
+}
 /** GET /automations/{id}/versions/{v} (assumed; not in lane A's list): one version with its definition, for diffs. */
 export type VersionDetail = VersionRow & { definition?: Definition | null };
 
@@ -466,11 +628,18 @@ export const automationsApi = {
       `automations/runs${qs({ ...T(tenantId), brand_id: p.brand_id, automation_id: p.automation_id, status: p.status, limit: p.limit ?? 50, offset: p.offset ?? 0 })}`,
     ),
   /** Mission 38 lane A: one run with its stage-level progress and the production run it drives. */
-  run: (tenantId: string | null, runId: string) => sandboxGet<RunDetail>(`automations/runs/${seg(runId)}${qs(T(tenantId))}`),
-  /** Mission 38 lane A: the schedule with its Temporal Schedule state (next fires, recent actions). */
-  schedule: (tenantId: string | null, scheduleId: string) => sandboxGet<ScheduleDetail>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`),
-  /** Mission 38 lane A: partial schedule edit guarded by expected_version (VERSION_CONFLICT otherwise). */
-  patchSchedule: (tenantId: string | null, scheduleId: string, body: SchedulePatch) => sandboxPatch<ScheduleDetail>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`, body),
+  run: (tenantId: string | null, runId: string) => sandboxGet<RunDetailWire>(`automations/runs/${seg(runId)}${qs(T(tenantId))}`).then(runDetailFromWire),
+  /** Mission 38 lane A: the schedule with its Temporal Schedule state (next fires, recent actions) and recent fires. */
+  schedule: (tenantId: string | null, scheduleId: string) => sandboxGet<ScheduleStateWire>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`).then(scheduleDetailFromWire),
+  /** Mission 38 lane A: partial schedule edit guarded by expected_version (VERSION_CONFLICT otherwise); returns the schedule row. */
+  patchSchedule: (tenantId: string | null, scheduleId: string, body: SchedulePatch) => sandboxPatch<ScheduleRow>(`automations/schedules/${seg(scheduleId)}${qs(T(tenantId))}`, body),
+  /** Mission 40 PB: would one more run fit every budget (account, automation, brand, client)? Read-only. */
+  budget: (tenantId: string | null, id: string) => sandboxGet<BudgetPreflight>(`automations/${seg(id)}/budget${qs(T(tenantId))}`),
+  /** Mission 38 central: the brand's manual-takeover fence. */
+  takeover: (tenantId: string | null, brandId: string) => sandboxGet<TakeoverState>(`automations/takeovers/${seg(brandId)}${qs(T(tenantId))}`),
+  takeOver: (tenantId: string | null, brandId: string, reason: string) => sandboxPost<TakeoverState>(`automations/takeovers/${seg(brandId)}/take${qs(T(tenantId))}`, { reason }, intentKey("takeover")),
+  handBack: (tenantId: string | null, brandId: string, expectedFence: number) =>
+    sandboxPost<TakeoverState>(`automations/takeovers/${seg(brandId)}/release${qs(T(tenantId))}`, { expected_fence: expectedFence }, intentKey("handback")),
   /** Assumed (not in lane A's list): one version with its definition, used only for the version diff. */
   version: (tenantId: string | null, id: string, v: number) => sandboxGet<VersionDetail>(`automations/${seg(id)}/versions/${v}${qs(T(tenantId))}`),
   cancelRun: (tenantId: string | null, runId: string, reason: string) => sandboxPost<RunRow>(`automations/runs/${seg(runId)}/cancel${qs(T(tenantId))}`, { reason }, intentKey("cancel")),
@@ -543,6 +712,23 @@ export const ERROR_TEXT: Record<string, string> = {
   SCHEDULE_NOT_FOUND: "The schedule no longer exists.",
   RUN_NOT_FOUND: "The run no longer exists.",
   TEMPORAL_UNAVAILABLE: "The Temporal scheduler is not reachable; the schedule's Temporal state is not reported.",
+  // Mission 40 PB (Automation Studio): budgets, approvals, takeover, scheduler fairness
+  AUTOMATION_MONTHLY_BUDGET_EXCEEDED: "The automation's monthly budget would be exceeded. Nothing was run.",
+  AUTOMATION_DAILY_RUN_LIMIT: "The automation reached its maximum runs per day. Nothing was run.",
+  BRAND_BUDGET_EXCEEDED: "The brand's monthly budget would be exceeded. Nothing was run.",
+  DUPLICATE_APPROVER: "You already signed this item: the dual independent policy needs a second, different human approver.",
+  HUMAN_APPROVER_REQUIRED: "Approval needs a named human; workload identities cannot approve.",
+  WORKLOAD_IDENTITY_REFUSED: "A workload identity (runner or agent) can never approve.",
+  APPROVER_ROLE_REQUIRED: "Approving needs the sandbox_approver or tenant_admin role.",
+  TAKEOVER_ACTIVE: "A human has taken manual control of this brand: automation is blocked until hand-back.",
+  TAKEOVER_ALREADY_ACTIVE: "A manual takeover of this brand is already active.",
+  TAKEOVER_NOT_ACTIVE: "No manual takeover of this brand is active.",
+  TAKEOVER_FENCED: "A manual takeover happened after this run was queued: its result and approval request are void.",
+  FENCE_CONFLICT: "The takeover changed since it was loaded. Reload and try again.",
+  TENANT_BUSY_RETRY: "Another scheduled fire of this client was running: this fire waited and retried (one running fire per client).",
+  DEFERRED_TENANT_BUSY: "Another fire of this client kept running through every retry: this slot was deferred and nothing ran (recorded).",
+  MISSED_SLOT: "The slot fired more than 15 minutes late and the missed-run policy is 'skip'.",
+  NOT_FOUND: "That record does not exist in your scope.",
 };
 
 /**

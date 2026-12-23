@@ -61,12 +61,14 @@ def _blocker(conn: Connection, tid: str, row: dict[str, Any]) -> str | None:
 
 
 def resume_cleared(conn: Connection, tid: str, *, actor: str, audit_fn: Any, account_id: str | None = None,
-                   brand_id: str | None = None) -> list[str]:
+                   brand_id: str | None = None, tenant_wide: bool = False) -> list[str]:
     """Resume the cascade-paused schedules of ``account_id`` / ``brand_id`` whose every cause has cleared.
 
+    ``tenant_wide`` (Mission 40 PB) considers every cascade-paused schedule of the client: used when the client is
+    reactivated, because a brand / account cause that cleared while the client was not ``active`` was left paused.
     ``audit_fn(conn, brand_id, event, ref, detail)`` writes the audit record in this transaction. Returns the
     resumed schedule ids (push them to Temporal after commit)."""
-    if account_id is None and brand_id is None:
+    if account_id is None and brand_id is None and not tenant_wide:
         return []
     where = ["tenant_id=:t", "status='paused'", "status_reason LIKE 'CASCADE:%'"]
     args: dict[str, Any] = {"t": tid}

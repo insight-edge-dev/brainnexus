@@ -413,6 +413,7 @@ class RunOut(_Out):
     estimated_cost_microcredits: int | None
     actual_cost_microcredits: int | None
     error_code: str | None
+    timing: dict[str, Any] | None = None  # Mission 40 PB: start delay vs the nominal slot, duration (run lists)
 
 
 class RunList(BaseModel):

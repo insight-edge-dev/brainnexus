@@ -51,6 +51,11 @@ def scheduler_queue_for(core_queue: str) -> str:
     return f"{core_queue}{SCHEDULER_QUEUE_SUFFIX}"
 WINDOW_SLOTS = 48
 WINDOW_DAYS = 35
+# Mission 40 PB: the fire activity's retry bound. TENANT_BUSY (another fire of the same client is running) retries
+# within it with its own delay (``next_retry_delay``) and gives up as DEFERRED_TENANT_BUSY at
+# ``BN_SCHEDULER_TENANT_BUSY_ATTEMPTS`` (<= this bound); other errors back off 2 s doubling, at most 60 s apart.
+FIRE_MAX_ATTEMPTS = 10
+TENANT_BUSY = "TENANT_BUSY"
 SKIP_CATCHUP = timedelta(minutes=15)
 RUN_ONCE_CATCHUP = timedelta(days=7)
 _TENANT = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -215,7 +220,8 @@ class AutomationScheduleWorkflow:
             FIRE_ACTIVITY, req, result_type=ScheduleFireResult, start_to_close_timeout=timedelta(minutes=30),
             task_queue=scheduler_queue_for(info.task_queue),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
-                                     maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"]))
+                                     maximum_interval=timedelta(seconds=60), maximum_attempts=FIRE_MAX_ATTEMPTS,
+                                     non_retryable_error_types=["INPUT_INVALID"]))
 
 
 # ---- Temporal client side ----------------------------------------------------------------------------------------
@@ -433,20 +439,47 @@ class AutomationSchedulerActivities:
         except (ValueError, TypeError):
             raise ApplicationError("tenant_id, schedule_id and slot must be well formed", type="INPUT_INVALID",
                                    non_retryable=True) from None
+        from brain_nexus.workflows.automation.store import busy_retry_delay, tenant_busy_policy
+
         h = self.host()
         store = AutomationStore(h.svc.db, h.svc.settings)
-        out = store.fire(req.tenant_id, req.schedule_id, slot, source=req.source, workflow_id=req.workflow_id,
-                         executor_factory=lambda p: runner_executor(h.svc, h.app, p, f"sched-{req.schedule_id[:8]}"))
+        info = activity.info()
+        attempt = max(1, int(info.attempt or 1))
+        timing = {"activity_scheduled_at": info.scheduled_time, "activity_started_at": info.started_time,
+                  "attempt": attempt}
+        # Mission 40 PB: fairness. One running fire per client: a second fire of the same client frees this
+        # scheduler slot at once (retryable TENANT_BUSY) and is recorded; the bounded last attempt records
+        # DEFERRED_TENANT_BUSY instead of failing, so nothing is dropped silently.
+        with store.tenant_fire_lock(req.tenant_id) as free:
+            if not free:
+                limit, base = tenant_busy_policy()
+                limit = min(limit, FIRE_MAX_ATTEMPTS)
+                final = attempt >= limit
+                delay = busy_retry_delay(attempt, base)
+                out = store.record_tenant_busy(req.tenant_id, req.schedule_id, slot, workflow_id=req.workflow_id,
+                                               attempt=attempt, max_attempts=limit, retry_in_s=delay, final=final,
+                                               timing=timing)
+                if not final and out.get("outcome") != "refused":
+                    raise ApplicationError("another scheduled fire of this client is running", {"attempt": attempt},
+                                           type=TENANT_BUSY, next_retry_delay=timedelta(seconds=delay))
+            else:
+                out = store.fire(req.tenant_id, req.schedule_id, slot, source=req.source,
+                                 workflow_id=req.workflow_id, timing=timing,
+                                 lateness_ref=info.scheduled_time if attempt > 1 else None,
+                                 executor_factory=lambda p: runner_executor(h.svc, h.app, p,
+                                                                            f"sched-{req.schedule_id[:8]}"))
         return ScheduleFireResult(outcome=out["outcome"], slot=out["slot"], reason=out.get("reason"),
                                   run_id=out.get("run_id"), run_status=out.get("run_status"),
                                   escalated=bool(out.get("escalated")), synced=out.get("synced"),
-                                  detail={k: out[k] for k in ("schedule_status",) if k in out})
+                                  detail={k: out[k] for k in ("schedule_status", "timing", "attempt", "max_attempts")
+                                          if k in out})
 
 
 ACTIVITY_NAMES = frozenset({FIRE_ACTIVITY})
 WORKFLOW_NAMES = frozenset({WORKFLOW_NAME})
 
 __all__ = ["ACTIVITY_NAMES", "AutomationScheduleWorkflow", "AutomationSchedulerActivities", "FIRE_ACTIVITY",
+           "FIRE_MAX_ATTEMPTS", "TENANT_BUSY",
            "SchedulerConfig", "SchedulerHost", "ScheduleFireInput", "ScheduleFireRequest", "ScheduleFireResult",
            "TemporalScheduleSync", "WORKFLOW_NAME", "WORKFLOW_NAMES", "build_schedule", "build_spec",
            "build_worker_host", "describe_schedule", "materialized_slots", "parse_temporal_schedule_id",

@@ -5,6 +5,7 @@ Mounted next to ``multiclient_router`` under the same prefix ``/sandbox/v1/autom
 | Method + path | What | Who |
 |---|---|---|
 | ``GET /{automation_id}/versions/{version}`` | one version row + full ``definition`` (Studio version diff) | brand scope |
+| ``GET /{automation_id}/budget`` | budget preflight: every limit one more run must fit (Mission 40 PB) | brand scope |
 | ``GET /runs/{run_id}`` | run + stage-level production progress, failure explanation, retry/cancel controls | brand scope (client viewers: stage status only) |
 | ``GET /schedules/{schedule_id}`` | DB state + Temporal state (present/paused/absent, next action times, recent actions) + recent fires | brand scope |
 | ``PATCH /schedules/{schedule_id}`` | versioned update (``expected_version``), re-synced to Temporal | human author |
@@ -56,8 +57,34 @@ class RunDetailOut(_Out):
     failure: dict[str, Any] | None
     controls: dict[str, Any]
     fire: dict[str, Any] | None
+    timing: dict[str, Any] | None = None  # Mission 40 PB: start delay vs the nominal slot, duration (None = not reported)
     synthetic: Literal[True]
     published: Literal[False]
+
+
+class BudgetCheckOut(BaseModel):
+    """One limit that bounds one more run (Mission 40 PB): reserved = month-to-date reserved ceilings."""
+    scope: Literal["account", "automation", "automation_runs_per_day", "brand", "client"]
+    ref: str | None
+    code: str
+    limit: int
+    reserved: int
+    ceiling: int
+    remaining: int
+    fits: bool
+
+
+class BudgetOut(_Out):
+    """Budget preflight (Mission 40 PB): read-only, nothing is reserved; the execution guard runs the same checks."""
+    automation_id: str
+    version: int | None
+    basis: Literal["approved", "test"]
+    ceiling_microcredits: int | None
+    checks: list[BudgetCheckOut]
+    fits: bool | None
+    refusal_code: str | None
+    reservation: str
+    synthetic: Literal[True]
 
 
 class ScheduleStateOut(_Out):
@@ -134,6 +161,13 @@ def build_automation_router(svc: Any) -> APIRouter:
     @r.get("/runs/{run_id}", response_model=RunDetailOut)
     def run_detail(run_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
         return call(autos.run_detail, svc.principal(authorization, client_ok=True), tenant_id, run_id)
+
+    @r.get("/{automation_id}/budget", response_model=BudgetOut)
+    def budget(automation_id: str, tenant_id: str | None = None, account_id: str | None = None,
+               authorization: str | None = Header(default=None)):
+        """Mission 40 PB: would one more run be admitted by every budget (account, automation, brand, client)?"""
+        return call(autos.budget, svc.principal(authorization, client_ok=True), tenant_id, automation_id,
+                    account_id=account_id)
 
     @r.get("/{automation_id}/versions/{version}")
     def get_version(automation_id: str, version: int, tenant_id: str | None = None,

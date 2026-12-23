@@ -23,7 +23,10 @@ cannot overshoot). Duplicate execution is impossible for a schedule slot: the ru
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -77,7 +80,20 @@ EXPLAIN = {
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
+    # Mission 40 PB: brand budget and scheduler fairness (one running fire per client)
+    "BRAND_BUDGET_EXCEEDED": "the brand's monthly budget would be exceeded",
+    "TENANT_BUSY_RETRY": "another scheduled fire of this client was running; this fire waits and retries (fairness:"
+                         " one running fire per client)",
+    "DEFERRED_TENANT_BUSY": "another scheduled fire of this client kept running through every retry; this slot was"
+                            " deferred and nothing ran (recorded, never dropped silently)",
 }
+# Mission 40 PB: scheduler fairness. At most one running scheduler fire per client (session advisory lock held by the
+# fire activity); a second fire of the same client is released at once with a retryable TENANT_BUSY error, so the
+# scheduler slot serves other clients, and gives up as DEFERRED_TENANT_BUSY after a bounded number of attempts.
+FIRE_LOCK_NAMESPACE = "bn-automation-fire"
+TENANT_BUSY_DEFAULT_ATTEMPTS = 8
+TENANT_BUSY_DEFAULT_DELAY_S = 30
+TENANT_BUSY_MAX_DELAY_S = 300
 # Escalation hooks (Mission 38): callables(conn, tenant_id, brand_id, schedule_id, detail) run in the escalation
 # transaction, e.g. a notification-record writer once lane E's notification module exists. Empty by default; the
 # escalation itself is always recorded (fire row + audit event + paused schedule with a reason).
@@ -91,6 +107,81 @@ Executor = Callable[[Principal, dict[str, Any], dict[str, Any]], dict[str, Any]]
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+# ---- Mission 40 PB: pure helpers (unit-tested without a database) -----------------------------------------------
+def fire_lock_key(tenant_id: str) -> int:
+    """Stable signed 64-bit advisory-lock key of one client's scheduler fires (never shared between clients)."""
+    digest = hashlib.sha256(f"{FIRE_LOCK_NAMESPACE}:{tenant_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def tenant_busy_policy(get: Callable[[str], str | None] | None = None) -> tuple[int, int]:
+    """(attempts, base delay s): ``BN_SCHEDULER_TENANT_BUSY_ATTEMPTS`` (1..10, default 8) and
+    ``BN_SCHEDULER_TENANT_BUSY_DELAY_S`` (1..300, default 30). Bounded by the workflow's retry policy."""
+    import os
+
+    get = get or os.environ.get
+
+    def num(key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            v = int((get(key) or "").strip() or default)
+        except ValueError:
+            v = default
+        return max(lo, min(hi, v))
+    return (num("BN_SCHEDULER_TENANT_BUSY_ATTEMPTS", TENANT_BUSY_DEFAULT_ATTEMPTS, 1, 10),
+            num("BN_SCHEDULER_TENANT_BUSY_DELAY_S", TENANT_BUSY_DEFAULT_DELAY_S, 1, TENANT_BUSY_MAX_DELAY_S))
+
+
+def busy_retry_delay(attempt: int, base_s: int) -> int:
+    """Seconds before the next attempt of a TENANT_BUSY fire: base doubling per attempt, capped at 5 minutes."""
+    return int(min(TENANT_BUSY_MAX_DELAY_S, base_s * 2 ** max(0, attempt - 1)))
+
+
+def _ts(v: Any) -> datetime | None:
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    if isinstance(v, str) and v:
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return None
+
+
+def run_timing(run: dict[str, Any]) -> dict[str, Any]:
+    """Start delay of a scheduled run (actual start vs its nominal slot) and run duration, in seconds.
+    Anything the run does not record is ``None`` (shown as "not reported"), never 0."""
+    sf, st, fi = _ts(run.get("scheduled_for")), _ts(run.get("started_at")), _ts(run.get("finished_at"))
+    return {"scheduled_for": run.get("scheduled_for"), "started_at": run.get("started_at"),
+            "finished_at": run.get("finished_at"),
+            "start_delay_s": round((st - sf).total_seconds(), 3) if sf and st else None,
+            "duration_s": round((fi - st).total_seconds(), 3) if st and fi else None}
+
+
+def fire_timing_view(slot: datetime, timing: dict[str, Any]) -> dict[str, Any]:
+    """Fire timing: nominal slot, when the activity was first scheduled and when this attempt started, and the
+    queueing delay (attempt start - nominal slot) in seconds. Missing instants stay ``None``."""
+    sc, st = _ts(timing.get("activity_scheduled_at")), _ts(timing.get("activity_started_at"))
+    return {"nominal_slot": slot.isoformat(), "activity_scheduled_at": sc.isoformat() if sc else None,
+            "activity_started_at": st.isoformat() if st else None,
+            "queue_delay_s": round((st - slot).total_seconds(), 3) if st else None,
+            "attempt": timing.get("attempt") if isinstance(timing.get("attempt"), int) else None}
+
+
+def brand_monthly_budget(settings: Any) -> int | None:
+    """``brands.settings.monthly_budget_microcredits`` (validated by core.clients.check_brand_settings); absent or
+    malformed -> ``None`` (no brand budget)."""
+    if isinstance(settings, str):
+        import json
+
+        try:
+            settings = json.loads(settings)
+        except ValueError:
+            return None
+    v = settings.get("monthly_budget_microcredits") if isinstance(settings, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
 @dataclass
@@ -260,7 +351,19 @@ class AutomationStore:
                 "SELECT * FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a ORDER BY created_at"),
                 {"t": tid, "a": uuid.UUID(aid)}).mappings()]
             a["mandatory_controls"] = D.mandatory_controls()
+            a["approval_policy"] = self._approval_policy(conn, tid, a["brand_id"])
             return a
+
+    # ---- Mission 40 PB: the publication approval policy this automation's runs will meet -----------------------
+    @staticmethod
+    def _approval_policy(conn: Connection, tid: str, brand: str) -> dict[str, Any]:
+        """The brand's, else the client's, ``approval_policy`` (core.approval_decision.effective_policy), shown in the
+        Studio. It governs the content (publication) approvals of this automation's runs: ``dual_independent`` needs
+        two distinct humans there (Mission 39 lane H). A version approval needs one independent human approver."""
+        from brain_nexus.core import approval_decision as AD
+
+        policy, source, _ = AD.effective_policy(conn, tid, brand)
+        return {"policy": policy, "source": source, "required_signers": AD.POLICY_SIGNERS[policy]}
 
     def list(self, p: Principal, tenant_id: str | None, *, brand_id: str | None = None, status: str | None = None,
              q: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -689,13 +792,16 @@ class AutomationStore:
                 if s["kind"] == "sandbox_interval":
                     self._check_spec(s["kind"], s["spec"], s["timezone"])
                 nxt = S.next_slot(s["kind"], s["spec"], s["timezone"], _now())
+            # Mission 40 PB: a human pause of a cascade-paused schedule makes it a human pause (cause cleared), so
+            # lifting the cascade later never resumes it (core.schedule_resume only resumes CASCADE:* rows).
+            human_hold = to == "paused" and str(s["status_reason"] or "").startswith("CASCADE:")
             conn.execute(text("UPDATE automation_schedules SET status=:st, next_run_at=:n, version=version+1,"
                               " consecutive_failures = CASE WHEN :res THEN 0 ELSE consecutive_failures END,"
-                              " status_reason = CASE WHEN :res THEN NULL ELSE status_reason END,"
+                              " status_reason = CASE WHEN :res OR :hold THEN NULL ELSE status_reason END,"
                               " temporal_state='pending', updated_at=now() WHERE schedule_id=:s"),
-                         {"st": to, "n": nxt, "s": uuid.UUID(sid), "res": resume})
+                         {"st": to, "n": nxt, "s": uuid.UUID(sid), "res": resume, "hold": human_hold})
             self._audit(conn, tid, s["brand_id"], p.actor_id, f"automation.schedule_{to}", str(s["automation_id"]),
-                        {"schedule_id": sid})
+                        {"schedule_id": sid, **({"replaced_cascade_cause": s["status_reason"]} if human_hold else {})})
         self._sync(tid, [sid])
         return self._schedule_row(tid, sid)
 
@@ -724,7 +830,117 @@ class AutomationStore:
             items = [row(r) for r in conn.execute(text(
                 f"SELECT * FROM automation_runs WHERE {w} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 args).mappings()]
+        for it in items:  # Mission 40 PB: start delay vs the nominal slot and run duration (None = not reported)
+            it["timing"] = run_timing(it)
         return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
+
+    # ---- Mission 40 PB: budgets (one definition for the guard and the preflight) --------------------------------
+    def _budget_checks(self, conn: Connection, tid: str, a: dict[str, Any], defn: dict[str, Any], ceiling: int,
+                       account_ids: list[str], *, test: bool, lim: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every limit that bounds one more run, in the guard's order: account budget(s), automation monthly
+        budget, automation runs per day, brand monthly budget (``brands.settings.monthly_budget_microcredits``),
+        client spending limit. Month-to-date sums are the reserved ceilings of runs not cancelled / skipped."""
+        out: list[dict[str, Any]] = []
+
+        def money(scope: str, ref: str | None, code: str, message: str, limit: int, used: int, key: str
+                  ) -> dict[str, Any]:
+            return {"scope": scope, "ref": ref, "code": code, "status": 402, "message": message, "limit": int(limit),
+                    "reserved": int(used), "ceiling": ceiling, "remaining": max(0, int(limit) - int(used)),
+                    "fits": used + ceiling <= limit, "details": {"used": int(used), "ceiling": ceiling, key: int(limit)}}
+
+        accounts = self._accounts(conn, tid, a["brand_id"]) if account_ids else {}
+        for acc_id in account_ids:
+            acc = accounts.get(acc_id)
+            if acc is None or acc["budget_microcredits"] is None:
+                continue
+            used = conn.execute(text(
+                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
+                " AND account_id=:acc AND status NOT IN ('cancelled','skipped')"
+                " AND created_at >= date_trunc('month', now())"), {"t": tid, "acc": acc_id}).scalar_one()
+            out.append(money("account", acc_id, "ACCOUNT_BUDGET_EXCEEDED", "the account's monthly budget would be"
+                             " exceeded", acc["budget_microcredits"], used, "budget"))
+        dset = (defn.get("settings") or {}) if not test else {}
+        bl = {**(dset.get("budget_limits") or {}), "monthly_microcredits": dset.get("monthly_budget_microcredits")}
+        if bl.get("monthly_microcredits") is not None:
+            used = conn.execute(text(
+                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
+                " AND automation_id=:a AND status NOT IN ('cancelled','skipped') AND trigger <> 'test'"
+                " AND created_at >= date_trunc('month', now())"),
+                {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
+            out.append(money("automation", a["automation_id"], "AUTOMATION_MONTHLY_BUDGET_EXCEEDED",
+                             "the automation's monthly budget limit would be exceeded", bl["monthly_microcredits"],
+                             used, "limit"))
+        if bl.get("max_runs_per_day"):
+            today = conn.execute(text(
+                "SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a AND trigger <> 'test'"
+                " AND status NOT IN ('cancelled','skipped') AND created_at >= date_trunc('day', now())"),
+                {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
+            out.append({"scope": "automation_runs_per_day", "ref": a["automation_id"],
+                        "code": "AUTOMATION_DAILY_RUN_LIMIT", "status": 429,
+                        "message": "the automation reached its runs-per-day limit", "limit": int(bl["max_runs_per_day"]),
+                        "reserved": int(today), "ceiling": 1,
+                        "remaining": max(0, int(bl["max_runs_per_day"]) - int(today)),
+                        "fits": today < bl["max_runs_per_day"], "details": {"max_runs_per_day": bl["max_runs_per_day"]}})
+        brand_budget = brand_monthly_budget(conn.execute(text(
+            "SELECT settings FROM brands WHERE tenant_id=:t AND brand_id=:b"), {"t": tid, "b": a["brand_id"]}).scalar())
+        if brand_budget is not None:
+            used = conn.execute(text(
+                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
+                " AND brand_id=:b AND status NOT IN ('cancelled','skipped')"
+                " AND created_at >= date_trunc('month', now())"), {"t": tid, "b": a["brand_id"]}).scalar_one()
+            out.append(money("brand", a["brand_id"], "BRAND_BUDGET_EXCEEDED", "the brand's monthly budget would be"
+                             " exceeded", brand_budget, used, "limit"))
+        if lim["spend_limit_microcredits"]:
+            used = conn.execute(text(
+                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
+                " AND status NOT IN ('cancelled','skipped') AND created_at >= date_trunc('month', now())"),
+                {"t": tid}).scalar_one()
+            out.append(money("client", tid, "CLIENT_SPEND_LIMIT_EXCEEDED", "the client's monthly spending limit"
+                             " would be exceeded", lim["spend_limit_microcredits"], used, "limit"))
+        return out
+
+    def budget(self, p: Principal, tenant_id: str | None, aid: str, *, account_id: str | None = None
+               ) -> dict[str, Any]:
+        """Budget preflight: would one more run of this automation be admitted? Read-only (nothing reserved); the
+        same checks, in the same order, as the execution guard. The per-run reservation is the validated ceiling of
+        the approved version (else the latest validated one, which a test run would use)."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._scoped_check(p, a)
+            version, test = a["approved_version"], False
+            if not version:
+                version = conn.execute(text("SELECT max(version) FROM automation_versions WHERE automation_id=:a AND"
+                                            " state IN ('VALIDATED','APPROVED')"), {"a": uuid.UUID(aid)}).scalar()
+                test = True
+            out: dict[str, Any] = {"automation_id": aid, "version": version, "basis": "test" if test else "approved",
+                                   "ceiling_microcredits": None, "checks": [], "fits": None, "refusal_code": None,
+                                   "reservation": "each run reserves its ceiling before execution; nothing is"
+                                                  " reserved by this preflight", "synthetic": True}
+            if version is None:
+                out["refusal_code"] = "NOT_VALIDATED"
+                return out
+            v = self._version(conn, aid, version)
+            res = self._validate(conn, tid, a["brand_id"], v["definition"])
+            if not res["valid"] or not res.get("estimate"):
+                out["refusal_code"] = "VALIDATION_FAILED"
+                return out
+            ceiling = res["estimate"]["ceiling_microcredits"]
+            if account_id is not None:
+                self._account_scope(p, [account_id])
+                accounts = [account_id]
+            else:
+                sched = {r for r in conn.execute(text(
+                    "SELECT DISTINCT account_id FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a"
+                    " AND status <> 'archived' AND account_id IS NOT NULL"), {"t": tid, "a": uuid.UUID(aid)}).scalars()}
+                accounts = sorted(self._defn_accounts(v["definition"]) | sched)
+            checks = self._budget_checks(conn, tid, a, v["definition"], ceiling, accounts, test=test,
+                                         lim=self._limits(conn, tid))
+        first = next((c for c in checks if not c["fits"]), None)
+        out.update(ceiling_microcredits=ceiling, fits=first is None, refusal_code=first["code"] if first else None,
+                   checks=[{k: c[k] for k in ("scope", "ref", "code", "limit", "reserved", "ceiling", "remaining",
+                                               "fits")} for c in checks])
+        return out
 
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
@@ -768,43 +984,12 @@ class AutomationStore:
             acc = self._accounts(conn, tid, a["brand_id"]).get(account_id)
             if acc is None or acc["status"] in INELIGIBLE_STATUSES:
                 raise ClientError(409, "ACCOUNT_NOT_ELIGIBLE", "account is disabled, archived or not in the brand")
-            if acc["budget_microcredits"] is not None:
-                used = conn.execute(text(
-                    "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
-                    " AND account_id=:acc AND status NOT IN ('cancelled','skipped')"
-                    " AND created_at >= date_trunc('month', now())"), {"t": tid, "acc": account_id}).scalar_one()
-                if used + ceiling > acc["budget_microcredits"]:
-                    raise ClientError(402, "ACCOUNT_BUDGET_EXCEEDED", "the account's monthly budget would be exceeded",
-                                      {"used": int(used), "ceiling": ceiling, "budget": acc["budget_microcredits"]})
-        dset = (v["definition"].get("settings") or {}) if not test else {}
-        bl = {**(dset.get("budget_limits") or {}), "monthly_microcredits": dset.get("monthly_budget_microcredits")}
-        if bl.get("monthly_microcredits") is not None:
-            used = conn.execute(text(
-                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
-                " AND automation_id=:a AND status NOT IN ('cancelled','skipped') AND trigger <> 'test'"
-                " AND created_at >= date_trunc('month', now())"),
-                {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
-            if used + ceiling > bl["monthly_microcredits"]:
-                raise ClientError(402, "AUTOMATION_MONTHLY_BUDGET_EXCEEDED", "the automation's monthly budget limit"
-                                  " would be exceeded", {"used": int(used), "ceiling": ceiling,
-                                                         "limit": bl["monthly_microcredits"]})
-        if bl.get("max_runs_per_day"):
-            today = conn.execute(text(
-                "SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a AND trigger <> 'test'"
-                " AND status NOT IN ('cancelled','skipped') AND created_at >= date_trunc('day', now())"),
-                {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
-            if today >= bl["max_runs_per_day"]:
-                raise ClientError(429, "AUTOMATION_DAILY_RUN_LIMIT", "the automation reached its runs-per-day limit",
-                                  {"max_runs_per_day": bl["max_runs_per_day"]})
-        if lim["spend_limit_microcredits"]:
-            used = conn.execute(text(
-                "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
-                " AND status NOT IN ('cancelled','skipped') AND created_at >= date_trunc('month', now())"),
-                {"t": tid}).scalar_one()
-            if used + ceiling > lim["spend_limit_microcredits"]:
-                raise ClientError(402, "CLIENT_SPEND_LIMIT_EXCEEDED", "the client's monthly spending limit would be"
-                                  " exceeded", {"used": int(used), "ceiling": ceiling,
-                                                "limit": lim["spend_limit_microcredits"]})
+        # Mission 40 PB: one ordered list of budget checks, shared with the budget preflight (``budget``); the run's
+        # ceiling is reserved by the INSERT below, so the next run's month-to-date sums already include it.
+        for chk in self._budget_checks(conn, tid, a, v["definition"], ceiling, [account_id] if account_id else [],
+                                       test=test, lim=lim):
+            if not chk["fits"]:
+                raise ClientError(chk["status"], chk["code"], chk["message"], chk["details"])
         active = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='running'"),
                               {"t": tid}).scalar_one()
         status = "queued"
@@ -1086,19 +1271,27 @@ class AutomationStore:
 
     # ---- Mission 38: Temporal-fired execution ------------------------------------------------------------------
     def fire(self, tid: str, sid: str, slot: datetime, *, source: str = "temporal", workflow_id: str | None = None,
-             executor_factory: Callable[[Principal], Any] | None = None, now: datetime | None = None
-             ) -> dict[str, Any]:
+             executor_factory: Callable[[Principal], Any] | None = None, now: datetime | None = None,
+             timing: dict[str, Any] | None = None, lateness_ref: datetime | None = None) -> dict[str, Any]:
         """Run exactly one schedule slot for one client. Called only by the scheduler activity (never over HTTP).
 
         Tenant comes from the Temporal Schedule (created by this code); the schedule row is read under that tenant's
         forced RLS, so a schedule id of another client resolves to nothing. Brand and account come from the row.
         Duplicate-proof: ``sched:<schedule_id>:<slot>`` (UNIQUE) under the per-client lock, shared with the API tick.
-        ``executor_factory(principal)`` yields the executor inside a runner workload session."""
+        ``executor_factory(principal)`` yields the executor inside a runner workload session.
+
+        Mission 40 PB: ``timing`` (from the activity: ``activity_scheduled_at``, ``activity_started_at``, ``attempt``)
+        is recorded on the fire row as ``detail.timing`` with the queueing delay (actual activity start vs the nominal
+        slot) and, once executed, the run's start delay and duration. ``lateness_ref`` (the first attempt's
+        scheduling time, for retried activities) is the instant the slot-lateness policy is judged at, so the
+        scheduler's own bounded retries (TENANT_BUSY fairness deferral) never turn an on-time slot into MISSED_SLOT."""
         from brain_nexus.config.environment import DEPLOYED, canonical_env
         from brain_nexus.workflows.automation.runner_identity import runner_principal
 
         now = now or _now()
         slot = slot.astimezone(timezone.utc)
+        policy_now = min(now, lateness_ref.astimezone(timezone.utc)) if lateness_ref else now
+        fire_timing = fire_timing_view(slot, timing) if timing else None
         out: dict[str, Any] = {"tenant_id": tid, "schedule_id": sid, "slot": slot.isoformat(), "source": source,
                                "outcome": "skipped", "reason": None, "run_id": None, "run_status": None,
                                "escalated": False, "synced": None}
@@ -1124,7 +1317,7 @@ class AutomationStore:
                 elif s["kind"] == "sandbox_interval" and canonical_env(self.settings.env) in DEPLOYED:
                     reason = "SANDBOX_CADENCE_REFUSED"
                 else:
-                    reason = self._slot_policy(s, slot, now)
+                    reason = self._slot_policy(s, slot, policy_now)
                 principal = runner_principal(tid, s["brand_id"], sid)
                 out["schedule_status"] = s["status"]
                 if reason is None:
@@ -1152,7 +1345,9 @@ class AutomationStore:
                                       " updated_at=now() WHERE schedule_id=:s"),
                                  {"n": nxt, "l": slot, "s": suid})
                 self._record_fire(conn, tid, s, slot, source, out["outcome"], out["reason"], out["run_id"],
-                                  out["run_status"], workflow_id)
+                                  out["run_status"], workflow_id, {"timing": fire_timing} if fire_timing else None)
+                if fire_timing:
+                    out["timing"] = fire_timing
                 self._audit(conn, tid, s["brand_id"], principal.actor_id, "automation.schedule_fired", sid,
                             {"slot": slot.isoformat(), "source": source, "outcome": out["outcome"],
                              "reason": out["reason"], "run_id": out["run_id"], "workflow_id": workflow_id})
@@ -1168,12 +1363,86 @@ class AutomationStore:
                            ("CONCURRENCY_LIMIT" if r.get("status") == "queued" else None))
                 if r.get("escalation"):
                     out["escalated"] = True
+                if fire_timing is not None:  # Mission 40 PB: the run's own start delay and duration
+                    rt = run_timing(r)
+                    fire_timing = {**fire_timing, "run_start_delay_s": rt["start_delay_s"],
+                                   "run_duration_s": rt["duration_s"]}
+                    out["timing"] = fire_timing
+                    with self.db.scoped(tid) as conn:
+                        conn.execute(text(
+                            "UPDATE automation_schedule_fires SET detail = jsonb_set(detail, '{timing}',"
+                            " CAST(:tm AS jsonb)), updated_at=now() WHERE tenant_id=:t AND schedule_id=:s AND"
+                            " slot=:sl AND source=:src"), {"tm": _json(fire_timing), "t": tid, "s": suid, "sl": slot,
+                                                            "src": source})
                 # the client's concurrency cap may have left earlier slots queued: take them now (oldest first)
                 for rid in self._queued_schedule_runs(tid, s["brand_id"], exclude=str(run["run_id"]))[:3]:
                     self.execute(principal, tid, rid, executor)
         if not out["escalated"]:  # roll the materialized Temporal window forward (escalation already re-synced)
             res = self._sync(tid, [sid]) if source == "temporal" else []
             out["synced"] = res[0]["state"] if res else None
+        return out
+
+    # ---- Mission 40 PB: scheduler fairness (one running fire per client) ----------------------------------------
+    @contextmanager
+    def tenant_fire_lock(self, tid: str) -> Iterator[bool]:
+        """Try to take the client's single scheduler-fire slot for the duration of one fire: a session advisory lock
+        on its own connection (idle, never inside an open transaction). Yields whether it was taken. Released on
+        exit; if the worker dies, PostgreSQL drops the lock with the session."""
+        key = fire_lock_key(tid)
+        conn = self.db.engine.connect()
+        got = False
+        try:
+            got = bool(conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}).scalar())
+            conn.commit()
+            yield got
+        finally:
+            try:
+                if got:
+                    conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
+                    conn.commit()
+            except Exception:  # noqa: BLE001 - discard the session: PostgreSQL releases its locks
+                conn.invalidate()
+            finally:
+                conn.close()
+
+    def record_tenant_busy(self, tid: str, sid: str, slot: datetime, *, workflow_id: str | None, attempt: int,
+                           max_attempts: int, retry_in_s: int | None, final: bool,
+                           timing: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Record a fire that found another fire of its client running: ``queued`` / ``TENANT_BUSY_RETRY`` while it
+        retries, ``skipped`` / ``DEFERRED_TENANT_BUSY`` when the bounded retries are used up (audited; the
+        schedule rolls forward to its next slot exactly as for any recorded skip). Never silent."""
+        from brain_nexus.workflows.automation.runner_identity import runner_principal
+
+        slot = slot.astimezone(timezone.utc)
+        reason = "DEFERRED_TENANT_BUSY" if final else "TENANT_BUSY_RETRY"
+        outcome = "skipped" if final else "queued"
+        out = {"tenant_id": tid, "schedule_id": sid, "slot": slot.isoformat(), "source": "temporal",
+               "outcome": outcome, "reason": reason, "run_id": None, "run_status": None, "escalated": False,
+               "synced": None, "attempt": attempt, "max_attempts": max_attempts}
+        try:
+            suid = uuid.UUID(sid)
+        except ValueError:
+            return {**out, "outcome": "refused", "reason": "SCHEDULE_NOT_FOUND"}
+        busy = {"attempt": attempt, "max_attempts": max_attempts, "retry_in_s": None if final else retry_in_s}
+        detail: dict[str, Any] = {"tenant_busy": busy}
+        if timing:
+            detail["timing"] = fire_timing_view(slot, timing)
+        with self.db.scoped(tid) as conn:
+            s = conn.execute(text("SELECT * FROM automation_schedules WHERE tenant_id=:t AND schedule_id=:s"
+                                  " FOR UPDATE"), {"t": tid, "s": suid}).mappings().first()
+            if s is None:
+                return {**out, "outcome": "refused", "reason": "SCHEDULE_NOT_FOUND"}
+            self._record_fire(conn, tid, s, slot, "temporal", outcome, reason, None, None, workflow_id, detail)
+            if final:
+                now = _now()
+                conn.execute(text("UPDATE automation_schedules SET next_run_at=:n, last_run_at = CASE WHEN"
+                                  " last_run_at IS NULL OR last_run_at < :l THEN :l ELSE last_run_at END,"
+                                  " updated_at=now() WHERE schedule_id=:s"),
+                             {"n": S.next_slot(s["kind"], s["spec"], s["timezone"], max(now, slot)), "l": slot,
+                              "s": suid})
+                self._audit(conn, tid, s["brand_id"], runner_principal(tid, s["brand_id"], sid).actor_id,
+                            "automation.schedule_fire_deferred", sid,
+                            {"slot": slot.isoformat(), "reason": reason, "workflow_id": workflow_id, **busy})
         return out
 
     def _queued_schedule_runs(self, tid: str, brand: str, *, exclude: str) -> list[str]:
@@ -1221,7 +1490,8 @@ class AutomationStore:
             if r is None or p.scope.brand_id not in (None, r["brand_id"]):
                 raise ClientError(404, "RUN_NOT_FOUND", "run not found")
             run = row(r)
-            fire = conn.execute(text("SELECT slot, source, outcome, reason, workflow_id, attempts, escalated FROM"
+            fire = conn.execute(text("SELECT slot, source, outcome, reason, workflow_id, attempts, escalated,"
+                                     " detail->'timing' AS timing, detail->'history' AS history FROM"
                                      " automation_schedule_fires WHERE tenant_id=:t AND run_id=:r ORDER BY created_at"
                                      " LIMIT 1"), {"t": tid, "r": r["run_id"]}).mappings().first()
         result = (run.get("detail") or {}).get("result") or {}
@@ -1260,9 +1530,14 @@ class AutomationStore:
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
+        fire_view = row(fire) if fire else None
+        if fire_view is not None:  # Mission 40 PB: explain the fire's reason and its earlier attempts
+            fire_view["explanation"] = EXPLAIN.get(fire_view.get("reason") or "")
+            fire_view["history"] = [{**h, "explanation": EXPLAIN.get(h.get("reason") or "")}
+                                    for h in (fire_view.get("history") or []) if isinstance(h, dict)]
         return {"run": run, "status": run["status"], "production_run_id": prod_id, "stages": progress["stages"],
                 "progress": progress, "failure": failure, "controls": controls,
-                "fire": row(fire) if fire else None, "synthetic": True, "published": False}
+                "fire": fire_view, "timing": run_timing(run), "synthetic": True, "published": False}
 
     def version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         """One version row with its full definition (Studio version diff)."""
