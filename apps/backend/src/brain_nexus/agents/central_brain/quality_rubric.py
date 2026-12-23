@@ -153,7 +153,9 @@ def assess_output(text: str, *, financial: bool = True, image_bytes: int = 0,
     if image_bytes > 0:
         scores.append(("visual_quality", visual_quality(image_bytes, width, height, renderer=renderer)))
     if financial:
-        scores.append(("personalised_advice", personalised_advice(text)))
+        pa = personalised_advice(text)
+        scores.append(("personalised_advice", Score(1 if pa else 4,
+                                                    "personalised advice detected" if pa else "no personalised advice")))
     dims = tuple(f"{name}={s.score}" for name, s in scores)
     total = sum(s.score for _, s in scores)
     max_p = len(scores) * 5
