@@ -24,6 +24,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/studio", label: "Content Studio", icon: "studio" },
       { href: "/calendar", label: "Content Calendar", icon: "calendar" },
       { href: "/production", label: "Production Runs", icon: "layers" },
+      // Mission 41 lane A (operator-approved, beyond RC4): one content identity across runs, approvals and schedules.
+      { href: "/content", label: "Content Command Center", icon: "inbox" },
+      { href: "/content/published", label: "Published Library", icon: "check" },
       { href: "/media", label: "Media Library", icon: "box" },
       { href: "/demo", label: "Demo Runs", icon: "activity" },
     ],

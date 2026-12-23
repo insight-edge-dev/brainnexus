@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import type { ContextResponse, HealthResponse } from "../../contracts/generated";
+import type { ContextResponse, HealthResponse, PortalMe } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { authApi, type SessionResult } from "../../lib/auth-client";
+import { contentApi } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox, type SandboxState } from "../../lib/use-sandbox";
 
@@ -18,6 +19,8 @@ interface ShellStatusValue {
   /** Browser sign-in session (GET /auth/v1/session via the /api/auth BFF); idle in Offline Demo Mode. */
   auth: SandboxState<SessionResult>;
   refreshAuth: () => void;
+  /** Mission 41 lane A: which portal this principal uses (GET /sandbox/v1/portal/me); UX only, never authorization. */
+  portal: SandboxState<PortalMe>;
 }
 
 const Ctx = createContext<ShellStatusValue | null>(null);
@@ -27,13 +30,18 @@ export function ShellStatusProvider({ mode, children }: { mode: ApiMode; childre
   const health = useSandbox<HealthResponse>(mode, sandboxApi.systemHealth);
   const context = useSandbox<ContextResponse>(mode, sandboxApi.context);
   const auth = useSandbox<SessionResult>(mode, authApi.session);
+  const portal = useSandbox<PortalMe>(mode, contentApi.portalMe);
   const { refresh } = health;
   useEffect(() => {
     if (mode !== "connected-sandbox") return;
     const t = window.setInterval(refresh, POLL_MS);
     return () => window.clearInterval(t);
   }, [mode, refresh]);
-  return <Ctx.Provider value={{ mode, health: health.state, context: context.state, auth: auth.state, refreshAuth: auth.refresh }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ mode, health: health.state, context: context.state, auth: auth.state, refreshAuth: auth.refresh, portal: portal.state }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useShellStatus(): ShellStatusValue {

@@ -1,0 +1,168 @@
+/**
+ * Mission 41 lane A hermetic fixtures for the Content Command Center and the two portals (connected-fixtures
+ * project). Shapes follow the backend response models in apps/backend/src/brain_nexus/sandbox/content_router.py
+ * (PortalMe, ContentItemList, ContentItemDetail, ContentOverview, PublishedList). Ids use the `fx-` prefix; content
+ * ids follow the backend's `pr-<uuid>` form. These are synthetic test fixtures, not evidence of any backend behaviour.
+ */
+import type { Page } from "@playwright/test";
+import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, T, m37Gets } from "./m37-backend";
+
+export const CID = "pr-0b0f7d4e-58a8-4a59-9c5e-2f6b2c1f9a10";
+export const CID2 = "pr-1c1f8e5f-69b9-4b6a-8d6f-3a7c3d2a0b21";
+export const RUN = "0b0f7d4e-58a8-4a59-9c5e-2f6b2c1f9a10";
+export const SLIDE1 = "1".repeat(64);
+export const SLIDE2 = "2".repeat(64);
+export const AUDIO = "3".repeat(64);
+export const HASH = "a".repeat(64);
+const T2 = "2026-12-21T10:05:00.000Z";
+
+const STATUSES = [
+  ["researching", "Researching"], ["planning", "Planning"], ["generating", "Generating"], ["rendering", "Rendering"],
+  ["quality_review", "Quality review"], ["revision_required", "Revision required"], ["awaiting_approval", "Awaiting approval"],
+  ["approved", "Approved"], ["scheduled", "Scheduled"], ["publishing", "Publishing"], ["published", "Published"], ["failed", "Failed"],
+  ["held", "Held"], ["cancelled", "Cancelled"],
+] as const;
+
+export function statusCounts(c: Record<string, number>) {
+  return STATUSES.map(([status, label]) => ({ status, label, count: c[status] ?? 0 }));
+}
+
+type Portal = "editor" | "approver" | "viewer" | "admin";
+
+export function portalMe(kind: Portal) {
+  const base = { human: true, notes: ["UX summary only: every endpoint authorizes the principal itself."], operator_tenant_id: "platform-operator", property_id: null };
+  if (kind === "admin") {
+    return { ...base, actor_id: "fx-admin", brand_id: null, client_role: null, permissions: ["platform.clients.read", "content.read.all_clients"], platform_role: "platform_admin", portal: "super_admin", roles: ["platform_admin"], tenant_id: "platform-operator" };
+  }
+  if (kind === "viewer") {
+    return { ...base, actor_id: "fx-viewer", brand_id: "fx-brand-a", client_role: "client_viewer", permissions: ["content.read"], platform_role: null, portal: "client", roles: ["client_viewer"], tenant_id: "fx-client-a" };
+  }
+  if (kind === "approver") {
+    return { ...base, actor_id: "fx-approver", brand_id: "fx-brand-a", client_role: "approver", permissions: ["content.read", "content.approve"], platform_role: null, portal: "client", roles: ["sandbox_approver", "brand_editor"], tenant_id: "fx-client-a" };
+  }
+  return { ...base, actor_id: "fx-editor", brand_id: null, client_role: "client_admin", permissions: ["content.read", "content.regenerate"], platform_role: null, portal: "client", roles: ["tenant_admin", "brand_editor", "publisher"], tenant_id: "fx-client-a" };
+}
+
+export function summary(over: Record<string, unknown> = {}) {
+  return {
+    approval_decision: "PENDING", approval_id: "fx-approval-c1", asset_count: 3, automation: null, brand_id: "fx-brand-a", brand_name: "Fixture Brand A",
+    client_name: null, content_id: CID, created_at: T, destination: { handle: null, id: "fx-channel-ig", kind: "channel", label: "Instagram channel 1", platform: "instagram", status: "planning" },
+    format: "instagram_carousel", format_label: "Instagram carousel", holds: 0, origin: "manual", platform: "instagram", production_run_id: RUN, property_id: "fx-property-a1",
+    published_at: null, real_asset_count: 0, required_action: "An independent approver reviews version 1.", scheduled_at: null, stalled: false,
+    status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", synthetic: true,
+    tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
+  };
+}
+
+export function list(items: unknown[], over: Record<string, unknown> = {}) {
+  return {
+    facets: {
+      automations: [], brands: [{ id: "fx-brand-a", label: "Fixture Brand A" }, { id: "fx-brand-b", label: "Fixture Brand B" }], clients: [],
+      destinations: [{ id: "fx-channel-ig", label: "Instagram channel 1" }], formats: [{ id: "instagram_carousel", label: "Instagram carousel" }], platforms: [{ id: "instagram", label: "instagram" }],
+    },
+    items, limit: 25, live_publishing: "OFF", offset: 0, status_counts: statusCounts({ awaiting_approval: items.length }), synthetic: true, total: items.length, ...over,
+  };
+}
+
+const action = (allowed: boolean, reason: string | null = null) => ({ allowed, reason });
+const runAction = (allowed: boolean, reason: string | null, run_id: string | null) => ({ allowed, reason, run_id });
+
+function asset(sha: string, over: Record<string, unknown> = {}) {
+  return { duration_ms: null, height: 1080, kind: "image", mime_type: "image/png", previewable: true, role: null, sha256: sha, slide_index: null, stage_key: "render", synthetic: true, version: 1, width: 1080, ...over };
+}
+
+function phase(key: string, name: string, status: string, over: Record<string, unknown> = {}) {
+  return { duration_ms: 1200, errors: [], events: [], finished_at: T2, key, name, reason: "", stages: [{ duration_ms: 1200, finished_at: T2, index: 1, key, name, reason: "", started_at: T, status }], started_at: T, status, ...over };
+}
+
+export function detail(over: Record<string, unknown> = {}) {
+  return {
+    ...summary(),
+    actions: {
+      approve: action(true), asset_hash: HASH, content_version: 1, expected_version: 1,
+      regenerate: action(false, "Regeneration is offered only when a version needs revision, failed or is held."),
+      reject: action(true), request_revision: action(true),
+      resume: runAction(false, "Nothing to resume: the run waits for the approval decision.", RUN),
+      retry_automation: runAction(false, "Not an automation run.", null),
+    },
+    approval: {
+      approval_id: "fx-approval-c1", approver_id: null, approver_kind: null, asset_hash: HASH, content_version: 1, decision: "PENDING", expires_at: null, note: null,
+      requested_at: T, revoked_reason: null, rule: "An independent human approves exactly the reviewed bytes; self-approval is refused.", signoffs: [],
+    },
+    assets: [asset(SLIDE1, { role: "slide_1", slide_index: 1 }), asset(SLIDE2, { role: "slide_2", slide_index: 2 }), asset(AUDIO, { kind: "audio", mime_type: "audio/wav", role: "voice", height: null, width: null, duration_ms: 9500 })],
+    costs: null, costs_visible: false, knowledge_references: 2,
+    links: { automation: null, production_run: `/production?run=${RUN}` }, live_publishing: "OFF",
+    performance: { note: "Performance needs verified platform analytics.", observations: [], reason: "live publishing and analytics are OFF", status: "NOT_REPORTED", synthetic: true, verified_analytics: false },
+    publication: { jobs: [], note: "Live publishing is OFF: nothing is published until a verified platform receipt exists.", synthetic_deliveries: 0, verified: [] },
+    publication_note: "Nothing is published until a verified platform receipt exists.",
+    quality: {
+      advisory: true, checks: [{ detail: "2 slides", group: "carousel", key: "slides_present", ok: true, present: true, required: true }, { detail: "", group: null, key: "alt_text", ok: false, present: false, required: false }],
+      evaluation_reason: "advisory evaluation only", evaluation_status: "PASS", holds: [], note: "Scores are advisory; the approval decides.", package_complete: true, package_failing: [], package_missing: [],
+      scores: [{ criterion: "clarity", score: 0.82 }],
+    },
+    retry: { attempt: null, automation_run_id: null, automation_status: null, error: null, error_code: null, max_attempts: null, retryable: false },
+    revisions: [],
+    schedule: null,
+    script: {
+      alt_texts: ["Slide one alt text"], caption: "Fixture caption", chars: 42, generation_execution_id: "fx-exec-1", metadata_description: null, metadata_title: null,
+      payload_sha256: "c".repeat(64), synthetic: true, tags: ["budgeting"], text: "Fixture script: three budgeting rules.", title: "Script", truncated: false, workflow_id: "fx-wf-1",
+    },
+    selected_required_action: "An independent approver reviews version 1.", selected_status: "awaiting_approval", selected_status_label: "Awaiting approval",
+    selected_status_reason: "Waiting for an independent human approval of version 1.", selected_version: 1,
+    timeline: [
+      phase("research", "Research", "PASS"),
+      phase("generation", "Generation", "PASS"),
+      phase("approval", "Approval", "WAITING", { finished_at: null, duration_ms: null, events: [{ at: T2, detail: "fx-approval-c1", kind: "approval_requested" }] }),
+      phase("publication", "Publication", "NOT_APPLICABLE", { started_at: null, finished_at: null, duration_ms: null, stages: [], reason: "live publishing is OFF" }),
+    ],
+    versions: [
+      { approval_decision: "PENDING", approval_id: "fx-approval-c1", asset_count: 3, automation_run_id: null, created_at: T, origin: "manual", package_complete: true, payload_sha256: "c".repeat(64), production_run_id: RUN, requested_by: "fx-editor", run_status: "AWAITING_APPROVAL", status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", title: "Budgeting basics (fixture)", version: 1 },
+    ],
+    ...over,
+  };
+}
+
+export function overview(over: Record<string, unknown> = {}) {
+  return {
+    clients: [], generated_at: T, in_production: 2, items: 5, live_publishing: "OFF", pending_approvals: 1,
+    performance: { engagement_rate: null, reason: "no verified platform analytics exist: live publishing and analytics are OFF", reported: false, views: null },
+    published_verified: 0, scheduled_next_7_days: 1, status_counts: statusCounts({ researching: 1, generating: 1, awaiting_approval: 1, scheduled: 1, failed: 1 }), synthetic: true, ...over,
+  };
+}
+
+export const ADMIN_CLIENTS = [
+  { awaiting_approval: 1, failed: 0, held: 0, items: 3, name: "Fixture Client A", pending_approvals: 1, published: 0, revision_required: 0, scheduled: 1, tenant_id: "fx-client-a" },
+  { awaiting_approval: 0, failed: 1, held: 1, items: 2, name: "Fixture Client B", pending_approvals: 0, published: 0, revision_required: 0, scheduled: 0, tenant_id: "fx-client-b" },
+];
+
+export function published(over: Record<string, unknown> = {}) {
+  return {
+    explanation: "Live publishing is OFF in this sandbox, so no platform has published anything. Scheduled and synthetic deliveries are not publications.",
+    items: [], limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 2, synthetic_deliveries: 1, synthetic_receipts: 1 }, offset: 0,
+    rule: "a non-synthetic job in state PUBLISHED with a platform reference and a receipt", total: 0, ...over,
+  };
+}
+
+export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Record<string, unknown> {
+  const ctx = kind === "admin" ? CTX_ADMIN : kind === "viewer" ? CTX_VIEWER : CTX_EDITOR;
+  return {
+    ...m37Gets(ctx),
+    "portal/me": portalMe(kind),
+    "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
+    "content/items": list([summary()]),
+    [`content/items/${CID}`]: detail(),
+    "content/published": published(),
+    ...over,
+  };
+}
+
+/** A 1×1 PNG for every media preview/download (registered after installM37, so it takes precedence). */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+export async function serveMedia(page: Page): Promise<string[]> {
+  const seen: string[] = [];
+  await page.route("**/api/sandbox/content/items/*/media/**", (route) => {
+    seen.push(new URL(route.request().url()).pathname + new URL(route.request().url()).search);
+    return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+  });
+  return seen;
+}
