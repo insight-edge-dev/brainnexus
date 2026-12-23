@@ -39,6 +39,11 @@ class AssetNotFound(LookupError):
     pass
 
 
+class MediaStoreError(RuntimeError):
+    """A configured media store backend is unavailable, unauthorized or refused (Mission 41 lane B: the common base of
+    ``S3StoreError`` and ``CloudinaryError``). Messages name settings and codes, never values."""
+
+
 class AssetCorrupted(RuntimeError):
     pass
 
@@ -200,5 +205,5 @@ def write_json_atomic(path: Path, obj: object) -> None:
     os.replace(tmp, path)
 
 
-__all__ = ["AssetCorrupted", "AssetNotFound", "LocalAssetStore", "MAX_ASSET_BYTES", "StoreScopeError",
+__all__ = ["AssetCorrupted", "AssetNotFound", "LocalAssetStore", "MAX_ASSET_BYTES", "MediaStoreError", "StoreScopeError",
            "StoredAsset", "write_json_atomic"]

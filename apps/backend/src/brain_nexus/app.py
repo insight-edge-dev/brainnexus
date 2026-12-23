@@ -178,6 +178,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return _sandbox_error(503, exc.code, exc.message, cid, True, {"job_id": exc.job_id, "state": exc.state})
 
+    from brain_nexus.media.cloudinary_store import CloudinaryError  # Mission 41 lane B
+
+    @app.exception_handler(CloudinaryError)
+    async def _cloudinary_refused(request: Request, exc: CloudinaryError):
+        # codes and setting names only: never a credential, a URL or a provider error body
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(exc.status, exc.code, exc.message[:300], cid, exc.retryable,
+                              {"codes": list(exc.codes)} if exc.codes else None)
+
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))

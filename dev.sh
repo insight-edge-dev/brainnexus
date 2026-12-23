@@ -1050,6 +1050,40 @@ cmd_elevenlabs() {
 }
 [ "${1:-}" = elevenlabs ] && { shift; cmd_elevenlabs "$@"; exit $?; }
 # ---- end ElevenLabs lane ----
+# ---- Mission 41 lane B: Cloudinary media store (OP-12; ships disabled; nothing here uploads) ----
+# ./dev.sh cloudinary readiness [--db] | prepare-config --tenant T [--force] | plan --tenant T --brand B
+# ./dev.sh cloudinary owner-verify|authorize|billing-approve|go --tenant T ...   HUMAN ONLY (guarded activation CLI)
+# ./dev.sh cloudinary revoke|kill|status [--tenant T] ...
+# ./dev.sh cloudinary grant --tenant T [--write-tickets N] | release-grant | usage-sync   (database only, no request)
+# ./dev.sh cloudinary check | reconcile --tenant T | purge ...   HUMAN ONLY (Admin API, interactive terminal)
+cmd_cloudinary() {
+  local p; p="$(py)"
+  local sub="${1:-readiness}"; [ $# -gt 0 ] && shift
+  case "$sub" in
+    readiness|prepare-config|plan|grant|release-grant|usage-sync) with_backend_env "$p" scripts/cloudinary_tool.py "$sub" "$@" ;;
+    check|reconcile|purge)
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "$p" scripts/cloudinary_tool.py "$sub" "$@"
+      else
+        with_backend_env "$p" scripts/cloudinary_tool.py "$sub" "$@"
+      fi ;;
+    owner-verify|authorize|billing-approve|go|revoke|kill|status)
+      # the activation CLI takes --tenant before the subcommand
+      local -a rest=() tenant=()
+      while [ $# -gt 0 ]; do
+        if [ "$1" = --tenant ] && [ $# -gt 1 ]; then tenant=(--tenant "$2"); shift 2; else rest+=("$1"); shift; fi
+      done
+      local -a cmd=("$p" scripts/openai_activation.py --provider cloudinary ${tenant[@]+"${tenant[@]}"} "$sub" ${rest[@]+"${rest[@]}"})
+      if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+        with_backend_env winpty "${cmd[@]}"
+      else
+        with_backend_env "${cmd[@]}"
+      fi ;;
+    *) die "usage: ./dev.sh cloudinary readiness [--db]|prepare-config|plan|grant|release-grant|usage-sync|check|reconcile|purge|owner-verify|authorize|billing-approve|go|revoke|kill|status" ;;
+  esac
+}
+[ "${1:-}" = cloudinary ] && { shift; cmd_cloudinary "$@"; exit $?; }
+# ---- end Cloudinary lane ----
 
 # Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
 # licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.

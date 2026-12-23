@@ -12,6 +12,10 @@ Deterministic code decides every transition; the DB trigger enforces the same st
 * ``publish_eligibility`` = rights CLEARED (human approval still required) AND state ACTIVE AND not expired; anything
   else is BLOCKED with the reasons. It never authorizes publication by itself (the publish gate decides).
 * Every table is brand scoped (FORCE RLS); a lookup under another brand finds nothing.
+* Mission 41 lane B (migration 0041): ``backend`` may be ``cloudinary``; the provider identity of the stored object
+  (public id, version, resource/delivery type, bytes, etag) is recorded in ``media_storage_objects`` in the same
+  transaction as the asset and returned as ``storage_object``; ``PURGE_PENDING --PURGED--> PURGED`` (terminal) is
+  recorded only by the audited operator purge (``cloudinary_ops.purge``), by a human.
 """
 
 from __future__ import annotations
@@ -27,7 +31,8 @@ from brain_nexus.infra.db import Database
 from brain_nexus.media.rights import rights_decision
 from brain_nexus.media.store import StoredAsset
 
-State = Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+State = Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED"]
+Backend = Literal["local", "s3", "cloudinary"]
 Action = Literal["soft_delete", "restore", "request_purge"]
 DEFAULT_RETENTION_DAYS = 90  # sandbox default (configurable per call); production retention is PENDING_OWNER
 _ACTION = {"soft_delete": ("SOFT_DELETED", "SOFT_DELETED"), "restore": ("RESTORED", "ACTIVE"),
@@ -53,13 +58,19 @@ class MediaAssetRegistry:
     def __init__(self, db: Database):
         self.db = db
 
-    def register(self, tenant_id: str, brand_id: str, rec: StoredAsset, *, backend: Literal["local", "s3"],
+    def register(self, tenant_id: str, brand_id: str, rec: StoredAsset, *, backend: Backend,
                  storage_key: str, actor_id: str, actor_human: bool, use: str = "any",
-                 retention_days: int = DEFAULT_RETENTION_DAYS, now: datetime | None = None) -> dict[str, Any]:
+                 retention_days: int = DEFAULT_RETENTION_DAYS, now: datetime | None = None,
+                 storage_object: dict[str, Any] | None = None) -> dict[str, Any]:
         if not 1 <= retention_days <= 3650:
             raise LifecycleError(422, "VALIDATION_FAILED", "retention_days must be 1..3650")
         existing = self.get(tenant_id, brand_id, rec.sha256)
         if existing is not None:
+            if storage_object is not None and existing.get("storage_object") is None:
+                with self.db.scoped(tenant_id, brand_id) as conn:
+                    self._storage_object(conn, uuid.UUID(existing["asset_id"]), tenant_id, brand_id, rec.sha256,
+                                         storage_object, actor_id)
+                existing = self.get(tenant_id, brand_id, rec.sha256) or existing
             return {**existing, "duplicate": True}
         now = now or datetime.now(timezone.utc)
         prov = rec.provenance
@@ -85,6 +96,8 @@ class MediaAssetRegistry:
             if row is not None and row[0] == aid:
                 self._event(conn, aid, tenant_id, brand_id, "REGISTERED", "ACTIVE", actor_id, actor_human,
                             "stored and registered")
+            if row is not None and storage_object is not None:
+                self._storage_object(conn, row[0], tenant_id, brand_id, rec.sha256, storage_object, actor_id)
         out = self.get(tenant_id, brand_id, rec.sha256)
         assert out is not None
         return {**out, "duplicate": row is not None and row[0] != aid}
@@ -98,9 +111,27 @@ class MediaAssetRegistry:
             {"e": uuid.uuid4(), "a": aid, "t": tenant_id, "b": brand_id, "ev": event, "st": state, "by": actor_id[:200],
              "hu": actor_human, "r": (reason or None) and reason[:500]})
 
+    @staticmethod
+    def _storage_object(conn: Any, aid: Any, tenant_id: str, brand_id: str, sha: str, obj: dict[str, Any],
+                        actor_id: str) -> None:
+        """The provider identity (0041 ``media_storage_objects``; idempotent). Never an expiring URL."""
+        conn.execute(text(
+            "INSERT INTO media_storage_objects (object_id, asset_id, tenant_id, brand_id, sha256, provider, public_id,"
+            " resource_type, delivery_type, version, bytes, etag, format, synthetic, recorded_by) VALUES"
+            " (:o, :a, :t, :b, :s, :pr, :pid, :rt, :dt, :v, :n, :e, :f, :syn, :by)"
+            " ON CONFLICT (tenant_id, brand_id, provider, sha256) DO NOTHING"),
+            {"o": uuid.uuid4(), "a": aid, "t": tenant_id, "b": brand_id, "s": sha, "pr": obj["provider"],
+             "pid": obj["public_id"], "rt": obj["resource_type"], "dt": obj["delivery_type"],
+             "v": int(obj["version"]), "n": int(obj["bytes"]), "e": obj.get("etag"), "f": obj.get("format"),
+             "syn": bool(obj.get("synthetic")), "by": actor_id[:200]})
+
     _SELECT = (
         "SELECT a.*, (SELECT e.state_after FROM media_asset_events e WHERE e.asset_id = a.asset_id"
-        " ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1) AS state FROM media_assets a")
+        " ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1) AS state,"
+        " (SELECT jsonb_build_object('provider', o.provider, 'public_id', o.public_id, 'resource_type',"
+        " o.resource_type, 'delivery_type', o.delivery_type, 'version', o.version, 'bytes', o.bytes, 'etag', o.etag,"
+        " 'format', o.format, 'synthetic', o.synthetic) FROM media_storage_objects o WHERE o.asset_id = a.asset_id"
+        " ORDER BY o.created_at LIMIT 1) AS storage_object FROM media_assets a")
 
     @staticmethod
     def _view(r: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -115,7 +146,7 @@ class MediaAssetRegistry:
                 "retention_days": int(r["retention_days"]), "expires_at": _iso(exp),
                 "expired_by_date": exp is not None and exp <= now, "state": r["state"] or "ACTIVE",
                 "registered_by": r["registered_by"], "registered_human": bool(r["registered_human"]),
-                "created_at": _iso(r["created_at"])}
+                "created_at": _iso(r["created_at"]), "storage_object": r["storage_object"]}
 
     def get(self, tenant_id: str, brand_id: str, sha: str) -> dict[str, Any] | None:
         with self.db.scoped(tenant_id, brand_id) as conn:
@@ -154,6 +185,22 @@ class MediaAssetRegistry:
                 self._event(conn, uuid.UUID(cur["asset_id"]), tenant_id, brand_id, ev, st, actor_id, actor_human,
                             reason)
         except DBAPIError as e:  # the trigger is the backstop (e.g. a concurrent transition)
+            raise LifecycleError(409, "ILLEGAL_TRANSITION", "transition refused by the lifecycle guard") from e
+        out = self.get(tenant_id, brand_id, sha)
+        assert out is not None
+        return out
+
+    def record_purged(self, tenant_id: str, brand_id: str, sha: str, *, actor_id: str,
+                      reason: str | None = None) -> dict[str, Any]:
+        """PURGE_PENDING -> PURGED after the physical deletion (``cloudinary_ops.purge`` only; a human actor)."""
+        cur = self.get(tenant_id, brand_id, sha)
+        if cur is None or cur["state"] != "PURGE_PENDING":
+            raise LifecycleError(409, "ILLEGAL_TRANSITION", "PURGED is recorded only after PURGE_PENDING")
+        try:
+            with self.db.scoped(tenant_id, brand_id) as conn:
+                self._event(conn, uuid.UUID(cur["asset_id"]), tenant_id, brand_id, "PURGED", "PURGED", actor_id, True,
+                            reason or "physically deleted by the operator")
+        except DBAPIError as e:
             raise LifecycleError(409, "ILLEGAL_TRANSITION", "transition refused by the lifecycle guard") from e
         out = self.get(tenant_id, brand_id, sha)
         assert out is not None

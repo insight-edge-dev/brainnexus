@@ -46,7 +46,9 @@ SHUTDOWN_ENV = "BN_STAGING_EVAL_SHUTDOWN"
 # HeyGen staging evaluation; nothing is authorized by this line (DB authorization + activation records still required).
 # Mission 39 lane E: elevenlabs (P07 SCOPE_AFTER_APPROVAL) on the same terms: allow-listed for a named-human
 # authorization only; nothing is authorized by this line.
-ALLOWED_PROVIDERS = frozenset({"openai", "heygen", "elevenlabs"})
+# Mission 41 lane B: cloudinary (operator OP-12, the managed media store) on the same terms: a named human may record
+# its activation; nothing is authorized by this line (activation records + the owner-verified store config required).
+ALLOWED_PROVIDERS = frozenset({"openai", "heygen", "elevenlabs", "cloudinary"})
 # PROPOSED (owner decision pending): who may write a staging-evaluation authorization or resume after shutdown.
 AUTHORIZER_ROLES = frozenset({"account_owner"})
 # PROPOSAL ONLY, never read by any gate: the initial staging cap the owner may approve. The approved cap is 0.

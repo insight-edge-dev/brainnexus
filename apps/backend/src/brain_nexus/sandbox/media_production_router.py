@@ -112,12 +112,21 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
         return p, b
 
     def store() -> Any:
-        from brain_nexus.media.s3_store import S3StoreError
+        from brain_nexus.media.store import MediaStoreError
 
-        try:
-            st = mj.job_store()
-        except (S3StoreError, ValueError) as e:
-            raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
+        def owner_check(t: str, b: str, sha: str) -> None:  # DB/RLS ownership + lifecycle before a provider read
+            try:
+                art.access_state(svc.db, t, b, sha)
+            except art.AccessRefused as e:
+                raise _refused(e) from e
+
+        try:  # Mission 41 lane B: Cloudinary is governed by the live activation records (database)
+            st = mj.job_store(db=svc.db, owner_check=owner_check)
+        except (MediaStoreError, ValueError) as e:
+            code = getattr(e, "code", None)
+            raise SandboxError(503, code if code == "CLOUDINARY_NOT_AUTHORIZED" else "MEDIA_STORE_NOT_CONFIGURED",
+                               str(e)[:300], details={"codes": list(e.codes)} if getattr(e, "codes", ()) else None
+                               ) from e
         if st is None:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "BN_MEDIA_STORE_DIR is not set (store disabled)")
         return st

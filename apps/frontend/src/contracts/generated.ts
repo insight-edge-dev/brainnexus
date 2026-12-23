@@ -266,6 +266,7 @@ export interface AnalyticsAttributionCreate {
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
+  "variant"?: "link_tag_validation" | null;
   "window_end_at": string;
   "window_start_at": string;
 }
@@ -489,7 +490,7 @@ export interface ArticleSentenceOut {
 export interface AssetLifecycleResponse {
   "asset": MediaAssetRecord;
   "history": LifecycleEvent_Output[];
-  "physical_purge"?: "OWNER_OPERATION_PENDING";
+  "physical_purge"?: "OWNER_OPERATION_PENDING" | "PURGED_BY_OPERATOR";
   "publish": PublishEligibility;
   "synthetic"?: true;
 }
@@ -2756,7 +2757,7 @@ export interface JourneyRunCreate {
   "stages"?: Stage[];
   "tags"?: TagRequest[];
   "target_platform": string;
-  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | null;
+  "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | "cta_copy_placement" | "conversion_ingestion" | "attribution_privacy" | null;
 }
 
 export interface K01Envelope {
@@ -2872,10 +2873,10 @@ export interface LifecycleEvent_Output {
   "actor_human": boolean;
   "actor_id": string;
   "created_at"?: string | null;
-  "event": "REGISTERED" | "SOFT_DELETED" | "RESTORED" | "EXPIRED" | "PURGE_REQUESTED";
+  "event": "REGISTERED" | "SOFT_DELETED" | "RESTORED" | "EXPIRED" | "PURGE_REQUESTED" | "PURGED";
   "event_id": string;
   "reason"?: string | null;
-  "state_after": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING";
+  "state_after": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
 }
 
 export interface LifecycleEventOut {
@@ -2904,7 +2905,8 @@ export interface LifecycleList {
 
 export interface LifecycleListResponse {
   "items": MediaAssetRecord[];
-  "store_backend": "local" | "s3";
+  "storage_usage"?: MediaStorageUsage | null;
+  "store_backend": "local" | "s3" | "cloudinary";
   "synthetic"?: true;
 }
 
@@ -3018,7 +3020,7 @@ export interface ManualObservationCreate {
 
 export interface MediaAssetRecord {
   "asset_id": string;
-  "backend": "local" | "s3";
+  "backend": "local" | "s3" | "cloudinary";
   "brand_id": string;
   "byte_size": number;
   "created_at"?: string | null;
@@ -3037,8 +3039,9 @@ export interface MediaAssetRecord {
   "rights_status": "BLOCKED" | "CLEARED_PENDING_HUMAN";
   "sha256": string;
   "source": string;
-  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING";
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
   "storage_key": string;
+  "storage_object"?: MediaStorageObject | null;
   "synthetic": boolean;
   "width"?: number | null;
 }
@@ -3147,6 +3150,34 @@ export interface MediaMetadata {
   "storage_key": string;
   "synthetic"?: true;
   "tenant_id": string;
+}
+
+export interface MediaStorageObject {
+  "bytes": number;
+  "delivery_type": "authenticated" | "private";
+  "etag"?: string | null;
+  "format"?: string | null;
+  "provider": "cloudinary";
+  "public_id": string;
+  "resource_type": "image" | "video" | "raw";
+  "synthetic": boolean;
+  "version": number;
+}
+
+export interface MediaStorageUsage {
+  "billing_scope": "NON_BILLABLE";
+  "client_urls_issued": number;
+  "delivered_bytes"?: number | null;
+  "deliveries": number;
+  "derived_operations"?: number | null;
+  "price": "PENDING_OWNER";
+  "provider": "cloudinary";
+  "purges": number;
+  "stored_bytes"?: number | null;
+  "stored_objects": number;
+  "uploaded_bytes"?: number | null;
+  "uploads": number;
+  "uploads_uncertain": number;
 }
 
 export interface MediaWorkersOut {

@@ -47,6 +47,8 @@ from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
 from brain_nexus.media import s3_store  # Batch 8 lane C
+from brain_nexus.media import artifacts as media_artifacts  # Mission 41 lane B: authorized reads
+from brain_nexus.media.store import MediaStoreError  # Mission 41 lane B
 from brain_nexus.media.render import production  # Batch 8 lane C
 from brain_nexus.media import retention as media_retention  # Batch 9 lane 4
 from brain_nexus.media import templates as media_templates  # Batch 9 lane 4
@@ -254,14 +256,26 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return p, b
 
+    def _owner_check(t: str, b: str, sha: str) -> None:
+        """Mission 41 lane B: DB/RLS ownership + lifecycle (the existing authorized path) before a provider read."""
+        try:
+            media_artifacts.access_state(svc.db, t, b, sha)
+        except media_artifacts.AccessRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
     def store() -> LocalAssetStore:
         root = os.environ.get(STORE_ENV)
-        # Batch 8 lane C: BN_MEDIA_STORE_BACKEND=s3 selects the S3-compatible store (Garage); local stays the default
-        if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3":
+        # Batch 8 lane C: BN_MEDIA_STORE_BACKEND=s3 selects the S3-compatible store (Garage); local stays the default.
+        # Mission 41 lane B: cloudinary needs the live activation records (checked in the database); any refusal is
+        # explicit (503 CLOUDINARY_NOT_AUTHORIZED / MEDIA_STORE_NOT_CONFIGURED), never a fallback to another store.
+        if s3_store.selected_backend() != "local":
             try:
-                return s3_store.store_from_env(root)  # type: ignore[return-value]
-            except (s3_store.S3StoreError, ValueError) as e:
-                raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
+                return s3_store.store_from_env(root, db=svc.db, owner_check=_owner_check)  # type: ignore[return-value]
+            except (MediaStoreError, ValueError) as e:
+                code = getattr(e, "code", None)
+                raise SandboxError(503, code if code == "CLOUDINARY_NOT_AUTHORIZED" else "MEDIA_STORE_NOT_CONFIGURED",
+                                   str(e)[:300], details={"codes": list(e.codes)} if getattr(e, "codes", ()) else None
+                                   ) from e
         if not root:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"{STORE_ENV} is not set (local store disabled)")
         return LocalAssetStore(root)
@@ -347,8 +361,11 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         data = await request.body()
         if not data or len(data) > MAX_ASSET_BYTES:
             raise SandboxError(422, "VALIDATION_FAILED", "asset body must be 1 byte .. 64 MiB")
-        rec = store().put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
-                          label=label[:200])
+        st = store()
+        rec = st.put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
+                     label=label[:200])
+        if getattr(st, "backend", None) == "cloudinary":  # Mission 41 lane B: PostgreSQL is authoritative
+            _register_one(p, b, st, rec)
         now = format_utc(utc_now_ms())
         return {**rec.model_dump(mode="json"),
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
@@ -377,6 +394,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             store().get(p.scope.tenant_id, b, sha)  # verifies the content hash before reporting
         except AssetCorrupted as e:
@@ -462,6 +480,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                  authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             data = store().get(p.scope.tenant_id, b, sha)  # verifies the content hash before serving
         except AssetCorrupted as e:
@@ -476,8 +495,24 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def registry() -> media_lifecycle.MediaAssetRegistry:
         return media_lifecycle.MediaAssetRegistry(svc.db)
 
-    def _backend() -> Literal["local", "s3"]:
-        return "s3" if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3" else "local"
+    def _backend() -> Literal["local", "s3", "cloudinary"]:
+        be = s3_store.selected_backend()
+        return be if be in ("s3", "cloudinary") else "local"  # type: ignore[return-value]
+
+    def _authorized_read(p: Principal, b: str, sha: str) -> None:
+        """Mission 41 lane B: a Cloudinary-held asset is served only while DB ownership + lifecycle allow it."""
+        if _backend() == "cloudinary":
+            _owner_check(p.scope.tenant_id, b, sha)
+
+    def _register_one(p: Principal, b: str, st: Any, rec: Any) -> None:
+        from brain_nexus.media.cloudinary_ops import storage_identity
+
+        pol, _ = media_retention.load_policy(p.scope.tenant_id)
+        be, key, obj = storage_identity(st, p.scope.tenant_id, b, rec.sha256)
+        registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
+                            actor_human=p.human, use="any", storage_object=obj,
+                            retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
+                                                        source=rec.provenance.source))
 
     def _registered(p: Principal, b: str, bundle: Any) -> Any:
         """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE).
@@ -489,6 +524,9 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                                    *(r.record_sha256 for r in runs if r.record_sha256)]))
         for sha in shas:
             rec = st.head(p.scope.tenant_id, b, sha)
+            if be == "cloudinary":
+                _register_one(p, b, st, rec)
+                continue
             key = (st._obj_keys(p.scope.tenant_id, b, sha)[0] if be == "s3"
                    else f"{p.scope.tenant_id}/{b}/objects/{sha[:2]}/{sha}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
@@ -800,6 +838,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                       authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             data = store().get(p.scope.tenant_id, b, sha)
         except AssetCorrupted as e:
@@ -817,14 +856,22 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if a is None:
             raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
         return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
-                "publish": media_lifecycle.publish_eligibility(a), "physical_purge": "OWNER_OPERATION_PENDING",
+                "publish": media_lifecycle.publish_eligibility(a),
+                "physical_purge": "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING",
                 "synthetic": True}
 
     @r.get("/lifecycle", response_model=M.LifecycleListResponse)
     def lifecycle_list(brand_id: str | None = Query(default=None),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return {"items": registry().list(p.scope.tenant_id, b), "store_backend": _backend(), "synthetic": True}
+        from brain_nexus.media.cloudinary_ops import usage_summary
+
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 41 lane B: the brand's Cloudinary usage
+            usage = usage_summary(conn, p.scope.tenant_id, b)
+        recorded = usage["uploads"] or usage["uploads_uncertain"] or usage["deliveries"] or usage["stored_objects"] \
+            or usage["client_urls_issued"] or usage["purges"]
+        return {"items": registry().list(p.scope.tenant_id, b), "store_backend": _backend(),
+                "storage_usage": usage if recorded else None, "synthetic": True}
 
     @r.get("/assets/{sha}/lifecycle", response_model=M.AssetLifecycleResponse)
     def lifecycle_get(sha: str, brand_id: str | None = Query(default=None),

@@ -20,6 +20,7 @@ from brain_nexus.infra import bootstrap
 from brain_nexus.tests.conftest import B1, T1, T2
 
 PREV, HEAD = "0039_competitor_sources_rls", "0040_intelligence_collection"
+TIP = "0041_cloudinary_media_store"  # Mission 41 lane B: the chain continues past 0040; the suite runs at the tip
 BR, BR_OTHER = "m40r-0040-brand", "m40r-0040-other"
 
 
@@ -137,7 +138,7 @@ def test_raw_evidence_has_forced_rls_and_is_immutable_for_the_app_role(db, admin
 
 
 def test_downgrade_maps_new_values_with_real_rows_and_upgrade_restores(settings, admin_engine, brands):
-    assert bootstrap.current_revision(settings) == HEAD
+    assert bootstrap.current_revision(settings) == TIP
     with admin_engine.begin() as c:
         r = _rows(c, uuid.uuid4().hex[:8])
     try:
@@ -164,7 +165,7 @@ def test_downgrade_maps_new_values_with_real_rows_and_upgrade_restores(settings,
         _alembic("upgrade", HEAD)
     finally:
         _alembic("upgrade", "head")
-    assert bootstrap.current_revision(settings) == HEAD
+    assert bootstrap.current_revision(settings) == TIP
     with admin_engine.connect() as c:
         back = c.execute(text("SELECT collector, permission_basis, cursor FROM research_sources WHERE source_id=:s"),
                          {"s": r["yt"]}).one()

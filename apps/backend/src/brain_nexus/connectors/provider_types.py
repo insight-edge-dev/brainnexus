@@ -67,7 +67,8 @@ class MediaAssetRef(BaseModel):
     mime_type: Annotated[str, Field(pattern=r"^[a-z]+/[a-z0-9.+-]{1,64}$")]
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     byte_size: Annotated[int, Field(ge=0, le=2_000_000_000)]
-    storage_ref: Annotated[str, Field(pattern=r"^(s3|mock)://[A-Za-z0-9._/-]{1,512}$")]
+    # Mission 41 lane B: cloudinary://<resource_type>/<delivery_type>/<public_id> for an asset held in Cloudinary
+    storage_ref: Annotated[str, Field(pattern=r"^(s3|mock|cloudinary)://[A-Za-z0-9._/-]{1,512}$")]
     width: Annotated[int, Field(ge=1, le=16384)] | None = None
     height: Annotated[int, Field(ge=1, le=16384)] | None = None
     duration_ms: Annotated[int, Field(ge=0, le=86_400_000)] | None = None

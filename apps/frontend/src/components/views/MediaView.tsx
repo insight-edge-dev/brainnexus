@@ -11,12 +11,16 @@
  * - Profiles (GET /creative/profiles): YouTube Shorts / long-form profiles are PROPOSED, never approvals.
  * - Tools (POST /creative/subtitles/validate, /creative/rights/check): pure checks, disabled offline. Rights not
  *   provably cleared (UNKNOWN included) are BLOCKED for publish.
+ * - Storage (GET /creative/lifecycle; Mission 41 lane B, operator OP-12, PROPOSED beyond RC4): the storage backend
+ *   (local, S3 or Cloudinary), each registered asset's provider identity (public id + version, never a URL) with its
+ *   SYNTHETIC/REAL label, and the brand's usage from the NON_BILLABLE ledger (prices PENDING_OWNER; "Not reported" is
+ *   never shown as zero). 503 CLOUDINARY_NOT_AUTHORIZED reads as "media store not configured" with the backend's codes.
  * Rendered locally by the backend: an SVG storyboard contact sheet and a PNG layout wireframe only. Video, voice,
  * thumbnails, music and encoding are manifests. No upload, generation, render, publish or licence-grant control here.
  */
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { AssetLifecycleResponse, BrandList, LifecycleBody } from "../../contracts/generated";
+import type { AssetLifecycleResponse, BrandList, LifecycleBody, LifecycleListResponse } from "../../contracts/generated";
 import {
   MEDIA_LICENSE_STATUSES,
   MEDIA_SOURCE_KINDS,
@@ -95,7 +99,7 @@ function StoreState<T>({ r, what, contract, testId, children }: { r: StoreResult
       <div className="notice warn" data-testid={testId} data-state="STORE_NOT_CONFIGURED">
         <Icon name="database" size={16} />
         <div>
-          <strong>Media store not configured.</strong> The backend&apos;s local content-addressed store is disabled ({r.message}). Nothing is assumed and no sample is shown.
+          <strong>Media store not configured.</strong> The backend&apos;s media store is not available ({r.message}). Nothing is assumed and no sample is shown.
         </div>
       </div>
     );
@@ -341,6 +345,7 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
             {d.asset.expires_at ? ` (expires ${d.asset.expires_at})` : ""} · rights {d.asset.rights_status} · registered by {d.asset.registered_by}
             {d.asset.registered_human ? "" : " (not human)"} · physical purge: {humanize(d.physical_purge ?? "OWNER_OPERATION_PENDING")}
           </p>
+          <StorageLine a={d.asset} />
           <p className="small" style={{ margin: 0 }} data-testid="asset-lifecycle-publish" data-status={d.publish.status}>
             Publish eligibility: <span className="badge badge-bad">{d.publish.status}</span> {d.publish.reasons.join("; ")}. Approval effect {d.publish.approval_effect}.
           </p>
@@ -368,6 +373,159 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
       )}
       {error && <Notice tone="bad">{error}</Notice>}
     </div>
+  );
+}
+
+// ---- Mission 41 lane B (operator OP-12, PROPOSED beyond RC4): the storage backend and provider identities ----------
+type StorageRecord = AssetLifecycleResponse["asset"];
+const BACKEND_LABEL: Record<LifecycleListResponse["store_backend"], string> = {
+  local: "Local content-addressed store",
+  s3: "S3-compatible object store",
+  cloudinary: "Cloudinary managed media store",
+};
+const STORAGE_OFFLINE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "not available in Offline Demo Mode" };
+const NO_BRAND_STORAGE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "no brand in scope" };
+const reported = (x: number | null | undefined, unit = "") => (x === null || x === undefined ? "Not reported" : `${formatInt(x)}${unit}`);
+
+/** Synthetic vs real is the provider object's own label: anything stored through a fake/test provider is SYNTHETIC. */
+function ObjectLabel({ synthetic }: { synthetic: boolean }) {
+  return (
+    <span className={`badge ${synthetic ? "badge-warn" : "badge-info"}`} data-testid="storage-object-label" data-synthetic={String(synthetic)}>
+      {synthetic ? "SYNTHETIC" : "REAL"}
+    </span>
+  );
+}
+
+/** One asset's storage identity: provider public id + version (never a URL; bytes go through the authorized routes). */
+function StorageLine({ a }: { a: StorageRecord }) {
+  const o = a.storage_object;
+  return (
+    <p className="small" style={{ margin: 0 }} data-testid="asset-storage" data-backend={a.backend} data-provider={o?.provider ?? "none"}>
+      Stored in <strong>{BACKEND_LABEL[a.backend]}</strong>
+      {o ? (
+        <>
+          {" "}· {o.provider} object <code data-testid="asset-storage-public-id">{o.public_id}</code> version {o.version} ({o.resource_type}, {o.delivery_type} delivery, {formatInt(o.bytes)} bytes
+          {o.etag ? `, etag ${o.etag.slice(0, 12)}` : ", etag not reported"}) <ObjectLabel synthetic={o.synthetic} />
+        </>
+      ) : (
+        " · no provider object recorded"
+      )}
+    </p>
+  );
+}
+
+function StorageSummary({ d }: { d: LifecycleListResponse }) {
+  const objs = d.items.flatMap((a) => (a.storage_object ? [{ a, o: a.storage_object }] : []));
+  const synthetic = objs.filter((x) => x.o.synthetic).length;
+  const u = d.storage_usage;
+  return (
+    <div className="stack" data-testid="media-storage-summary" data-backend={d.store_backend}>
+      <p style={{ margin: 0 }}>
+        Backend <strong data-testid="media-storage-backend">{BACKEND_LABEL[d.store_backend]}</strong>
+        {d.store_backend === "cloudinary"
+          ? ": authenticated delivery; PostgreSQL stays authoritative for ownership, lifecycle and rights; every real request needs the live human activation records."
+          : "."}
+      </p>
+      <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-counts">
+        {formatInt(d.items.length)} registered asset(s) listed · {formatInt(objs.length)} with a provider object ({formatInt(synthetic)} synthetic, {formatInt(objs.length - synthetic)} real)
+      </p>
+      {u ? (
+        <dl className="kv" data-testid="media-storage-usage" data-state="RECORDED">
+          <dt>Uploads</dt>
+          <dd>
+            {formatInt(u.uploads)} settled · {formatInt(u.uploads_uncertain)} uncertain outcome(s) (looked up before any retry) · {reported(u.uploaded_bytes, " bytes")}
+          </dd>
+          <dt>Deliveries through the backend</dt>
+          <dd>
+            {formatInt(u.deliveries)} · {reported(u.delivered_bytes, " bytes")} · {formatInt(u.client_urls_issued)} short-lived client URL(s) issued
+          </dd>
+          <dt>Stored</dt>
+          <dd>
+            {formatInt(u.stored_objects)} object(s) · {reported(u.stored_bytes, " bytes")} · {formatInt(u.purges)} operator purge(s)
+          </dd>
+          <dt>Derived operations</dt>
+          <dd>{reported(u.derived_operations)}</dd>
+          <dt>Price</dt>
+          <dd>
+            {humanize(u.price)} · {u.billing_scope}
+          </dd>
+        </dl>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-usage" data-state="NONE">
+          No Cloudinary usage recorded for this brand.
+        </p>
+      )}
+      {objs.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <caption>Provider objects of registered assets (identity = public id + version + SHA-256)</caption>
+            <thead>
+              <tr>
+                {["Asset", "Public id", "Version", "Type", "Bytes", "Label", "State"].map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {objs.slice(0, 25).map(({ a, o }) => {
+                return (
+                  <tr key={a.sha256} data-testid="storage-object" data-synthetic={String(o.synthetic)}>
+                    <th scope="row">
+                      <code title={a.sha256}>{shortId(a.sha256, 12)}</code> {a.label || ""}
+                    </th>
+                    <td>
+                      <code>{o.public_id}</code>
+                    </td>
+                    <td>{o.version}</td>
+                    <td>
+                      {o.resource_type} / {o.delivery_type}
+                    </td>
+                    <td>{formatInt(o.bytes)}</td>
+                    <td>
+                      <ObjectLabel synthetic={o.synthetic} />
+                    </td>
+                    <td>{a.state}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** GET /creative/lifecycle: the brand's storage backend, provider identities and usage (NON_BILLABLE, prices PENDING_OWNER). */
+function StorageCard({ mode, brand }: { mode: ApiMode; brand: string }) {
+  const offline = mode === "offline-demo";
+  const load = useCallback(() => (brand ? creativeApi.lifecycleList(brand) : Promise.resolve(NO_BRAND_STORAGE)), [brand]);
+  const res = useConsoleResource<StoreResult<LifecycleListResponse>>(mode, load, STORAGE_OFFLINE);
+  const s = res.state;
+  return (
+    <Card title="Storage" sub="Where this brand's media bytes are kept and each registered asset's provider identity (GET /sandbox/v1/creative/lifecycle). Bytes are always served through the authorized backend routes; no URL is stored." testId="media-storage">
+      {offline ? (
+        <p className="muted small" data-testid="media-storage-state" data-state="OFFLINE">
+          The storage backend and provider identities need the backend media register (not available in Offline Demo Mode).
+        </p>
+      ) : s.status === "error" && s.error ? (
+        <div data-testid="media-storage-state" data-state="ERROR">
+          <Notice tone="bad">
+            Storage register not available: {s.error.message} (<code>{s.error.error_code}</code>).
+          </Notice>
+        </div>
+      ) : !s.data ? (
+        <p className="muted small" data-testid="media-storage-state" data-state="LOADING">
+          Loading the storage register…
+        </p>
+      ) : (
+        <StoreState r={s.data} what="The media storage register" contract="GET /sandbox/v1/creative/lifecycle" testId="media-storage-state">
+          {(d) => <StorageSummary d={d} />}
+        </StoreState>
+      )}
+    </Card>
   );
 }
 
@@ -640,6 +798,7 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                   <Library r={r} brand={brand} offline={offline} />
                 </div>
               </Card>
+              <StorageCard key={brand} mode={mode} brand={brand} />
               <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles from GET /sandbox/v1/creative/profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
                 <SectionState state={profiles.state} retry={profiles.retry} what="Creative profiles" contract={C.profiles} testId="profiles-state">
                   {(p) => <Profiles p={p} />}
