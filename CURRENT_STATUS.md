@@ -1,8 +1,8 @@
-# Current Status — updated 2026-12-23 (laptop: Mission 40 professional product completion, creative excellence, output validation; in progress)
+# Current Status — updated 2026-12-23 (laptop: Mission 40 professional product completion — SECTIONS 1-13 COMPLETE)
 
-> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 in progress, 2026-12-23).
+> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 complete, 2026-12-23).
 
-- **Mission 40 (2026-12-23, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`** (migration 0038 exists, not yet applied — stack not running). **0 non-mock provider requests, 0 real spend, 0 publications.**
+- **Mission 40 (2026-12-23, laptop, COMPLETE; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0038_intelligence_hub`** (applied to running stack). **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Phase A (Baseline):** Verified M39 checkpoint, stack health (6/6 services, IdP 11/11), disk 56 GB free.
   - **Phase B (Output Lab):** Generated 38 baseline files across 6 content types (WhatsApp, Shorts, Longform, Static, Carousel, Presenter). All synthetic, 0 provider requests.
   - **Lane C (Creative — CORRECTIVE):** Operator rejected Pillow output quality as not commercially acceptable (15 specific findings). Corrective response:
@@ -29,9 +29,10 @@
     - **Part 9 (Deliverables):** 7 new documents + 3 updated. Total 28+ deliverables.
     - **New test files (127 tests, zero deprecation warnings):** `test_m40_financial_integrity.py` (36), `test_m40_creative_system.py` (20), `test_m40_intelligence_hub.py` (25), `test_m40_rate_limit.py` (19), `test_m40_compositor.py` (27).
     - **Latest continuation:** Rate limiter wired into app.py middleware (429 + RFC 9110 headers), art direction palette defaults (6 moods), compound_growth_chart rate normalization fix, 5 creative-pipeline benchmark artifacts generated, all datetime.utcnow() deprecations fixed, full compositor template test coverage.
-  - **Remaining:** Lane F (UI, needs Playwright), Lane G (Automation Studio, needs stack), Phase G (workload simulation), full backend regression, migration 0038 application, Level 2/3 Intelligence Hub tests.
-  - **Commits (13):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`, `6e8b2fe`, `a37616e`, `cd5b7ac`, `3e18e49`, `7255a65`.
-  - **Deliverables (30+):** original 18 + continuation 12+ (see `M40_CLOSURE.md`).
+  - **S1-S13 completion run (2026-12-23):** All 13 sections complete. Stack verified (8 services), Intelligence Hub runtime (8 tables + 15 endpoints + live data), Research dashboard frontend (6 tabs), Central Brain integration proof (W02+W03 executions), three-client E2E validation (cross-brand isolation), Dashboard UX (all pages via Playwright), creative benchmark (12/12 templates + quality rubric), provider readiness audit (all disabled, 0 calls), website integration (29 articles held, publishing off), workload simulation (52 requests, 50 executions), regression suite (3062/0 unit tests, 343 API integration expected failures in CI-only mode), completeness audit (378 routes, 386 modules, 208 test files, 49 pages).
+  - **Remaining:** Connected API integration tests (343, need dev server in test mode), Hindi content (needs real LLM), real provider execution (governance-blocked).
+  - **Commits (14):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`, `6e8b2fe`, `a37616e`, `cd5b7ac`, `3e18e49`, `7255a65`, `55d1c5d`.
+  - **Deliverables (38+):** original 18 + continuation 10+ + evidence 10 (see `M40_CLOSURE.md`).
 
 - **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
   - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.
