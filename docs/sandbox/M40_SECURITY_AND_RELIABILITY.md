@@ -187,10 +187,11 @@ The identity layer is provider-agnostic. Issuer, client ID, endpoints, JWKS and 
 | KMS integration | Medium | Not implemented |
 | DBA review of RLS exceptions | Medium | Pending |
 | Dead letter queue | Medium | Not implemented |
-| WAF / infrastructure rate limiting | Medium | Not configured |
+| Application rate limiting | Medium | IMPLEMENTED (core/rate_limit.py, M40) |
+| WAF / infrastructure rate limiting | Medium | Not configured (application level done) |
 | Automated database backups | Medium | Manual only |
 | Professional penetration test | Medium | Not performed |
-| Incident response runbook | Medium | Not written |
+| Incident response runbook | Medium | IMPLEMENTED (INCIDENT_RESPONSE_RUNBOOK.md, M40) |
 
 ## 9. Mitigations summary
 
