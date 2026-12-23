@@ -2442,6 +2442,9 @@ class AnalyticsAttributionCreate(RequestModel):
     events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 40 recovery S6B: ``link_tag_validation`` runs step 1 as A36 C122 (link tags verified through ACTIVE
+    # link-rule entries; tracking identifiers rejected); None keeps the default plan.
+    variant: Literal["link_tag_validation"] | None = None
 
 
 class AnalyticsOptimizationCreate(RequestModel):
