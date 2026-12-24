@@ -100,10 +100,11 @@ def test_round_trip_and_the_downgrade_guard(settings, admin_engine, db, add):
         with admin_engine.connect() as c:
             assert tuple(c.execute(text("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE"
                                         " oid = 'media_rights_decisions'::regclass")).one()) == (True, True)
+        _alembic("upgrade", "head")  # the application code below runs on the tip of the chain
         decide(db, sha)
         with pytest.raises(Exception, match="MEDIA_RIGHTS_ROWS_PRESENT"):
             _alembic("downgrade", PREV)
-        assert bootstrap.current_revision(settings) == HEAD
+        assert bootstrap.current_revision(settings) == SCHEMA_REVISION  # one transaction: nothing was undone
         assert eff(db, sha)["status"] == "CLEARED"  # nothing deleted
     finally:
         drop_rights_rows(admin_engine, [TN])

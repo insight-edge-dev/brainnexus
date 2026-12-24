@@ -217,6 +217,10 @@ def ingest_usage(db: Any, settings: cs.StoreSettings, index_root: str | os.PathL
 def storage_identity(store: Any, tenant_id: str, brand_id: str, sha: str) -> tuple[str, str, dict[str, Any] | None]:
     """``(backend, storage_key, provider object)`` to record in ``media_assets`` / ``media_storage_objects``."""
     backend = getattr(store, "backend", "local")
+    working = getattr(store, "working", None)
+    if backend == cs.BACKEND and working is not None and store.provider_object(tenant_id, brand_id, sha) is None:
+        store.head(tenant_id, brand_id, sha)  # Mission 43 (D5): a working file, kept on local storage only
+        return "local", working.storage_key(tenant_id, brand_id, sha), None
     if backend == cs.BACKEND:
         obj = store.provider_object(tenant_id, brand_id, sha)
         if obj is None:
@@ -246,7 +250,11 @@ def purge(db: Any, app_settings: Any, store: Any, tenant_id: str, brand_id: str,
     obj = a.get("storage_object")
     if not obj or obj.get("provider") != cs.PROVIDER_ID:
         raise LifecycleError(409, "NOT_A_CLOUDINARY_ASSET", "the asset has no Cloudinary storage object")
+    if reg.on_hold(tenant_id, brand_id, sha):  # before the provider delete; the database guard is the backstop
+        raise LifecycleError(409, "LEGAL_HOLD", "the asset is on legal hold")
     result = store.purge_object(tenant_id, brand_id, sha, obj)
+    if getattr(store, "working", None) is not None:  # the working copy of a purged asset goes too
+        store.working.delete(tenant_id, brand_id, sha)
     out = reg.record_purged(tenant_id, brand_id, sha, actor_id=actor_id, reason=reason)
     with db.scoped(tenant_id, brand_id) as conn:
         env = audit.audit_envelope(tenant_id=tenant_id, brand_id=brand_id, property_id=None, actor_id=actor_id[:128],

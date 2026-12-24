@@ -272,7 +272,7 @@ def test_construction_refuses_without_a_valid_activation_and_never_falls_back(tm
     with pytest.raises(cs.CloudinaryNotConfigured):
         s3_store.store_from_env(str(tmp_path / "media"), {**env, "BN_MEDIA_CLOUDINARY_CONFIG": str(tmp_path / "no")})
     view = s3_store.store_from_env(str(tmp_path / "media"), env, index_only=True)
-    assert type(view) is cs.CloudinaryIndexView and view.list(T, B) == []
+    assert type(view.managed) is cs.CloudinaryIndexView and view.list(T, B) == []
 
 
 def test_cross_tenant_and_cross_brand_access_is_denied_before_any_request(tmp_path):

@@ -65,9 +65,7 @@ def sweep(registry: Any, tenant_id: str, brand_id: str, *, now: datetime | None 
     pol, errs = load_policy(tenant_id)
     expired = registry.expire_due(tenant_id, brand_id, actor_id=actor_id, now=now)
     purge_requested, needs_human = [], []
-    for a in registry.list(tenant_id, brand_id, limit=500):
-        if a["state"] != "EXPIRED":
-            continue
+    for a in registry.in_state(tenant_id, brand_id, "EXPIRED"):
         if a["synthetic"] and pol.auto_request_purge_synthetic:
             registry.transition(tenant_id, brand_id, a["sha256"], "request_purge", actor_id=actor_id,
                                 actor_human=False, reason="retention policy: synthetic asset expired")

@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.media import asset_roles
 from brain_nexus.media.benchmark import NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import costs as C
 from brain_nexus.media.benchmark import readiness as rd
@@ -201,9 +202,14 @@ def test_first_stage_mock_run_end_to_end(api, admin_engine):
     idem = f"m41le-first-{uuid.uuid4().hex[:8]}"
     v = _run(api, ED, BR, "first", idem, key="first")
     assert v["status"] == "PREPARED", (v["failure"], v["result"])
-    # the live preflight's upload bound (one Cloudinary GO request per stored object; ESTIMATED) covers what the
-    # stage stored (measured 53 and 58 on 2026-12-24; the mock L1 stores no provider image)
-    assert 0 < stored_objects(TN, BR) < C.STAGE_STORE_UPLOADS["first"]
+    # Mission 43 (D5): many objects are stored, only the finished files would go to the managed store. The live
+    # preflight's upload bound (one Cloudinary GO request per file) is checked against what each output really produced.
+    # Outputs are L4 and the deliverables (BenchmarkRunner._store_finals); L1-L3 are inputs of them and never uploaded.
+    finals = {k: len(asset_roles.finals_of(x["assets"]))
+              for k, x in [*((x["sample_id"], x) for x in v["samples"] if x["sample_id"] == "L4"),
+                           *((x["deliverable_id"], x) for x in v["deliverables"])]}
+    assert {k: n for k, n in finals.items() if n} == C.FIRST_STAGE_FINALS, finals
+    assert stored_objects(TN, BR) > 40 and v["result"]["managed_store"] is None  # a local store: nothing is uploaded
     assert v["synthetic"] is True and v["human_acceptance"] == "PENDING" and v["publish"] == "BLOCKED"
     assert v["approval_effect"] == "NONE" and v["definition_sha256"] == definition().definition_sha256
     assert v["plan"]["providers"]["narration"] == "mock" and v["plan"]["costs"]["stage_maximum"].startswith("NONE")

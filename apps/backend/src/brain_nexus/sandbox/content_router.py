@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -30,11 +31,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 
+log = logging.getLogger("brain_nexus.sandbox.content")
 ContentStatus = Literal["researching", "planning", "generating", "rendering", "quality_review", "revision_required",
                         "awaiting_approval", "approved", "scheduled", "publishing", "published", "failed", "held",
                         "cancelled"]
@@ -671,6 +674,20 @@ def build_content_router(svc: Any) -> APIRouter:
             svc._save_idem(p, op, key, h, 200, result)
             return JSONResponse(status_code=200, content=result)
 
+    def _keep_deliverables(p: Principal, tenant: str, brand: str, approval_id: str) -> None:
+        """Mission 43: after an approval, its finished files go to the media library, and to the managed store when one
+        is selected. It runs after the answer and never changes the decision: a failure is logged and stays visible and
+        retryable in the library."""
+        from brain_nexus.media import deliverables, media_jobs
+
+        try:
+            st = media_jobs.job_store(db=svc.db)
+            if st is not None:
+                deliverables.sync_approved(svc.db, st, tenant, brand, actor_id=p.actor_id, actor_human=p.human,
+                                           approval_id=approval_id)
+        except Exception as e:  # noqa: BLE001
+            log.warning("approved deliverables were not collected (%s)", getattr(e, "code", type(e).__name__))
+
     # ---- reads -------------------------------------------------------------------------------------------------
     @r.get("/content/items", response_model=ContentItemList)
     def items(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
@@ -832,13 +849,19 @@ def build_content_router(svc: Any) -> APIRouter:
     def approve(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,
                 authorization: str | None = Header(default=None)):
         p = actor(authorization)
+        done: list[tuple[str, str, str]] = []
 
         def run() -> dict[str, Any]:
-            _, _, _, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
-                                   body.content_version, body.expected_version, body.note)
+            d, _, ap, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
+                                    body.content_version, body.expected_version, body.note)
+            if out["decision"] == "GO":
+                done.append((d.tid, ap["brand_id"], str(ap["approval_id"])))
             return _result(p, content_id, tenant_id, "approve", out["decision"], out["decision"], None, None)
 
-        return idempotent(p, request, f"content_approve:{content_id}", body, run)
+        answer = idempotent(p, request, f"content_approve:{content_id}", body, run)
+        if done:
+            answer.background = BackgroundTask(_keep_deliverables, p, *done[0])
+        return answer
 
     @r.post("/content/items/{content_id}/reject", response_model=ContentActionOut)
     def reject(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,

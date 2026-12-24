@@ -19,13 +19,14 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import AnalyticsParams
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -66,7 +67,8 @@ DECIDED = frozenset({"GO", "REJECTED"})  # Batch 5 lane D
 
 
 def build_analytics_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/analytics")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/analytics", dependencies=[Depends(client_scope)])
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

@@ -25,11 +25,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media.render import remote
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -111,7 +112,8 @@ class MediaWorkersOut(BaseModel):
 
 
 def build_media_jobs_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/media")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/media", dependencies=[Depends(client_scope)])
     remote.bind_default_db(svc.db)  # library-level renders in queue mode record their jobs in this database
 
     def scope(authorization: str | None, brand_id: str | None, *, write: bool = False) -> tuple[Principal, str]:

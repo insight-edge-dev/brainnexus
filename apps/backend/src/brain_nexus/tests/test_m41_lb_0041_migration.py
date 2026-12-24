@@ -34,8 +34,9 @@ def drop_cloudinary_rows(engine, tenants: list[str]) -> None:
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         tables = ["media_asset_events", "media_assets"]
-        if c.execute(text("SELECT to_regclass('media_storage_objects')")).scalar() is not None:
-            tables.insert(0, "media_storage_objects")
+        for extra in ("media_storage_objects", "media_rights_decisions", "media_upload_tasks", "media_asset_holds"):
+            if c.execute(text("SELECT to_regclass(:x)"), {"x": extra}).scalar() is not None:
+                tables.insert(0, extra)
         for table in tables:
             c.execute(text(f"DELETE FROM {table} WHERE tenant_id = ANY(:t)"), {"t": list(tenants)})
 

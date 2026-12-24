@@ -25,13 +25,14 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.analytics.platform_imports import RecordedImportAnalytics
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing.platforms import formats
 from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
 from brain_nexus.publishing.platforms.limits import QUOTA_URL, youtube_quota_check
@@ -418,7 +419,8 @@ def _cfg_view(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_platforms_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/platforms")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/platforms", dependencies=[Depends(client_scope)])
     store = PlatformStore(svc.db, svc.settings)
 
     def brand_of(p: Principal, brand_id: str | None) -> str:

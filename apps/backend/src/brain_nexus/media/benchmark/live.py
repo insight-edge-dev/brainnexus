@@ -213,7 +213,7 @@ def _store_capacity(conn: Any, tenant_id: str, uploads: int, miss: Any) -> dict[
     left = int(go["max_requests"]) - used
     if left < uploads:
         miss("CLOUDINARY_GO_UPLOADS_INSUFFICIENT", f"the Cloudinary GO has {left} upload requests left; the stage "
-             f"stores up to {uploads} objects (one GO request each; at most {act.GO_MAX_REQUESTS} per GO)",
+             f"uploads up to {uploads} finished files (one GO request each; at most {act.GO_MAX_REQUESTS} per GO)",
              "cloudinary")
     return {"planned_uploads": uploads, "go_max_requests": int(go["max_requests"]), "go_requests_left": left}
 
@@ -222,7 +222,7 @@ def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, s
               max_microcredits: int | None, media_backend: str, presenter_audio: str,
               store_uploads: int | None = None, d: BenchmarkDefinition | None = None) -> dict[str, Any]:
     """Every live pre-condition (all problems, not only the first). Read-only: no adapter, no reservation.
-    ``store_uploads``: the objects the stage stores (``costs.STAGE_STORE_UPLOADS``), checked against the Cloudinary
+    ``store_uploads``: the finished files the stage uploads (``costs.STAGE_STORE_UPLOADS``), checked against the Cloudinary
     GO when Cloudinary is the media store."""
     from brain_nexus.connectors import activation_b91 as act
     from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, estimate_request

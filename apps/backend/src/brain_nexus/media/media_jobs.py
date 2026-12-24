@@ -508,7 +508,9 @@ class MediaJobStore:
 
 # ---- media_assets registration of committed outputs (idempotent; same rule as the creative API) ---------------------
 def register_outputs(db: Any, store: Any, tenant_id: str, brand_id: str, shas: list[str], *, actor_id: str,
-                     actor_human: bool = False) -> int:
+                     actor_human: bool = False, roles: dict[str, str] | None = None) -> int:
+    """Record stored outputs in ``media_assets`` (idempotent). ``roles``: what each asset is, by content hash
+    (``media.asset_roles.roles_of``); an output without a role is recorded without one."""
     from brain_nexus.media import lifecycle, retention
     from brain_nexus.media.cloudinary_ops import storage_identity
 
@@ -520,7 +522,7 @@ def register_outputs(db: Any, store: Any, tenant_id: str, brand_id: str, shas: l
         # Mission 41 lane B: a Cloudinary-held output records its provider identity (public id + version) as well
         backend, key, obj = storage_identity(store, tenant_id, brand_id, sha)
         reg.register(tenant_id, brand_id, rec, backend=backend, storage_key=key, actor_id=actor_id[:120],
-                     actor_human=actor_human, use="any", storage_object=obj,
+                     actor_human=actor_human, use="any", storage_object=obj, asset_role=(roles or {}).get(sha),
                      retention_days=pol.days_for(synthetic=rec.provenance.synthetic, source=rec.provenance.source))
         n += 1
     if getattr(store, "backend", None) == "cloudinary":  # usage the database-less media worker journaled

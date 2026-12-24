@@ -23,7 +23,7 @@ from typing import Any
 
 from brain_nexus.connectors.activation_b91 import GO_MAX_REQUESTS
 from brain_nexus.media.benchmark import LABEL
-from brain_nexus.media.benchmark.costs import MOCK_FIRST_STAGE_OBJECTS, STAGE_STORE_UPLOADS
+from brain_nexus.media.benchmark.costs import STAGE_STORE_UPLOADS
 
 SCHEMA_ID = "bn.benchmark.m41.provider_readiness.v1"
 PROVIDERS = ("openai", "elevenlabs", "heygen", "cloudinary", "youtube")
@@ -280,15 +280,11 @@ def _cloudinary(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | 
         "avatar_voice_consent": _cell("NOT_APPLICABLE", "a store holds no likeness decision (consent is checked "
                                       "before generation)"),
         "external_audio_compatibility": _cell("NOT_APPLICABLE", "a store does not process audio"),
-        "budget_configuration": _cell("HELD", f"CONFLICT: each upload reserves one GO request and one GO allows at "
-                                      f"most {GO_MAX_REQUESTS} (24 h); the live first stage stores up to "
-                                      f"{STAGE_STORE_UPLOADS['first']} objects (ESTIMATED upper bound; the mock "
-                                      f"first stage stored {MOCK_FIRST_STAGE_OBJECTS[0]} and "
-                                      f"{MOCK_FIRST_STAGE_OBJECTS[1]} on a fresh brand). The preflight refuses "
-                                      "CLOUDINARY_GO_UPLOADS_INSUFFICIENT: a reviewed L00 decision (see the "
-                                      "checklist)",
-                                      codes=["STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS", "BILLING_APPROVAL_MISSING",
-                                             "HUMAN_GO_MISSING"],
+        "budget_configuration": _cell("MISSING", f"no BILLING_APPROVE record and no GO. Each upload reserves one GO "
+                                      f"request and one GO allows at most {GO_MAX_REQUESTS} (24 h); the live first "
+                                      f"stage uploads up to {STAGE_STORE_UPLOADS['first']} finished files (ESTIMATED "
+                                      "upper bound; working files stay on local storage)",
+                                      codes=["BILLING_APPROVAL_MISSING", "HUMAN_GO_MISSING"],
                                       source=f"{ACT} GO_MAX_REQUESTS; {CO}; apps/backend/src/brain_nexus/media/"
                                              "benchmark/costs.py STAGE_STORE_UPLOADS"),
         "maximum_possible_charge": _cell("PENDING_OWNER", "cost basis PENDING_OWNER", value=_line(plan, "L1",
