@@ -4145,15 +4145,81 @@ export interface LearningBenchmark {
   "synthetic": boolean;
 }
 
+export interface LearningChangeControl {
+  "concurrent_change"?: boolean | null;
+  "corrects_proposal_id"?: string | null;
+  "held": boolean;
+  "hold_codes": string[];
+  "hold_stage"?: string | null;
+  "label": string;
+  "live_state_unchanged"?: boolean | null;
+  "next_step": string;
+  "origin": string;
+  "recheck_verifier"?: string | null;
+  "rechecked": boolean;
+  "replay_sha256"?: string | null;
+  "replay_wrote_live_state"?: boolean | null;
+  "replayed": boolean;
+}
+
 export interface LearningFromMemoryIn {
   "brand_id": string;
   "memory_proposal_id": string;
   "tenant_id"?: string | null;
 }
 
-export interface LearningProposalIn {
+export interface LearningHealthIn {
   "brand_id"?: string | null;
   "kind": "retrieval_weighting" | "prompt_template" | "strategy";
+  "scope_level"?: "brand" | "shared";
+  "target_key"?: string | null;
+  "tenant_id"?: string | null;
+}
+
+export interface LearningHealthIsolation {
+  "authority_sha256": string;
+  "authority_unchanged": boolean;
+  "concurrent_change": boolean;
+  "live_patch_applied": boolean;
+  "live_state_sha256": string;
+  "live_state_unchanged": boolean;
+  "own_writes"?: Record<string, Record<string, number>> | null;
+  "writes": string[];
+}
+
+export interface LearningHealthOut {
+  "active_proposal_id"?: string | null;
+  "active_version"?: number | null;
+  "brand_id"?: string | null;
+  "checked_at": string;
+  "incident": "NO_ACTIVE_VERSION" | "HEALTHY" | "OPEN" | "REPAIR_PROPOSED" | "CLOSED";
+  "isolation": LearningHealthIsolation;
+  "kind": string;
+  "label": string;
+  "note"?: string | null;
+  "problems": LearningHealthProblem[];
+  "repair"?: LearningProposalOut | null;
+  "repair_created": boolean;
+  "scope_level": string;
+  "target_key": string;
+  "tenant_id": string;
+}
+
+export interface LearningHealthProblem {
+  "code": string;
+  "detail": string;
+}
+
+export interface LearningLineageRef {
+  "id": string;
+  "kind": "memory_item" | "client_intelligence_item" | "memory_proposal" | "learning_proposal";
+}
+
+export interface LearningProposalIn {
+  "brand_id"?: string | null;
+  "corrects_proposal_id"?: string | null;
+  "kind": "retrieval_weighting" | "prompt_template" | "strategy";
+  "lineage"?: LearningLineageRef[] | null;
   "node_id"?: string | null;
   "payload": Record<string, unknown>;
   "rationale": string;
@@ -4181,15 +4247,23 @@ export interface LearningProposalOut {
   "approved_at"?: string | null;
   "approved_by"?: string | null;
   "auto_apply": boolean;
+  "base_proposal_id"?: string | null;
   "brand_id"?: string | null;
+  "change_control": LearningChangeControl;
+  "corrects_proposal_id"?: string | null;
   "counts_as_evidence": boolean;
   "evaluated_at"?: string | null;
   "evaluation"?: Record<string, unknown> | null;
   "evaluation_label": string;
   "evaluation_synthetic": boolean;
   "fine_tuning": boolean;
+  "held_at"?: string | null;
+  "held_by"?: string | null;
+  "hold"?: Record<string, unknown> | null;
   "kind": string;
+  "lineage"?: (Record<string, unknown>)[];
   "node_id"?: string | null;
+  "origin"?: "human" | "memory" | "self_heal";
   "payload": Record<string, unknown>;
   "payload_sha256": string;
   "previous_proposal_id"?: string | null;
@@ -4197,6 +4271,7 @@ export interface LearningProposalOut {
   "proposed_at"?: string | null;
   "proposed_by": string;
   "rationale": string;
+  "recheck"?: Record<string, unknown> | null;
   "reject_reason"?: string | null;
   "rejected_at"?: string | null;
   "rejected_by"?: string | null;
@@ -4945,6 +5020,40 @@ export interface OverviewPerformance {
   "reason": string;
   "reported": boolean;
   "views": number | null;
+}
+
+export interface OwnerToggleEvent {
+  "actor_id": string;
+  "brand_id"?: string | null;
+  "created"?: boolean | null;
+  "created_at"?: string | null;
+  "effects": Record<string, unknown>;
+  "event_id": string;
+  "reason": string;
+  "requested": "ON" | "OFF";
+  "scope": string;
+  "scope_key": string;
+  "scope_kind": string;
+  "tenant_id": string;
+}
+
+export interface OwnerToggleIn {
+  "brand_id"?: string | null;
+  "reason": string;
+  "requested": "ON" | "OFF";
+  "scope_key"?: string;
+  "scope_kind": "all" | "provider" | "platform" | "automation";
+  "tenant_id"?: string | null;
+}
+
+export interface OwnerToggleStatus {
+  "brand_id"?: string | null;
+  "env": Record<string, unknown>;
+  "events": OwnerToggleEvent[];
+  "generated_at": string;
+  "rules": string[];
+  "scopes": ToggleScopeState[];
+  "tenant_id": string;
 }
 
 export interface PacingRules {
@@ -8394,6 +8503,40 @@ export interface TimelineSegmentOut {
   "provider_video_id"?: string | null;
   "synthetic": boolean;
   "width": number;
+}
+
+export interface ToggleLive {
+  "real_admitted": boolean;
+  "real_blocked_by": string[];
+  "sandbox_blocked_by": string[];
+  "sandbox_work": "ADMITTED" | "REFUSED" | "NOT_APPLICABLE";
+  "state": "LIVE" | "SANDBOX_ONLY" | "OFF";
+}
+
+export interface ToggleRequested {
+  "actor_id"?: string | null;
+  "effective": "ON" | "OFF" | "NOT_RECORDED";
+  "event_id"?: string | null;
+  "inherited_off"?: Record<string, unknown> | null;
+  "reason"?: string | null;
+  "recorded_at"?: string | null;
+  "state": "ON" | "OFF" | "NOT_RECORDED";
+}
+
+export interface ToggleScope {
+  "brand_id"?: string | null;
+  "kind": "client" | "brand" | "provider" | "platform" | "automation";
+  "label": string;
+  "scope_key": string;
+  "scope_kind": string;
+}
+
+export interface ToggleScopeState {
+  "approved": Record<string, unknown>;
+  "live": ToggleLive;
+  "requested": ToggleRequested;
+  "scope": ToggleScope;
+  "staged": Record<string, unknown>;
 }
 
 export interface TopicCount {

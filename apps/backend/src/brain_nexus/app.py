@@ -255,6 +255,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
         app.include_router(_r)
     # end Mission 41 Lane D
+    # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
+    from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
+
+    app.include_router(build_owner_toggles_router(sandbox))  # /sandbox/v1/owner-toggles
+    # end Mission 41 lane H
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
