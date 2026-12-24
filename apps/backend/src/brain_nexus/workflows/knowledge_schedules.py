@@ -122,6 +122,7 @@ class KnowledgeFireResult:
     duplicate_count: int = 0
     quarantined_count: int = 0
     synthetic: bool = True
+    listeners: int = 0  # Mission 43: active automations of this client that start on new knowledge
 
 
 def build_schedule(row: dict[str, Any], queue: str):
@@ -150,11 +151,18 @@ class KnowledgeCollectionScheduleWorkflow:
             slot = workflow.now().astimezone(UTC).replace(microsecond=0)
         req = KnowledgeFireRequest(tenant_id=inp.tenant_id, level=inp.level, source_id=inp.source_id,
                                    slot=slot.isoformat(), workflow_id=info.workflow_id)
-        return await workflow.execute_activity(
+        out = await workflow.execute_activity(
             FIRE_ACTIVITY, req, result_type=KnowledgeFireResult, start_to_close_timeout=timedelta(minutes=10),
             task_queue=scheduler_queue_for(info.task_queue),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
                                      maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"]))
+        # Mission 43: new knowledge of a client's own source starts its listening automations (each its own workflow)
+        if out.listeners and workflow.patched("m43-research-event"):
+            from brain_nexus.workflows.automation.runs import EventInput, start_event_runs
+
+            await start_event_runs(EventInput(inp.tenant_id, "research_opportunity", str(out.run_id), inp.source_id),
+                                   info.task_queue)
+        return out
 
 
 class KnowledgeTemporalSync:
@@ -366,11 +374,19 @@ class KnowledgeSchedulerActivities:
                 trigger="schedule", idempotency_key=key, temporal_workflow_id=req.workflow_id, actor_id=SYSTEM_ACTOR)
         except ClientError as e:  # paused / revoked / rate limited / missing: nothing collected
             return KnowledgeFireResult(outcome="refused", slot=req.slot, reason=e.code)
+        new, heard = int(run.get("new_count") or 0), 0
+        if new and run.get("status") == "completed" and req.level == "client":
+            from brain_nexus.workflows.automation.events import listeners
+            from brain_nexus.workflows.automation.store import AutomationStore
+
+            store = AutomationStore(self.db(), load_settings())
+            with store.db.scoped(req.tenant_id) as conn:
+                heard = len(listeners(store, conn, req.tenant_id, "research_opportunity", source_id=req.source_id))
         outcome = "duplicate" if run.get("duplicate") else ("collected" if run.get("status") == "completed"
                                                             else "failed")
         return KnowledgeFireResult(outcome=outcome, slot=req.slot, reason=run.get("error_code"),
                                    run_id=str(run.get("run_id")), status=run.get("status"),
-                                   new_count=int(run.get("new_count") or 0),
+                                   new_count=new, listeners=heard,
                                    duplicate_count=int(run.get("duplicate_count") or 0),
                                    quarantined_count=int(run.get("quarantined_count") or 0),
                                    synthetic=bool(run.get("synthetic", True)))

@@ -14,7 +14,7 @@ from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 PREV, HEAD = "0046_media_rights_decisions", "0047_intelligence_operations"
 BR, BR2 = "m43-0047-brand", "m43-0047-other"
-TABLES = ("knowledge_chunks", "knowledge_documents", "content_requests", "learning_shadow_runs", "learning_canaries",
+TABLES = ("knowledge_chunks", "knowledge_documents", "learning_shadow_runs", "learning_canaries",
           "learning_canary_samples", "drift_alerts")
 
 
@@ -54,27 +54,6 @@ def test_round_trip_keeps_sources_and_restores_everything(settings, admin_engine
         for t in TABLES:
             assert tuple(c.execute(text("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid ="
                                         " CAST(:t AS regclass)"), {"t": t}).one()) == (True, True), t
-
-
-def test_content_requests_are_brand_scoped_and_immutable(db, rows):
-    ins = ("INSERT INTO content_requests (tenant_id, brand_id, topic, idempotency_key, requested_by) VALUES"
-           " (:t, :b, 'A topic', :k, 'm43') RETURNING request_id")
-    with db.scoped(T1, BR) as c:
-        rid = c.execute(text(ins), {"t": T1, "b": BR, "k": uuid.uuid4().hex}).scalar_one()
-    with db.scoped(T2) as c:
-        assert c.execute(text("SELECT count(*) FROM content_requests WHERE request_id=:r"), {"r": rid}).scalar() == 0
-    for sql in ("UPDATE content_requests SET topic='Other topic' WHERE request_id=:r",
-                "UPDATE content_requests SET run_id=gen_random_uuid() WHERE request_id=:r",
-                "DELETE FROM content_requests WHERE request_id=:r"):
-        with pytest.raises(DBAPIError), db.scoped(T1, BR) as c:
-            c.execute(text(sql), {"r": rid})
-    with pytest.raises(DBAPIError), db.scoped(T1) as c:  # a brand of another client
-        c.execute(text(ins), {"t": T1, "b": BR2, "k": uuid.uuid4().hex})
-    with db.scoped(T1, BR) as c:
-        c.execute(text("UPDATE content_requests SET status='CANCELLED', decided_by='m43', decided_at=now() WHERE"
-                       " request_id=:r"), {"r": rid})
-    with pytest.raises(DBAPIError), db.scoped(T1, BR) as c:  # final
-        c.execute(text("UPDATE content_requests SET status='ACCEPTED' WHERE request_id=:r"), {"r": rid})
 
 
 def test_learning_guard_records_pin_no_promotion(db, rows):

@@ -12,7 +12,6 @@ implement the RC4 post-launch regression task in the sandbox. Additive:
 * ``knowledge_chunks``: chunk embeddings of an item. A chunk is visible exactly when its item is (policy subquery over
   the item table, whose own forced RLS and brand grants apply).
 * ``knowledge_documents``: append-only provenance of uploaded / licensed files (hash, size, extractor; never bytes).
-* ``content_requests``: a client's request for content; the trigger entry point of an automation.
 * ``learning_shadow_runs`` (append-only), ``learning_canaries``, ``learning_canary_samples`` (append-only) and
   ``drift_alerts``: T18. ``auto_promote`` and ``counts_as_evidence`` are pinned false; a canary can only end in
   PASSED / FAILED / STOPPED, never in an activation.
@@ -48,7 +47,7 @@ OLD_TYPES = ("website", "rss_feed", "api", "dataset", "publication", "manual_ent
 NEW_TYPES = ("youtube_channel", "competitor", "social", "licensed_data", "document", "client_knowledge")
 IMPORT_COLLECTORS = ("fixture", "manual", "document_upload", "licensed_import", "social_export", "client_knowledge")
 ITEM_TABLES = ("shared_knowledge_items", "client_intelligence_items")
-TABLES = ("drift_alerts", "learning_canary_samples", "learning_canaries", "learning_shadow_runs", "content_requests",
+TABLES = ("drift_alerts", "learning_canary_samples", "learning_canaries", "learning_shadow_runs",
           "knowledge_documents", "knowledge_chunks")
 
 
@@ -196,55 +195,6 @@ CREATE TABLE knowledge_documents (
     op.execute(f"CREATE POLICY knowledge_documents_insert ON knowledge_documents FOR INSERT "
                f"WITH CHECK ({TENANT_PRED} AND {NO_BRAND} AND (level = 'client' OR {PLATFORM_PRED}))")
 
-    # --- content requests (automation trigger entry point) ---------------------------------------------------------
-    op.execute("""
-CREATE TABLE content_requests (
-  request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
-  brand_id text NOT NULL REFERENCES brands(brand_id),
-  topic text NOT NULL CHECK (length(btrim(topic)) BETWEEN 3 AND 200),
-  content_format text NULL CHECK (content_format IS NULL OR length(content_format) <= 40),
-  language text NULL CHECK (language IS NULL OR language ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'),
-  desired_date date NULL,
-  notes jsonb NULL,
-  automation_id uuid NULL REFERENCES automations(automation_id),
-  status text NOT NULL DEFAULT 'SUBMITTED'
-      CHECK (status IN ('SUBMITTED', 'ACCEPTED', 'DECLINED', 'CANCELLED')),
-  run_id uuid NULL REFERENCES automation_runs(run_id),
-  idempotency_key text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 200),
-  requested_by text NOT NULL,
-  requested_at timestamptz NOT NULL DEFAULT now(),
-  decided_by text NULL,
-  decided_at timestamptz NULL,
-  decision_reason text NULL CHECK (decision_reason IS NULL OR length(decision_reason) <= 500),
-  CONSTRAINT content_requests_idem UNIQUE (tenant_id, brand_id, idempotency_key),
-  CONSTRAINT content_requests_decided_check CHECK ((status = 'SUBMITTED') = (decided_at IS NULL)
-      AND (decided_at IS NULL) = (decided_by IS NULL)),
-  CONSTRAINT content_requests_run_check CHECK (run_id IS NULL OR (status = 'ACCEPTED' AND automation_id IS NOT NULL))
-)""")
-    op.execute("CREATE INDEX idx_content_requests_brand ON content_requests (tenant_id, brand_id, requested_at DESC)")
-    op.execute("""
-CREATE FUNCTION content_requests_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  IF NEW.tenant_id <> OLD.tenant_id OR NEW.brand_id <> OLD.brand_id OR NEW.topic <> OLD.topic
-     OR NEW.notes IS DISTINCT FROM OLD.notes OR NEW.requested_by <> OLD.requested_by
-     OR NEW.requested_at <> OLD.requested_at OR NEW.idempotency_key <> OLD.idempotency_key THEN
-    RAISE EXCEPTION 'a content request is immutable once submitted' USING ERRCODE = 'check_violation';
-  END IF;
-  IF OLD.status IN ('DECLINED', 'CANCELLED') OR (OLD.status = 'ACCEPTED' AND NEW.status <> 'ACCEPTED')
-     OR (OLD.run_id IS NOT NULL AND NEW.run_id IS DISTINCT FROM OLD.run_id) THEN
-    RAISE EXCEPTION 'content request transition % -> % is not allowed', OLD.status, NEW.status
-      USING ERRCODE = 'check_violation';
-  END IF;
-  RETURN NEW;
-END $$""")
-    op.execute("CREATE TRIGGER content_requests_guard BEFORE UPDATE ON content_requests "
-               "FOR EACH ROW EXECUTE FUNCTION content_requests_guard()")
-    _brand_guard("content_requests")
-    _rls("content_requests")
-    scope = f"{TENANT_PRED} AND ({NO_BRAND} OR brand_id = current_setting('app.brand_id', true))"
-    op.execute(f"CREATE POLICY content_requests_scope ON content_requests USING ({scope}) WITH CHECK ({scope})")
-
     # --- T18: shadow comparison, canary, drift alarms --------------------------------------------------------------
     op.execute(f"""
 CREATE TABLE learning_shadow_runs (
@@ -343,7 +293,7 @@ CREATE TABLE drift_alerts (
     for t in ("learning_shadow_runs", "learning_canary_samples"):
         _append_only(t)
 
-    for t in ("content_requests", "learning_canaries", "drift_alerts"):
+    for t in ("learning_canaries", "drift_alerts"):
         op.execute(f"GRANT SELECT, INSERT, UPDATE ON {t} TO {APP_ROLE}")
     for t in ("knowledge_chunks", "knowledge_documents", "learning_shadow_runs", "learning_canary_samples"):
         op.execute(f"GRANT SELECT, INSERT ON {t} TO {APP_ROLE}")
@@ -353,7 +303,6 @@ def downgrade() -> None:
     for t in TABLES:
         op.execute(f"DROP TABLE IF EXISTS {t}")
     op.execute("DROP FUNCTION IF EXISTS learning_canaries_guard()")
-    op.execute("DROP FUNCTION IF EXISTS content_requests_guard()")
     for t in ITEM_TABLES:
         op.execute(f"DROP INDEX IF EXISTS idx_{t}_topics")
         op.execute(f"""

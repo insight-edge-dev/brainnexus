@@ -68,7 +68,8 @@ ROLES: dict[str, RoleSpec] = {
                       "PublicationWorkflow",  # Mission 39 lane YT: publishing engine schedule/retry/reconcile
                       "ScheduleReconcileWorkflow",  # Mission 39 lane J: periodic schedule drift reconcile
                       "ResearchCollectionScheduleWorkflow",  # Mission 40 recovery PA: scheduled research
-                      "KnowledgeCollectionScheduleWorkflow")),  # Mission 41 Lane D: taxonomy-aware knowledge
+                      "KnowledgeCollectionScheduleWorkflow",  # Mission 41 Lane D: taxonomy-aware knowledge
+                      "AutomationRunWorkflow")),  # Mission 43: event runs and bounded retries
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
@@ -79,7 +80,8 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "publication_attempt", "publication_reconcile",  # Mission 39 lane YT
                        "automation_schedule_reconcile",  # Mission 39 lane J
                        "research_collect_fire",  # Mission 40 recovery PA (scheduler queue, own slots)
-                       "knowledge_collect_fire"}),  # Mission 41 Lane D (scheduler queue, own slots)
+                       "knowledge_collect_fire",  # Mission 41 Lane D (scheduler queue, own slots)
+                       "automation_execute_run", "automation_queue_event"}),  # Mission 43 (scheduler queue)
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
@@ -507,6 +509,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
     from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
                                                                      AutomationSchedulerActivities, scheduler_queue_for)
+    from brain_nexus.workflows.automation.runs import AutomationRunActivities, AutomationRunWorkflow  # Mission 43
     from brain_nexus.workflows.media_job import MediaJobCore, MediaJobWorkflow
     from brain_nexus.workflows.publication import PublicationActivities, PublicationWorkflow
     from brain_nexus.workflows.automation.schedule_reconcile import (ScheduleReconcileActivities,
@@ -530,7 +533,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                         [ContentTaskWorkflow, CentralBrainWorkflow, DistributedRenderWorkflow,
                          AutomationScheduleWorkflow, MediaJobWorkflow, PublicationWorkflow,
                          ScheduleReconcileWorkflow, ResearchCollectionScheduleWorkflow,
-                         KnowledgeCollectionScheduleWorkflow],  # Mission 41 Lane D
+                         KnowledgeCollectionScheduleWorkflow,  # Mission 41 Lane D
+                         AutomationRunWorkflow],  # Mission 43
                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
                          core_plan_render, core_accept_render,
@@ -545,7 +549,9 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
         health.register_queue(sq, fires)
     research = ResearchSchedulerActivities(lambda: db)  # Mission 40 recovery PA: scheduled research collection
     knowledge = KnowledgeSchedulerActivities(lambda: db)  # Mission 41 Lane D: scheduled knowledge collection
-    scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire, knowledge.fire], env,
+    event_runs = AutomationRunActivities(sched)  # Mission 43: event runs and retries, on the same host
+    scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire, knowledge.fire,
+                                                          event_runs.execute, event_runs.queue_event], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
     scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)

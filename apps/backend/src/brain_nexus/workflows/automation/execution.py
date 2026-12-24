@@ -24,6 +24,7 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
                                                                  ProductionRunCreate)
 
     def run(p: Principal, plan: dict[str, Any], run_row: dict[str, Any]) -> dict[str, Any]:
+        ts = plan.get("topic_selection")
         body = ProductionRunCreate(brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
                                    pipeline=plan["pipeline"], ai_mode="mock",
                                    max_microcredits=max(1, int(plan.get("budget_microcredits") or 1)),
@@ -33,6 +34,9 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
                                    # Mission 39 lane J: the automation's EN/HI narration voice (consent re-checked)
                                    narration_language=(plan.get("narration") or {}).get("language"),
                                    narration_voice_id=(plan.get("narration") or {}).get("voice_id"),
+                                   # Mission 43: the topic from the brand's approved knowledge, when configured
+                                   **({"topic_source": "knowledge", "on_no_topic": ts["on_no_topic"],
+                                       "min_topic_score": ts["min_score"]} if ts else {}),
                                    **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
         coord = ProductionCoordinator(svc, app, forward)
         try:

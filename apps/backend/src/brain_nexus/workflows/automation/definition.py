@@ -27,6 +27,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from brain_nexus.workflows.automation.routing import FailurePolicy, RoutingRule, rule_issues
+
 SCHEMA_VERSION = "bn.automation.v1"
 Category = Literal["trigger", "research", "intelligence", "generation", "media", "control", "delivery", "analytics"]
 PROVIDERS = {"mock", "openai", "heygen"}
@@ -50,7 +52,9 @@ class ScheduleTriggerCfg(_Cfg):
 
 
 class EventTriggerCfg(_Cfg):
-    event: Literal["calendar_slot_opened", "approval_completed", "analytics_import_recorded"]
+    # Mission 43: ``research_opportunity`` (new collected knowledge) and ``content_request`` start runs
+    event: Literal["calendar_slot_opened", "approval_completed", "analytics_import_recorded", "research_opportunity",
+                   "content_request"]
 
 
 class ResearchCfg(_Cfg):
@@ -225,6 +229,11 @@ class AutomationSettings(BaseModel):
     budget_limits: BudgetLimits = Field(default_factory=BudgetLimits)
     approval_requirements: ApprovalRequirements = Field(default_factory=ApprovalRequirements)
     narration: NarrationSettings | None = None  # Mission 39 lane J
+    # Mission 43 (PROPOSED): the topic from approved stored knowledge, conditional routing and bounded retries
+    topic_source: Literal["requested", "knowledge"] = "requested"
+    on_no_topic: Literal["hold", "use_requested"] = "hold"
+    routing_rules: list[RoutingRule] = Field(default_factory=list, max_length=10)
+    failure_policy: FailurePolicy = Field(default_factory=FailurePolicy)
 
 
 class Definition(BaseModel):
@@ -432,6 +441,7 @@ def _settings_issues(d: Definition, allowed: set[str], present: set[str]) -> lis
     if len(set(ar.stages)) != len(ar.stages):
         out.append(_issue("APPROVAL_STAGES_DUPLICATE", "approval stages must be unique"))
     out += _narration_issues(st, allowed)
+    out += [_issue(c, m) for c, m in rule_issues(st.routing_rules, st.content_format, FORMAT_PIPELINE, present)]
     if st.monthly_budget_microcredits is not None and st.monthly_budget_microcredits < st.budget_microcredits:
         out.append(_issue("BUDGET_LIMITS_INCONSISTENT", "the monthly limit is below the per-run budget"))
     return out
@@ -525,7 +535,19 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
     approvals = max([st.approval_requirements.min_approvers]
                     + [int(n.config.get("approvers_required", 1)) for n in d.nodes if n.type == "human_approval"])
     prefs = st.provider_preferences.model_dump()
-    return {"engine": "production_run", "pipeline": FORMAT_PIPELINE[st.content_format],
+    m43: dict[str, Any] = {}  # Mission 43: only what is configured, so an older definition compiles unchanged
+    if st.topic_source == "knowledge":  # the opportunity-scoring node's own floor, when a person set one
+        floor = next((n.config["min_score"] for n in d.nodes if n.type == "opportunity_scoring"
+                      and "min_score" in n.config), 0.0)
+        m43["topic_selection"] = {"source": "knowledge", "on_no_topic": st.on_no_topic, "min_score": floor}
+    if st.routing_rules:
+        m43["routing_rules"] = [r.model_dump(mode="json") for r in st.routing_rules]
+    if st.failure_policy != FailurePolicy():
+        m43["failure_policy"] = st.failure_policy.model_dump()
+    event = next((n.config.get("event") for n in d.nodes if n.type == "event_trigger"), None)
+    if event:
+        m43["event"] = event
+    return {**m43, "engine": "production_run", "pipeline": FORMAT_PIPELINE[st.content_format],
             "ai_mode": "mock", "topic_hint": st.topic_hint, "budget_microcredits": st.budget_microcredits,
             "presenter": any(n.type == "presenter_generation" for n in d.nodes), "steps": steps,
             "publication": "PREPARED_HELD", "definition_sha256": sha256(raw),
