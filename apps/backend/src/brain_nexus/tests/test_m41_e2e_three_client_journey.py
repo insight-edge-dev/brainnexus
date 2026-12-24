@@ -928,9 +928,9 @@ def test_15_a_suspended_clients_scheduled_collection_stops_while_the_others_run(
     _ok(c.post(f"{P}/clients/{co.cid}/status", headers=h("padmin1"), json={
         "status": "suspended", "reason": "Mission 41 LF suspension drill", "expected_version": cur["version"]}))
     at = datetime.now(UTC)
-    sid = J["ksched"][co.cid]["source_id"]
-    tsid = KS.temporal_schedule_id(co.cid, sid)
-    # Mission 41 Lane G (finding 8): the suspension paused the client's own schedule on Temporal at once
+    # Mission 41 Lane G (finding 8): the suspension paused the client's own schedule on Temporal at once (the loop
+    # below reuses ``sid`` for the other clients; the suspended client's source id is read again after it)
+    tsid = KS.temporal_schedule_id(co.cid, J["ksched"][co.cid]["source_id"])
     paused, actions_at_suspension = _temporal_schedule_state(tsid)
     assert paused is True, tsid
     time.sleep(1)
@@ -947,6 +947,7 @@ def test_15_a_suspended_clients_scheduled_collection_stops_while_the_others_run(
         assert got
     # the suspended client's own schedule stayed paused (Temporal started nothing) and collected nothing; before
     # Mission 41 Lane G it kept firing and only the fire-time refusal stopped the collection (still in place)
+    sid = J["ksched"][co.cid]["source_id"]
     time.sleep(35)
     paused, actions = _temporal_schedule_state(tsid)
     assert paused is True and actions == actions_at_suspension, (paused, actions, actions_at_suspension)

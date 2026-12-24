@@ -379,6 +379,12 @@ def test_11_a_home_workouts_brand_is_planned_and_drafted_in_its_own_category(c, 
     script = st["script_generation"]
     assert script["status"] == "PASS", script["reason"]
     assert (script["evidence"]["financial"], script["evidence"]["finance_disclaimer_present"]) == (False, False)
+    # the deterministic content policy applies the finance-only rules by the same classification: compliance passes,
+    # and no stage of the run failed (the general rules still apply: see test_11_the_disclaimer_follows_...)
+    comp = st["compliance"]
+    assert (comp["status"], comp["evidence"]["financial"]) == ("PASS", False), comp["reason"]
+    assert not any(f["severity"] == "BLOCK" for f in comp["evidence"]["policy_findings"]), comp["evidence"]
+    assert not [(k, s["reason"][:160]) for k, s in st.items() if s["status"] == "FAILED"]
 
 
 def test_11_no_category_on_record_holds_the_run_before_anything_is_written(c, world):
@@ -507,6 +513,20 @@ def test_11_the_disclaimer_follows_the_runs_own_classification():
     gen = build_package("whatsapp", title="t", text=text_, files=[], financial=False)
     item = next(i for i in gen["items"] if i["key"] == "disclaimer")
     assert item["required"] is False and "disclaimer" not in gen["missing"], item
+    # the stage-10 content policy (and the presenter script gate) follow it too: only the finance-only rules move
+    from brain_nexus.scenarios import claims_adapter
+
+    def blocks(t: str, **kw) -> list[str]:
+        return sorted(f["rule"] for f in claims_adapter.policy_findings(t, **kw) if f["severity"] == "BLOCK")
+
+    assert blocks(text_) == ["finance_disclaimer_required"]  # the default is financial (fail closed), unchanged
+    assert blocks(text_, financial=False) == []
+    cta = "Open an account and start trading today."
+    assert blocks(cta) == ["finance_disclaimer_required", "no_guaranteed_outcomes", "no_regulated_cta"]
+    assert blocks(cta, financial=False) == ["no_guaranteed_outcomes"]
+    # the general rules never depend on the classification
+    assert blocks("This routine guarantees results in a week.", financial=False) == ["no_guaranteed_outcomes"]
+    assert blocks("Daily buy signal for EURUSD now.", financial=False) == ["no_actionable_signals"]
 
 
 # ---- finding 7: an approved W16 / W18 result seeds a Learning Center proposal that cites it -------------------------

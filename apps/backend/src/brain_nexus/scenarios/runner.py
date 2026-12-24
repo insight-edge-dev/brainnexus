@@ -461,9 +461,12 @@ class ScenarioRunner:
     def _s6_compliance(self, spec, st, rec):
         res = st["full"]["result"]
         review = self._steps(st).get(spec.review_capability, {}).get("output") or {}
-        policy = claims_adapter.policy_findings(res["payload"])
+        # Mission 41 Lane G (finding 11): the finance-only rules follow the run's own classification (as in stage 4)
+        financial = is_financial(st["full"])
+        policy = claims_adapter.policy_findings(res["payload"], financial=financial)
         run = st["run"]
         rec.evidence = {"review_capability": spec.review_capability, "decision": review.get("decision"),
+                        "financial": financial,
                         "requires_qualified_human": review.get("requires_qualified_human"),
                         "approval_level": res.get("approval_level"), "approver_role": res.get("approver_role"),
                         "policy_findings": policy,
