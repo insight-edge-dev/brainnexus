@@ -97,7 +97,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
             return (
               <tr key={it.content_id} data-testid="content-row" data-content-id={it.content_id} data-status={it.status}>
                 <td>
-                  <div className="row" style={{ gap: "0.6rem", alignItems: "flex-start" }}>
+                  <div className="row" style={{ gap: "0.6rem", alignItems: "flex-start", flexWrap: "nowrap" }}>
                     <button type="button" className="media-thumb thumb-button" onClick={() => onQuick(it)} aria-label={`Quick view of ${it.title}`} data-testid="content-quick">
                       <Thumb it={it} tenant={t} />
                     </button>

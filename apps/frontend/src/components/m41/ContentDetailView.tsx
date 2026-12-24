@@ -307,7 +307,6 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                 <th scope="col">Asset</th>
                 <th scope="col">Type</th>
                 <th scope="col">Size</th>
-                <th scope="col">Hash</th>
                 <th scope="col">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -327,12 +326,14 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                     <td>
                       {humanize(a.kind)}
                       <div className="cell-sub">{a.mime_type ?? "mime not reported"}</div>
+                      <div className="cell-sub mono" title={a.sha256}>
+                        {shortId(a.sha256, 8)}
+                      </div>
                     </td>
                     <td className="nowrap">
                       {a.width && a.height ? `${a.width}×${a.height}` : "dimensions not reported"}
                       <div className="cell-sub">{a.duration_ms !== null ? durationText(a.duration_ms) : ""}</div>
                     </td>
-                    <td className="mono small">{shortId(a.sha256, 12)}</td>
                     <td className="nowrap">
                       <span className="btn-row">
                         {a.previewable || isTextMime(a.mime_type) ? (
