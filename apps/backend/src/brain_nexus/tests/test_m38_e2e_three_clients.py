@@ -195,21 +195,28 @@ def world(c):
     return out
 
 
-def _activate(c, cid, b, tpl, acct):
-    a = _ok(c.post("/sandbox/v1/automations", headers=H(f"{cid}:author@{b}"), json={
-        "brand_id": b, "name": f"M38 E2E {tpl}", "template_id": tpl,
-        "settings": {"account_ids": [acct], "topic_rotation": ROTATION}}), 201)
+def _activate(c, cid, b, tpl, acct, *, author: dict | None = None, approver: dict | None = None,
+              rotation: list[str] | None = None, name: str | None = None):
+    """Create, validate, independently approve and activate one automation through the API. Mission 41 lane F reuses
+    it with its own principals (``author`` / ``approver`` headers) and topic rotation; the defaults are this
+    module's."""
+    author = author or H(f"{cid}:author@{b}")
+    approver = approver or H(f"{cid}:approver@{b}")
+    a = _ok(c.post("/sandbox/v1/automations", headers=author, json={
+        "brand_id": b, "name": name or f"M38 E2E {tpl}", "template_id": tpl,
+        "settings": {"account_ids": [acct], "topic_rotation": rotation or ROTATION}}), 201)
     aid = a["automation_id"]
-    v = _ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/validate", headers=H(f"{cid}:author@{b}")))
+    v = _ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/validate", headers=author))
     assert v["valid"], v
-    ap = _ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/approve", headers=H(f"{cid}:approver@{b}"),
+    ap = _ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/approve", headers=approver,
                     json={"note": "independent synthetic review"}))
-    return _ok(c.post(f"/sandbox/v1/automations/{aid}/status", headers=H(f"{cid}:author@{b}"),
+    return _ok(c.post(f"/sandbox/v1/automations/{aid}/status", headers=author,
                       json={"status": "active", "expected_version": ap["version"]}))
 
 
-def _fires(c, cid, b, sid):
-    return _ok(c.get(f"/sandbox/v1/automations/schedules/{sid}/fires", headers=H(f"{cid}:author@{b}")))["items"]
+def _fires(c, cid, b, sid, headers: dict | None = None):
+    return _ok(c.get(f"/sandbox/v1/automations/schedules/{sid}/fires",
+                     headers=headers or H(f"{cid}:author@{b}")))["items"]
 
 
 def _wait(pred, what, timeout, dump=None):
@@ -223,8 +230,8 @@ def _wait(pred, what, timeout, dump=None):
     raise AssertionError(f"timed out after {timeout}s waiting for {what}; state: {dump() if dump else None}")
 
 
-def _run_failure(c, cid, b, run_id):
-    det = c.get(f"/sandbox/v1/automations/runs/{run_id}", headers=H(f"{cid}:author@{b}")).json()
+def _run_failure(c, cid, b, run_id, headers: dict | None = None):
+    det = c.get(f"/sandbox/v1/automations/runs/{run_id}", headers=headers or H(f"{cid}:author@{b}")).json()
     return {"status": det.get("status") or det.get("run", {}).get("status"),
             "error": {k: det.get(k) for k in ("error_code", "error", "detail") if k in det},
             "run": {k: (det.get("run") or {}).get(k) for k in ("error_code", "status", "detail")},
@@ -255,30 +262,24 @@ def _temporal_brain_state(limit=3):
         return f"unavailable: {type(e).__name__}: {e}"
 
 
-def _cleanup_temporal(world) -> dict:
-    """Teardown hygiene (Mission 40 recovery): delete this module's Temporal Schedules and terminate any workflow still
-    running on its unique core queue. Without it the five 30 s schedules kept firing into the shared throwaway Temporal
-    for the rest of the suite and up to seven workflows stayed Running with no worker. Runs after every assertion,
-    pass or fail; it never changes what the test asserts."""
+def cleanup_temporal(schedule_ids: list[str], queue: str, reason: str = "e2e teardown") -> dict:
+    """Teardown hygiene (Mission 40 recovery): delete the given Temporal Schedules (automation, research or knowledge
+    schedule ids) and terminate any workflow still running on the module's unique core queue. Runs after every
+    assertion, pass or fail; it never changes what a test asserts. Shared by the Mission 41 lane F journey."""
     from brain_nexus.workflows.worker import connect
 
     async def go():
         cl = await connect()
         out = {"schedules_deleted": 0, "workflows_terminated": 0}
-        for cid, rows in PLAN.items():
-            for b, *_ in rows:
-                s = world.get("schedules", {}).get(b)
-                if not s:
-                    continue
-                try:
-                    await cl.get_schedule_handle(TS.temporal_schedule_id(cid, s["schedule_id"])).delete()
-                    out["schedules_deleted"] += 1
-                except Exception:  # noqa: BLE001 - already gone
-                    pass
-        q = QUEUES["BN_TEMPORAL_CORE_QUEUE"]
-        async for wf in cl.list_workflows(f"ExecutionStatus = 'Running' AND TaskQueue = '{q}'"):
+        for tsid in schedule_ids:
             try:
-                await cl.get_workflow_handle(wf.id, run_id=wf.run_id).terminate("m38 e2e teardown")
+                await cl.get_schedule_handle(tsid).delete()
+                out["schedules_deleted"] += 1
+            except Exception:  # noqa: BLE001 - already gone
+                pass
+        async for wf in cl.list_workflows(f"ExecutionStatus = 'Running' AND TaskQueue = '{queue}'"):
+            try:
+                await cl.get_workflow_handle(wf.id, run_id=wf.run_id).terminate(reason)
                 out["workflows_terminated"] += 1
             except Exception:  # noqa: BLE001 - finished meanwhile
                 pass
@@ -287,6 +288,14 @@ def _cleanup_temporal(world) -> dict:
         return asyncio.run(go())
     except Exception as e:  # noqa: BLE001 - teardown never masks the test outcome
         return {"error": f"{type(e).__name__}: {e}"[:200]}
+
+
+def _cleanup_temporal(world) -> dict:
+    """This module's schedules (without it the five 30 s schedules kept firing into the shared throwaway Temporal for
+    the rest of the suite and up to seven workflows stayed Running with no worker)."""
+    ids = [TS.temporal_schedule_id(cid, world["schedules"][b]["schedule_id"])
+           for cid, rows in PLAN.items() for b, *_ in rows if world.get("schedules", {}).get(b)]
+    return cleanup_temporal(ids, QUEUES["BN_TEMPORAL_CORE_QUEUE"], "m38 e2e teardown")
 
 
 def _count(admin_engine, sql, **kw):
