@@ -842,6 +842,7 @@ export interface BriefOut {
   "created_at": UtcTimestamp;
   "generated_at"?: UtcTimestamp | null;
   "item_ids"?: string[] | null;
+  "requested_by"?: string | null;
   "reviewed_at"?: UtcTimestamp | null;
   "reviewed_by"?: string | null;
   "sections"?: (Record<string, unknown>)[] | null;
@@ -3942,6 +3943,16 @@ export interface LearningBenchmark {
   "default_weights": Record<string, number>;
   "label": string;
   "synthetic": boolean;
+}
+
+export interface LearningFromExecutionIn {
+  "brand_id": string;
+  "cadence_per_week"?: number | null;
+  "execution_id": string;
+  "note"?: string | null;
+  "notes"?: string | null;
+  "tenant_id"?: string | null;
+  "topic_mix": Record<string, number>;
 }
 
 export interface LearningFromMemoryIn {

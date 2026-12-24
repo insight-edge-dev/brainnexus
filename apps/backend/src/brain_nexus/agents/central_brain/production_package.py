@@ -147,7 +147,7 @@ def chapter_problems(chapters: list[dict[str, Any]], duration_ms: int | None) ->
     return bad
 
 
-def _metadata_items(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _metadata_items(meta: dict[str, Any] | None, *, financial: bool = True) -> list[dict[str, Any]]:
     lim = _limits()
     if not meta:
         return [_item(k, present=False, detail="no metadata produced", group="metadata")
@@ -158,9 +158,10 @@ def _metadata_items(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
         _item("metadata_title", present=bool(title.strip()), ok=len(title) <= lim["youtube_title_max"],
               detail=f"{len(title)}/{lim['youtube_title_max']} chars", group="metadata"),
         _item("metadata_description", present=bool(desc.strip()),
-              ok=len(desc) <= lim["youtube_description_max"] and DISCLAIMER_MARK in desc.lower(),
-              detail=f"{len(desc)}/{lim['youtube_description_max']} chars; disclaimer "
-                     f"{'present' if DISCLAIMER_MARK in desc.lower() else 'MISSING'}", group="metadata"),
+              ok=len(desc) <= lim["youtube_description_max"] and (DISCLAIMER_MARK in desc.lower() or not financial),
+              detail=f"{len(desc)}/{lim['youtube_description_max']} chars; disclaimer " + (
+                  "present" if DISCLAIMER_MARK in desc.lower() else
+                  "MISSING" if financial else "not required (non-financial content)"), group="metadata"),
         _item("metadata_tags", present=bool(tags),
               ok=len(tags) <= lim["youtube_hashtag_max"] and sum(len(t) for t in tags) <= lim["youtube_tags_total_max"],
               detail=f"{len(tags)} tag(s) (max {lim['youtube_hashtag_max']}): {' '.join(tags)[:120]}",
@@ -201,11 +202,15 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                   palette: dict[str, str] | None = None, presenter: dict[str, Any] | None = None,
                   alt_texts: list[str] | None = None, voiceover: dict[str, Any] | None = None,
                   provider_tasks: list[dict[str, Any]] | None = None,
-                  render_status: list[str] | None = None) -> dict[str, Any]:
+                  render_status: list[str] | None = None, financial: bool = True) -> dict[str, Any]:
     """The output package of one content type with per-item completeness checks (deterministic).
 
     ``render_status``: the status of every render bundle that produced the files; anything but RENDERED (e.g.
-    RENDERED_WITH_ISSUES when C063 encoding QA HELD) makes the ``render_qa`` item fail, so the package is incomplete."""
+    RENDERED_WITH_ISSUES when C063 encoding QA HELD) makes the ``render_qa`` item fail, so the package is incomplete.
+
+    ``financial`` (Mission 41 Lane G, journey finding 11): the run's own classification. The educational finance
+    disclaimer is required for financial content (the default, the conservative direction); for other categories
+    it is reported but not required, so a fitness or real-estate package is never "incomplete" for lacking it."""
     if content_type not in CONTENT_TYPES:
         raise ValueError(f"unknown content type {content_type!r}")
     files = list(files or [])
@@ -216,8 +221,9 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
     images = ("image/png", "image/jpeg")
 
     def disclaimer(where: str, s: str) -> dict[str, Any]:
-        return _item("disclaimer", present=DISCLAIMER_MARK in s.lower(), group="compliance",
-                     detail=f"educational disclaimer in the {where}")
+        return _item("disclaimer", present=DISCLAIMER_MARK in s.lower(), group="compliance", required=financial,
+                     detail=f"educational disclaimer in the {where}" + ("" if financial else
+                                                                         " (not required: non-financial content)"))
 
     if content_type == "whatsapp":
         items.append(_item("message_text", present=bool(txt.strip()), ok=len(txt) <= lim["whatsapp_text_max"],
@@ -244,7 +250,7 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                                    f"{rules['min_duration_ms']}..{rules['max_duration_ms']} ms ({rules['status']})")
                            if v else f"no {aspect} MP4"))
         items += _subtitle_items(files, dur)
-        items += _metadata_items(metadata)
+        items += _metadata_items(metadata, financial=financial)
         thumbs = [f for f in _files(files, mimes=images, roles=(thumb, "thumbnail", "composed"))
                   if _aspect_ok(f.get("width"), f.get("height"), aspect)]
         items.append(_item("thumbnail", present=bool(thumbs), refs=[_ref(f) for f in thumbs],

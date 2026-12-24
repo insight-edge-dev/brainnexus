@@ -3,12 +3,11 @@
 Every Mission 41 surface is checked at four layers, table-driven (a future surface is one more row):
 
 * **API** (``API_ROWS``): another client's principal gets the existing refusal code (403 for another client's path,
-  404 for another client's record addressed through its own scope; the promotion consent / withdraw routes answer
-  409 INVALID_STATE for any id that is not one of the caller's open promotions) and the body never carries the
-  owner's canary or record ids. Every read refusal has an owner control (the owner's request for the same record
-  answers 200), so no refusal is vacuous, and some controls must return the canary, so the leak check is
-  meaningful. Rows with an ``oracle`` also prove that the owner's id is answered exactly like an id that names
-  nothing.
+  404 for another client's record addressed through its own scope, the promotion consent / withdraw routes included
+  since Mission 41 Lane G finding 3) and the body never carries the owner's canary or record ids. Every read
+  refusal has an owner control (the owner's request for the same record answers 200), so no refusal is vacuous,
+  and some controls must return the canary, so the leak check is meaningful. Rows with an ``oracle`` also prove
+  that the owner's id is answered exactly like an id that names nothing.
 * **Database** (``DB_ROWS``): the application role under FORCE RLS returns zero rows of the other client (and of
   another brand of the same client where the policy is brand-scoped), with an owner control count above zero.
 * **Workflow**: a schedule fire addressed to client B never runs client A's schedule or source (automation, research
@@ -330,9 +329,10 @@ class ApiRow:
 
 SD, NF, PAR = ("SCOPE_DENIED",), ("NOT_FOUND",), ("PLATFORM_ADMIN_REQUIRED",)
 NA, SNF = ("NICHE_NOT_AUTHORIZED",), ("SCHEDULE_NOT_FOUND",)
-# the existing answer of the promotion consent / withdraw routes for any id that is not one of the caller's open
-# promotions (another client's, unknown or closed): 409 INVALID_STATE -- no leak, no existence oracle (checked)
-IS = ("INVALID_STATE",)
+# Mission 41 Lane G (finding 3): the promotion consent / withdraw routes answered 409 INVALID_STATE for another
+# client's (or an unknown) promotion id; they now answer 404 NOT_FOUND like every other record addressed through the
+# caller's own scope (still no leak, no existence oracle: checked). 409 INVALID_STATE stays for the caller's own
+# closed promotions (tests/test_m41_lg_journey_fixes.py).
 API_ROWS: tuple[ApiRow, ...] = (
     # content items, previews and downloads (the Content Command Center)
     ApiRow("content/item", "GET", f"{CONTENT}/items/{{a_cid}}", "{B}:admin1", 404, NF, owner="{A}:admin1",
@@ -405,10 +405,10 @@ API_ROWS: tuple[ApiRow, ...] = (
            canary=True),
     ApiRow("promotions/consent-other-client", "POST", f"{CL}/{{A}}/promotions/{{a_promo}}/consent", "{B}:admin1",
            403, SD, body={"statement": "We consent to sharing this synthetic item."}),
-    ApiRow("promotions/consent-other-id", "POST", f"{CL}/{{B}}/promotions/{{a_promo}}/consent", "{B}:admin1", 409, IS,
+    ApiRow("promotions/consent-other-id", "POST", f"{CL}/{{B}}/promotions/{{a_promo}}/consent", "{B}:admin1", 404, NF,
            body={"statement": "We consent to sharing this synthetic item."}, oracle="a_promo"),
-    ApiRow("promotions/withdraw-other-id", "POST", f"{CL}/{{B}}/promotions/{{a_promo}}/withdraw", "{B}:admin1", 409,
-           IS, oracle="a_promo"),
+    ApiRow("promotions/withdraw-other-id", "POST", f"{CL}/{{B}}/promotions/{{a_promo}}/withdraw", "{B}:admin1", 404,
+           NF, oracle="a_promo"),
     ApiRow("promotions/propose-other-item", "POST", f"{CL}/{{B}}/promotions", "{B}:admin1", 404, NF,
            body={"client_item_id": "{a_ci}", "node_id": "{a_niche}"}, oracle="a_ci"),
     ApiRow("promotions/platform-queue", "GET", f"{P}/knowledge/promotions", "{B}:admin1", 403, PAR,

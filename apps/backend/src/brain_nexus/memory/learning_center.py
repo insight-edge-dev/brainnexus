@@ -16,6 +16,12 @@ PROPOSED -> EVALUATED (synthetic benchmark; metrics recorded; ``counts_as_eviden
 (a human approver who is not the proposer) -> ACTIVE (supersedes the previous ACTIVE version) -> ROLLED_BACK (the
 previous version becomes ACTIVE again; with none, the code defaults apply). REJECTED is final.
 Existing PROPOSED-only ``memory_proposals`` rows can seed a strategy proposal; the memory row stays as it is.
+
+Mission 41 Lane G (operator-approved beyond RC4; journey finding 7): an independently approved (GO) W16 metric report
+or W18 optimization proposal of the caller's own brand seeds a strategy proposal (``from_execution_proposal``). The
+citation (execution, workflow, verdict, decision, and the knowledge references recorded for the execution and the
+content it measured) is built by deterministic code and covered by the payload hash; a request body can never supply
+it. It is a proposal only: the synthetic evaluation, an independent human approval and rollback still apply.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ import json
 import math
 import re
 import string
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -80,6 +87,10 @@ BENCHMARK: dict[str, Any] = {
             {"id": "d", "level": "shared", "relevance": 0.35, "freshness": "stale", "gold": 0},
             {"id": "e", "level": "brand", "relevance": 0.15, "freshness": "unknown", "gold": 0}]},
     ]}
+# Mission 41 Lane G (journey finding 7): the executions that may seed a proposal, and what their result must be
+SOURCE_RESULTS = {"W16": "metric_report", "W18": "optimization_proposal"}
+FROM_EXECUTION_TARGET = "strategy:topic_mix"
+MAX_CITED_REFERENCES = 50
 PROMPT_SAMPLES = ({"topic": "first 5k training plan", "audience": "beginners", "platform": "youtube",
                    "niche": "Couch to 5K"},
                   {"topic": "currency pairs explained", "audience": "new learners", "platform": "whatsapp",
@@ -94,6 +105,26 @@ def _sha(obj: Any) -> str:
 
 def benchmark_sha256() -> str:
     return _sha(BENCHMARK)
+
+
+def _uuids(values: Any) -> list[str]:
+    """Mission 41 Lane G: the well-formed execution ids of ``values`` (anything else is not lineage)."""
+    out = []
+    for v in values or ():
+        try:
+            out.append(str(uuid.UUID(str(v))))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return list(dict.fromkeys(out))
+
+
+def _citing(conn: Any, tenant: str, brand: str, execution_id: str) -> dict[str, Any] | None:
+    """Mission 41 Lane G: the brand's strategy proposal that already cites ``execution_id`` (the first version)."""
+    r = conn.execute(text(
+        f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id=:b AND scope_level='brand'"
+        " AND kind='strategy' AND payload->'source'->>'execution_id' = :e ORDER BY version LIMIT 1"),
+        {"t": tenant, "b": brand, "e": execution_id}).mappings().first()
+    return row(r) if r is not None else None
 
 
 # ---- deterministic evaluation (pure) --------------------------------------------------------------------------------
@@ -267,6 +298,14 @@ class LearningCenter:
 
     # ---- create / read ------------------------------------------------------------------------------------------
     def create(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        return self._create(p, body)[0]
+
+    def _create(self, p: Principal, body: dict[str, Any], source: dict[str, Any] | None = None
+                ) -> tuple[dict[str, Any], bool]:
+        """``source``: the server-built citation of :meth:`from_execution_proposal` (never taken from ``body``: the
+        payload validation keeps only the kind's own keys, so a request cannot forge one). With a source, the check
+        for a proposal that already cites the execution runs under a transaction lock in the inserting transaction,
+        so concurrent requests create one proposal; it is returned with ``False``."""
         if is_client(p) or not (p.roles & PROPOSER_ROLES):
             raise ClientError(403, "FORBIDDEN", "an internal proposer role is required")
         scope_level = body.get("scope_level", "brand")
@@ -280,6 +319,8 @@ class LearningCenter:
         if kind == "retrieval_weighting" and target != "composer.weights":
             raise ClientError(422, "VALIDATION_FAILED", "retrieval_weighting targets 'composer.weights'")
         payload = validate_payload(kind, body.get("payload"))
+        if source is not None:
+            payload["source"] = source
         rationale = (body.get("rationale") or "").strip()
         if not 3 <= len(rationale) <= 2000:
             raise ClientError(422, "VALIDATION_FAILED", "rationale must be 3-2000 characters")
@@ -288,6 +329,12 @@ class LearningCenter:
             if brand is not None and conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                                   {"b": brand, "t": tenant}).first() is None:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
+            if source is not None:  # Mission 41 Lane G (journey finding 7): one proposal per source execution
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('learning-from-execution:' || :t || ':'"
+                                  " || :e))"), {"t": tenant, "e": source["execution_id"]})
+                have = _citing(conn, tenant, brand, source["execution_id"])
+                if have is not None:
+                    return self._present(have), False
             ver = int(conn.execute(text(
                 "SELECT coalesce(max(version), 0) FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT"
                 " DISTINCT FROM :b AND kind=:k AND target_key=:tk"), {"t": tenant, "b": brand, "k": kind,
@@ -306,9 +353,11 @@ class LearningCenter:
                 raise ClientError(409, "VERSION_CONFLICT", "another version was created concurrently") from None
             self._audit(conn, p, tenant, brand, "learning.proposal_created", pid,
                         {"proposal_id": pid, "kind": kind, "target_key": target, "version": ver,
-                         "scope_level": scope_level})
+                         "scope_level": scope_level,
+                         **({"source_execution_id": source["execution_id"],
+                             "source_workflow": source["workflow"]} if source else {})})
             out = self._load(conn, pid)
-        return self._present(out)
+        return self._present(out), True
 
     def list(self, p: Principal, *, scope_level: str = "brand", tenant_id: str | None = None,
              brand_id: str | None = None) -> dict[str, Any]:
@@ -492,6 +541,97 @@ class LearningCenter:
                                "rationale": f"memory proposal: {mp['title']}"[:2000],
                                "source_memory_proposal_id": mpid})
 
+    # ---- Mission 41 Lane G (journey finding 7): W16 / W18 output -> a strategy proposal ------------------------
+    def from_execution_proposal(self, p: Principal, body: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """A strategy proposal from an independently approved W16 metric report or W18 optimization proposal of the
+        caller's own brand. Returns ``(proposal, created)``; a second request for the same execution returns the
+        proposal that already cites it (``created`` False), whatever its status.
 
-__all__ = ["BENCHMARK", "BENCHMARK_ID", "KINDS", "LearningCenter", "active_weights", "benchmark_sha256",
-           "evaluate_payload", "validate_payload"]
+        Refusals: another client's or brand's execution (and an unknown id) 404 ``NOT_FOUND`` (RLS: absent); another
+        workflow 422 ``NOT_CONVERTIBLE``; a W16/W18 without its report (HELD, insufficient evidence, failed) 409
+        ``NOT_CONVERTIBLE``; a result not decided GO by its independent approver 409 ``SOURCE_NOT_APPROVED``.
+
+        The proposed change (``topic_mix``, ``cadence_per_week``, ``notes``) is the human proposer's; the citation is
+        deterministic. Nothing is applied: the proposal starts PROPOSED and goes through the synthetic evaluation, an
+        independent human approval (never the proposer) and activation, with rollback. No cross-client learning: every
+        read is under the caller's own (tenant, brand) RLS scope."""
+        if is_client(p) or not (p.roles & PROPOSER_ROLES):
+            raise ClientError(403, "FORBIDDEN", "an internal proposer role is required")
+        tenant = body.get("tenant_id") or p.scope.tenant_id
+        brand = body["brand_id"]
+        if not is_platform_admin(p):
+            brand_principal(p, tenant, brand)
+        eid = uuid_or_422(body["execution_id"], "execution_id")
+        with self.db.scoped(tenant, brand) as conn:
+            ex = conn.execute(text(
+                "SELECT execution_id, spec_workflow_id, status, result, approval_id FROM brain_executions"
+                " WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"),
+                {"e": eid, "t": tenant, "b": brand}).mappings().first()
+            if ex is None:  # RLS: another client's or brand's execution is simply absent
+                raise ClientError(404, "NOT_FOUND", "execution not found in this brand")
+            wf, res = ex["spec_workflow_id"], dict(ex["result"] or {})
+            if wf not in SOURCE_RESULTS:
+                raise ClientError(422, "NOT_CONVERTIBLE", "only a W16 metric report or a W18 optimization proposal "
+                                                          f"seeds a Learning Center proposal (this is {wf})")
+            if res.get("kind") != SOURCE_RESULTS[wf] or res.get("insufficient_evidence") or not ex["approval_id"]:
+                raise ClientError(409, "NOT_CONVERTIBLE", f"this {wf} execution has no usable {SOURCE_RESULTS[wf]} "
+                                                          f"(status {ex['status']})")
+            appr = conn.execute(text("SELECT approval_id, decision, approver_id FROM approvals WHERE approval_id=:a"),
+                                {"a": ex["approval_id"]}).mappings().first()
+            if appr is None or appr["decision"] != "GO":
+                raise ClientError(409, "SOURCE_NOT_APPROVED", f"the {SOURCE_RESULTS[wf]} needs its independent GO "
+                                  f"before it can seed a proposal (decision {(appr or {}).get('decision') or 'none'})")
+            have = _citing(conn, tenant, brand, eid)
+            if have is not None:  # idempotent (the inserting transaction re-checks under a lock)
+                return self._present(have), False
+            sources = _uuids(res.get("source_execution_ids"))[:20] if wf == "W18" else []
+            measured = _uuids(r[0] for r in conn.execute(text(
+                "SELECT DISTINCT result->'state'->'run'->>'execution_id' FROM brain_executions WHERE tenant_id=:t"
+                " AND brand_id=:b AND objective->>'kind' = 'production_run_b9c'"
+                " AND result->'state'->'w16'->>'execution_id' = ANY(CAST(:ids AS text[]))"
+                " AND result->'state'->'run'->>'execution_id' IS NOT NULL LIMIT 20"),
+                {"t": tenant, "b": brand, "ids": [eid, *sources]}))
+            lineage = _uuids([eid, *sources, *measured])
+            refs = [row(r) for r in conn.execute(text(
+                "SELECT reference_id, execution_id, step_id, usage, level, item_ref, synthetic"
+                " FROM knowledge_references WHERE tenant_id=:t AND brand_id=:b"
+                " AND execution_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at, step_id, item_ref LIMIT 500"),
+                {"t": tenant, "b": brand, "ids": lineage})]
+        counts: dict[str, int] = {}
+        for r in refs:
+            counts[r["level"]] = counts.get(r["level"], 0) + 1
+        verdict = res.get("verdict") if wf == "W16" else res.get("data_status")
+        source = {
+            "execution_id": eid, "workflow": wf, "result_kind": SOURCE_RESULTS[wf], "verdict": verdict,
+            "evidence_synthetic_only": bool(res.get("evidence_synthetic_only")),
+            "result_synthetic": bool(res.get("synthetic", True)),
+            "window_start_at": res.get("window_start_at"), "window_end_at": res.get("window_end_at"),
+            "approval": {"approval_id": str(appr["approval_id"]), "decision": appr["decision"],
+                         "approver_id": appr["approver_id"]},
+            "source_execution_ids": sources, "measured_content_execution_ids": measured,
+            "knowledge_references": [{"reference_id": str(r["reference_id"]), "execution_id": str(r["execution_id"]),
+                                      "step_id": r["step_id"], "usage": r["usage"], "level": r["level"],
+                                      "item_ref": r["item_ref"], "synthetic": bool(r["synthetic"])}
+                                     for r in refs[:MAX_CITED_REFERENCES]],
+            "knowledge_reference_counts": counts, "knowledge_references_total": len(refs),
+            "method": "deterministic citation of the recorded execution and its lineage (no model)"}
+        label = ("synthetic observations only" if source["evidence_synthetic_only"] else
+                 "caller-recorded observations" if wf == "W16" else "from its approved source report(s)")
+        if source["result_synthetic"]:
+            label += "; a sandbox result, never evidence"
+        used = ("; knowledge references used: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
+                if counts else "; no knowledge reference was recorded for it or the content it measured")
+        rationale = (f"From {wf} {SOURCE_RESULTS[wf].replace('_', ' ')} {eid} ({'verdict' if wf == 'W16' else 'data'}"
+                     f" {verdict}, {label}; independent decision {appr['decision']} by {appr['approver_id']}){used}.")
+        note = (body.get("note") or "").strip()
+        if note:
+            rationale = f"{rationale} Proposer's note: {note}"[:2000]
+        payload = {"topic_mix": body.get("topic_mix"), "cadence_per_week": body.get("cadence_per_week"),
+                   "notes": body.get("notes")}
+        return self._create(p, {"scope_level": "brand", "tenant_id": tenant, "brand_id": brand, "kind": "strategy",
+                                "target_key": FROM_EXECUTION_TARGET, "payload": payload, "rationale": rationale},
+                            source)
+
+
+__all__ = ["BENCHMARK", "BENCHMARK_ID", "FROM_EXECUTION_TARGET", "KINDS", "LearningCenter", "SOURCE_RESULTS",
+           "active_weights", "benchmark_sha256", "evaluate_payload", "validate_payload"]

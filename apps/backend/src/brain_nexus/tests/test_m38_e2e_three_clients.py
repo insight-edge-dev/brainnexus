@@ -35,6 +35,7 @@ from sqlalchemy import text
 from brain_nexus.media.render import engine
 from brain_nexus.scenarios import inprocess
 from brain_nexus.scenarios.inprocess import DEFAULT_TOPIC, FULLER
+from brain_nexus.tests.m41lg_support import authorize_category
 from brain_nexus.tests.test_m37_a2_distributed_workers import MediaWorkerProcess
 from brain_nexus.workflows import worker_main as wm
 from brain_nexus.workflows.automation import temporal_schedules as TS
@@ -171,6 +172,9 @@ def world(c):
             "tenant_id": cid, "display_name": f"M38 E2E {cid} (synthetic)", "brands": brands}), 201)
         _ok(c.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("padmin"),
                    json={"status": "active", "reason": "onboarded", "expected_version": created["version"]}))
+        # Mission 41 Lane G (finding 11): production runs take the category from the record, so the Super Admin
+        # records the forex category this client's content always used (it was a hard-coded default before)
+        authorize_category(c, H("padmin"), cid)
         # team roster (lane E) through the client's own admin
         for b, *_ in rows:
             _ok(c.post(f"/sandbox/v1/clients/{cid}/team", headers=H(f"{cid}:admin"), json={

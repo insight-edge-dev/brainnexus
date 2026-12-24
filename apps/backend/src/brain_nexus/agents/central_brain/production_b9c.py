@@ -51,7 +51,7 @@ from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient,
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
-from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held
+from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
 
 KIND = "production_run_b9c"
 VERSION = "b9c-1"
@@ -1550,7 +1550,8 @@ class _Ctx:
             return build_package(self.spec.key, title=str(self.st.get("title") or ""), text=text, files=files,
                                  metadata=meta, design=design, palette=palette,
                                  alt_texts=[a.get("alt_text", "") for a in (design or {}).get("assets") or []],
-                                 presenter=self.st.get("presenter"), render_status=statuses or None)
+                                 presenter=self.st.get("presenter"), render_status=statuses or None,
+                                 financial=is_financial(self.st.get("full")))
         except Exception as e:  # noqa: BLE001 - a package defect is recorded, never hidden
             return {"content_type": self.spec.key, "complete": False, "missing": [], "failing": ["package_error"],
                     "error": f"{type(e).__name__}: {str(e)[:300]}", "items": [], "synthetic": True,

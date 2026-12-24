@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from brain_nexus.scenarios import inprocess
 from brain_nexus.scenarios.inprocess import DEFAULT_TOPIC, FULLER
+from brain_nexus.tests.m41lg_support import authorize_category
 
 C, B, OTHER = "m37k-client", "m37k-brand", "m37k-other"
 T = {k: secrets.token_urlsafe(32) for k in ("padmin", "writer", "editor", "reviewer", "runner", "author", "approver",
@@ -57,6 +58,9 @@ def c(db, settings, tmp_path_factory):
         a = client.post(f"/sandbox/v1/platform/clients/{C}/status", headers=H("padmin"),
                         json={"status": "active", "reason": "onboarded", "expected_version": r.json()["version"]})
         assert a.status_code == 200, a.text
+        # Mission 41 Lane G (finding 11): production runs take the category from the record, so the Super Admin
+        # records the forex category this client's content always used (it was a hard-coded default before)
+        authorize_category(client, H("padmin"), C)
         yield client
     mp.undo()
 

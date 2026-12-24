@@ -35,7 +35,13 @@ from brain_nexus.scenarios.api import Api, ApiError, Identity
 from brain_nexus.scenarios.records import NegativeCheck, ScenarioReport, StageRecord, StageStatus
 
 DISCLAIMER = "Not financial advice"
-STAGES = ("brand and property selection", "research and knowledge retrieval", "Central Brain planning",
+# Mission 41 Lane G (operator-approved beyond RC4; journey finding 11): the calendar category comes from the record
+# (the brand's niche or the client's authorized taxonomy), never a default. Honest hold codes when it cannot.
+CATEGORY_NOT_ON_RECORD = "CATEGORY_NOT_ON_RECORD"
+CATEGORY_AMBIGUOUS = "CATEGORY_AMBIGUOUS"
+CATEGORY_UNREADABLE = "CATEGORY_UNREADABLE"
+CATEGORY_MAX = 40  # CalendarEntryCreate.category max_length
+STAGES =("brand and property selection", "research and knowledge retrieval", "Central Brain planning",
           "content generation", "financial claim extraction", "compliance checks", "creative generation (specs)",
           "media rendering", "independent approval", "scheduling preparation", "synthetic publication receipt",
           "recorded performance", "optimization proposal")
@@ -91,6 +97,21 @@ def _expect(cond: bool, what: str) -> None:
         raise ApiError(f"expectation failed: {what}")
 
 
+def _category_of(node: dict[str, Any]) -> str:
+    """A taxonomy node's slug as a calendar category (at most 40 characters, the entry's limit)."""
+    return str(node.get("slug") or "")[:CATEGORY_MAX].rstrip("-")
+
+
+def is_financial(execution: dict[str, Any] | None) -> bool:
+    """The run's own classification by the Central Brain's deterministic intent rules: ``finance.*`` content carries
+    the educational disclaimer. An execution without a recorded intent is treated as financial (the conservative
+    direction: the disclaimer is kept when the classification is unknown)."""
+    intent = (execution or {}).get("intent")
+    if not isinstance(intent, dict) or not intent.get("domain"):
+        return True
+    return str(intent["domain"]).startswith("finance.")
+
+
 class ScenarioRunner:
     def __init__(self, api: Api, *, author: Identity, approver: Identity, brand_id: str, property_id: str | None,
                  out_dir: Path, planned_date: date | None = None, topic: str | None = None,
@@ -102,6 +123,7 @@ class ScenarioRunner:
         self.run_tag = run_tag or uuid.uuid4().hex[:6]
         self.topic = topic or "Risk management basics for forex beginners"
         self._actors: dict[str, str] = {}
+        self._category_cache: dict[str, Any] | None = None
 
     # ---- identities -----------------------------------------------------------------------------------------
     def _actor(self, who: Identity) -> dict[str, Any]:
@@ -195,6 +217,76 @@ class ScenarioRunner:
         # is appended; an active entry's topic is unique per channel (use --topic / a fresh brand to re-run).
         return self.topic
 
+    # ---- category on record (Mission 41 Lane G, operator-approved beyond RC4: journey finding 11) ---------------
+    def _category_fallback(self) -> dict[str, Any] | None:
+        """A category the caller declared explicitly, used only when nothing is on record (the base runner has
+        none; the synthetic demo brand's config may declare one). Never a built-in default."""
+        return None
+
+    def _category(self, st: dict[str, Any]) -> dict[str, Any]:
+        """The calendar entry's category, read through the API under the requester's own scope:
+
+        1. the brand's primary (else first) usable niche, which is what the Central Brain's category knowledge uses;
+        2. else the client's authorized taxonomy, when exactly one subtree is authorized;
+        3. else an explicitly declared fallback (:meth:`_category_fallback`).
+
+        Anything else HOLDs the run before a calendar entry is written: ``CATEGORY_NOT_ON_RECORD`` (nothing on
+        record), ``CATEGORY_AMBIGUOUS`` (several authorized subtrees and no brand niche) or ``CATEGORY_UNREADABLE``
+        (a record could not be read). The category is never defaulted (it was a hard-coded "forex" before)."""
+        if self._category_cache is not None:
+            return self._category_cache
+        tenant = st.get("tenant_id")
+        if not tenant:
+            ctx = self._actor(self.author)
+            tenant = next((s["tenant_id"] for s in ctx.get("scopes") or [] if s.get("brand_id") == self.brand_id),
+                          None)
+        ev: dict[str, Any] = {"tenant_id": tenant, "brand_id": self.brand_id}
+        if not tenant:
+            raise _Held(f"{CATEGORY_NOT_ON_RECORD}: the requester's scope names no client for brand {self.brand_id}",
+                        {"category": ev})
+        code, niches = self.api.get(f"/sandbox/v1/clients/{tenant}/brands/{self.brand_id}/niches", self.author)
+        if code != 200:
+            raise _Held(f"{CATEGORY_UNREADABLE}: the brand's niches could not be read (HTTP {code} "
+                        f"{(niches or {}).get('error_code') if isinstance(niches, dict) else ''})".rstrip(),
+                        {"category": ev})
+        sel = [s for s in niches.get("selections") or [] if s.get("usable") and isinstance(s.get("node"), dict)]
+        ev["unusable_niches"] = sum(1 for s in niches.get("selections") or [] if not s.get("usable"))
+        pick = next((s for s in sel if s.get("is_primary")), sel[0] if sel else None)
+        out: dict[str, Any] | None = None
+        if pick is not None and _category_of(pick["node"]):
+            n = pick["node"]
+            out = {"value": _category_of(n), "source": "brand_niche", "node_id": pick["node_id"],
+                   "level": n.get("level"), "path_label": n.get("path_label"),
+                   "is_primary": bool(pick.get("is_primary"))}
+        else:
+            code, tax = self.api.get(f"/sandbox/v1/clients/{tenant}/taxonomy", self.author)
+            if code != 200:
+                raise _Held(f"{CATEGORY_UNREADABLE}: the client's authorized taxonomy could not be read (HTTP {code} "
+                            f"{(tax or {}).get('error_code') if isinstance(tax, dict) else ''})".rstrip(),
+                            {"category": ev})
+            active = [a for a in tax.get("authorizations") or [] if a.get("effective_status") == "active"]
+            ev["authorized_subtrees"] = [a.get("path_label") for a in active][:10]
+            if len(active) > 1:
+                raise _Held(f"{CATEGORY_AMBIGUOUS}: {len(active)} taxonomy subtrees are authorized for this client and "
+                            f"brand {self.brand_id} has no usable niche; select the brand's primary niche",
+                            {"category": ev})
+            if active:
+                node = next((n for n in tax.get("nodes") or [] if n.get("node_id") == active[0].get("node_id")), None)
+                if node is not None and _category_of(node):
+                    out = {"value": _category_of(node), "source": "client_taxonomy", "node_id": node["node_id"],
+                           "level": node.get("level"), "path_label": node.get("path_label"),
+                           "authorization_id": active[0].get("authorization_id")}
+            if out is None:
+                fb = self._category_fallback()
+                if fb is not None:
+                    out = fb
+        if out is None:
+            raise _Held(f"{CATEGORY_NOT_ON_RECORD}: brand {self.brand_id} has no usable niche and its client has no "
+                        "authorized taxonomy; the platform authorizes a category and the client selects the brand's "
+                        "niche (nothing was written)", {"category": ev})
+        self._category_cache = {**out, **{k: v for k, v in ev.items() if k not in out}}
+        return self._category_cache
+
     # ---- 1 ----------------------------------------------------------------------------------------------------
     def _s1_select(self, spec, st, rec):
         ctx = self._actor(self.author)
@@ -259,8 +351,9 @@ class ScenarioRunner:
 
     # ---- 3 ----------------------------------------------------------------------------------------------------
     def _s3_plan(self, spec, st, rec):
+        cat = self._category(st)  # HOLDs before anything is written when no category is on record
         body = {"brand_id": self.brand_id, "channel_id": st["channel"], "planned_date": self.planned_date.isoformat(),
-                "slot_local": spec.slot, "topic": self._topic(spec), "category": "forex"}
+                "slot_local": spec.slot, "topic": self._topic(spec), "category": cat["value"]}
         if self.property_id:
             body["property_id"] = self.property_id
         if spec.fmt:
@@ -286,7 +379,8 @@ class ScenarioRunner:
                         "execution_id": full["execution_id"], "status": full["status"],
                         "spec_workflow_id": full["spec_workflow_id"], "plan_sha256": plan["plan_sha256"],
                         "steps": steps, "spend": plan.get("spend"), "approval": plan.get("approval"),
-                        "retrieval": retrieval_adapter.plan_evidence(full)}
+                        "retrieval": retrieval_adapter.plan_evidence(full), "category": cat,
+                        "intent_domain": (full.get("intent") or {}).get("domain"), "financial": is_financial(full)}
         self._art(st, rec, "plan.json", {"entry": entry, "plan": plan, "context": full.get("context")})
         _expect(full["spec_workflow_id"] == spec.workflow_id, f"workflow {spec.workflow_id}")
         _expect(not any(r == "A29" and d == "EXECUTE" for _, r, _, d in steps), "no executed publish step")
@@ -295,7 +389,8 @@ class ScenarioRunner:
             raise _Held(f"{full['status']}: {(full.get('failure') or {}).get('message') or run.get('failure_message')}",
                         rec.evidence)
         st["full"] = full
-        rec.reason = f"{spec.workflow_id}: {len(steps)} planned steps, ends AWAITING_APPROVAL"
+        rec.reason = (f"{spec.workflow_id}: {len(steps)} planned steps, ends AWAITING_APPROVAL; category "
+                      f"'{cat['value']}' ({cat['source']})")
 
     # ---- 4 ----------------------------------------------------------------------------------------------------
     def _s4_content(self, spec, st, rec):
@@ -332,7 +427,13 @@ class ScenarioRunner:
                         "draft_steps": [(s["role_id"], s["capability_id"]) for s in drafts],
                         "reserved_steps": sum(1 for s in full["steps"] if s.get("reservation_id"))}
         _expect(res.get("synthetic") is True and drafts, "synthetic draft produced")
-        _expect(DISCLAIMER in payload, "educational disclaimer present")
+        # Mission 41 Lane G (finding 11): the finance disclaimer follows the run's own classification; financial
+        # content must carry it, other categories are recorded as they are (never forced into a finance frame).
+        financial = is_financial(full)
+        rec.evidence["financial"] = financial
+        rec.evidence["finance_disclaimer_present"] = DISCLAIMER in payload
+        if financial:
+            _expect(DISCLAIMER in payload, "educational disclaimer present")
         rec.reason = f"{len(payload)} chars from {len(drafts)} draft step(s); mock provider, synthetic"
 
     _s4_content.needs = ("full",)  # type: ignore[attr-defined]
