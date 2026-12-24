@@ -15,11 +15,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState } from "react";
-import type { ContentAsset, ContentItemDetail, ContentPhase } from "../../contracts/generated";
+import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
 import {
   CONTENT_ERROR_TEXT,
   contentApi,
   contentMediaUrl,
+  contentPackageUrl,
   durationText,
   slides as slidesOf,
   stageBadgeClass,
@@ -35,6 +36,8 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { LifecycleStrip } from "../m43/Lifecycle";
+import { ContactSheet, FileView, Lightbox, isTextMime, type ViewerItem } from "../m43/MediaViewer";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -51,6 +54,9 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "versions", label: "Versions" },
   { key: "history", label: "Revisions" },
 ];
+/** Where the outputs of a lifecycle phase are on this page. Approval, schedule and receipts have their own cards. */
+const OUTPUT_TAB: Partial<Record<ContentPhaseOutput["kind"], Tab>> = { media: "preview", script: "script", quality: "quality" };
+const OUTPUT_CARD: Partial<Record<ContentPhaseOutput["kind"], string>> = { approval: "content-approval-h", schedule: "content-schedule-h", publication: "content-schedule-h", performance: "content-schedule-h", research: "content-about-h" };
 type Dialog = "approve" | "reject" | "revision" | "regenerate" | "resume" | "retry";
 
 export function ContentDetailView({ mode, contentId, tenant, version }: { mode: ApiMode; contentId: string; tenant: string | null; version: number | null }) {
@@ -68,6 +74,7 @@ export function ContentDetailView({ mode, contentId, tenant, version }: { mode: 
 function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; contentId: string; tenant: string | null; initialVersion: number | null }) {
   const [version, setVersion] = useState<number | null>(initialVersion);
   const [tab, setTab] = useState<Tab>("preview");
+  const [focus, setFocus] = useState<string | null>(null);
   const load = useCallback(() => contentApi.get(contentId, tenant, version), [contentId, tenant, version]);
   const detail = useSandbox<ContentItemDetail>(mode, load);
 
@@ -82,6 +89,15 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
     },
     [contentId, tenant],
   );
+
+  const openOutput = useCallback((o: ContentPhaseOutput) => {
+    const t = OUTPUT_TAB[o.kind];
+    if (t) {
+      setTab(t);
+      setFocus(o.assets[0] ?? null);
+    }
+    document.getElementById(t ? "content-sections" : (OUTPUT_CARD[o.kind] ?? "content-sections"))?.scrollIntoView({ block: "start" });
+  }, []);
 
   const router = useRouter();
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
@@ -116,8 +132,11 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             actions={back}
           />
           <StatusCard d={d} onVersion={choose} />
+          <section className="card card-pad" aria-label="Lifecycle">
+            <LifecycleStrip itemId={contentId} tenant={tenant} version={version} onOutput={openOutput} onChange={detail.refresh} />
+          </section>
           <div className="grid grid-main">
-            <div className="stack">
+            <div className="stack" id="content-sections">
               <div className="tabs" role="tablist" aria-label="Content sections" data-testid="content-tabs" style={{ flexWrap: "wrap" }}>
                 {TABS.map((t) => (
                   <button key={t.key} type="button" role="tab" className="tab" aria-selected={tab === t.key} data-testid={`content-tab-${t.key}`} onClick={() => setTab(t.key)}>
@@ -126,7 +145,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
                 ))}
               </div>
               <div role="tabpanel" data-testid={`content-panel-${tab}`}>
-                {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}`} d={d} tenant={tenant} /> : null}
+                {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}:${focus ?? ""}`} d={d} tenant={tenant} initial={focus} /> : null}
                 {tab === "script" ? <ScriptPanel d={d} /> : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
@@ -139,6 +158,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
               <ApprovalCard d={d} />
               <ScheduleCard d={d} />
               <DetailsCard d={d} />
+              <AboutCard d={d} />
             </div>
           </div>
         </div>
@@ -206,47 +226,34 @@ function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: num
 }
 
 // ---- preview ------------------------------------------------------------------------------------------------------
-function AssetView({ a, url, label }: { a: ContentAsset; url: string | null; label: string }) {
-  if (!url || !a.previewable) {
-    return (
-      <div className="media-thumb" style={{ aspectRatio: "16 / 9", padding: "1rem", textAlign: "center" }} data-testid="content-preview-none">
-        {a.mime_type ? `${a.mime_type}: no inline preview. Use the download.` : "Type not reported: no inline preview."}
-      </div>
-    );
-  }
-  if (a.kind === "image") {
-    return (
-      <div style={{ background: "var(--bg)", borderRadius: 10, display: "flex", justifyContent: "center" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item */}
-        <img src={url} alt={label} style={{ maxWidth: "100%", maxHeight: "70vh", objectFit: "contain", display: "block" }} data-testid="content-preview-image" />
-      </div>
-    );
-  }
-  if (a.kind === "video") {
-    return <video src={url} controls preload="metadata" style={{ width: "100%", maxHeight: "70vh", background: "#000", borderRadius: 10 }} aria-label={label} data-testid="content-preview-video" />;
-  }
-  if (a.kind === "audio") {
-    return <audio src={url} controls preload="metadata" style={{ width: "100%" }} aria-label={label} data-testid="content-preview-audio" />;
-  }
-  return (
-    <div className="media-thumb" style={{ aspectRatio: "16 / 9" }} data-testid="content-preview-none">
-      {a.mime_type ?? "type not reported"}: no inline preview
-    </div>
-  );
-}
-
 function assetLabel(a: ContentAsset): string {
   if (a.slide_index !== null) return `Slide ${a.slide_index}`;
   return a.role ? humanize(a.role) : humanize(a.kind);
 }
 
-function PreviewPanel({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
+function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null): ViewerItem {
+  return {
+    id: a.sha256,
+    label: `${assetLabel(a)} of ${d.title}`,
+    kind: a.kind,
+    mime: a.mime_type,
+    url: a.previewable ? contentMediaUrl(d.content_id, a.sha256, "preview", tenant) : null,
+    downloadUrl: contentMediaUrl(d.content_id, a.sha256, "download", tenant),
+    loadText: () => contentApi.text(d.content_id, a.sha256, tenant),
+  };
+}
+
+export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDetail; tenant: string | null; initial?: string | null }) {
   const assets = useMemo(() => versionAssets(d.assets, d.selected_version), [d.assets, d.selected_version]);
   const deck = useMemo(() => slidesOf(assets), [assets]);
   // The caller keys this panel by item and version, so the selection starts fresh for each version.
-  const [current, setCurrent] = useState<string | null>(null);
-  const [slide, setSlide] = useState(0);
+  const [current, setCurrent] = useState<string | null>(() => (deck.length > 1 && deck.some((a) => a.sha256 === initial) ? null : initial));
+  const [slide, setSlide] = useState(() => Math.max(0, deck.findIndex((a) => a.sha256 === initial)));
+  const [large, setLarge] = useState<number | null>(null);
   const t = tenant;
+  const items = useMemo(() => new Map(assets.map((a) => [a.sha256, viewerItem(d, a, t)])), [assets, d, t]);
+  const gallery = useMemo(() => assets.filter((a) => a.previewable && a.kind !== "subtitle").map((a) => items.get(a.sha256) as ViewerItem), [assets, items]);
+  const sheet = useMemo(() => deck.map((a) => ({ ...(items.get(a.sha256) as ViewerItem), label: assetLabel(a) })), [deck, items]);
   if (assets.length === 0) {
     return (
       <div className="card">
@@ -272,9 +279,13 @@ function PreviewPanel({ d, tenant }: { d: ContentItemDetail; tenant: string | nu
         <span className="small muted">
           {assets.length} asset(s) · {assets.some((a) => a.synthetic) ? "synthetic (sandbox renders, not real media)" : "real media"}
         </span>
+        <a className="btn btn-sm" href={contentPackageUrl(d.content_id, t, d.selected_version) ?? undefined} download data-testid="content-package-download">
+          Download all (zip)
+        </a>
       </div>
       <div className="card-body stack">
-        <AssetView a={shown} url={contentMediaUrl(d.content_id, shown.sha256, "preview", t)} label={`${assetLabel(shown)} of ${d.title}`} />
+        <FileView item={items.get(shown.sha256) as ViewerItem} onOpen={() => setLarge(gallery.findIndex((g) => g.id === shown.sha256))} />
+        {large !== null && large >= 0 ? <Lightbox items={gallery} index={large} onIndex={setLarge} onClose={() => setLarge(null)} /> : null}
         {carousel ? (
           <div className="row" style={{ justifyContent: "space-between" }} data-testid="content-carousel">
             <button type="button" className="btn btn-sm" disabled={!picked && slide <= 0} onClick={() => toSlide(picked ? slide : slide - 1)} data-testid="content-slide-prev">
@@ -288,6 +299,7 @@ function PreviewPanel({ d, tenant }: { d: ContentItemDetail; tenant: string | nu
             </button>
           </div>
         ) : null}
+        {carousel ? <ContactSheet items={sheet} current={shown.sha256} onPick={toSlide} /> : null}
         <div className="table-wrap">
           <table data-testid="content-assets">
             <thead>
@@ -323,7 +335,7 @@ function PreviewPanel({ d, tenant }: { d: ContentItemDetail; tenant: string | nu
                     <td className="mono small">{shortId(a.sha256, 12)}</td>
                     <td className="nowrap">
                       <span className="btn-row">
-                        {a.previewable ? (
+                        {a.previewable || isTextMime(a.mime_type) ? (
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -662,20 +674,18 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
   const vb = b.versions.find((v) => v.version === b.selected_version);
   const sameScript = !!(va?.payload_sha256 && va.payload_sha256 === vb?.payload_sha256);
   const side = (d: ContentItemDetail) => {
-    const img = versionAssets(d.assets, d.selected_version).find((x) => x.kind === "image" && x.previewable);
-    const url = img ? contentMediaUrl(d.content_id, img.sha256, "preview", tenant) : null;
+    const shown = versionAssets(d.assets, d.selected_version).filter((x) => x.previewable);
+    const media = shown.find((x) => x.kind === "video") ?? shown.find((x) => x.kind === "image") ?? shown.find((x) => x.kind === "audio");
     return (
       <div className="stack" data-testid="content-compare-side" data-version={d.selected_version}>
         <strong>
           v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
         </strong>
         <span className="small muted">{d.selected_status_reason}</span>
-        {url ? (
-          // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item
-          <img src={url} alt={`version ${d.selected_version}`} style={{ width: "100%", borderRadius: 8 }} />
-        ) : (
-          <div className="media-thumb">no image</div>
-        )}
+        {media ? <FileView item={{ ...viewerItem(d, media, tenant), label: `Version ${d.selected_version}` }} /> : <div className="media-thumb">No media in this version</div>}
+        <span className="small muted">
+          {shown.length} file(s) to view · quality: {d.quality.evaluation_status ?? "not reported"} · approval: {d.approval?.decision ?? "no request"}
+        </span>
         <pre className="mono small" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto", margin: 0 }}>
           {d.script?.text || "No script for this version."}
         </pre>
@@ -838,15 +848,23 @@ function DetailsCard({ d }: { d: ContentItemDetail }) {
     <section className="card" data-testid="content-details" aria-labelledby="content-details-h">
       <div className="card-head">
         <h2 id="content-details-h">Details</h2>
+        {d.links.execution ? (
+          <Link className="btn btn-sm" href={d.links.execution} data-testid="content-link-execution">
+            Open the execution
+          </Link>
+        ) : null}
       </div>
       <div className="card-body stack">
         <dl className="kv">
           <Kv label="Content id" value={d.content_id} mono />
           {d.client_name ? <Kv label="Client" value={`${d.client_name} (${d.tenant_id})`} /> : null}
+          <Kv label="Brand" value={d.brand_name ?? d.brand_id} />
+          <Kv label="Category" value={d.about.category?.map((c) => c.path).join(" · ")} testId="content-category" />
+          <Kv label="Platform" value={d.platform ? humanize(d.platform) : null} />
+          <Kv label="Format" value={d.format_label} />
           <Kv label="Topic" value={d.topic} />
           <Kv label="Created" value={d.created_at ? formatUtc(d.created_at) : null} />
           <Kv label="Updated" value={d.updated_at ? formatUtc(d.updated_at) : null} />
-          <Kv label="Knowledge used" value={d.knowledge_references === null ? null : `${d.knowledge_references} reference(s)`} />
           <Kv label="Production run" value={d.production_run_id ? shortId(d.production_run_id, 12) : null} mono />
         </dl>
         <div className="btn-row">
@@ -880,8 +898,74 @@ function DetailsCard({ d }: { d: ContentItemDetail }) {
   );
 }
 
+/** Who and what made the item, and the rights of its files. The parts for the client's team are absent for a viewer. */
+const GENERATION = { real: "Real provider output", simulated: "Simulated (no real provider made it)", mixed: "Partly real, partly simulated" } as const;
+const KIND_LABEL = { real: "real", simulated: "simulated", computed: "computed by rules, no provider" } as const;
+
+function AboutCard({ d }: { d: ContentItemDetail }) {
+  const { generation, rights, internal } = d.about;
+  return (
+    <section className="card" data-testid="content-about" aria-labelledby="content-about-h">
+      <div className="card-head">
+        <h2 id="content-about-h">How it was made</h2>
+      </div>
+      <div className="card-body stack">
+        <dl className="kv">
+          <Kv label="Output" value={generation ? GENERATION[generation] : null} testId="content-generation" />
+          <Kv
+            label="Rights of the files"
+            value={rights ? [...rights.by_status.map((r) => `${humanize(r.status)}: ${r.files}`), ...(rights.not_in_library ? [`not reported: ${rights.not_in_library}`] : [])].join(" · ") : null}
+            testId="content-rights"
+          />
+          {internal ? null : <Kv label="Research" value={d.knowledge_references === null ? null : `${d.knowledge_references} reference(s)`} />}
+        </dl>
+        {internal ? (
+          <>
+            <details data-testid="content-research">
+              <summary className="small">Research references: {internal.research ? internal.research.length : "not reported"}</summary>
+              <ul className="small plain">
+                {(internal.research ?? []).map((r, i) => (
+                  <li key={i}>
+                    {r.title}
+                    <span className="muted">
+                      {" "}
+                      · {r.source ?? "source not reported"} · {humanize(r.usage)} · {r.freshness ? humanize(r.freshness) : "freshness not reported"}
+                      {r.synthetic ? " · synthetic" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+            <details data-testid="content-agents">
+              <summary className="small">Agents: {internal.agents ? internal.agents.length : "not reported"}</summary>
+              <ul className="small plain">
+                {(internal.agents ?? []).map((g, i) => (
+                  <li key={i}>
+                    {g.role_id ?? "role not reported"} · {g.capability_id ?? "capability not reported"} · {g.status ?? "status not reported"}
+                  </li>
+                ))}
+              </ul>
+            </details>
+            <details data-testid="content-providers">
+              <summary className="small">Stages and providers: {internal.providers ? internal.providers.length : "not reported"}</summary>
+              <ul className="small plain">
+                {(internal.providers ?? []).map((x) => (
+                  <li key={x.stage_index} data-kind={x.kind}>
+                    {humanize(x.stage)}: {KIND_LABEL[x.kind]}
+                    {x.kind === "computed" ? "" : ` · ${x.provider_id ?? "provider not reported"} · ${x.model_id ?? "model not reported"}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 // ---- actions ------------------------------------------------------------------------------------------------------
-function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDetail; tenant: string | null; onDone: () => void; onVersion: (v: number | null) => void }) {
+export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDetail; tenant: string | null; onDone: () => void; onVersion: (v: number | null) => void }) {
   const a = useAction();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [key, setKey] = useState("");

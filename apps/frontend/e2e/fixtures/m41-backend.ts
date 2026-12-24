@@ -91,7 +91,15 @@ export function detail(over: Record<string, unknown> = {}) {
     },
     assets: [asset(SLIDE1, { role: "slide_1", slide_index: 1 }), asset(SLIDE2, { role: "slide_2", slide_index: 2 }), asset(AUDIO, { kind: "audio", mime_type: "audio/wav", role: "voice", height: null, width: null, duration_ms: 9500 })],
     costs: null, costs_visible: false, knowledge_references: 2,
-    links: { automation: null, production_run: `/production?run=${RUN}` }, live_publishing: "OFF",
+    about: {
+      category: null, generation: "simulated", rights: { by_status: [{ files: 2, status: "BLOCKED" }], not_in_library: 1 },
+      internal: {
+        agents: [{ capability_id: "C-011", role_id: "R-04", status: "PASS" }],
+        providers: [{ kind: "simulated", model_id: "mock-text-1", origin: "mock", provider_id: "mock", stage: "Script generation", stage_index: 6 }, { kind: "computed", model_id: null, origin: "deterministic", provider_id: null, stage: "Compliance", stage_index: 10 }],
+        research: [{ category: null, freshness: "fresh", level: "brand", source: null, source_kind: "document", synthetic: true, title: "Fixture reference", usage: "cited" }],
+      },
+    },
+    links: { automation: null, execution: `/executions/production/${RUN}`, production_run: `/production?run=${RUN}` }, live_publishing: "OFF",
     performance: { note: "Performance needs verified platform analytics.", observations: [], reason: "live publishing and analytics are OFF", status: "NOT_REPORTED", synthetic: true, verified_analytics: false },
     publication: { jobs: [], note: "Live publishing is OFF: nothing is published until a verified platform receipt exists.", synthetic_deliveries: 0, verified: [] },
     publication_note: "Nothing is published until a verified platform receipt exists.",
@@ -118,6 +126,26 @@ export function detail(over: Record<string, unknown> = {}) {
     versions: [
       { approval_decision: "PENDING", approval_id: "fx-approval-c1", asset_count: 3, automation_run_id: null, created_at: T, origin: "manual", package_complete: true, payload_sha256: "c".repeat(64), production_run_id: RUN, requested_by: "fx-editor", run_status: "AWAITING_APPROVAL", status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", title: "Budgeting basics (fixture)", version: 1 },
     ],
+    ...over,
+  };
+}
+
+const PHASES = [
+  ["requested", "Requested"], ["researching", "Researching"], ["planning", "Planning"], ["generating", "Generating"], ["rendering", "Rendering"], ["quality_review", "Quality review"], ["awaiting_approval", "Awaiting approval"],
+  ["approved", "Approved"], ["scheduled", "Scheduled"], ["publishing", "Publishing"], ["published", "Published"], ["performance", "Performance"], ["learning", "Learning"],
+] as const;
+
+/** The backend's lifecycle answer (core/content_lifecycle.py) with everything before `current` done. */
+export function lifecycle(current = "awaiting_approval", over: Record<string, unknown> = {}) {
+  const at = PHASES.findIndex(([k]) => k === current);
+  const outputs: Record<string, unknown[]> = {
+    generating: [{ assets: [], kind: "script", label: "Script and captions" }], rendering: [{ assets: [SLIDE2], kind: "media", label: "1 file" }],
+    quality_review: [{ assets: [], kind: "quality", label: "Quality result" }],
+  };
+  return {
+    content_id: CID, current, current_label: PHASES[at][1], item_id: CID, reason: "fixture reason", request_id: null, required_action: null, status: "awaiting_approval", status_label: "Awaiting approval", stopped: null, stopped_label: null,
+    tenant_id: "fx-client-a", version: 1, versions_count: 1,
+    phases: PHASES.map(([key, label], i) => ({ finished_at: i < at ? T2 : null, key, label, note: i === at ? "fixture note" : null, outputs: i < at ? (outputs[key] ?? []) : [], started_at: i <= at ? T : null, state: i < at ? "done" : i === at ? "current" : "not_started" })),
     ...over,
   };
 }
@@ -151,6 +179,8 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
     "content/items": list([summary()]),
     [`content/items/${CID}`]: detail(),
+    [`content/lifecycle/${CID}`]: lifecycle(),
+    "content/requests": { can_accept_with_automation: false, can_submit: kind !== "viewer" && kind !== "admin", items: [], limit: 5, offset: 0, state_counts: [], total: 0 },
     "content/published": published(),
     ...over,
   };
@@ -158,10 +188,28 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
 
 /** A 1×1 PNG for every media preview/download (registered after installM37, so it takes precedence). */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+/** 0.1 s of silence: a real WAV, so that the player loads it. */
+const WAV = (() => {
+  const b = Buffer.alloc(44 + 1600);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + 1600, 4);
+  b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24);
+  b.writeUInt32LE(16000, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(1600, 40);
+  return b;
+})();
 export async function serveMedia(page: Page): Promise<string[]> {
   const seen: string[] = [];
   await page.route("**/api/sandbox/content/items/*/media/**", (route) => {
     seen.push(new URL(route.request().url()).pathname + new URL(route.request().url()).search);
+    if (route.request().url().includes(AUDIO)) return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV });
     return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
   });
   return seen;

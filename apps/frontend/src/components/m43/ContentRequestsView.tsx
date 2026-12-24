@@ -32,6 +32,7 @@ import { SectionGate } from "../m41/common";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
+import { LifecycleStrip } from "./Lifecycle";
 
 registerErrorText(REQUEST_ERROR_TEXT);
 const LIMIT = 20;
@@ -224,6 +225,7 @@ function RequestForm({ scope, onSent }: { scope: WorkspaceScope; onSent: () => v
 function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
+  const [progress, setProgress] = useState(false);
   const act = async (fn: () => Promise<unknown>, done: string) => {
     const ok = await a.run(async () => {
       await fn();
@@ -260,6 +262,10 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
             {r.content_status_reason ? <span className="muted">{r.content_status_reason}</span> : null}
           </p>
         ) : null}
+        <details onToggle={(e) => setProgress(e.currentTarget.open)} data-testid="request-progress">
+          <summary className="small">Progress</summary>
+          {progress ? <LifecycleStrip itemId={`rq-${r.request_id}`} tenant={admin ? r.tenant_id : null} onChange={onChanged} /> : null}
+        </details>
         {r.can_accept || r.can_decline || r.can_cancel ? (
           <div className="btn-row">
             {r.can_accept ? (

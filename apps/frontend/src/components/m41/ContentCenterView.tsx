@@ -10,12 +10,14 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import type { ContentFacet, ContentItemList, ContentOverview } from "../../contracts/generated";
-import { CONTENT_STATUSES, contentApi, contentHref, contentMediaUrl, statusBadgeClass, type ContentStatus } from "../../lib/content-client";
-import { formatUtc, relativeTime, shortId } from "../../lib/format";
+import type { ContentFacet, ContentItemList, ContentItemSummary, ContentOverview } from "../../contracts/generated";
+import { CONTENT_STATUSES, contentApi, type ContentStatus } from "../../lib/content-client";
 import type { ApiMode } from "../../lib/mode";
+import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, Pager } from "../m37/common";
+import { ContentItems, ViewSwitch, type ItemsView } from "../m43/ContentItems";
+import { QuickView } from "../m43/QuickView";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
@@ -95,6 +97,12 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
   const loadOverview = useCallback(() => contentApi.overview(tenantParam), [tenantParam]);
   const overview = useSandbox<ContentOverview>(mode, loadOverview);
 
+  const [view, setView] = useState<ItemsView>("list");
+  const [quick, setQuick] = useState<ContentItemSummary | null>(null);
+  // New deliverables appear by themselves.
+  usePoll(list.refresh, pollMs(admin), !!list.state.data && !quick);
+  usePoll(overview.refresh, pollMs(admin), !!overview.state.data && !quick);
+
   // Filter options stay available while a filter narrows the result (facets are unioned per client scope).
   const data = list.state.data;
   useEffect(() => {
@@ -160,6 +168,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
         <div className="card-head">
           <h2 id="content-list-h">Content</h2>
           <span className="small muted">Status, reason and next action are derived by the backend from the run, approval, schedule and publication records.</span>
+          <ViewSwitch view={view} onChange={setView} />
         </div>
         <div className="toolbar" data-testid="content-filters" style={{ flexWrap: "wrap" }}>
           {admin ? (
@@ -242,86 +251,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
               </EmptyState>
             ) : (
               <>
-                <div className="table-wrap">
-                  <table data-testid="content-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Content</th>
-                        {admin ? <th scope="col">Client</th> : null}
-                        <th scope="col">Brand · destination</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Version</th>
-                        <th scope="col">Updated</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.items.map((it) => {
-                        const t = admin ? it.tenant_id : null;
-                        const thumb = it.thumbnail_sha256 ? contentMediaUrl(it.content_id, it.thumbnail_sha256, "preview", t) : null;
-                        return (
-                          <tr key={it.content_id} data-testid="content-row" data-content-id={it.content_id} data-status={it.status}>
-                            <td>
-                              <div className="row" style={{ gap: "0.6rem", alignItems: "flex-start" }}>
-                                <div className="media-thumb" style={{ width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
-                                  {thumb ? (
-                                    // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item
-                                    <img src={thumb} alt="" loading="lazy" />
-                                  ) : (
-                                    <Icon name="file" size={16} />
-                                  )}
-                                </div>
-                                <div>
-                                  <Link href={contentHref(it.content_id, t)} className="cell-title" data-testid="content-row-link">
-                                    {it.title}
-                                  </Link>
-                                  <div className="cell-sub">
-                                    {it.format_label ?? "format not reported"}
-                                    {it.automation ? ` · automation ${it.automation.name ?? shortId(it.automation.automation_id)}` : " · started manually"}
-                                    {it.synthetic ? (
-                                      <>
-                                        {" "}
-                                        · <span className="badge badge-neutral">synthetic</span>
-                                      </>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-                            {admin ? (
-                              <td>
-                                <div className="cell-title">{it.client_name ?? it.tenant_id}</div>
-                                <div className="cell-sub mono">{it.tenant_id}</div>
-                              </td>
-                            ) : null}
-                            <td>
-                              <div className="cell-title">{it.brand_name ?? it.brand_id ?? "not reported"}</div>
-                              <div className="cell-sub">{it.destination ? `${it.destination.label ?? it.destination.id} (${it.destination.platform ?? "platform not reported"})` : "destination not reported"}</div>
-                            </td>
-                            <td style={{ maxWidth: 340 }}>
-                              <span className={`badge ${statusBadgeClass(it.status)}`} data-testid="content-row-status">
-                                {it.status_label}
-                              </span>
-                              {it.stalled ? <span className="badge badge-warn" style={{ marginLeft: 4 }}>stalled</span> : null}
-                              <div className="cell-sub">{it.status_reason}</div>
-                              {it.required_action ? (
-                                <div className="cell-sub" data-testid="content-row-action">
-                                  <Icon name="arrow" size={12} /> {it.required_action}
-                                </div>
-                              ) : null}
-                            </td>
-                            <td className="nowrap">
-                              v{it.version}
-                              {it.versions_count > 1 ? <div className="cell-sub">{it.versions_count} versions</div> : null}
-                            </td>
-                            <td className="nowrap" title={formatUtc(it.updated_at)}>
-                              {relativeTime(it.updated_at)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <ContentItems items={d.items} admin={admin} view={view} onQuick={setQuick} />
                 <div style={{ padding: "0.75rem 1.25rem" }}>
                   <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="content-pager" />
                 </div>
@@ -330,6 +260,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
           }
         </SectionGate>
       </section>
+      {quick ? <QuickView key={quick.content_id} contentId={quick.content_id} title={quick.title} tenant={admin ? quick.tenant_id : null} onClose={() => (setQuick(null), list.refresh(), overview.refresh())} /> : null}
     </div>
   );
 }

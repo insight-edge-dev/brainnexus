@@ -299,7 +299,7 @@ test.describe("overview pages say what is known", () => {
     await expect(page.getByTestId("content-overview-truncated")).toHaveCount(0);
     await installM37(page, m41Gets("admin", { "content/overview": overview({ clients: ADMIN_CLIENTS, truncated: true }) }));
     await page.reload();
-    await expect(page.getByTestId("content-overview-truncated")).toContainText("Older content is not included");
+    await expect(page.getByTestId("content-overview-truncated")).toContainText("the totals and counts are too low");
   });
 
   test("platform overview: onboarding clients counted, next steps linked, unknown real requests not green, partial list said", async ({ page }) => {

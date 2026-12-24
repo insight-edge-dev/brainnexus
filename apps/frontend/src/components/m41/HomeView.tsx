@@ -20,6 +20,7 @@ import { useShellStatus } from "../shell/ShellStatus";
 import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { DashboardView } from "../views/DashboardView";
+import { ClientActivity } from "../m43/ClientActivity";
 import { SectionGate } from "./common";
 import { ContentOverviewPanel } from "./ContentOverviewPanel";
 
@@ -53,6 +54,7 @@ function ContentHome({ admin }: { admin: boolean }) {
         </Link>
       </div>
       <ContentOverviewPanel state={overview.state} retry={overview.retry} admin={admin} quickLinks />
+      {admin ? null : <ClientActivity />}
       <section className="card" aria-labelledby="home-recent-h">
         <div className="card-head">
           <h2 id="home-recent-h">Latest content</h2>

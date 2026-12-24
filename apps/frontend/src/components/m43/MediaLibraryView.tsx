@@ -36,6 +36,8 @@ import { Kv, SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, PageHeader } from "../ui/primitives";
+import { ViewSwitch, type ItemsView } from "./ContentItems";
+import { FileView, Lightbox, type ViewerItem } from "./MediaViewer";
 
 registerErrorText(LIBRARY_ERROR_TEXT);
 const LIMIT = 24;
@@ -187,6 +189,8 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
   const [draft, setDraft] = useState("");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<ItemsView>("list");
+  const [large, setLarge] = useState<string | null>(null);
   const { tenant, brand } = at;
   const load = useCallback(() => mediaLibraryApi.list({ tenant, brand }, { ...f, limit: LIMIT, offset }), [tenant, brand, f, offset]);
   const list = useSandbox<LibraryList>(mode, load);
@@ -234,6 +238,9 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
             </button>
           </span>
         </form>
+        <span style={{ alignSelf: "end" }}>
+          <ViewSwitch view={view} onChange={setView} />
+        </span>
       </div>
       <SectionGate state={list.state} retry={list.retry} what="Stored files" testId="library-files-state">
         {(d) =>
@@ -243,6 +250,26 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
             </EmptyState>
           ) : (
             <>
+              {view === "grid" ? (
+                <ul className="media-grid" style={{ listStyle: "none", margin: 0 }} data-testid="library-grid">
+                  {d.items.map((a) => (
+                    <li key={a.asset_id} className="media-tile" data-testid="library-row" data-sha={a.sha256} data-tier={a.tier} data-state={a.state}>
+                      <button type="button" className="media-thumb" onClick={() => (playable(a) ? setLarge(a.sha256) : setOpen(a.sha256))} aria-label={`Open ${a.label || shortId(a.sha256, 12)}`} data-testid="library-tile">
+                        <Thumb a={a} at={at} fill />
+                      </button>
+                      <div className="media-meta">
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left" }} onClick={() => setOpen(a.sha256)} data-testid="library-open">
+                          {a.label || shortId(a.sha256, 12)}
+                        </button>
+                        <span className="muted">
+                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
+                        </span>
+                        {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
               <div className="table-wrap">
                 <table data-testid="library-table">
                   <caption>Stored files of this brand</caption>
@@ -289,9 +316,11 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                   </tbody>
                 </table>
               </div>
+              )}
               <div style={{ padding: "0.75rem 1.25rem" }}>
                 <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="library-pager" />
               </div>
+              {large ? <LibraryLightbox items={d.items.filter(playable)} at={at} sha={large} onPick={setLarge} onClose={() => setLarge(null)} /> : null}
             </>
           )
         }
@@ -300,11 +329,30 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
   );
 }
 
-function Thumb({ a, at }: { a: LibraryAsset; at: LibraryScope }) {
+const playable = (a: LibraryAsset) => a.state === "ACTIVE" && ["image", "video", "audio"].includes(a.kind);
+
+function libraryItem(a: LibraryAsset, at: LibraryScope): ViewerItem {
+  return {
+    id: a.sha256,
+    label: a.label || shortId(a.sha256, 12),
+    kind: a.kind,
+    mime: a.mime_type,
+    url: playable(a) ? libraryFileUrl(at, a.sha256, "preview") : null,
+    downloadUrl: a.state === "ACTIVE" ? libraryFileUrl(at, a.sha256, "download") : null,
+  };
+}
+
+function LibraryLightbox({ items, at, sha, onPick, onClose }: { items: LibraryAsset[]; at: LibraryScope; sha: string; onPick: (sha: string) => void; onClose: () => void }) {
+  const files = items.map((a) => libraryItem(a, at));
+  const index = files.findIndex((f) => f.id === sha);
+  return index < 0 ? null : <Lightbox items={files} index={index} onIndex={(i) => onPick(files[i].id)} onClose={onClose} />;
+}
+
+function Thumb({ a, at, fill = false }: { a: LibraryAsset; at: LibraryScope; fill?: boolean }) {
   const [broken, setBroken] = useState(false);
   const url = a.kind === "image" && a.state === "ACTIVE" && !broken ? libraryFileUrl(at, a.sha256, "preview") : null;
   return (
-    <span className="media-thumb" style={{ width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
+    <span className="media-thumb" style={fill ? { width: "100%" } : { width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per read
         <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
@@ -471,19 +519,12 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
 }
 
 function Preview({ d, at }: { d: LibraryAssetDetail; at: LibraryScope }) {
-  const [failed, setFailed] = useState(false);
-  const url = libraryFileUrl(at, d.sha256, "preview");
-  const fit = { maxWidth: "100%", maxHeight: 360 } as const;
-  const fail = () => setFailed(true);
+  const [large, setLarge] = useState(false);
+  const item = libraryItem(d, at);
   return (
     <div className="stack" data-testid="library-preview">
-      {failed ? <p className="muted">The preview could not be loaded. The file may be missing from the store, or its type has no preview.</p> : null}
-      {url && !failed && d.kind === "image" ? (
-        // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per read
-        <img src={url} alt={d.label || "Stored image"} style={{ ...fit, objectFit: "contain" }} onError={fail} />
-      ) : null}
-      {url && !failed && d.kind === "video" ? <video src={url} controls preload="metadata" style={fit} onError={fail} /> : null}
-      {url && !failed && d.kind === "audio" ? <audio src={url} controls preload="metadata" onError={fail} /> : null}
+      <FileView item={item} onOpen={() => setLarge(true)} />
+      {large ? <Lightbox items={[item]} index={0} onIndex={() => undefined} onClose={() => setLarge(false)} /> : null}
       <p className="small" style={{ margin: 0 }}>
         <a href={libraryFileUrl(at, d.sha256, "download") ?? undefined} download data-testid="library-download">
           Download file

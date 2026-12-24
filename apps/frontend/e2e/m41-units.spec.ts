@@ -82,7 +82,7 @@ test("client team navigation: content first, every non-platform console page kep
 
 test("read-only client navigation: only pages whose endpoints accept a client principal", () => {
   const got = hrefs(portalNav("client_viewer"));
-  expect(got).toEqual(["/", "/content", "/content/published", "/workspace", "/automations", "/cockpit", "/session"]);
+  expect(got).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/automations", "/cockpit", "/session"]);
   for (const h of ["/approvals", "/studio", "/platform", "/spend", "/health", "/memory", "/credits"]) expect(got).not.toContain(h);
 });
 

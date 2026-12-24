@@ -36,7 +36,7 @@ export function withClient(path: string, scope: ClientRead | null): string {
   const [route, query = ""] = path.split("?", 2);
   const q = new URLSearchParams(query);
   q.set("tenant_id", scope.tenant_id);
-  if (!q.get("brand_id")) q.set("brand_id", scope.brand_id);
+  q.set("brand_id", scope.brand_id); // the page says which brand it shows, so every request is about that brand
   return `${route}?${q}`;
 }
 

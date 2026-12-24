@@ -14,9 +14,11 @@ import type {
   ContentItemDetail,
   ContentItemList,
   ContentItemSummary,
+  ContentLifecycle,
   ContentOverview,
   ContentRegenerateIn,
   ContentRevisionIn,
+  ContentTextPreview,
   PortalMe,
   PublishedList,
 } from "../contracts/generated";
@@ -135,6 +137,12 @@ export const contentApi = {
   list: (f: ContentFilters) => sandboxGet<ContentItemList>(`content/items${listQuery(f)}`),
   get: (contentId: string, tenantId: string | null, version?: number | null) =>
     sandboxGet<ContentItemDetail>(`content/items/${cid(contentId)}${qs({ ...T(tenantId), version: version ?? undefined })}`),
+  /** The one lifecycle of a content item, or of a content request (`rq-<request id>`). */
+  lifecycle: (itemId: string, tenantId: string | null, version?: number | null) => {
+    if (!CONTENT_ID.test(itemId.replace(/^rq-/, "pr-"))) throw new SandboxApiError("content item not found", 404, "NOT_FOUND", null, false);
+    return sandboxGet<ContentLifecycle>(`content/lifecycle/${itemId}${qs({ ...T(tenantId), version: version ?? undefined })}`);
+  },
+  text: (contentId: string, sha: string, tenantId: string | null) => sandboxGet<ContentTextPreview>(`content/items/${cid(contentId)}/media/${sha}/text${qs(T(tenantId))}`),
   published: (tenantId: string | null, limit = 25, offset = 0) => sandboxGet<PublishedList>(`content/published${qs({ ...T(tenantId), limit, offset })}`),
   overview: (tenantId: string | null) => sandboxGet<ContentOverview>(`content/overview${qs(T(tenantId))}`),
   /** One Idempotency-Key per user intent (the caller keeps it across a retry of the same confirmation). */
@@ -158,6 +166,12 @@ export function contentMediaUrl(contentId: string, sha: string, kind: "preview" 
     return null;
   }
   return `/api/sandbox/content/items/${contentId}/media/${sha}/${kind}${qs({ tenant_id: t })}`;
+}
+
+/** Same-origin address of one version as a zip archive. */
+export function contentPackageUrl(contentId: string, tenantId: string | null, version: number): string | null {
+  if (!CONTENT_ID.test(contentId) || (tenantId && !TENANT.test(tenantId))) return null;
+  return `/api/sandbox/content/items/${contentId}/package/download${qs({ tenant_id: tenantId || undefined, version })}`;
 }
 
 /** Detail page URL; a platform administrator's link names the client. */
@@ -205,6 +219,7 @@ export const CONTENT_ERROR_TEXT: Record<string, string> = {
   ALREADY_REGENERATED: "A newer version was already started from this one.",
   NOT_REGENERABLE: "Regeneration is offered only when a version needs revision, failed or is held.",
   SCOPE_DENIED: "Outside this principal's scope: only the client's own team acts on its content.",
+  PACKAGE_TOO_LARGE: "The files of this version are too large for one archive. Download them one by one.",
   NOT_STORED: "The asset is recorded on the run, but its bytes are not stored any more.",
   CALENDAR_RELEASE_FAILED: "The previous version's calendar entry could not be released, so no new version was started.",
 };
