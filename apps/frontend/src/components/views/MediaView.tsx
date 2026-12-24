@@ -43,6 +43,7 @@ import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { RenderPanel } from "./MediaRender";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -362,14 +363,16 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
               ))}
             </ul>
           )}
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <input aria-label="Lifecycle reason" placeholder="Reason (recorded)" className="input" maxLength={256} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} data-testid="asset-lifecycle-reason" />
-            {LIFECYCLE_ACTIONS.filter((x) => x.when.includes(d.asset.state)).map((x) => (
-              <button key={x.action} type="button" className="btn btn-sm" disabled={busy} onClick={() => change(x.action)} data-testid={`asset-lifecycle-${x.action}`}>
-                {x.label}
-              </button>
-            ))}
-          </div>
+          <OwnRecordsOnly>
+            <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+              <input aria-label="Lifecycle reason" placeholder="Reason (recorded)" className="input" maxLength={256} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} data-testid="asset-lifecycle-reason" />
+              {LIFECYCLE_ACTIONS.filter((x) => x.when.includes(d.asset.state)).map((x) => (
+                <button key={x.action} type="button" className="btn btn-sm" disabled={busy} onClick={() => change(x.action)} data-testid={`asset-lifecycle-${x.action}`}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          </OwnRecordsOnly>
         </>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
@@ -804,7 +807,9 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                   backend serves the file; the header inspection itself does not decode or play media (playback tested: false).
                 </span>
               </Notice>
-              <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
+              <OwnRecordsOnly>
+                <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
+              </OwnRecordsOnly>
               <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
                 <div data-testid="media-library-state" data-state={r.state}>
                   <Library r={r} brand={brand} offline={offline} />
@@ -817,9 +822,11 @@ export function MediaView({ mode }: { mode: ApiMode }) {
                 </SectionState>
               </Card>
               <MediaCatalog mode={mode} brand={brand} />
-              <MediaTools key={brand} mode={mode} brand={brand} />
-              <SubtitleTool brand={brand} offline={offline} />
-              <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
+              <OwnRecordsOnly>
+                <MediaTools key={brand} mode={mode} brand={brand} />
+                <SubtitleTool brand={brand} offline={offline} />
+                <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
+              </OwnRecordsOnly>
             </div>
           </>
         );

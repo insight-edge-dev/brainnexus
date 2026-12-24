@@ -17,6 +17,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -228,7 +229,9 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
           </div>
         </section>
         <Group testId="analytics-w16" title="Performance metrics (W16)" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
-          <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          <OwnRecordsOnly>
+            <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          </OwnRecordsOnly>
           {w16.length === 0 ? (
             <EmptyState icon="analytics" title="No metric reports yet" testId="w16-empty">
               A W16 run records exported, manual or synthetic observations for one reporting window.
@@ -238,7 +241,9 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
           )}
         </Group>
         <Group testId="analytics-w17" title="First-party attribution (W17)" note="Funnels, attribution claims with confidence and evidence, and like-for-like period comparisons as returned.">
-          <AttributionForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          <OwnRecordsOnly>
+            <AttributionForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          </OwnRecordsOnly>
           {w17.length === 0 ? (
             <EmptyState icon="analytics" title="No attribution reports yet" testId="w17-empty">
               A W17 run takes manually evidenced or synthetic first-party events (the website scope is PENDING).
@@ -248,7 +253,9 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
           )}
         </Group>
         <Group testId="analytics-w18" title="Optimization proposals (W18)" note="Hypotheses stay UNTESTED; each proposal waits for a named human in Approvals and is never applied automatically.">
-          <AnalyticsOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          <OwnRecordsOnly>
+            <AnalyticsOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+          </OwnRecordsOnly>
           {w18.length === 0 ? (
             <EmptyState icon="analytics" title="No optimization proposals yet" testId="w18-empty">
               A W18 run names W16/W17 reports that a named human approved.

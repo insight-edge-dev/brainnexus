@@ -40,7 +40,7 @@ const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planne
 
 const SUPER_ADMIN: Layout = [
   { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/workspace"] },
-  { label: "Content operations", items: ["/content", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media"] },
+  { label: "Content operations", items: ["/content", "/content/requests", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media", "/media/library"] },
   // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
   { label: "Intelligence & automation", items: ["/intelligence", "/research", "/automations", "/workflows", "/memory", "/articles"] },
@@ -55,7 +55,7 @@ const SUPER_ADMIN: Layout = [
 ];
 
 const CLIENT: Layout = [
-  { label: "Workspace", items: ["/", "/content", "/studio", "/media", "/content/published", "/calendar", "/approvals"] },
+  { label: "Workspace", items: ["/", "/content", "/content/requests", "/studio", "/media", "/media/library", "/content/published", "/calendar", "/approvals"] },
   { label: "Brand & intelligence", items: ["/workspace", "/platforms", "/intelligence", "/memory"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Category intelligence", items: ["/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
@@ -70,7 +70,7 @@ const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/a
  * page-by-page proof in apps/backend/src/brain_nexus/tests/test_m41_portal_access.py).
  */
 const VIEWER: Layout = [
-  { label: "Workspace", items: ["/", "/content", "/content/published"] },
+  { label: "Workspace", items: ["/", "/content", "/content/requests", "/content/published"] },
   { label: "Brand", items: ["/workspace", "/automations", "/cockpit"] },
   { label: "Account", items: ["/session", PLANNED_SETTINGS] },
 ];

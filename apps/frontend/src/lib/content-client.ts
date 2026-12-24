@@ -75,7 +75,8 @@ export function isContentId(id: string): boolean {
 }
 
 function cid(id: string): string {
-  if (!CONTENT_ID.test(id)) throw new SandboxApiError("Invalid content identifier.", 400, "VALIDATION_FAILED", null, false);
+  // no item can have such an identifier: the backend's own answer for it is "not found"
+  if (!CONTENT_ID.test(id)) throw new SandboxApiError("content item not found", 404, "NOT_FOUND", null, false);
   return id;
 }
 

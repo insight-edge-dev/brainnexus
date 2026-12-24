@@ -96,9 +96,10 @@ test("platforms: only WhatsApp/YouTube in planning scope; nothing live; website 
     await expect(row).toContainText("Planning scope / live OFF");
   }
   await expect(page.locator('[data-platform=website]')).toContainText("Pending owner decision");
-  const live = page.getByTestId("live-publish-control");
-  await expect(live).toHaveCount(19);
-  for (const b of await live.all()) await expect(b).toBeDisabled();
+  // Mission 43: live publishing has no endpoint, so the page states it and offers no control for it at all.
+  await expect(page.getByTestId("live-publish-state")).toHaveCount(19);
+  for (const s of await page.getByTestId("live-publish-state").all()) await expect(s).toHaveText("Live OFF");
+  await expect(page.getByRole("button", { name: /live|publish/i })).toHaveCount(0);
 });
 
 test("approvals: no named approver → every approve disabled; signal items HOLD", async ({ page }) => {
