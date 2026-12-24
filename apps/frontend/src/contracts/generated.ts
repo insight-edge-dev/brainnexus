@@ -2002,6 +2002,13 @@ export interface ContainmentActionOut {
   "target": string;
 }
 
+export interface ContentAbout {
+  "category": ContentCategory[] | null;
+  "generation": "real" | "simulated" | "mixed" | null;
+  "internal": ContentInternal | null;
+  "rights": ContentRights | null;
+}
+
 export interface ContentActionOut {
   "action": "approve" | "reject" | "request_revision" | "regenerate";
   "approval_decision": string | null;
@@ -2027,6 +2034,12 @@ export interface ContentActions {
   "request_revision": ContentActionState;
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
+}
+
+export interface ContentAgent {
+  "capability_id": string | null;
+  "role_id": string | null;
+  "status": string | null;
 }
 
 export interface ContentApproval {
@@ -2065,6 +2078,11 @@ export interface ContentAutomationRef {
   "name": string | null;
   "run_id": string;
   "trigger": string;
+}
+
+export interface ContentCategory {
+  "path": string;
+  "primary": boolean;
 }
 
 export interface ContentCheck {
@@ -2130,7 +2148,14 @@ export interface ContentHold {
   "status": string;
 }
 
+export interface ContentInternal {
+  "agents": ContentAgent[] | null;
+  "providers": ContentProvider[] | null;
+  "research": ContentResearch[] | null;
+}
+
 export interface ContentItemDetail {
+  "about": ContentAbout;
   "actions": ContentActions;
   "approval": ContentApproval | null;
   "approval_decision": string | null;
@@ -2237,8 +2262,37 @@ export interface ContentItemSummary {
   "versions_count": number;
 }
 
+export interface ContentLifecycle {
+  "content_id": string | null;
+  "current": "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning";
+  "current_label": string;
+  "item_id": string;
+  "phases": ContentLifecyclePhase[];
+  "reason": string;
+  "request_id": string | null;
+  "required_action": string | null;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled" | null;
+  "status_label": string | null;
+  "stopped": "held" | "rejected" | "failed" | "cancelled" | "revision_requested" | null;
+  "stopped_label": string | null;
+  "tenant_id": string;
+  "version": number | null;
+  "versions_count": number;
+}
+
+export interface ContentLifecyclePhase {
+  "finished_at": string | null;
+  "key": "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning";
+  "label": string;
+  "note": string | null;
+  "outputs": ContentPhaseOutput[];
+  "started_at": string | null;
+  "state": "done" | "current" | "held" | "failed" | "rejected" | "cancelled" | "not_needed" | "not_started";
+}
+
 export interface ContentLinks {
   "automation": string | null;
+  "execution": string | null;
   "production_run": string | null;
 }
 
@@ -2282,6 +2336,21 @@ export interface ContentPhase {
   "stages": ContentStageRef[];
   "started_at": string | null;
   "status": string;
+}
+
+export interface ContentPhaseOutput {
+  "assets": string[];
+  "kind": "research" | "script" | "media" | "quality" | "approval" | "schedule" | "publication" | "performance";
+  "label": string;
+}
+
+export interface ContentProvider {
+  "kind": "real" | "simulated" | "computed";
+  "model_id": string | null;
+  "origin": string | null;
+  "provider_id": string | null;
+  "stage": string;
+  "stage_index": number;
 }
 
 export interface ContentPublication {
@@ -2369,6 +2438,17 @@ export interface ContentRequestOut {
   "workflow_id": string;
 }
 
+export interface ContentResearch {
+  "category": string | null;
+  "freshness": string | null;
+  "level": string;
+  "source": string | null;
+  "source_kind": string | null;
+  "synthetic": boolean;
+  "title": string;
+  "usage": string;
+}
+
 export interface ContentRetry {
   "attempt": number | null;
   "automation_run_id": string | null;
@@ -2395,6 +2475,16 @@ export interface ContentRevisionOut {
   "requested_human": boolean;
   "revision_id": string;
   "source_version": number;
+}
+
+export interface ContentRights {
+  "by_status": ContentRightsCount[];
+  "not_in_library": number;
+}
+
+export interface ContentRightsCount {
+  "files": number;
+  "status": string;
 }
 
 export interface ContentRunAction {
@@ -2473,6 +2563,14 @@ export interface ContentStatusCount {
   "count": number;
   "label": string;
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+}
+
+export interface ContentTextPreview {
+  "mime_type": string;
+  "sha256": string;
+  "synthetic": boolean;
+  "text": string;
+  "truncated": boolean;
 }
 
 export interface ContentVerifiedPublication {

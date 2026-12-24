@@ -13191,6 +13191,70 @@
         "title": "ContainmentActionOut",
         "type": "object"
       },
+      "ContentAbout": {
+        "additionalProperties": false,
+        "description": "Null means that no record says it (\"not reported\"). ``internal`` is null for a client viewer.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentCategory"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real",
+                  "simulated",
+                  "mixed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "internal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentInternal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rights": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentRights"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "generation",
+          "rights",
+          "internal"
+        ],
+        "title": "ContentAbout",
+        "type": "object"
+      },
       "ContentActionOut": {
         "additionalProperties": false,
         "properties": {
@@ -13347,6 +13411,51 @@
           "expected_version"
         ],
         "title": "ContentActions",
+        "type": "object"
+      },
+      "ContentAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability Id"
+          },
+          "role_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "role_id",
+          "capability_id",
+          "status"
+        ],
+        "title": "ContentAgent",
         "type": "object"
       },
       "ContentApproval": {
@@ -13621,6 +13730,25 @@
           "attempt"
         ],
         "title": "ContentAutomationRef",
+        "type": "object"
+      },
+      "ContentCategory": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "primary"
+        ],
+        "title": "ContentCategory",
         "type": "object"
       },
       "ContentCheck": {
@@ -14028,9 +14156,66 @@
         "title": "ContentHold",
         "type": "object"
       },
+      "ContentInternal": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentAgent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentProvider"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
+          },
+          "research": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentResearch"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research"
+          }
+        },
+        "required": [
+          "research",
+          "agents",
+          "providers"
+        ],
+        "title": "ContentInternal",
+        "type": "object"
+      },
       "ContentItemDetail": {
         "additionalProperties": false,
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/ContentAbout"
+          },
           "actions": {
             "$ref": "#/components/schemas/ContentActions"
           },
@@ -14504,6 +14689,7 @@
           "holds",
           "created_at",
           "updated_at",
+          "about",
           "selected_version",
           "selected_status",
           "selected_status_label",
@@ -14919,6 +15105,280 @@
         "title": "ContentItemSummary",
         "type": "object"
       },
+      "ContentLifecycle": {
+        "additionalProperties": false,
+        "properties": {
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          },
+          "current": {
+            "enum": [
+              "requested",
+              "researching",
+              "planning",
+              "generating",
+              "rendering",
+              "quality_review",
+              "awaiting_approval",
+              "approved",
+              "scheduled",
+              "publishing",
+              "published",
+              "performance",
+              "learning"
+            ],
+            "title": "Current",
+            "type": "string"
+          },
+          "current_label": {
+            "title": "Current Label",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/ContentLifecyclePhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "required_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Action"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "researching",
+                  "planning",
+                  "generating",
+                  "rendering",
+                  "quality_review",
+                  "revision_required",
+                  "awaiting_approval",
+                  "approved",
+                  "scheduled",
+                  "publishing",
+                  "published",
+                  "failed",
+                  "held",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Label"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "enum": [
+                  "held",
+                  "rejected",
+                  "failed",
+                  "cancelled",
+                  "revision_requested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          },
+          "stopped_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped Label"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "versions_count": {
+            "title": "Versions Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "content_id",
+          "request_id",
+          "tenant_id",
+          "version",
+          "versions_count",
+          "status",
+          "status_label",
+          "reason",
+          "required_action",
+          "current",
+          "current_label",
+          "stopped",
+          "stopped_label",
+          "phases"
+        ],
+        "title": "ContentLifecycle",
+        "type": "object"
+      },
+      "ContentLifecyclePhase": {
+        "additionalProperties": false,
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "key": {
+            "enum": [
+              "requested",
+              "researching",
+              "planning",
+              "generating",
+              "rendering",
+              "quality_review",
+              "awaiting_approval",
+              "approved",
+              "scheduled",
+              "publishing",
+              "published",
+              "performance",
+              "learning"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/ContentPhaseOutput"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "current",
+              "held",
+              "failed",
+              "rejected",
+              "cancelled",
+              "not_needed",
+              "not_started"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "started_at",
+          "finished_at",
+          "note",
+          "outputs"
+        ],
+        "title": "ContentLifecyclePhase",
+        "type": "object"
+      },
       "ContentLinks": {
         "additionalProperties": false,
         "properties": {
@@ -14933,6 +15393,17 @@
             ],
             "title": "Automation"
           },
+          "execution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution"
+          },
           "production_run": {
             "anyOf": [
               {
@@ -14946,6 +15417,7 @@
           }
         },
         "required": [
+          "execution",
           "production_run",
           "automation"
         ],
@@ -15190,6 +15662,108 @@
           "events"
         ],
         "title": "ContentPhase",
+        "type": "object"
+      },
+      "ContentPhaseOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "research",
+              "script",
+              "media",
+              "quality",
+              "approval",
+              "schedule",
+              "publication",
+              "performance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "assets"
+        ],
+        "title": "ContentPhaseOutput",
+        "type": "object"
+      },
+      "ContentProvider": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "real",
+              "simulated",
+              "computed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_index": {
+            "title": "Stage Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stage_index",
+          "stage",
+          "kind",
+          "provider_id",
+          "model_id",
+          "origin"
+        ],
+        "title": "ContentProvider",
         "type": "object"
       },
       "ContentPublication": {
@@ -15746,6 +16320,83 @@
         "title": "ContentRequestOut",
         "type": "object"
       },
+      "ContentResearch": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "freshness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freshness"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Kind"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "usage": {
+            "title": "Usage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "source_kind",
+          "level",
+          "usage",
+          "freshness",
+          "category",
+          "synthetic"
+        ],
+        "title": "ContentResearch",
+        "type": "object"
+      },
       "ContentRetry": {
         "additionalProperties": false,
         "properties": {
@@ -15945,6 +16596,47 @@
           "created_at"
         ],
         "title": "ContentRevisionOut",
+        "type": "object"
+      },
+      "ContentRights": {
+        "additionalProperties": false,
+        "properties": {
+          "by_status": {
+            "items": {
+              "$ref": "#/components/schemas/ContentRightsCount"
+            },
+            "title": "By Status",
+            "type": "array"
+          },
+          "not_in_library": {
+            "title": "Not In Library",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "by_status",
+          "not_in_library"
+        ],
+        "title": "ContentRights",
+        "type": "object"
+      },
+      "ContentRightsCount": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "files"
+        ],
+        "title": "ContentRightsCount",
         "type": "object"
       },
       "ContentRunAction": {
@@ -16421,6 +17113,40 @@
           "count"
         ],
         "title": "ContentStatusCount",
+        "type": "object"
+      },
+      "ContentTextPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sha256",
+          "mime_type",
+          "text",
+          "truncated",
+          "synthetic"
+        ],
+        "title": "ContentTextPreview",
         "type": "object"
       },
       "ContentVerifiedPublication": {
@@ -78863,6 +79589,298 @@
         ]
       }
     },
+    "/sandbox/v1/content/items/{content_id}/media/{sha}/text": {
+      "get": {
+        "description": "The first part of a text file (captions, manifest, storyboard text, article) as plain text.",
+        "operationId": "text_preview_sandbox_v1_content_items__content_id__media__sha__text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_id",
+            "required": true,
+            "schema": {
+              "title": "Content Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentTextPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Text Preview",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/items/{content_id}/package/download": {
+      "get": {
+        "description": "One version as a zip: its files, its script and captions, and ``contents.json`` with every file's hash. A file\nthat cannot be read (deleted, expired, on hold, missing) is left out and named there with the reason.",
+        "operationId": "package_sandbox_v1_content_items__content_id__package_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_id",
+            "required": true,
+            "schema": {
+              "title": "Content Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "a zip archive of one version"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Package",
+        "tags": [
+          "content"
+        ]
+      }
+    },
     "/sandbox/v1/content/items/{content_id}/regenerate": {
       "post": {
         "operationId": "regenerate_sandbox_v1_content_items__content_id__regenerate_post",
@@ -79290,6 +80308,158 @@
           }
         },
         "summary": "Revision",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/lifecycle/{item_id}": {
+      "get": {
+        "description": "The one lifecycle of a content item (``pr-\u2026``, ``ar-\u2026``) or of a content request (``rq-<request id>``).",
+        "operationId": "lifecycle_sandbox_v1_content_lifecycle__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentLifecycle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Lifecycle",
         "tags": [
           "content"
         ]
