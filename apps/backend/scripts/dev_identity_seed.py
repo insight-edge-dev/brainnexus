@@ -91,6 +91,26 @@ def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[st
     return out
 
 
+def seed_operator(db, settings, *, issuer: str) -> None:
+    """Only the Super Admin sign-in (Mission 43: ``demo_clients.py`` needs nobody else)."""
+    from sqlalchemy import text
+
+    from brain_nexus.core.clients import ClientStore, operator_tenant
+    from brain_nexus.core.identity_store import DbMembershipStore
+
+    op = operator_tenant()
+    ClientStore(db, settings).ensure_operator()
+    for uid, actor, roles, _, human in OPERATOR_PLAN:
+        with db.engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": op})
+            if conn.execute(text("SELECT 1 FROM tenant_memberships WHERE tenant_id=:t AND actor_id=:a AND active"),
+                            {"t": op, "a": actor}).first():
+                continue
+        DbMembershipStore(db).grant(issuer=issuer, subject=SYNTHETIC_USERS[uid]["sub"], actor_id=actor, tenant_id=op,
+                                    brand_id=None, property_id=None, roles=roles, human=human,
+                                    created_by="dev-identity-seed")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="DEVELOPMENT-ONLY synthetic identity seed for the dev OIDC provider")
     ap.add_argument("--issuer", required=True)
