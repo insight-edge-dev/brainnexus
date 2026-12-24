@@ -147,11 +147,18 @@ test("Client portal (read-only): dev-client-viewer signs in to the client brand;
   await page.goto("/content");
   await expect(page.getByTestId("connection-error")).toHaveCount(0);
 
-  // platform administration: refused by the backend and shown as not permitted
+  // platform administration: refused by the backend and shown as not permitted. A client principal is refused before
+  // any route check (deny-by-default for client principals on endpoints that are not client-readable: 403 FORBIDDEN),
+  // so the platform-admin check (PLATFORM_ADMIN_REQUIRED) is never reached; the page shows the backend's own code.
+  const refused = await page.request.get("/api/sandbox/platform/clients");
+  expect(refused.status()).toBe(403);
+  const code = String(((await refused.json()) as Json).error_code ?? "");
+  expect(["FORBIDDEN", "PLATFORM_ADMIN_REQUIRED"]).toContain(code);
   await page.goto("/platform/clients");
   const denied = page.getByTestId("access-denied");
   await expect(denied).toBeVisible({ timeout: 20_000 });
-  await expect(denied).toContainText("PLATFORM_ADMIN_REQUIRED");
+  await expect(denied).toHaveAttribute("data-state", code);
+  await expect(denied).toContainText(`Error code: ${code}`);
   // a team-only surface is refused for a read-only client account
   expect((await page.request.get("/api/sandbox/approvals")).status()).toBe(403);
 
