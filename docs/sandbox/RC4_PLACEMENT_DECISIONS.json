@@ -6,7 +6,7 @@
   "reference": "RC4 roleMappings and workflow steps: reference/frozen_rc4 (requirements tree and V5.0.1 execution registry), cited by ID only; no reference text is reproduced here.",
   "fields": {
     "triple": "role/capability/workflow (an RC4 roleMapping)",
-    "step": "the workflow step the role owns (1-based)",
+    "step": "the workflow step the role owns (1-based); null when the role owns no step of the workflow",
     "lane": "the lane that found the triple could not be placed",
     "source": "where the lane recorded it",
     "reason": "why no truthful runtime path exists today",
@@ -152,6 +152,66 @@
       "reason": "the W19 planning platform (cockpit) admits no channel label (planner: platform 'Own Website / First-party' does not match cockpit), and W19 has no first-party or platform metrics: platform reach and engagement are MISSING (no authorized provider analytics).",
       "unblocked_by": "an owner decision on the website / first-party scope and authorized analytics for the cockpit, or a ruling that the triple is out of scope",
       "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A11/C007/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C007 runs in W03 step 4.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A11/C007/W18",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W18 (its steps belong to A38, A37, A04, A39, A35, A40, A48), so no plan of W18 can reach the capability. C007 runs in W03 step 4.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W18 (a workflow change), that W18 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A08/C008/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A08 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C008 runs in W03 step 3.",
+      "unblocked_by": "an owner/L00 decision that gives A08 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A08/C009/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A08 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C009 runs in W03 step 3.",
+      "unblocked_by": "an owner/L00 decision that gives A08 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A11/C015/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C015 runs in W03 step 4. W05 step 1 (A10 C011) already orders the opportunities that W03 step 4 scored.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A33/C059/W08",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A33 owns no step of W08 (its steps belong to A15, A18, A19, A21, A20, A28, A22), so no plan of W08 can reach the capability. C059 runs in W15 step 1. C059 works on approved, active videos, which exist only after a W08 master is approved and packaged.",
+      "unblocked_by": "an owner/L00 decision that gives A33 a step in W08 (a workflow change), that W08 may use the W15 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
     }
   ]
 }

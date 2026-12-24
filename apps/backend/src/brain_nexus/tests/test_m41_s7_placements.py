@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import typing
 from pathlib import Path
 from types import SimpleNamespace
@@ -806,6 +807,8 @@ S6_DECISIONS = {"A16/C019/W06": "M40R S6A", "A18/C022/W06": "M40R S6A", "A18/C02
 S7_UNPLACED = {f"A38/{c}/{w}" for c in ("C062", "C103") for w in ("W13", "W16", "W17", "W18", "W19")} | {
     "A38/C127/W04", "A38/C127/W13", "A38/C127/W19"}
 
+M42_NO_STEP = {"A11/C007/W05", "A11/C007/W18", "A08/C008/W05", "A08/C009/W05", "A11/C015/W05", "A33/C059/W08"}
+
 
 def _partials_tool():
     spec = importlib.util.spec_from_file_location("m41s7_rc4_partials", REPO / "tools/sandbox/rc4_partials_m40r.py")
@@ -818,7 +821,7 @@ def _partials_tool():
 def test_placement_decisions_record_every_triple_no_lane_could_place(reg, tmp_path):
     tool = _partials_tool()
     decisions = tool.load_decisions(REPO / "docs/sandbox/RC4_PLACEMENT_DECISIONS.json")
-    assert set(decisions) == set(S6_DECISIONS) | S7_UNPLACED and len(decisions) == 23
+    assert set(decisions) == set(S6_DECISIONS) | S7_UNPLACED | M42_NO_STEP and len(decisions) == 29
     assert {t: d["lane"] for t, d in decisions.items() if t in S6_DECISIONS} == S6_DECISIONS
     assert all(decisions[t]["lane"] == "M41 S7" for t in S7_UNPLACED)
     planner = Planner(reg)
@@ -827,8 +830,16 @@ def test_placement_decisions_record_every_triple_no_lane_could_place(reg, tmp_pa
         role, cap, wf = t.split("/")
         assert (role, cap, wf) in reg.mappings  # an RC4 roleMapping, recorded not invented
         assert wf not in reg.declared_workflows(role, cap)  # never a placed triple (the record would be stale)
-        assert reg.workflows[wf].steps[d["step"] - 1].owner_id == role
         assert d["decision_needed"] == "owner/L00" and d["status"] == "PENDING" and "verdict" not in d
+        if t in M42_NO_STEP:  # the recorded cause: the role owns no step of this workflow at all
+            owners = [st.owner_id for st in reg.workflows[wf].steps]
+            assert d["step"] is None and d["lane"] == "M42" and role not in owners, (t, owners)
+            assert f"its steps belong to {', '.join(owners)})" in d["reason"], t
+            home, step = re.search(rf"{cap} runs in (W\d\d) step (\d)", d["reason"]).groups()
+            assert home in reg.declared_workflows(role, cap), t
+            assert reg.workflows[home].steps[int(step) - 1].owner_id == role, t
+            continue
+        assert reg.workflows[wf].steps[d["step"] - 1].owner_id == role
         for plat in sorted(plats.get(wf, ())):  # no format reaches the capability on the workflow's platforms
             for f in (None, *sorted(known_formats())):
                 assert planner.route(wf, d["step"], role, plat, f).capability_id != cap, (t, plat, f)

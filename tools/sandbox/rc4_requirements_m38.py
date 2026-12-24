@@ -675,7 +675,7 @@ TECH_GAPS = [
      "see csv rows with status 'partial' (registry.capability)", "agents/central_brain (planner, runtime_paths)",
      "add opt-in PROPOSED routing entry points (as fm-1 did) so L00 can accept or reject per triple; "
      "activation stays an owner/L00 decision", "PARTIAL M41 (S6A/S6B/S7 placed 27 triples; 46 blocking triples remain: "
-     "29 unplaced, 23 of them with owner/L00 decision records in docs/sandbox/RC4_PLACEMENT_DECISIONS.json; 17 wait "
+     "29 unplaced, all with owner/L00 decision records in docs/sandbox/RC4_PLACEMENT_DECISIONS.json; 17 wait "
      "on the publication gate)"),
     ("Adversarial poison and injection matrices as AI-run tests", "QA501-Q07-04 QA501-Q08-04 T070",
      "tests + agents/central_brain/skills_security", "matrix over upload/tool output/document/shared memory/RAG; "

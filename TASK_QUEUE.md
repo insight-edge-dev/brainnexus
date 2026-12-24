@@ -164,7 +164,7 @@ Single progress document: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
 
   Voiced and presenter formats stay HELD on mock narration and the mock presenter.
 - [ ] L00 (S8, T04): review the PROPOSED schemas in `packages/schemas` and the field map `rc4_contract_field_map.json`. The 167 MISSING fields each need a migration, a producer/API change or an envelope decision. The independent draft 2020-12 meta-schema check was not run (no jsonschema environment on this host).
-- [ ] Owner/L00 (S6A/S6B/S7): 23 placement decision records in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json` (29 unplaced triples); 17 triples wait on the publication gate.
+- [ ] Owner/L00 (S6A/S6B/S7/M42): decide the 29 unplaced triples; each has a record in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json`; 17 triples wait on the publication gate.
 - [ ] Owner/L00 (LA): the client team sees internal consoles under "Team tools" (role-model decision). Content list paging is in memory.
 - [ ] Owner/L00 (LD):
   - an RLS exception for taxonomy reads;
