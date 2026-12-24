@@ -56,6 +56,7 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 | LF | merged `0d01b3b` (worktree removed; merged-tree 209/1: the 1 is recovery defect A, see below) | Three clients (Forex education, Real estate, Home workouts) through journey steps 1–15 on the product APIs and workers (16/16 in the lane), isolation matrix 114 rows (API 85, RLS 22 tables, workflow, media delivery), connected spec `e2e-integration/m41-three-client-journey.spec.ts` (central run pending). Product defect fixed: research and client-level knowledge collection kept running for a suspended/archived client (now 403 `CLIENT_SUSPENDED`/`CLIENT_ARCHIVED`). Owner findings in `docs/sandbox/evidence/m41_three_client_journey.md` (approved automation content cannot reach "scheduled"; no API from the W16 report to a Learning Center proposal; brief review does not separate reviewer and requester; `ScenarioRunner._s3_plan` hardcodes category "forex") | 55751/57551 |
 | LG | `bn-worktrees/m41-journey-fixes` / `feat/M41-LG-journey-fixes` (base `834a528`) | Lane F journey findings that need no owner decision: brief review separation of duties (12), Content Command Center Cloudinary path through the live activation records (13), suspended/archived clients: analysis and brief generation refused, knowledge/research schedules paused and resumed (9, 8), `_s3_plan` category from the client's taxonomy instead of "forex" (11), W16/W18 → Learning Center proposal API (7), non-finance synthetic fixtures (10). Finding 6 stays an owner/L00 decision | 55781/57581 |
 | LH | `bn-worktrees/m41-rc4-governance` / `feat/M41-LH-rc4-governance` (base `834a528`) | RC4 gaps no outside dependency blocks: owner toggles QA501-Q03-03 (requested/approved/staged/live per scope; OFF cancels queued work and releases reservations), post-launch challenge/replay QA501-Q07-05 and self-heal isolation QA501-Q09-02 (T18): sandbox replay, independent recheck, stale/poisoned proposals HELD with correction lineage, rollback | 55791/57591 |
+| LI | merged `0f22e7f` (done centrally; worktree removed; spec fix `34198fb`) | Super Admin and Client portal sign-in through the dev IdP (development only): `dev-platform-admin` (platform_admin, operator tenant, MFA; never assignable through the admin API), `dev-client-viewer` (client_viewer); `/session` Super Admin sign-in; connected spec 2/2 on the live stack |
 | PA | merged `572f6fc` | Intelligence Hub: migration 0040, fixture collectors (real collectors disabled), Temporal research schedules, analysis, daily briefs, knowledge promotion (independent review), Central Brain `market_research` context, `/intelligence` console. Lane tests: backend 75/0 (+133/0, 135/0), frontend 517/0, migrations ok | 55681/57481 |
 
 Placing the 26 S6 triples makes 19 capabilities fully executable (C019 C022 C023 C024 C030 C033 C037 C039 C044 C046
@@ -98,7 +99,32 @@ C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 par
 - **Interruption (2026-12-24 ~04:25Z):** a transient API connection error (ENOTFOUND) stopped lanes LE, LG and LH
   mid-work. Their uncommitted work was intact in each worktree, and no test container was left behind. All three were
   resumed from their transcripts with their state unchanged. The local stack was unaffected (`./dev.sh health` all OK).
-- **Queued (next free slot):** dev IdP synthetic `platform_admin` (operator tenant) and `client_viewer` users, so that the Super Admin and viewer portals are reachable locally (today only the Client portal is, through `tenant-synthetic-1`).
+- **Lane I (directive item 8), done centrally:** merged `0f22e7f`; the worktree was removed after unlinking its
+  `node_modules` junction (0 reparse points left). It adds dev IdP users `dev-platform-admin` (`platform_admin` in the
+  operator tenant, MFA) and `dev-client-viewer` (`client_viewer`, brand-synthetic-a), plus a Super Admin sign-in button
+  on `/session`. `platform_admin` can be granted only by server-side bootstrap: no admin API or configuration can
+  assign it.
+  - Activated on the live stack: `./dev.sh idp up` (new role maps), then `./dev.sh idp seed` (granted the two new users;
+    the five existing ones were kept). Restarted in queue mode; health all OK.
+  - Browser journeys (directive item 10), connected spec `m41-portals-sign-in.spec.ts`: **2 passed** against :3100
+    (`34198fb`). The first run failed on a wrong expectation in the new spec: a client principal is refused with
+    `FORBIDDEN` before any route check, so `PLATFORM_ADMIN_REQUIRED` is never reached. The spec now pins the code the
+    backend actually returns. There is no product change.
+  - Visual walk-through (Playwright browser):
+    - Super Admin `/platform` shows 2 clients, 4 brands, 352 pending approvals, 507 mock / 0 real provider requests,
+      governance HOLD/OFF and infrastructure OK; `/platform/clients` lists the 2 synthetic clients.
+    - The read-only Client portal shows Overview and the Content Command Center (32 items; performance
+      "not reported"). Its navigation has only Workspace, Brand and Account.
+    - UX follow-up: the header shows the session's internal user id (a UUID) instead of a display name
+      (`sessionDisplayName` prefers `user.user_id`, a Batch 7 decision).
+- **Cloudinary in queue mode (directive item 11), `42acb64`:** dev.sh passes the Cloudinary selection and paths to both
+  workers only when `BN_MEDIA_STORE_BACKEND=cloudinary` is selected.
+  - The key pair goes to the media worker only, from the shell environment only (never read from the root `.env`), and
+    only with `BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts`.
+  - The core worker uses the credential-free index view.
+  - Verified by the selftest (5 new checks, all passed), the worker role guard (placeholder values; both roles
+    allowed) and the secret scan (0 findings).
+  - Not live-validated: there is no activation record.
 - Requirements persisted: `docs/sandbox/PRODUCT_REQUIREMENTS_OPERATOR.md` (OP-01..OP-17), AGENTS.md, CLAUDE.md (`baa3cb5`).
 - Real-provider authorization: none exists (no owner verification, rate, route, cap or GO for OpenAI, ElevenLabs or
   HeyGen; no Cloudinary activation record). Re-checked 2026-12-24 with the read-only `./dev.sh <openai|heygen|elevenlabs|cloudinary> status`:
