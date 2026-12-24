@@ -1047,3 +1047,26 @@ def _s6a_create_via_central_brain(self: SandboxService, p: Principal, body: Cont
 
 SandboxService._create_via_central_brain = _s6a_create_via_central_brain  # type: ignore[method-assign]
 # end S6A
+
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (agents/central_brain/m41_s7_formats) run through the Central
+# Brain executions API (W08 / W09 / W10 / W12 formats) or the workflow's own typed endpoint (``variant``: W04, W11,
+# W13, W16 / W17 / W18). A studio content request naming one of these formats is refused before anything is planned,
+# like the S6A formats (never run as something else).
+_s7_create_via_central_brain_before = SandboxService._create_via_central_brain
+
+
+def _s7_create_via_central_brain(self: SandboxService, p: Principal, body: ContentRequestCreate, idem_key: str,
+                                 correlation_id: str, property_risk: bool) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain.m41_s7_formats import variant_for
+
+    v = variant_for(body.format)
+    if v is not None:
+        raise SandboxError(422, "FORMAT_UNSUPPORTED",
+                           f"format {body.format!r} is a Central Brain format variant ({v.workflow_id} step {v.step}, "
+                           f"{v.role_id} {v.capability_id}); submit it with {v.entry}")
+    return _s7_create_via_central_brain_before(self, p, body, idem_key, correlation_id, property_risk)
+
+
+SandboxService._create_via_central_brain = _s7_create_via_central_brain  # type: ignore[method-assign]
+# end Mission 41 S7

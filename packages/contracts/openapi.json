@@ -1689,7 +1689,10 @@
           "variant": {
             "anyOf": [
               {
-                "const": "link_tag_validation",
+                "enum": [
+                  "link_tag_validation",
+                  "funnel_metric_definitions"
+                ],
                 "type": "string"
               },
               {
@@ -1803,6 +1806,18 @@
             "title": "Trigger",
             "type": "string"
           },
+          "variant": {
+            "anyOf": [
+              {
+                "const": "first_party_interaction_facts",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
           "window_end_at": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Window End At",
@@ -1881,6 +1896,18 @@
             ],
             "title": "Trigger",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "const": "first_party_interaction_signal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -2733,6 +2760,18 @@
             "minLength": 5,
             "title": "Title",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "const": "article_keyword_metadata",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -25494,6 +25533,21 @@
             "title": "Source Description",
             "type": "string"
           },
+          "variant": {
+            "anyOf": [
+              {
+                "enum": [
+                  "youtube_search_diagnostics",
+                  "whatsapp_channel_performance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
           "window_end": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "title": "Window End",
@@ -45389,7 +45443,8 @@
                   "page_experience",
                   "image_seo",
                   "video_seo",
-                  "content_freshness"
+                  "content_freshness",
+                  "followup_metric_definitions"
                 ],
                 "type": "string"
               },

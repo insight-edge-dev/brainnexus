@@ -1593,3 +1593,135 @@ from brain_nexus.agents.central_brain.category_knowledge import install as _m41l
 
 _m41ld_install(CentralBrain)
 # end Mission 41 Lane D
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (planner S7 block, m41_s7_formats, skills_m41_s7). A variant
+# step receives its default capability's inputs (Batch 6 lane C substitution / the by-step builders) plus facts this run
+# already holds, never request text: W08 / W09 step 6 the run's render manifest, captions and destination profile;
+# W10 step 5 / W12 step 3 the objective's topic and keywords; W11 step 6 the brief's keywords; W13 step 6 / W17 step 3
+# the run's as-of. W10 builders see the variant's base format (carousel / static_post: same creative profile). The
+# reviewer's media summary names the variant step (W08 / W09 / W10). The typed endpoints (W04 manual evidence, W11
+# articles, W16 / W18 analytics) make the request's ``variant`` the run's format; W17 goes through the S6B wrapper and
+# W13 through the Batch 8 lane E wrapper (both already do). Without a variant every request is unchanged.
+from brain_nexus.agents.central_brain.m41_s7_formats import BASE_FORMAT as _S7_BASE_FORMAT  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import S7Variant as _S7Variant  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import variant_for as _s7_variant_for  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import variant_steps as _s7_variant_steps  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m41_s7 import variant_summary as _s7_variant_summary  # noqa: E402
+
+_s7_w10_inputs_before = CentralBrain._w10_inputs
+_s7_media_summary_before = CentralBrain._media_summary
+_s7_build_inputs_before = CentralBrain.build_inputs
+_s7_submit_manual_evidence_before = CentralBrain.submit_manual_evidence
+_s7_submit_article_before = CentralBrain.submit_article
+_s7_submit_analytics_before = CentralBrain.submit_analytics
+_S7_ANALYTICS_WHAT = {"W16": "Collect and verify recorded metrics",
+                      "W18": "Diagnose performance and propose a controlled optimization"}
+
+
+def _s7_step_variant(plan: ExecutionPlan, step: Any, fmt: str | None) -> _S7Variant | None:
+    """The S7 variant this step runs: the run's format names it and the step is its step (else None)."""
+    v = _s7_variant_for(fmt)
+    if v is None or (plan.workflow_id, step.workflow_step_index, step.capability_id) != (
+            v.workflow_id, v.step, v.capability_id):
+        return None
+    return v
+
+
+def _s7_extras(v: _S7Variant, plan: ExecutionPlan, ctx: ExecutionContext, obj: NormalizedObjective,
+               prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    by_role = {s.role_id: prior.get(s.step_id) or {} for s in plan.steps}
+    if v.capability_id == "C036":  # W08 / W09 step 6: what A19 rendered (manifest only) and A21 captioned
+        from brain_nexus.agents.central_brain.skills_longform import LONGFORM_PROFILE
+        from brain_nexus.agents.central_brain.skills_video import SHORTS_PROFILE
+
+        cut, caps = by_role.get("A19") or {}, by_role.get("A21") or {}
+        return {"render": {k: cut.get(k) for k in ("width", "height", "aspect", "fps", "container", "duration_s",
+                                                   "manifest_sha256")},
+                "captions": {"captions_sha256": caps.get("captions_sha256"), "language": caps.get("language"),
+                             "cue_count": len(caps.get("cues") or [])},
+                "profile": dict(LONGFORM_PROFILE if v.workflow_id == "W08" else SHORTS_PROFILE)}
+    if v.capability_id == "C027" and v.workflow_id == "W11":  # the brief's approved keywords
+        brief = by_role.get("A17") or {}
+        return {"primary_keyword": str(brief.get("primary_keyword") or ""),
+                "secondary_keywords": [str(k) for k in brief.get("secondary_keywords") or []]}
+    if v.capability_id == "C027":  # W10 / W12: the objective's query intent
+        return {"topic": obj.intent.topic, "keywords": list(obj.keywords)}
+    if v.capability_id == "C048":  # W13 / W17: the run's clock
+        item = ctx.get("as_of")
+        return {"as_of": str(((item.value or {}) if item is not None else {}).get("utc") or "")}
+    return {}
+
+
+def _s7_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                     obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                     execution_id: str = "") -> dict[str, Any]:
+    inputs = _s7_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    v = _s7_step_variant(plan, step, obj.format)
+    return {**inputs, **_s7_extras(v, plan, ctx, obj, prior)} if v is not None else inputs
+
+
+def _s7_w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                   obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                   financial: bool) -> dict[str, Any]:
+    base = _S7_BASE_FORMAT.get(obj.format or "")
+    if base is not None:
+        obj = obj.model_copy(update={"format": base})
+    return _s7_w10_inputs_before(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+
+
+def _s7_media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+    out = _s7_media_summary_before(plan, role_out)
+    if out is None:
+        return out
+    steps = _s7_variant_steps(plan.workflow_id)
+    for s in plan.steps:
+        vs = steps.get((s.workflow_step_index, s.capability_id))
+        if vs:  # W10: the base format the run produced (ready package manifest) decides which variant ran
+            v = next((x for x in vs if x.base_format is None or x.base_format == out.get("format")), vs[0])
+            return {**out, "format_variant": _s7_variant_summary(v, role_out.get(v.role_id) or {})}
+    return out
+
+
+def _s7_submit_manual_evidence(self: CentralBrain, p: Principal, brand_id: str, platform: str, channel_id: str,
+                               params: Any, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s7_submit_manual_evidence_before(self, p, brand_id, platform, channel_id, params, idem,
+                                                 correlation_id)
+    req = ObjectiveRequest(objective=f"File permitted manual evidence for channel {channel_id} of brand {brand_id}",
+                           brand_id=brand_id, platform=platform, channel_id=channel_id, format=variant,
+                           manual_evidence=params)
+    return self.submit(p, req, f"manual-evidence:{idem}", correlation_id)
+
+
+def _s7_submit_article(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s7_submit_article_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"Write a native article for brand {brand_id}: {params.title}. "
+                                     f"Purpose: {params.purpose}"[:2000],
+                           brand_id=brand_id, platform="article", channel_id="article", format=variant,
+                           article=params)
+    return self.submit(p, req, f"article:{idem}", correlation_id)
+
+
+def _s7_submit_analytics(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                         correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None or params.workflow not in _S7_ANALYTICS_WHAT:  # W17 (and no variant): unchanged path
+        return _s7_submit_analytics_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"{_S7_ANALYTICS_WHAT[params.workflow]} for brand {brand_id} ({params.trigger})",
+                           brand_id=brand_id, platform="analytics", channel_id="analytics", format=variant,
+                           analytics=params)
+    return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
+
+
+CentralBrain.build_inputs = _s7_build_inputs  # type: ignore[method-assign]
+CentralBrain._w10_inputs = staticmethod(_s7_w10_inputs)  # type: ignore[method-assign,assignment]
+CentralBrain._media_summary = staticmethod(_s7_media_summary)  # type: ignore[method-assign,assignment]
+CentralBrain.submit_manual_evidence = _s7_submit_manual_evidence  # type: ignore[method-assign]
+CentralBrain.submit_article = _s7_submit_article  # type: ignore[method-assign]
+CentralBrain.submit_analytics = _s7_submit_analytics  # type: ignore[method-assign]
+# end Mission 41 S7

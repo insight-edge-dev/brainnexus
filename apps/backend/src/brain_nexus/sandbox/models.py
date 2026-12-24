@@ -807,6 +807,9 @@ class ManualEvidenceCreate(RequestModel):
     window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     observations: list[ManualObservationCreate] = Field(min_length=1, max_length=50)
+    # Mission 41 S7: ``youtube_search_diagnostics`` (YouTube channel) / ``whatsapp_channel_performance`` (WhatsApp
+    # channel) run the coverage update as A38 C062 / C103; any other channel platform is held before planning.
+    variant: Literal["youtube_search_diagnostics", "whatsapp_channel_performance"] | None = None
 
 
 class MetricDefinitionOut(ResponseModel):
@@ -1939,6 +1942,9 @@ class ArticleCreate(RequestModel):
     slug: str | None = Field(default=None, min_length=3, max_length=80)
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: list[Literal["whatsapp", "youtube"]] = Field(default_factory=list, max_length=2)
+    # Mission 41 S7: ``article_keyword_metadata`` runs the distribution plan as A28 C027 (relevant descriptors per
+    # teaser); None keeps the default plan.
+    variant: Literal["article_keyword_metadata"] | None = None
 
 
 class ArticleSentenceOut(ResponseModel):
@@ -2427,6 +2433,9 @@ class AnalyticsMetricsCreate(RequestModel):
     window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_facts`` runs step 3 as A38 C127 (first-party content interaction
+    # scope; held without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_facts"] | None = None
 
 
 class AnalyticsAttributionCreate(RequestModel):
@@ -2443,8 +2452,9 @@ class AnalyticsAttributionCreate(RequestModel):
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
     # Mission 40 recovery S6B: ``link_tag_validation`` runs step 1 as A36 C122 (link tags verified through ACTIVE
-    # link-rule entries; tracking identifiers rejected); None keeps the default plan.
-    variant: Literal["link_tag_validation"] | None = None
+    # link-rule entries; tracking identifiers rejected); None keeps the default plan. Mission 41 S7:
+    # ``funnel_metric_definitions`` runs step 3 as A38 C048 (definitions, denominators, refresh, permissions).
+    variant: Literal["link_tag_validation", "funnel_metric_definitions"] | None = None
 
 
 class AnalyticsOptimizationCreate(RequestModel):
@@ -2457,6 +2467,9 @@ class AnalyticsOptimizationCreate(RequestModel):
     source_execution_ids: list[str] = Field(min_length=1, max_length=4)
     objective_metric: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,47}$")
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_signal`` runs step 1 as A38 C127 (first-party sample and freshness
+    # audit; refused without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_signal"] | None = None
 
 
 class AnalyticsRunResult(ResponseModel):

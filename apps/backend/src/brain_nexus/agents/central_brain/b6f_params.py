@@ -336,9 +336,10 @@ class W13Input(_Row):
     actions: _many(RequestedAction, 50) = ()  # type: ignore[valid-type]
     search_console_rows: _many(GscRow, 400) = ()  # type: ignore[valid-type]
     design: Literal["none", "pre_post", "controlled"] = "none"
-    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities
+    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities. Mission 41 S7:
+    # ``followup_metric_definitions`` runs step 6 as A38 C048 (skills_m41_s7)
     variant: Literal["cannibalization", "sitemap", "structured_data", "page_experience", "image_seo", "video_seo",
-                     "content_freshness"] | None = None
+                     "content_freshness", "followup_metric_definitions"] | None = None
 
 
 class InviteIn(_Row):

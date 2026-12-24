@@ -266,7 +266,7 @@ export interface AnalyticsAttributionCreate {
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
-  "variant"?: "link_tag_validation" | null;
+  "variant"?: "link_tag_validation" | "funnel_metric_definitions" | null;
   "window_end_at": string;
   "window_start_at": string;
 }
@@ -283,6 +283,7 @@ export interface AnalyticsMetricsCreate {
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "scheduled_cadence" | "first_party_event" | "manual_import";
+  "variant"?: "first_party_interaction_facts" | null;
   "window_end_at": string;
   "window_start_at": string;
 }
@@ -293,6 +294,7 @@ export interface AnalyticsOptimizationCreate {
   "objective_metric"?: string | null;
   "source_execution_ids": string[];
   "trigger"?: "metric_anomaly" | "cohort_review" | "missed_objective" | "trend_opportunity" | "completed_content_cycle";
+  "variant"?: "first_party_interaction_signal" | null;
 }
 
 export interface AnalyticsRunList {
@@ -407,6 +409,7 @@ export interface ArticleCreate {
   "slug"?: string | null;
   "structured_data_type"?: "Article" | "FAQPage" | "none";
   "title": string;
+  "variant"?: "article_keyword_metadata" | null;
 }
 
 export interface ArticleList {
@@ -3879,6 +3882,7 @@ export interface ManualEvidenceCreate {
   "purposes": ("reporting" | "ai_analysis" | "retention")[];
   "restricted"?: boolean;
   "source_description": string;
+  "variant"?: "youtube_search_diagnostics" | "whatsapp_channel_performance" | null;
   "window_end": string;
   "window_start": string;
 }
@@ -6941,7 +6945,7 @@ export interface SeoDiagnosticsRunCreate {
   "queries"?: QueryRow[];
   "reference_candidates"?: ReferenceCandidate[];
   "search_console_rows"?: GscRow[];
-  "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | null;
+  "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
 }
 
 export interface ServerRequest {

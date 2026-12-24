@@ -947,3 +947,47 @@ def _s6a_select_workflow(self: Planner, obj: NormalizedObjective, ctx: Execution
 
 Planner.select_workflow = _s6a_select_workflow  # type: ignore[method-assign]
 # end S6A
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (m41_s7_formats, skills_m41_s7). Each format routes exactly one
+# step to the variant capability (RC4 roleMappings (role, capability, workflow) of the step's owner) on the listed
+# planning platforms only: A28 C036 at W08/W09 step 6, A28 C027 at W10 step 5 / W11 step 6 / W12 step 3, A38 C048 at
+# W13 step 6 / W17 step 3, A38 C127 at W16 step 3 / W18 step 1, A38 C062 (youtube) and C103 (whatsapp) at W04 step 3.
+# The variant receives the default capability's inputs (VARIANT_DEFAULTS) and returns a superset of its output. Every
+# other format keeps today's selection: each step is pinned to the capability it selects today (setdefault never moves
+# an existing pin), so default plans select the same capabilities (only rejection texts change). A variant format is
+# refused before planning on any other workflow / platform (HOLD), so it never silently runs the default plan. Planning
+# platform labels are unchanged: C062 / C103 / C127 stay unroutable where the platform's labels exclude them.
+from brain_nexus.agents.central_brain.m41_s7_formats import VARIANTS as _S7_VARIANTS  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import variant_for as _s7_variant_for  # noqa: E402
+
+# the step pins S7 adds (steps that had no pin: their selection is unchanged, test_m41_s7_placements proves it)
+S7_ADDED_PINS = frozenset((v.workflow_id, v.step) for v in _S7_VARIANTS if (v.workflow_id, v.step) not in STEP_CAPABILITY)
+for _v in _S7_VARIANTS:
+    STEP_CAPABILITY.setdefault((_v.workflow_id, _v.step), _v.default_capability_id)
+    if STEP_CAPABILITY[(_v.workflow_id, _v.step)] != _v.default_capability_id:  # the default must stay the pin
+        raise RuntimeError(f"S7 variant {_v.fmt}: {_v.workflow_id} step {_v.step} is pinned to "
+                           f"{STEP_CAPABILITY[(_v.workflow_id, _v.step)]}, not {_v.default_capability_id}")
+    for _p in _v.platforms:
+        PLATFORM_STEP_CAPABILITY[(_v.workflow_id, _v.step, _p, _v.fmt)] = _v.capability_id
+    STEP_PIN_ALTERNATIVES[(_v.workflow_id, _v.step)] = (
+        STEP_PIN_ALTERNATIVES.get((_v.workflow_id, _v.step), frozenset()) | {_v.capability_id})
+    VARIANT_DEFAULTS[(_v.workflow_id, _v.capability_id)] = _v.default_capability_id
+# select_workflow and context.py read these names at call time: the W08 variant is long-form, W10 variants creative.
+LONGFORM_FORMATS = LONGFORM_FORMATS + tuple(v.fmt for v in _S7_VARIANTS if v.workflow_id == "W08")
+CREATIVE_FORMATS = CREATIVE_FORMATS + tuple(v.fmt for v in _S7_VARIANTS if v.workflow_id == "W10")
+
+_s7_select_workflow_before = Planner.select_workflow
+
+
+def _s7_select_workflow(self: Planner, obj: NormalizedObjective, ctx: ExecutionContext) -> str:
+    wf = _s7_select_workflow_before(self, obj, ctx)
+    v = _s7_variant_for(obj.format)
+    if v is not None and (wf != v.workflow_id or obj.platform not in v.platforms):
+        raise PlanningRefused(Decision.HOLD, "NO_EXECUTABLE_WORKFLOW",
+                              f"format {obj.format!r} runs only as {v.workflow_id} step {v.step} ({v.role_id} "
+                              f"{v.capability_id}) on {'/'.join(v.platforms)}, not as {wf} on {obj.platform}")
+    return wf
+
+
+Planner.select_workflow = _s7_select_workflow  # type: ignore[method-assign]
+# end Mission 41 S7

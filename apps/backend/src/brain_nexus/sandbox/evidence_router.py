@@ -133,7 +133,8 @@ def build_evidence_router(svc: SandboxService) -> APIRouter:
             access_reason=body.access_reason, method=body.method, collector_role=body.collector_role,
             purposes=tuple(body.purposes), restricted=body.restricted, source_description=body.source_description,
             window_start=body.window_start, window_end=body.window_end,
-            observations=tuple(ManualObservationIn(**o.model_dump()) for o in body.observations))
+            observations=tuple(ManualObservationIn(**o.model_dump()) for o in body.observations),
+            variant=body.variant)  # Mission 41 S7
         key = request.headers.get("Idempotency-Key")
         if not key or not key.strip():
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")

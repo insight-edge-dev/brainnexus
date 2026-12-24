@@ -638,3 +638,15 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + S6A_CREATIVE_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in S6A_CREATIVE_IMPLEMENTATIONS)
 # end S6A
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (skills_m41_s7): A28 C036 at W08/W09 step 6, A28 C027 at W10
+# step 5 / W11 step 6 / W12 step 3, A38 C048 at W13 step 6 / W17 step 3, A38 C127 at W16 step 3 / W18 step 1, A38 C062
+# and C103 at W04 step 3, each a format variant of its step's default. No new (role, capability) pair: the execution
+# policy and the 141 implemented capabilities are unchanged; only declared workflows grow.
+from brain_nexus.agents.central_brain.skills_m41_s7 import s7_implementations  # noqa: E402
+
+S7_IMPLEMENTATIONS = s7_implementations(AdaptInput, AdaptOutput, adapt_for_channel)
+if not {(i.role_id, i.capability_id) for i in S7_IMPLEMENTATIONS} <= SANDBOX_EXECUTION_POLICY:  # never widen
+    raise RuntimeError("S7 placements must reuse authorized pairs only")
+IMPLEMENTATIONS = IMPLEMENTATIONS + S7_IMPLEMENTATIONS
+# end Mission 41 S7
