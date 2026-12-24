@@ -299,6 +299,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .connection-error { border: 1px solid rgba(248, 113, 113, 0.4); background: linear-gradient(180deg, rgba(248, 113, 113, 0.08), var(--surface)); border-radius: var(--radius-lg); padding: 1.25rem 1.4rem; display: grid; gap: 0.6rem; max-width: 820px; }
 .connection-error h2 { color: #fca5a5; display: flex; align-items: center; gap: 0.5rem; }
 .connection-error p { color: var(--text-2); font-size: 0.88rem; }
+/* a choice the person has to make, not a failure */
+.connection-error.scope-required { border-color: rgba(34, 211, 238, 0.25); background: var(--surface); }
+.connection-error.scope-required h2 { color: var(--text); }
 .notice { display: flex; gap: 0.65rem; align-items: flex-start; padding: 0.75rem 0.9rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); font-size: 0.82rem; color: var(--text-2); }
 .notice svg { flex: none; margin-top: 2px; }
 .notice.info { border-color: rgba(34, 211, 238, 0.25); background: var(--cyan-soft); }

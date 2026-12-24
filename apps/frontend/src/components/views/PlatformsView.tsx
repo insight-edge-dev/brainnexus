@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { useId, useMemo, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { ChannelList } from "../../contracts/generated";
+import type { BrandList, ChannelList } from "../../contracts/generated";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { sandboxApi } from "../../lib/sandbox-client";
@@ -260,6 +260,7 @@ function OfflinePlatforms() {
 
 function ConnectedPlatforms({ after }: { after: ReactNode }) {
   const { state, retry } = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   if (state.status === "error" && state.error) {
     return (
       <>
@@ -288,7 +289,7 @@ function ConnectedPlatforms({ after }: { after: ReactNode }) {
   return (
     <>
       <Header source="Channels from the local sandbox backend for the authenticated scope." />
-      {rows.length === 0 ? (
+      {rows.length === 0 && brands.state.data?.items.length === 0 ? null : rows.length === 0 ? ( // no brand selected: the selector below says so
         <section className="card">
           <EmptyState icon="platforms" title="No channels in scope (empty state).">
             The backend returned no channel records for this operator scope.

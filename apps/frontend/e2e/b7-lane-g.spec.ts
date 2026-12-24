@@ -135,7 +135,7 @@ test.describe("lane G helpers", () => {
     expect(ext.mfa).toBe("NOT_VERIFIED");
     expect(mfaRequiredHeld(ext)).toEqual(["sandbox_approver"]);
     expect(JSON.stringify(ext)).not.toContain("never-read");
-    expect(sessionDisplayName(ext)).toBe("user-1");
+    expect(sessionDisplayName(ext)).toBe(base.actor_id); // the account name; user_id is an internal UUID (Mission 42)
     expect(readSession({ ...BASE_SESSION, mfa: true }).mfa).toBe("VERIFIED");
     // amr alone is not interpreted as MFA: only the backend's declared boolean counts.
     expect(readMfa({ amr: ["otp"] })).toBe("UNKNOWN");

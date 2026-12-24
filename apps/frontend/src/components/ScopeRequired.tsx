@@ -24,7 +24,7 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
   const picked = scope.tenantParam;
   const noBrand = !!scope.client.state.data && scope.brands.length === 0;
   return (
-    <section data-testid="scope-required" data-state="SCOPE_REQUIRED" data-missing={missing} className="connection-error">
+    <section data-testid="scope-required" data-state="SCOPE_REQUIRED" data-missing={missing} className="connection-error scope-required">
       <div role="alert">
         <h2>
           <Icon name="users" size={18} /> {scope.settled && !scope.admin ? "Select a brand" : "Select a client and a brand"}

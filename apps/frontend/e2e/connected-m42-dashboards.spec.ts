@@ -60,6 +60,7 @@ test.describe("client and brand must be selected", () => {
     for (const path of ["/media", "/platforms"]) {
       await page.goto(path);
       await expect(page.getByTestId("scope-required")).toBeVisible();
+      await expect(page.getByText("No channels in scope")).toHaveCount(0); // a missing choice is not an empty result
     }
     expect(log.calls.filter((c) => pinned(c)).map((c) => c.path)).toEqual([]);
   });
