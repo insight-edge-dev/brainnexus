@@ -548,6 +548,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire, knowledge.fire], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
+    core._bn_db = db
     scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)
     return [core, scheduler]
 
@@ -581,6 +582,11 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
     with ThreadPoolExecutor(max_workers=opts["max_concurrent_activities"],
                             thread_name_prefix=f"bn-{role}-activity") as ex:
         workers = _build_workers(role, client, ex, env, health=health)
+        pulse_stop = threading.Event()  # Mission 43: live confirmation of the media workers' upload grants
+        if role == "core":
+            from brain_nexus.media.cloudinary_ops import start_pulse
+
+            start_pulse(getattr(workers[0], "_bn_db", None), env, pulse_stop)
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())
@@ -591,6 +597,7 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
         await asyncio.gather(*(w.shutdown() for w in workers), return_exceptions=True)
         await asyncio.gather(*runs, return_exceptions=True)
         stopper.cancel()
+        pulse_stop.set()
         _shutdown_own_executors(workers)
     health.set_state("stopped")
 

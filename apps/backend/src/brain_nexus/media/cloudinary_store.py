@@ -470,10 +470,40 @@ def read_grant(path: str | os.PathLike[str], creds: CloudinaryCredentials, setti
     return payload
 
 
+# Mission 43: the grant is the outer bound; the pulse is the live permission. The database side re-checks the records,
+# the kill switches and the owner switches every ``PULSE_EVERY_S`` and writes the answer beside the grant. A worker acts
+# only on a fresh, positive pulse, so a stop reaches it within one interval, and a silent database side stops it too.
+PULSE_EVERY_S = 15.0
+PULSE_MAX_AGE_S = 60.0
+
+
+def pulse_path(index_root: str | os.PathLike[str], grant_id: str) -> Path:
+    return Path(index_root) / "_grants" / grant_id / "pulse.json"
+
+
+def write_pulse(index_root: str | os.PathLike[str], grant_id: str, at: float, tenants: Mapping[str, Any]) -> None:
+    p = pulse_path(index_root, grant_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(p, {"grant_id": grant_id, "at": at, "tenants": dict(tenants)})
+
+
+def pulse_codes(index_root: str | os.PathLike[str], grant_id: str, tenant_id: str, op: str, now: float) -> tuple[str, ...]:
+    """Why the live permission refuses ``op`` now; empty = confirmed. Anything unreadable is a refusal."""
+    try:
+        doc = json.loads(pulse_path(index_root, grant_id).read_text(encoding="utf-8"))
+        at, entry = float(doc["at"]), doc["tenants"][tenant_id]
+        same, codes = doc["grant_id"] == grant_id, [str(c)[:60] for c in entry[op]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ("GRANT_NOT_CONFIRMED",)
+    if not same or not -5 <= now - at <= PULSE_MAX_AGE_S:
+        return ("GRANT_NOT_CONFIRMED",)
+    return tuple(codes)
+
+
 class GrantGovernor:
     """Authorization for a database-less process (the media worker): a grant the database side issued after checking
     the live activation records, bounded in time (<= the GO, <= 24 h) and in uploads (``write_tickets`` reserved as
-    RESERVED usage rows at issuance). A ticket is claimed atomically (``O_EXCL``) so concurrent workers never exceed
+    RESERVED usage rows at issuance), AND a fresh pulse (``pulse_codes``) that the records still hold. A ticket is claimed atomically (``O_EXCL``) so concurrent workers never exceed
     it. Usage is journaled and ingested by the database side. Purges always need the database."""
 
     source = "GRANT"
@@ -510,6 +540,8 @@ class GrantGovernor:
             raise CloudinaryNotAuthorized(("GRANT_EXPIRED",) if g else ("TENANT_NOT_IN_GRANT",))
         if op == "write" and (float(g.get("write_until", 0)) <= now or int(g.get("write_tickets", 0)) < 1):
             raise CloudinaryNotAuthorized(("HUMAN_GO_MISSING",), "the grant carries no live GO for uploads")
+        if codes := pulse_codes(self.index_root, self.grant_id, tenant_id, "write" if op == "write" else "read", now):
+            raise CloudinaryNotAuthorized(codes, "the database side does not confirm this grant now")
 
     def begin_upload(self, tenant_id: str, brand_id: str, sha256: str, nbytes: int, synthetic: bool) -> str:
         self.require(tenant_id, "write")
@@ -1299,6 +1331,12 @@ def grant_path_from(env: Mapping[str, str], index_root: str) -> Path:
     return Path(raw) if raw else Path(index_root) / "_grants" / "grant.json"
 
 
+def index_root_for_grant(path: str | os.PathLike[str]) -> Path:
+    """The index a grant at its default place belongs to (``<index>/_grants/grant.json``)."""
+    p = Path(path)
+    return p.parent.parent if p.parent.name == "_grants" else p.parent
+
+
 def store_from_env(env: Mapping[str, str], *, db: Any = None, local_root: str | None = None, index_only: bool = False,
                    transport: httpx.BaseTransport | None = None,
                    owner_check: Callable[[str, str, str], Any] | None = None) -> Any:
@@ -1387,7 +1425,7 @@ def readiness(env: Mapping[str, str], *, sources: Any = None, db_codes: dict[str
 __all__ = ["API_BASE", "BACKEND", "admin_ping", "CAPABILITY", "CONFIG_ENV", "CRED_ENV", "CloudinaryAssetStore",
            "CloudinaryAuthorization", "CloudinaryCredentials", "CloudinaryError", "CloudinaryIndexView",
            "CloudinaryNotAuthorized", "CloudinaryNotConfigured", "DOCS", "GRANT_ENV", "GRANT_SCHEMA", "Governor",
-           "GrantGovernor", "INDEX_ENV", "MAX_URL_TTL_S", "PROVIDER_ID", "RESOURCE_TYPES", "StoreSettings", "UsageJournal",
+           "GrantGovernor", "INDEX_ENV", "PULSE_EVERY_S", "PULSE_MAX_AGE_S", "pulse_codes", "write_pulse", "MAX_URL_TTL_S", "PROVIDER_ID", "RESOURCE_TYPES", "StoreSettings", "UsageJournal",
            "UsageLine", "api_signature", "claimed_tickets", "context_value", "default_config_path", "grant_path_from",
            "grant_ticket_key", "index_root_from", "read_grant", "readiness", "resource_type_for", "settings_problems",
            "store_from_env", "template_config", "write_grant"]

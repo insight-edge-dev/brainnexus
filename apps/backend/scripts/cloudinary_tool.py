@@ -178,8 +178,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
             creds = cs.CloudinaryCredentials.from_env(env)
             path = cs.grant_path_from(env, root)
             if args.cmd == "grant":
-                emit(ops.issue_grant(db, creds, s, path, tenants={args.tenant: args.write_tickets}, hours=args.hours,
-                                     actor_id=args.actor_id), out)
+                emit(ops.issue_grant(db, creds, s, path, index_root=root, tenants={args.tenant: args.write_tickets},
+                                     hours=args.hours, actor_id=args.actor_id), out)
             else:
                 emit(ops.release_grant(db, creds, s, path, root, actor_id=args.actor_id), out)
             return EXIT_OK

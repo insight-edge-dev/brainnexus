@@ -387,6 +387,11 @@ def test_grant_bounds_database_less_uploads_and_journals_usage(tmp_path):
     path = tmp_path / "grant.json"
     cs.write_grant(path, creds, payload)
     gov = cs.GrantGovernor.from_file(path, creds, s, tmp_path / "idx", clock=clock)
+    ok = {T: {"read": [], "write": []}}
+    with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # Mission 43: a grant alone is not a live permission
+        gov.require(T, "write")
+    assert e.value.codes == ("GRANT_NOT_CONFIRMED",)
+    cs.write_pulse(tmp_path / "idx", gid, clock(), ok)
     fake = FakeCloudinary(now=clock)
     st = cs.CloudinaryAssetStore(creds, s, gov, index_root=tmp_path / "idx", transport=fake.transport(), clock=clock)
     st.put(T, B, png("w1"), SYN)
@@ -404,6 +409,19 @@ def test_grant_bounds_database_less_uploads_and_journals_usage(tmp_path):
     with pytest.raises(cs.CloudinaryNotAuthorized) as e:
         gov.require(T, "purge")
     assert e.value.codes == ("PURGE_NEEDS_DATABASE",)
+    # a stop reaches a worker that already holds the grant: withdrawn, silent and foreign confirmations refuse
+    cs.write_pulse(tmp_path / "idx", gid, clock(), {T: {"read": [], "write": ["KILL_SWITCH"]}})
+    with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+        gov.require(T, "write")
+    assert e.value.codes == ("KILL_SWITCH",)
+    gov.require(T, "read")
+    cs.write_pulse(tmp_path / "idx", gid, clock() - cs.PULSE_MAX_AGE_S - 1, ok)
+    with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+        gov.require(T, "read")
+    assert e.value.codes == ("GRANT_NOT_CONFIRMED",)
+    cs.write_pulse(tmp_path / "idx", gid, clock() + 3600, ok)  # a date ahead of the clock cannot extend it
+    with pytest.raises(cs.CloudinaryNotAuthorized):
+        gov.require(T, "write")
     # tampering, a changed config and expiry are refused
     doc = json.loads(path.read_text())
     doc["payload"]["tenants"][T]["write_tickets"] = 99
