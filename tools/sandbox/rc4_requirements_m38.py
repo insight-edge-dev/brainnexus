@@ -239,8 +239,13 @@ OV: dict[str, tuple] = {
     "T041": (GB, [B + "publishing/gate.py", B + "publishing/platforms/adapters.py"],
              [T + "test_publishing.py", T + "test_fm5_platforms_unit.py"],
              "none in sandbox (idempotent prepare-only path tested)", "live publishing OFF", PUBLISH_AUTH, ""),
-    "T042": (GB, [B + "publishing/platforms/adapters.py", B + "publishing/platforms/store.py"],
-             [T + "test_fm5_platforms_api.py"], "real receipt reconciliation needs a real (disabled) adapter",
+    # Mission 41 central: stale text corrected. M39 lane YT added the disabled real YouTube adapter with receipt
+    # reconciliation (fake transport only); real receipts still need live publishing, so governance-blocked.
+    "T042": (GB, [B + "publishing/platforms/adapters.py", B + "publishing/platforms/store.py",
+                  B + "publishing/youtube/adapter.py", B + "publishing/youtube/upload.py"],
+             [T + "test_fm5_platforms_api.py", T + "test_m39_yt_unit.py", T + "test_m39_yt_api.py"],
+             "real receipts need live publishing (the disabled YouTube adapter reconciles by upload-session query and "
+             "videos.list, ambiguous final chunk reconciled not re-uploaded; fake transport only)",
              "live publishing OFF", PUBLISH_AUTH, ""),
     "T043": (GB, [B + "publishing/platforms/oauth.py", B + "publishing/platforms/limits.py"],
              [T + "test_fm5_platforms_unit.py"], "-", "live publishing OFF; no platform credentials", PUBLISH_AUTH, ""),
@@ -665,16 +670,20 @@ TECH_GAPS = [
      "on the publication gate)"),
     ("Adversarial poison and injection matrices as AI-run tests", "QA501-Q07-04 QA501-Q08-04 T070",
      "tests + agents/central_brain/skills_security", "matrix over upload/tool output/document/shared memory/RAG; "
-     "independent results still need L06", "unassigned"),
+     "independent results still need L06", "DONE M39 lane J (AI-run: test_m39_lane_j_gaps.py injection/poison matrix; "
+     "independent L06 observation and red team pending)"),
     ("Owner toggles: requested vs approved vs staged vs live per scope; OFF cancels queued automation work",
      "QA501-Q03-03 QA501-Q03-06", "cockpit + workflows/automation", "expose the four states and cancel on OFF",
-     "unassigned (fits lane D)"),
+     "IN PROGRESS M41 lane H (worktree bn-worktrees/m41-rc4-governance)"),
     ("Disabled real YouTube upload client + receipt reconciliation (ships disabled; never called)",
      "D47-08 D47-06 T042", "publishing/platforms", "resumable upload client behind require_enabled + gateway; "
-     "reconcile provider-accepted/timeout via a synthetic fake only", "unassigned"),
+     "reconcile provider-accepted/timeout via a synthetic fake only", "DONE M39 lane YT (AI-run, fake transport only: "
+     "publishing/youtube/upload.py resumable client, adapter.py reconcile by upload-session query + videos.list; "
+     "test_m39_yt_unit.py, test_m39_yt_api.py; never called live, live publishing OFF)"),
     ("Post-launch challenge/replay and self-heal proposals stay sandboxed until independent recheck",
      "QA501-Q07-05 QA501-Q09-02 T18", "agents/central_brain (prompt/factory pipelines)",
-     "end-to-end path: proposal -> sandbox replay -> independent recheck record -> no silent trust change", "unassigned"),
+     "end-to-end path: proposal -> sandbox replay -> independent recheck record -> no silent trust change",
+     "IN PROGRESS M41 lane H (worktree bn-worktrees/m41-rc4-governance)"),
     ("Distributed-render API route (proposed POST /sandbox/v1/media/distributed-renders)", "T08",
      "sandbox media router + packages/contracts", "contract change through L00, then route", "SUPERSEDED M38 lane B: generic /sandbox/v1/media/jobs API"),
 ]

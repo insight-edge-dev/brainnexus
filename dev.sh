@@ -694,6 +694,9 @@ worker_env_lines() { # role
            BN_BRAND_TEMPLATES_FILE; do
     [ -n "${!k:-}" ] && printf '%s=%s\n' "$k" "${!k}"
   done
+  # Mission 41 central fix: the media worker shares the API's local media volume (docs/sandbox/M38_MEDIA_WORKERS.md
+  # section 8). Without it every media job failed MEDIA_STORE_NOT_CONFIGURED in queue mode. A path, never a credential.
+  if [ "$role" = media ]; then printf 'BN_MEDIA_STORE_DIR=%s\n' "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"; fi
   if [ "$role" = core ]; then
     load_sandbox_env
     printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
@@ -847,6 +850,7 @@ cmd_selftest() {
   case " $media " in *" BN_PROTO_APP_PASSWORD "*|*" BN_PROTO_AUDIT_HMAC_KEY "*|*" BN_COMPOSE_ENV_FILE "*) bad "media env holds DB/audit settings" ;; *) ok "media env holds no DB or audit setting" ;; esac
   case " $core " in *" BN_PROTO_APP_PASSWORD "*) ok "core env gets the sandbox app role" ;; *) bad "core env lacks the app role" ;; esac
   case " $media " in *" BN_CONFIG_FILES "*) ok "workers never read the root .env (BN_CONFIG_FILES=0)" ;; *) bad "BN_CONFIG_FILES missing" ;; esac
+  case " $media " in *" BN_MEDIA_STORE_DIR "*) ok "media env gets the shared media volume (BN_MEDIA_STORE_DIR)" ;; *) bad "media env lacks BN_MEDIA_STORE_DIR" ;; esac
   # 5. port check sees non-HTTP listeners as busy only when something listens: a closed high port is free
   port_busy 1 && bad "port 1 reported busy" || ok "closed port reported free"
   [ "$fails" -eq 0 ] || die "selftest: $fails failure(s)"
