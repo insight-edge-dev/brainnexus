@@ -95,6 +95,9 @@ C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 par
   - disabled real YouTube upload client with reconciliation: DONE in M39 lane YT (fake transport only);
   - T042 remaining text updated, still governance-blocked (live publishing OFF);
   - owner toggles and challenge/replay: assigned to lane LH.
+- **Interruption (2026-12-24 ~04:25Z):** a transient API connection error (ENOTFOUND) stopped lanes LE, LG and LH
+  mid-work. Their uncommitted work was intact in each worktree, and no test container was left behind. All three were
+  resumed from their transcripts with their state unchanged. The local stack was unaffected (`./dev.sh health` all OK).
 - **Queued (next free slot):** dev IdP synthetic `platform_admin` (operator tenant) and `client_viewer` users, so that the Super Admin and viewer portals are reachable locally (today only the Client portal is, through `tenant-synthetic-1`).
 - Requirements persisted: `docs/sandbox/PRODUCT_REQUIREMENTS_OPERATOR.md` (OP-01..OP-17), AGENTS.md, CLAUDE.md (`baa3cb5`).
 - Real-provider authorization: none exists (no owner verification, rate, route, cap or GO for OpenAI, ElevenLabs or
