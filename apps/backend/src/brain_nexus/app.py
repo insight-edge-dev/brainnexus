@@ -261,6 +261,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
     from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43
     app.include_router(build_automation_events_router(sandbox))  # research events that start automations
+    from brain_nexus.sandbox.proposed_annex_router import build_proposed_annex_router  # Mission 43 (PROPOSED)
+    app.include_router(build_proposed_annex_router(sandbox))  # opt-in advisory annex runs, OFF by default
     # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
     from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
 

@@ -484,10 +484,13 @@ TASKS: dict[str, tuple] = {
     "T17": (GB, ["apps/frontend/app/workspace", B + "sandbox/multiclient_router.py"], [T + "test_m37_multiclient.py"],
             "client portal exists; Client Studio receipt bridge not built", "-",
             "ADR-0019 decision (L00 + owner)", "E", "pending"),
-    "T18": (PA, [CB + "prompt_pipeline.py", CB + "factory_pipeline.py", B + "memory/change_control.py"],
-            [T + "test_prompt_api.py", T + "test_factory_api.py", T + "test_m41lh_change_control.py"],
-            "canary, drift alarms and the shadow comparison on held-out data, load and conversions are not built "
-            "(challenge/replay and self-heal isolation done in M41 lane H: QA501-Q07-05, QA501-Q09-02)",
+    "T18": (PA, [CB + "prompt_pipeline.py", CB + "factory_pipeline.py", B + "memory/change_control.py",
+                 B + "memory/learning_guard.py", B + "sandbox/learning_guard_router.py"],
+            [T + "test_prompt_api.py", T + "test_factory_api.py", T + "test_m41lh_change_control.py",
+             T + "test_m43_learning_guard.py", T + "test_m43_learning_guard_units.py"],
+            "comparison on real load and conversions (no real traffic exists); shadow comparison, canary and drift "
+            "alerts run offline on benchmark, recorded and supplied sandbox data only and never promote (M43; "
+            "challenge/replay and self-heal isolation done in M41 lane H: QA501-Q07-05, QA501-Q09-02)",
             "-", "", "", ""),
     "T19": (GB, ["tools/ci/recovery_evidence.py", CB + "skills_b7e_w25.py"], [T + "test_b7e_w25.py"], "-",
             "staging servers", "T19 (L06 + second independent reviewer)", "", ""),
@@ -676,7 +679,8 @@ TECH_GAPS = [
      "add opt-in PROPOSED routing entry points (as fm-1 did) so L00 can accept or reject per triple; "
      "activation stays an owner/L00 decision", "PARTIAL M41 (S6A/S6B/S7 placed 27 triples; 46 blocking triples remain: "
      "29 unplaced, all with owner/L00 decision records in docs/sandbox/RC4_PLACEMENT_DECISIONS.json; 17 wait "
-     "on the publication gate)"),
+     "on the publication gate); M43: 23 of the 29 have an opt-in PROPOSED annex run (agents/central_brain/"
+     "proposed_annex.py, OFF by default, advisory, decisions still PENDING), 6 have no truthful input"),
     ("Adversarial poison and injection matrices as AI-run tests", "QA501-Q07-04 QA501-Q08-04 T070",
      "tests + agents/central_brain/skills_security", "matrix over upload/tool output/document/shared memory/RAG; "
      "independent results still need L06", "DONE M39 lane J (AI-run: test_m39_lane_j_gaps.py injection/poison matrix; "
@@ -695,8 +699,8 @@ TECH_GAPS = [
      "QA501-Q07-05 QA501-Q09-02 T18", "agents/central_brain (prompt/factory pipelines)",
      "end-to-end path: proposal -> sandbox replay -> independent recheck record -> no silent trust change",
      "DONE M41 lane H (AI-run, sandbox: memory/change_control.py + Learning Center change control and "
-     "/learning/health-check, migration 0045; test_m41lh_change_control.py; T18 canary, drift alarms and shadow "
-     "comparison not built; L06 verifier pending)"),
+     "/learning/health-check, migration 0045; test_m41lh_change_control.py; T18 canary, drift alerts and shadow "
+     "comparison M43, offline data only; L06 verifier pending)"),
     ("Distributed-render API route (proposed POST /sandbox/v1/media/distributed-renders)", "T08",
      "sandbox media router + packages/contracts", "contract change through L00, then route", "SUPERSEDED M38 lane B: generic /sandbox/v1/media/jobs API"),
 ]
@@ -920,8 +924,18 @@ def main() -> int:
             rem = "live validation after authorization"
         elif m == "partially_implemented":
             st = PA
-            rem = (f"{len(unplaced)} mapped workflow(s) with no RC4 placement/runtime entry: {' '.join(unplaced)}; "
-                   "add opt-in PROPOSED entry points or record L00 out-of-scope decision")
+            # Mission 43: a PROPOSED advisory annex is an entry point to judge, not a placement. A capability whose every
+            # open triple has one waits only for the owner/L00 decision; one open triple without it stays partial.
+            annex = sorted({t["workflow_id"] for t in trs if t["execution_status"] == "EXECUTABLE_PROPOSED_ANNEX"})
+            bare = [w for w in unplaced if w not in annex]
+            if annex and not bare:
+                st = GB
+                rem = (f"{len(annex)} mapped workflow(s) reachable only through an opt-in PROPOSED annex run (OFF by "
+                       f"default, not a placement): {' '.join(annex)}; none in sandbox until the owner/L00 decides")
+            else:
+                rem = (f"{len(bare)} mapped workflow(s) with no RC4 placement/runtime entry: {' '.join(bare)}; "
+                       "record an L00 decision (no truthful sandbox input), or publication first"
+                       + (f"; opt-in PROPOSED annex run exists for {' '.join(annex)}" if annex else ""))
             auth = "owner/L00 routing decision for the unplaced triples; " + BASE_AUTH
         elif m == "missing_implementation":
             st, rem = MI, "no handler"
@@ -1265,7 +1279,7 @@ def main() -> int:
            f"{sum(1 for r in rows if r['item_type'].startswith('requirement') and r['status'] == PA and not r['derivation'].startswith('curated'))}"
            f" inherit 'partial' from the {sum(1 for r in rows if r['item_type'] == 'registry.capability' and r['status'] == PA)}"
            " partial capabilities (handler executable, but some mapped workflows have no RC4 placement or runtime "
-           "entry point; the remaining work is an opt-in entry point plus an owner/L00 routing decision); the rest "
+           "entry point; the remaining work is a publication or an owner/L00 routing decision); the rest "
            "are curated query-leaf gaps listed in section 1.", "",
            "`mock-only` is not used as a row status. Where only a mock/synthetic adapter exists for the external side "
            "(publishing send, real source connectors, platform analytics, feedback ingestion), the row is classified "
