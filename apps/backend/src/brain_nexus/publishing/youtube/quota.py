@@ -3,7 +3,8 @@
 Unit costs and default limits verified on https://developers.google.com/youtube/v3/determine_quota_cost and
 https://developers.google.com/youtube/v3/docs/videos/insert (accessed 2026-12-22): ``videos.insert`` is charged to
 its own bucket (1 per call, default 100 per day; the revision history entry of 2026-06-01 introduced the separate
-buckets), ``videos.list`` 1, ``channels.list`` 1, ``videos.update`` 50, ``thumbnails.set`` 50; every other method
+buckets), ``videos.list`` 1, ``channels.list`` 1, ``videos.update`` 50, ``thumbnails.set`` 50,
+``captions.insert`` 400 (re-read 2026-12-25); every other method
 shares a default 10,000 units per day. Quotas reset at midnight Pacific Time (``limits.quota_day``).
 
 All tenants share one Google Cloud project, so the check is **project-wide**: the total comes from
@@ -20,7 +21,8 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.publishing.platforms.limits import quota_day
 
-COST = {"videos.insert": 1, "videos.list": 1, "channels.list": 1, "videos.update": 50, "thumbnails.set": 50}
+COST = {"videos.insert": 1, "videos.list": 1, "channels.list": 1, "videos.update": 50, "thumbnails.set": 50,
+        "captions.insert": 400}
 BUCKET = {"videos.insert": "videos.insert"}
 SOURCE_URL = "https://developers.google.com/youtube/v3/determine_quota_cost"
 ACCESSED = "2026-12-22"

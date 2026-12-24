@@ -94,6 +94,10 @@ class YouTubeMetadata(BaseModel):
     contains_synthetic_media: bool | None = None
     thumbnail_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     thumbnail_mime: Literal["image/jpeg", "image/png"] | None = None
+    # Mission 43: a caption track (SRT or WebVTT file in the media store), added with captions.insert after the upload
+    captions_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    captions_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+    captions_name: str = Field(default="", max_length=150)
     duration_seconds: float | None = Field(default=None, gt=0, le=86400 * 2)
     file_size_bytes: int | None = Field(default=None, gt=0)
     mime_type: str | None = Field(default=None, max_length=100)
@@ -159,6 +163,9 @@ def validate_youtube(m: YouTubeMetadata, *, now: datetime | None = None) -> Form
     if (m.thumbnail_sha256 is None) != (m.thumbnail_mime is None):
         err("THUMBNAIL_INCOMPLETE", "thumbnail_sha256", "a thumbnail needs both its hash and its MIME type",
             "https://developers.google.com/youtube/v3/docs/thumbnails/set")
+    if (m.captions_sha256 is None) != (m.captions_language is None):
+        err("CAPTIONS_INCOMPLETE", "captions_sha256", "a caption track needs both its file hash and its language",
+            "https://developers.google.com/youtube/v3/docs/captions/insert")
     if m.format == "short_video":
         if m.duration_seconds is None:
             err("DURATION_UNKNOWN", "duration_seconds", "a Short needs a known duration", YT_SHORTS)
