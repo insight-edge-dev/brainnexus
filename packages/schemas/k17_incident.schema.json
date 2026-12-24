@@ -1,0 +1,170 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K17 schema generated from brain_nexus.core.rc4_contracts.K17Incident (thin typed mirror of table incidents (watchdog SQLite state)); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One incident row of the independent watchdog's state file (SQLite: booleans are 0/1, times epoch ms).",
+  "properties": {
+    "acked_at_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Acked At Ms"
+    },
+    "acked_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Acked By"
+    },
+    "dedup_key": {
+      "title": "Dedup Key",
+      "type": "string"
+    },
+    "escalation_level": {
+      "minimum": 0,
+      "title": "Escalation Level",
+      "type": "integer"
+    },
+    "eta": {
+      "title": "Eta",
+      "type": "string"
+    },
+    "incident_id": {
+      "title": "Incident Id",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "last_escalated_at_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Last Escalated At Ms"
+    },
+    "opened_at_ms": {
+      "title": "Opened At Ms",
+      "type": "integer"
+    },
+    "owner_role": {
+      "title": "Owner Role",
+      "type": "string"
+    },
+    "resolution_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Resolution Reason"
+    },
+    "resolved_at_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Resolved At Ms"
+    },
+    "resolved_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Resolved By"
+    },
+    "scope": {
+      "title": "Scope",
+      "type": "string"
+    },
+    "service_id": {
+      "title": "Service Id",
+      "type": "string"
+    },
+    "service_recovered_at_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Service Recovered At Ms"
+    },
+    "severity": {
+      "title": "Severity",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "OPEN",
+        "ACKED",
+        "RESOLVED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "suppressed_count": {
+      "minimum": 0,
+      "title": "Suppressed Count",
+      "type": "integer"
+    },
+    "synthetic": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Synthetic",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "incident_id",
+    "dedup_key",
+    "service_id",
+    "scope",
+    "kind",
+    "severity",
+    "owner_role",
+    "eta",
+    "status",
+    "opened_at_ms",
+    "acked_at_ms",
+    "acked_by",
+    "escalation_level",
+    "last_escalated_at_ms",
+    "service_recovered_at_ms",
+    "resolved_at_ms",
+    "resolved_by",
+    "resolution_reason",
+    "suppressed_count",
+    "synthetic"
+  ],
+  "title": "K17Incident",
+  "type": "object"
+}

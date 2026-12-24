@@ -1,0 +1,247 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K07 schema generated from brain_nexus.core.rc4_contracts.K07ApprovalRecord (thin typed mirror of table approvals); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One persisted approval row (``approvals``), as JSON.",
+  "properties": {
+    "approval_id": {
+      "title": "Approval Id",
+      "type": "string"
+    },
+    "approver_human": {
+      "title": "Approver Human",
+      "type": "boolean"
+    },
+    "approver_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Approver Id"
+    },
+    "approver_kind": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Approver Kind"
+    },
+    "approver_role": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Approver Role"
+    },
+    "asset_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Asset Sha256"
+    },
+    "author_id": {
+      "title": "Author Id",
+      "type": "string"
+    },
+    "brand_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand Id"
+    },
+    "content_version": {
+      "minimum": 1,
+      "title": "Content Version",
+      "type": "integer"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "PENDING",
+        "GO",
+        "REJECTED",
+        "REVOKED"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "decision_note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Decision Note"
+    },
+    "expires_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expires At"
+    },
+    "invalidated_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Invalidated At"
+    },
+    "invalidated_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Invalidated Reason"
+    },
+    "level": {
+      "title": "Level",
+      "type": "string"
+    },
+    "property_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Property Id"
+    },
+    "revoked_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked At"
+    },
+    "revoked_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked By"
+    },
+    "revoked_by_policy": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked By Policy"
+    },
+    "revoked_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked Reason"
+    },
+    "risk_class": {
+      "title": "Risk Class",
+      "type": "string"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "subject_ref": {
+      "title": "Subject Ref",
+      "type": "string"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "approval_id",
+    "tenant_id",
+    "brand_id",
+    "property_id",
+    "subject_ref",
+    "asset_sha256",
+    "author_id",
+    "approver_id",
+    "approver_role",
+    "approver_human",
+    "risk_class",
+    "level",
+    "decision",
+    "source",
+    "synthetic",
+    "expires_at",
+    "created_at",
+    "approver_kind",
+    "decision_note",
+    "revoked_by",
+    "revoked_reason",
+    "revoked_at",
+    "revoked_by_policy",
+    "content_version",
+    "invalidated_at",
+    "invalidated_reason"
+  ],
+  "title": "K07ApprovalRecord",
+  "type": "object"
+}

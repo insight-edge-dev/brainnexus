@@ -1,0 +1,316 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K11 schema generated from brain_nexus.core.rc4_contracts.K11AccessGrant (thin typed mirror of brain_nexus.agents.central_brain.skills_security.AccessOutput); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "AuditRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "actor": {
+          "title": "Actor",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "brand_id": {
+          "title": "Brand Id",
+          "type": "string"
+        },
+        "connector_id": {
+          "title": "Connector Id",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "PROPOSED",
+            "DENY"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "denied_attempt": {
+          "title": "Denied Attempt",
+          "type": "boolean"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "record_sha256": {
+          "title": "Record Sha256",
+          "type": "string"
+        },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "actor",
+        "tenant_id",
+        "brand_id",
+        "connector_id",
+        "decision",
+        "denied_attempt",
+        "reasons",
+        "at",
+        "record_sha256"
+      ],
+      "title": "AuditRecord",
+      "type": "object"
+    },
+    "GrantRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "ISSUE",
+            "ROTATE",
+            "CHANGE",
+            "FREEZE"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "added": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Added",
+          "type": "object"
+        },
+        "applied": {
+          "const": false,
+          "default": false,
+          "title": "Applied",
+          "type": "boolean"
+        },
+        "connector_id": {
+          "title": "Connector Id",
+          "type": "string"
+        },
+        "credential_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Ref"
+        },
+        "decision": {
+          "enum": [
+            "PROPOSED",
+            "DENY"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "event": {
+          "title": "Event",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "grant_id": {
+          "title": "Grant Id",
+          "type": "string"
+        },
+        "grant_sha256": {
+          "title": "Grant Sha256",
+          "type": "string"
+        },
+        "grantee_role_id": {
+          "title": "Grantee Role Id",
+          "type": "string"
+        },
+        "independent_approval_required": {
+          "const": true,
+          "default": true,
+          "title": "Independent Approval Required",
+          "type": "boolean"
+        },
+        "issued_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issued At"
+        },
+        "least_privilege": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Least Privilege",
+          "type": "object"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Platform"
+        },
+        "previous_ref_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Ref Fingerprint"
+        },
+        "privilege_expansion": {
+          "title": "Privilege Expansion",
+          "type": "boolean"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "ref_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ref Fingerprint"
+        },
+        "removed": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Removed",
+          "type": "object"
+        },
+        "secret_value_seen": {
+          "const": false,
+          "default": false,
+          "title": "Secret Value Seen",
+          "type": "boolean"
+        },
+        "secrets_resolved": {
+          "const": false,
+          "default": false,
+          "title": "Secrets Resolved",
+          "type": "boolean"
+        },
+        "tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "usable_by": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Usable By",
+          "type": "object"
+        }
+      },
+      "required": [
+        "grant_id",
+        "event",
+        "action",
+        "decision",
+        "reasons",
+        "connector_id",
+        "platform",
+        "credential_ref",
+        "ref_fingerprint",
+        "previous_ref_fingerprint",
+        "grantee_role_id",
+        "operations",
+        "tools",
+        "added",
+        "removed",
+        "privilege_expansion",
+        "usable_by",
+        "issued_at",
+        "expires_at",
+        "least_privilege",
+        "grant_sha256"
+      ],
+      "title": "GrantRecord",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The grant stage of the security access step: exactly the proposed grant and its audit record.",
+  "properties": {
+    "audit": {
+      "$ref": "#/$defs/AuditRecord"
+    },
+    "grant": {
+      "$ref": "#/$defs/GrantRecord"
+    },
+    "recovery": {
+      "default": null,
+      "title": "Recovery",
+      "type": "null"
+    },
+    "stage": {
+      "const": "grant",
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "required": [
+    "stage",
+    "grant",
+    "audit"
+  ],
+  "title": "K11AccessGrant",
+  "type": "object"
+}

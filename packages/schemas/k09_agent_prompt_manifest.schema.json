@@ -1,0 +1,274 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K09 schema generated from brain_nexus.core.rc4_contracts.K09PromptRelease (thin typed mirror of brain_nexus.agents.central_brain.skills_prompt.ReleaseOutput); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "K09ActivePointer": {
+      "additionalProperties": false,
+      "properties": {
+        "current_prompt_sha256": {
+          "title": "Current Prompt Sha256",
+          "type": "string"
+        },
+        "current_version_id": {
+          "title": "Current Version Id",
+          "type": "string"
+        },
+        "moved": {
+          "title": "Moved",
+          "type": "boolean"
+        },
+        "moves_on": {
+          "title": "Moves On",
+          "type": "string"
+        },
+        "proposed_version_id": {
+          "title": "Proposed Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "current_version_id",
+        "current_prompt_sha256",
+        "proposed_version_id",
+        "moved",
+        "moves_on"
+      ],
+      "title": "K09ActivePointer",
+      "type": "object"
+    },
+    "K09Canary": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ],
+      "title": "K09Canary",
+      "type": "object"
+    },
+    "K09Links": {
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "dossier_sha256": {
+          "title": "Dossier Sha256",
+          "type": "string"
+        },
+        "evaluation_sha256": {
+          "title": "Evaluation Sha256",
+          "type": "string"
+        },
+        "governance_receipt_sha256": {
+          "title": "Governance Receipt Sha256",
+          "type": "string"
+        },
+        "implementation_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Implementation Version"
+        },
+        "input_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Schema"
+        },
+        "manifest_version": {
+          "title": "Manifest Version",
+          "type": "string"
+        },
+        "model_route": {
+          "title": "Model Route",
+          "type": "string"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Schema"
+        },
+        "registry_sha256": {
+          "title": "Registry Sha256",
+          "type": "string"
+        },
+        "role_id": {
+          "title": "Role Id",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "role_id",
+        "capability_id",
+        "manifest_version",
+        "registry_sha256",
+        "model_route",
+        "tools",
+        "input_schema",
+        "output_schema",
+        "implementation_version",
+        "evaluation_sha256",
+        "governance_receipt_sha256",
+        "dossier_sha256"
+      ],
+      "title": "K09Links",
+      "type": "object"
+    },
+    "K09Rollback": {
+      "additionalProperties": false,
+      "properties": {
+        "on_critical_regression": {
+          "title": "On Critical Regression",
+          "type": "string"
+        },
+        "target_prompt_sha256": {
+          "title": "Target Prompt Sha256",
+          "type": "string"
+        },
+        "target_version_id": {
+          "title": "Target Version Id",
+          "type": "string"
+        },
+        "triggers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Triggers",
+          "type": "array"
+        },
+        "who": {
+          "title": "Who",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_version_id",
+        "target_prompt_sha256",
+        "triggers",
+        "on_critical_regression",
+        "who"
+      ],
+      "title": "K09Rollback",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An immutable prompt version release bound to role, model route, tools, schemas, evaluation and rollback.",
+  "properties": {
+    "activation": {
+      "const": "PENDING_HUMAN_APPROVAL",
+      "title": "Activation",
+      "type": "string"
+    },
+    "active_pointer": {
+      "$ref": "#/$defs/K09ActivePointer"
+    },
+    "atomic": {
+      "const": true,
+      "title": "Atomic",
+      "type": "boolean"
+    },
+    "audit": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Audit",
+      "type": "object"
+    },
+    "canary": {
+      "$ref": "#/$defs/K09Canary"
+    },
+    "compatibility": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "title": "Compatibility",
+      "type": "object"
+    },
+    "links": {
+      "$ref": "#/$defs/K09Links"
+    },
+    "parent_version_id": {
+      "title": "Parent Version Id",
+      "type": "string"
+    },
+    "prompt_sha256": {
+      "title": "Prompt Sha256",
+      "type": "string"
+    },
+    "release_id": {
+      "title": "Release Id",
+      "type": "string"
+    },
+    "release_sha256": {
+      "title": "Release Sha256",
+      "type": "string"
+    },
+    "rollback": {
+      "$ref": "#/$defs/K09Rollback"
+    },
+    "sections": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Sections",
+      "type": "object"
+    },
+    "version_id": {
+      "title": "Version Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "release_id",
+    "version_id",
+    "parent_version_id",
+    "prompt_sha256",
+    "sections",
+    "links",
+    "compatibility",
+    "active_pointer",
+    "activation",
+    "atomic",
+    "canary",
+    "rollback",
+    "audit",
+    "release_sha256"
+  ],
+  "title": "K09PromptRelease",
+  "type": "object"
+}

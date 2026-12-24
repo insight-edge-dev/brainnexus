@@ -1,0 +1,469 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K02 schema generated from brain_nexus.core.rc4_contracts.K02ContextPassport (thin typed mirror of brain_nexus.agents.central_brain.skills_handoff.ContextPassport); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "DecisionRef": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "asset_sha256": {
+          "title": "Asset Sha256",
+          "type": "string"
+        },
+        "binding": {
+          "title": "Binding",
+          "type": "boolean"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decided At"
+        },
+        "decision": {
+          "title": "Decision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "decision",
+        "asset_sha256",
+        "decided_at",
+        "binding"
+      ],
+      "title": "DecisionRef",
+      "type": "object"
+    },
+    "Exclusion": {
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id",
+        "reason"
+      ],
+      "title": "Exclusion",
+      "type": "object"
+    },
+    "K02Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "brand_id": {
+          "title": "Brand Id",
+          "type": "string"
+        },
+        "niche_id": {
+          "title": "Niche Id",
+          "type": "null"
+        },
+        "property_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Property Id"
+        },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "brand_id",
+        "property_id",
+        "niche_id"
+      ],
+      "title": "K02Scope",
+      "type": "object"
+    },
+    "K02Subject": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Asset Sha256"
+        },
+        "blocked_sources": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Blocked Sources",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "calendar_entry",
+            "execution"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "missing_sources": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Sources",
+          "type": "array"
+        },
+        "platform": {
+          "title": "Platform",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "subject_id": {
+          "title": "Subject Id",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "kind",
+        "subject_id",
+        "platform",
+        "workflow_id",
+        "status",
+        "version",
+        "asset_sha256",
+        "blocked_sources",
+        "missing_sources"
+      ],
+      "title": "K02Subject",
+      "type": "object"
+    },
+    "K02Task": {
+      "additionalProperties": false,
+      "properties": {
+        "objective": {
+          "title": "Objective",
+          "type": "string"
+        },
+        "origin_workflow_id": {
+          "title": "Origin Workflow Id",
+          "type": "string"
+        },
+        "receiver_capability_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Receiver Capability Ids",
+          "type": "array"
+        },
+        "receiver_role_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Receiver Role Id"
+        },
+        "subject_id": {
+          "title": "Subject Id",
+          "type": "string"
+        },
+        "subject_kind": {
+          "enum": [
+            "calendar_entry",
+            "execution"
+          ],
+          "title": "Subject Kind",
+          "type": "string"
+        },
+        "target_workflow_id": {
+          "title": "Target Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin_workflow_id",
+        "target_workflow_id",
+        "receiver_role_id",
+        "receiver_capability_ids",
+        "objective",
+        "subject_kind",
+        "subject_id"
+      ],
+      "title": "K02Task",
+      "type": "object"
+    },
+    "K02Versions": {
+      "additionalProperties": false,
+      "properties": {
+        "context_version": {
+          "title": "Context Version",
+          "type": "string"
+        },
+        "policy_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy Sha256"
+        },
+        "policy_version": {
+          "minimum": 0,
+          "title": "Policy Version",
+          "type": "integer"
+        },
+        "registry_sha256": {
+          "title": "Registry Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "context_version",
+        "registry_sha256",
+        "policy_version",
+        "policy_sha256"
+      ],
+      "title": "K02Versions",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "classification": {
+          "enum": [
+            "fact",
+            "hypothesis"
+          ],
+          "title": "Classification",
+          "type": "string"
+        },
+        "content_sha256": {
+          "title": "Content Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "essential": {
+          "title": "Essential",
+          "type": "boolean"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "relevance": {
+          "title": "Relevance",
+          "type": "number"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_id",
+        "kind",
+        "source_ref",
+        "version",
+        "content_sha256",
+        "created_at",
+        "classification",
+        "essential",
+        "relevance"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An issued Context Passport: the handoff step's typed dictionaries (task, scope, subject, versions) made\nexplicit. The HOLD placeholder (subject not found) carries no subject and is not a K02 record.",
+  "properties": {
+    "conflicts": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Conflicts",
+      "type": "array"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/DecisionRef"
+      },
+      "title": "Decisions",
+      "type": "array"
+    },
+    "due_date": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Due Date"
+    },
+    "excluded": {
+      "items": {
+        "$ref": "#/$defs/Exclusion"
+      },
+      "title": "Excluded",
+      "type": "array"
+    },
+    "expected_output": {
+      "title": "Expected Output",
+      "type": "string"
+    },
+    "gates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "hypotheses": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "limit": {
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "next_owner": {
+      "title": "Next Owner",
+      "type": "string"
+    },
+    "passport_id": {
+      "title": "Passport Id",
+      "type": "string"
+    },
+    "passport_sha256": {
+      "title": "Passport Sha256",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/K02Scope"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "state": {
+      "const": "PASSPORT_ISSUED",
+      "title": "State",
+      "type": "string"
+    },
+    "subject": {
+      "$ref": "#/$defs/K02Subject"
+    },
+    "task": {
+      "$ref": "#/$defs/K02Task"
+    },
+    "transcript_used": {
+      "const": false,
+      "title": "Transcript Used",
+      "type": "boolean"
+    },
+    "trimmed": {
+      "minimum": 0,
+      "title": "Trimmed",
+      "type": "integer"
+    },
+    "versions": {
+      "$ref": "#/$defs/K02Versions"
+    }
+  },
+  "required": [
+    "passport_id",
+    "task",
+    "scope",
+    "subject",
+    "sources",
+    "hypotheses",
+    "decisions",
+    "excluded",
+    "conflicts",
+    "versions",
+    "gates",
+    "expected_output",
+    "next_owner",
+    "due_date",
+    "state",
+    "limit",
+    "trimmed",
+    "transcript_used",
+    "passport_sha256"
+  ],
+  "title": "K02ContextPassport",
+  "type": "object"
+}

@@ -1,0 +1,117 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K22 schema generated from brain_nexus.core.rc4_contracts.K22ClientGrant (thin typed mirror of table tenant_memberships); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One server-side membership grant (``tenant_memberships``), as JSON. Immutable except its revocation.",
+  "properties": {
+    "active": {
+      "title": "Active",
+      "type": "boolean"
+    },
+    "actor_id": {
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "brand_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand Id"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "created_by": {
+      "title": "Created By",
+      "type": "string"
+    },
+    "human": {
+      "title": "Human",
+      "type": "boolean"
+    },
+    "kind": {
+      "enum": [
+        "internal",
+        "client"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "membership_id": {
+      "title": "Membership Id",
+      "type": "string"
+    },
+    "property_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Property Id"
+    },
+    "revoked_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked At"
+    },
+    "revoked_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revoked By"
+    },
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "user_id": {
+      "title": "User Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "membership_id",
+    "user_id",
+    "tenant_id",
+    "brand_id",
+    "property_id",
+    "actor_id",
+    "roles",
+    "kind",
+    "human",
+    "active",
+    "created_by",
+    "created_at",
+    "revoked_at",
+    "revoked_by"
+  ],
+  "title": "K22ClientGrant",
+  "type": "object"
+}

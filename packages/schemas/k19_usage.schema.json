@@ -1,0 +1,213 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K19 schema generated from brain_nexus.core.rc4_contracts.K19UsageRecord (thin typed mirror of table usage_records); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One persisted usage line (``usage_records``), as JSON (quantity as a decimal string; null = UNKNOWN).",
+  "properties": {
+    "asset_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Asset Sha256"
+    },
+    "brand_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand Id"
+    },
+    "capability_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Capability Id"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "execution_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Execution Id"
+    },
+    "line_id": {
+      "title": "Line Id",
+      "type": "string"
+    },
+    "meter": {
+      "title": "Meter",
+      "type": "string"
+    },
+    "occurred_at": {
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "SUCCEEDED",
+        "FAILED",
+        "INCOMPLETE"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "property_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Property Id"
+    },
+    "provider_id": {
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "quantity": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{1,18}(\\.\\d{1,6})?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Quantity"
+    },
+    "record_sha256": {
+      "title": "Record Sha256",
+      "type": "string"
+    },
+    "recorded_by": {
+      "title": "Recorded By",
+      "type": "string"
+    },
+    "request_id": {
+      "title": "Request Id",
+      "type": "string"
+    },
+    "reservation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reservation Id"
+    },
+    "role_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Role Id"
+    },
+    "source": {
+      "enum": [
+        "MOCK_GATEWAY",
+        "RECORDED_EXPORT",
+        "SYNTHETIC"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "step_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Step Id"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "task_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Task Id"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "unit": {
+      "title": "Unit",
+      "type": "string"
+    },
+    "usage_record_id": {
+      "title": "Usage Record Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "usage_record_id",
+    "tenant_id",
+    "brand_id",
+    "property_id",
+    "provider_id",
+    "request_id",
+    "line_id",
+    "meter",
+    "unit",
+    "quantity",
+    "outcome",
+    "execution_id",
+    "task_id",
+    "step_id",
+    "role_id",
+    "capability_id",
+    "asset_sha256",
+    "reservation_id",
+    "source",
+    "synthetic",
+    "occurred_at",
+    "record_sha256",
+    "recorded_by",
+    "created_at"
+  ],
+  "title": "K19UsageRecord",
+  "type": "object"
+}

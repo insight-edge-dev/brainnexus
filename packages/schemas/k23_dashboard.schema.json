@@ -1,0 +1,281 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K23 schema generated from brain_nexus.sandbox.watchdog_router.WatchdogStateOut (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "WatchdogFreezeOut": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "frozen_at": {
+          "title": "Frozen At",
+          "type": "string"
+        },
+        "incident_id": {
+          "title": "Incident Id",
+          "type": "string"
+        },
+        "scope": {
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "incident_id",
+        "actions",
+        "frozen_at"
+      ],
+      "title": "WatchdogFreezeOut",
+      "type": "object"
+    },
+    "WatchdogIncidentOut": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledged": {
+          "title": "Acknowledged",
+          "type": "boolean"
+        },
+        "escalation_level": {
+          "title": "Escalation Level",
+          "type": "integer"
+        },
+        "incident_id": {
+          "title": "Incident Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "opened_at": {
+          "title": "Opened At",
+          "type": "string"
+        },
+        "scope": {
+          "title": "Scope",
+          "type": "string"
+        },
+        "service_id": {
+          "title": "Service Id",
+          "type": "string"
+        },
+        "service_recovered": {
+          "title": "Service Recovered",
+          "type": "boolean"
+        },
+        "severity": {
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "OPEN",
+            "ACKED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "incident_id",
+        "service_id",
+        "scope",
+        "kind",
+        "severity",
+        "status",
+        "escalation_level",
+        "acknowledged",
+        "service_recovered",
+        "opened_at"
+      ],
+      "title": "WatchdogIncidentOut",
+      "type": "object"
+    },
+    "WatchdogServiceOut": {
+      "additionalProperties": false,
+      "properties": {
+        "cadence_s": {
+          "title": "Cadence S",
+          "type": "integer"
+        },
+        "grace_s": {
+          "title": "Grace S",
+          "type": "integer"
+        },
+        "last_heartbeat_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Heartbeat At"
+        },
+        "scope": {
+          "title": "Scope",
+          "type": "string"
+        },
+        "service_id": {
+          "title": "Service Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service_id",
+        "scope",
+        "cadence_s",
+        "grace_s",
+        "state",
+        "last_heartbeat_at"
+      ],
+      "title": "WatchdogServiceOut",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "active_freezes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WatchdogFreezeOut"
+      },
+      "title": "Active Freezes",
+      "type": "array"
+    },
+    "age_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Age S"
+    },
+    "auto_restart": {
+      "const": false,
+      "default": false,
+      "title": "Auto Restart",
+      "type": "boolean"
+    },
+    "checked_at": {
+      "title": "Checked At",
+      "type": "string"
+    },
+    "frozen": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Frozen"
+    },
+    "last_activity_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Activity At"
+    },
+    "monitoring_only": {
+      "const": true,
+      "default": true,
+      "title": "Monitoring Only",
+      "type": "boolean"
+    },
+    "note": {
+      "default": "Read-only view of the independent watchdog's own state file (monitoring only, no automatic restart). Ack and reset are CLI-only actions by a named human; the API never writes, signals or restarts the watchdog.",
+      "title": "Note",
+      "type": "string"
+    },
+    "open_incidents": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WatchdogIncidentOut"
+      },
+      "title": "Open Incidents",
+      "type": "array"
+    },
+    "read_only": {
+      "const": true,
+      "default": true,
+      "title": "Read Only",
+      "type": "boolean"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "services": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WatchdogServiceOut"
+      },
+      "title": "Services",
+      "type": "array"
+    },
+    "stale_after_s": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stale After S"
+    },
+    "status": {
+      "enum": [
+        "OK",
+        "MISSING",
+        "STALE",
+        "INVALID"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "synthetic": {
+      "const": true,
+      "default": true,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "status",
+    "reason",
+    "checked_at"
+  ],
+  "title": "WatchdogStateOut",
+  "type": "object"
+}
