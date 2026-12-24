@@ -175,7 +175,9 @@ def facts(d: Any, limit: int = 24) -> list[dict[str, str]]:
             out.append({"name": name, "value": ", ".join(_text(x, 60) for x in simple[:5]) + (
                 f" (+{len(v) - 5} more)" if len(v) > 5 else "") if len(simple) == len(v) else f"{len(v)} entries"})
         elif isinstance(v, dict):
-            out.append({"name": name, "value": f"{len(v)} fields"})
+            flat = [(str(x), y) for x, y in v.items() if isinstance(y, (str, int, float)) and not _PRIVATE.search(str(x))]
+            out.append({"name": name, "value": ", ".join(f"{x.replace('_', ' ')} {_text(y, 40)}" for x, y in flat[:8])
+                        if len(flat) == len(v) <= 8 else f"{len(v)} fields"})
         if len(out) >= limit:
             break
     return out

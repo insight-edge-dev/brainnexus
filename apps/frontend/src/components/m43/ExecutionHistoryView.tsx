@@ -93,7 +93,7 @@ function Connected({ mode }: { mode: ApiMode }) {
     <div className="stack">
       <section className="card">
         <ScopeBar scope={scope} />
-        <div className="toolbar" role="search" aria-label="Filter executions">
+        <div className="toolbar ex-filters" role="search" aria-label="Filter executions">
           {field("Search", "q", (i) => (
             <input id={i} className="input" type="search" placeholder="Title, id or correlation id" value={text} onChange={(e) => setText(e.target.value)} data-testid="ex-q" maxLength={120} />
           ))}

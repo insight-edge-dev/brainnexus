@@ -26,8 +26,8 @@ import {
   type NodeChangeset,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, foldedLayout, flowState, groupBoxes, matchNodes, type FlowEdgeData, type FlowNodeData } from "../../lib/flow-graph";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, fittedLayout, flowState, groupBoxes, matchNodes, type FlowEdgeData, type FlowNodeData } from "../../lib/flow-graph";
 import { Icon, type IconName } from "../ui/Icon";
 
 /** Data type of a palette item dragged onto the canvas; set it with `dataTransfer.setData(FLOW_DRAG_TYPE, nodeType)`. */
@@ -128,6 +128,8 @@ export interface FlowCanvasProps {
   height?: number | string;
   /** Extra controls in the top bar. */
   toolbar?: ReactNode;
+  /** A panel over the right side of the canvas (below it on narrow screens), e.g. the details of the selected step. */
+  aside?: ReactNode;
   /** Shown in the canvas when there are no nodes. */
   empty?: ReactNode;
 }
@@ -140,7 +142,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
   );
 }
 
-function Canvas({ nodes, edges, label, selected = null, onSelect, editable = false, onMove, canConnect, onConnect, onDisconnect, onRemove, onDropType, onLayout, height = 520, toolbar, empty }: FlowCanvasProps) {
+function Canvas({ nodes, edges, label, selected = null, onSelect, editable = false, onMove, canConnect, onConnect, onDisconnect, onRemove, onDropType, onLayout, height = 520, toolbar, aside, empty }: FlowCanvasProps) {
   const flow = useReactFlow();
   const [q, setQ] = useState("");
   const [only, setOnly] = useState("");
@@ -148,9 +150,27 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
   // While a node is being dragged its position lives here; the parent hears about the final position only.
   const [drag, setDrag] = useState<Record<string, { x: number; y: number }>>({});
   const shape = nodes.map((n) => `${n.id}/${n.group ?? ""}`).join("|") + "#" + edges.map((e) => `${e.source}>${e.target}`).join("|");
+  const stage = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 1080, h: 600 });
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const o = new ResizeObserver(() => {
+      const c = el.querySelector(".react-flow")?.getBoundingClientRect();
+      if (!c?.width) return;
+      const next = { w: Math.max(280, Math.round(c.width / 60) * 60), h: Math.max(260, Math.round(c.height / 60) * 60) };
+      setSize((v) => (v.w === next.w && v.h === next.h ? v : next));
+    });
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new state or label must not move the nodes
-  const auto = useMemo(() => autoLayout(nodes, edges), [shape]);
-  const at = useMemo(() => Object.fromEntries(nodes.map((n) => [n.id, drag[n.id] ?? n.position ?? auto[n.id]])), [nodes, drag, auto]);
+  const auto = useMemo(() => fittedLayout(nodes, edges, size.w, size.h), [shape, size]);
+  // A stored arrangement that would have to be shrunk until nobody can read it is folded for reading; the editor keeps it.
+  const placed = nodes.filter((n) => n.position);
+  const span = placed.length ? Math.max(...placed.map((n) => n.position!.x)) - Math.min(...placed.map((n) => n.position!.x)) + FLOW_NODE_W : 0;
+  const stored = editable || (placed.length === nodes.length && span * 0.6 <= size.w);
+  const at = useMemo(() => Object.fromEntries(nodes.map((n) => [n.id, drag[n.id] ?? (stored ? n.position : undefined) ?? auto[n.id]])), [nodes, drag, auto, stored]);
   const hits = useMemo(() => (q.trim() || only ? new Set(matchNodes(nodes, q, only)) : null), [nodes, q, only]);
   const states = useMemo(() => [...new Set(nodes.map((n) => n.state).filter((s): s is string => !!s))], [nodes]);
 
@@ -188,23 +208,49 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
           selected: edgeSel === id,
           selectable: editable,
           animated: e.state === "active",
+          type: (at[e.target]?.x ?? 0) < (at[e.source]?.x ?? 0) + FLOW_NODE_W ? "smoothstep" : "default",
           className: `flow-edge edge-${e.state ?? "plain"}`,
           markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
         };
       }),
-    [edges, edgeSel, editable],
+    [edges, edgeSel, editable, at],
   );
+
+  const focus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    focus.current = ["running", "retrying", "failed", "held", "waiting_approval"].map((s) => nodes.find((n) => n.state === s)?.id).find(Boolean) ?? nodes[0]?.id;
+  });
 
   // Fit when the graph itself changes; a poll that only changes states must not move the person's view.
   useEffect(() => {
-    const t = window.setTimeout(() => void flow.fitView({ padding: 0.12, maxZoom: 1.1 }), 30);
+    const t = window.setTimeout(async () => {
+      await flow.fitView({ padding: "4%", maxZoom: 1.1 });
+      // too much for one readable screen: start at the step that needs attention; the overview map shows the rest
+      const first = focus.current;
+      if (flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
+    }, 30);
     return () => window.clearTimeout(t);
-  }, [flow, shape]);
+  }, [flow, shape, size, stored]);
+
+  // The panel covers the right side: a selected step under it moves into view.
+  const open = !!aside;
+  useEffect(() => {
+    const el = stage.current;
+    if (!open || !selected || !el) return;
+    const t = window.setTimeout(() => {
+      const card = el.querySelector(`[data-node="${CSS.escape(selected)}"]`)?.getBoundingClientRect();
+      const panel = el.querySelector(".flow-aside")?.getBoundingClientRect();
+      if (!card || !panel || panel.top >= el.getBoundingClientRect().bottom - 4 || card.right < panel.left) return;
+      const v = flow.getViewport();
+      void flow.setViewport({ ...v, x: v.x - (card.right - panel.left + 24) }, { duration: 200 });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [flow, selected, open]);
 
   const find = useCallback(
     (text: string, state: string) => {
       const ids = text.trim() || state ? matchNodes(nodes, text, state) : [];
-      if (ids.length) void flow.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.4, maxZoom: 1.2, duration: 200 });
+      if (ids.length) void flow.fitView({ nodes: ids.map((id) => ({ id })), padding: "15%", maxZoom: 1.2, duration: 200 });
     },
     [flow, nodes],
   );
@@ -276,8 +322,8 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
         <span className="grow" />
         {editable && onLayout ? (
           <button type="button" className="btn btn-sm" data-testid="flow-layout" onClick={() => {
-              onLayout(foldedLayout(nodes, edges));
-              window.setTimeout(() => void flow.fitView({ padding: 0.12, maxZoom: 1.1 }), 60);
+              onLayout(fittedLayout(nodes, edges, size.w, size.h));
+              window.setTimeout(() => void flow.fitView({ padding: "4%", maxZoom: 1.1 }), 60);
             }}>
             Arrange
           </button>
@@ -299,8 +345,9 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
         {toolbar}
       </div>
       <div
-        className="flow-stage"
-        style={{ height }}
+        ref={stage}
+        className={`flow-stage${open ? " has-aside" : ""}`}
+        style={{ ["--flow-h" as string]: typeof height === "number" ? `${height}px` : height }}
         onDrop={drop}
         onDragOver={(e) => {
           if (editable && e.dataTransfer.types.includes(FLOW_DRAG_TYPE)) e.preventDefault();
@@ -337,6 +384,7 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
           <MiniMap pannable zoomable ariaLabel="Overview map" nodeClassName={(n) => (n.type === "step" ? `mini-${flowState((n.data as { state?: string }).state).tone}` : "mini-frame")} />
           {nodes.length === 0 && empty ? <Panel position="top-center">{empty}</Panel> : null}
         </ReactFlow>
+        {aside ? <div className="flow-aside">{aside}</div> : null}
       </div>
     </div>
   );

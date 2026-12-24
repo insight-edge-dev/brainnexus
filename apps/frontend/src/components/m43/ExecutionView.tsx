@@ -9,7 +9,7 @@ import "./execution.css";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ExecutionGraphOut, NodeInspector, StepAsset } from "../../contracts/generated";
-import { flowState } from "../../lib/flow-graph";
+import { collapseGroups, flowState, groupNodeId } from "../../lib/flow-graph";
 import { KIND_LABEL, contentHref, durationText, executionHref, executionsApi, pollEvery, replayEdge, replayStates, usdText, type ExecutionKind, type GraphView } from "../../lib/executions-client";
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -67,6 +67,8 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const groups = useMemo(() => [...new Set(g.nodes.map((n) => n.group).filter((x): x is string => !!x))], [g]);
   const total = g.timeline.length;
   const at = upto === null ? null : Math.min(upto, total);
   useEffect(() => {
@@ -81,7 +83,7 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
     return () => window.clearTimeout(h);
   }, [playing, at, total]);
   const states = useMemo(() => replayStates(g.nodes, g.timeline, at), [g, at]);
-  const nodes = useMemo(
+  const all = useMemo(
     () =>
       g.nodes.map((n) => ({
         id: n.id,
@@ -94,7 +96,14 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
       })),
     [g, states, at],
   );
-  const edges = useMemo(() => g.edges.map((e) => ({ source: e.source, target: e.target, state: at === null ? e.state : replayEdge(states[e.source], states[e.target]) })), [g, states, at]);
+  const links = useMemo(() => g.edges.map((e) => ({ source: e.source, target: e.target, state: at === null ? e.state : replayEdge(states[e.source], states[e.target]) })), [g, states, at]);
+  const { nodes, edges } = useMemo(() => collapseGroups(all, links, open), [all, links, open]);
+  /** Steps inside a closed group are opened on the canvas when they are chosen elsewhere. */
+  const choose = (id: string | null) => {
+    const group = groups.find((x) => groupNodeId(x) === id) ?? g.nodes.find((n) => n.id === id)?.group;
+    if (group && !open.has(group)) setOpen(new Set([...open, group]));
+    setSel(id);
+  };
   const name = (n: string) => g.nodes.find((x) => x.id === n)?.label ?? n;
   const chosen = sel && g.nodes.some((n) => n.id === sel) ? sel : null;
   const last = at ? g.timeline[at - 1] : null;
@@ -147,10 +156,17 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
         nodes={nodes}
         edges={edges}
         selected={chosen}
-        onSelect={setSel}
-        height="min(62vh, 640px)"
+        onSelect={choose}
+        height="min(72vh, 720px)"
+        aside={chosen ? <Inspector mode={mode} tenant={tenant} g={g} view={view} node={chosen} onSelect={setSel} /> : null}
         toolbar={
-          g.kind === "automation" && !g.client_view ? (
+          <>
+          {groups.length ? (
+            <button type="button" className="btn btn-sm" aria-pressed={open.size > 0} data-testid="ex-groups" onClick={() => setOpen(open.size ? new Set() : new Set(groups))}>
+              {open.size ? "Close sub-workflows" : "Open agents and render jobs"}
+            </button>
+          ) : null}
+          {g.kind === "automation" && !g.client_view ? (
             <div className="ex-switch" role="group" aria-label="Level of detail">
               <button type="button" className="btn btn-sm" aria-pressed={view === "workflow"} onClick={() => onView("workflow")}>
                 Workflow steps
@@ -159,10 +175,11 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
                 Every stage and agent
               </button>
             </div>
-          ) : null
+          ) : null}
+          </>
         }
       />
-      <FlowLegend states={[...new Set(nodes.map((n) => n.state))]} />
+      <FlowLegend states={[...new Set(nodes.map((n) => n.state ?? "not_started"))]} />
       {total ? (
         <section className="card ex-replay" aria-label="Replay" data-testid="ex-replay">
           <button
@@ -207,31 +224,19 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
           ) : null}
         </section>
       ) : null}
-      <div className="grid grid-main">
-        {chosen ? (
-          <Inspector mode={mode} tenant={tenant} g={g} view={view} node={chosen} onSelect={setSel} />
-        ) : (
-          <section className="card">
-            <div className="card-head">
-              <h2>Step details</h2>
-            </div>
-            <div className="card-body muted">Choose a step on the canvas or in the list to see what it did, what it used and what it produced.</div>
-          </section>
-        )}
-        <Timeline g={g} name={name} onSelect={setSel} />
-      </div>
+      <Timeline g={g} name={name} onSelect={choose} />
     </div>
   );
 }
 
 function Timeline({ g, name, onSelect }: { g: ExecutionGraphOut; name: (n: string) => string; onSelect: (n: string) => void }) {
   return (
-    <section className="card" aria-labelledby="ex-steps-h">
-      <div className="card-head">
-        <h2 id="ex-steps-h">Steps and events</h2>
-      </div>
-      <div className="card-body stack">
-        <ol className="ex-steps" data-testid="ex-step-list">
+    <div className="grid grid-main">
+      <section className="card" aria-labelledby="ex-steps-h">
+        <div className="card-head">
+          <h2 id="ex-steps-h">Steps</h2>
+        </div>
+        <ol className="card-body ex-steps" data-testid="ex-step-list">
           {g.nodes.map((n) => (
             <li key={n.id}>
               <button type="button" onClick={() => onSelect(n.id)}>
@@ -242,19 +247,20 @@ function Timeline({ g, name, onSelect }: { g: ExecutionGraphOut; name: (n: strin
             </li>
           ))}
         </ol>
-        <details>
-          <summary>{g.timeline.length} recorded events</summary>
-          <ol className="ex-events">
-            {g.timeline.map((e, i) => (
-              <li key={i}>
-                <time dateTime={e.at}>{formatTimeUtc(e.at)}</time> {name(e.node)}: {flowState(e.state).label}
-                {e.text ? <span className="muted"> ({e.text})</span> : null}
-              </li>
-            ))}
-          </ol>
-        </details>
-      </div>
-    </section>
+      </section>
+      <section className="card" aria-labelledby="ex-events-h">
+        <div className="card-head">
+          <h2 id="ex-events-h">Recorded events</h2>
+        </div>
+        <ol className="card-body ex-events">
+          {g.timeline.map((e, i) => (
+            <li key={i}>
+              <time dateTime={e.at}>{formatTimeUtc(e.at)}</time> {name(e.node)}: {flowState(e.state).label}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
   );
 }
 
