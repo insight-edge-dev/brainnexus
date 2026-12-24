@@ -679,6 +679,7 @@ export interface BenchmarkActivationPresence {
 }
 
 export interface BenchmarkBriefInput {
+  "artwork_led"?: boolean | null;
   "aspect": "1:1" | "4:5" | "9:16" | "16:9";
   "calc_inputs"?: Record<string, number> | null;
   "calc_kind"?: string | null;

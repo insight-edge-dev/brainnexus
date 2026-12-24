@@ -4468,6 +4468,17 @@
         "additionalProperties": false,
         "description": "Exactly the creative-lab brief item (``/sandbox/v1/creative/lab/briefs``) for this deliverable.",
         "properties": {
+          "artwork_led": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artwork Led"
+          },
           "aspect": {
             "enum": [
               "1:1",
@@ -4625,7 +4636,7 @@
             "type": "array"
           },
           "version": {
-            "default": "2026-12-24.2",
+            "default": "2026-12-24.3",
             "title": "Version",
             "type": "string"
           }
