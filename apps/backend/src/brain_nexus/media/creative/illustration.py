@@ -815,6 +815,10 @@ TOPIC_SETS: dict[str, tuple[str, ...]] = {
     "position_sizing": ("risk_slice", "shield", "stairs", "scale", "checklist", "target")}
 
 
+# pictures that suit any subject, for a client's own script whose words name nothing that can be drawn
+NEUTRAL = ("stairs", "bulb", "target", "checklist", "compass", "signpost")
+
+
 def scenes_for(topic: str, units: list[tuple[str, str]], *, topic_key: str = "", hint: str = "") -> list[str | None]:
     """One scene per unit. ``units``: ``(role, own text)``. The opening unit shows the topic; the others show what they
     say, within the topic's own set of pictures when it has one. A picture repeats only when nothing else fits, and
@@ -827,6 +831,11 @@ def scenes_for(topic: str, units: list[tuple[str, str]], *, topic_key: str = "",
         if known:
             own = [s for s in own if s in known]
         cands = [lead, *own, *known] if i == 0 else [*(["checklist"] if role == "checklist" else []), *own, *known, lead]
+        if i and not known and lead:  # the closing unit returns to the subject; the points between vary
+            cands = [*(x for x in own if x != lead), *NEUTRAL, lead] if role != "takeaway" else [lead, *own, *NEUTRAL]
+            if role == "takeaway" and lead != out[-1]:
+                out.append(lead)
+                continue
         cands = [x for x in dict.fromkeys(cands) if x]
         used = {x for x in out if x}
         out.append(next((x for x in cands if x not in used), None)

@@ -37,8 +37,9 @@ def _strings(conn: Connection, sql: str, **args: Any) -> set[str]:
 
 def _affected(center: ContentCenter, conn: Connection, tid: str, refs: dict[str, set[str]]) -> set[str]:
     """Every content item the changed records can belong to. Too many is harmless: an id that turns out not to be an
-    item of its own (a run an automation started, or a regeneration) is removed from the index, not added to it."""
-    from brain_nexus.core.content_items import AUTOMATION_PREFIX
+    item of its own (a run an automation started, or a regeneration) is removed from the index, not added to it.
+    A recorded result that names no real run id is ignored: one odd record must never hide a client's list."""
+    from brain_nexus.core.content_items import AUTOMATION_PREFIX, _uuid
 
     runs = set(refs.get("run", ()))
     approvals, shas = set(refs.get("approval", ())), set()
@@ -68,7 +69,7 @@ def _affected(center: ContentCenter, conn: Connection, tid: str, refs: dict[str,
         autos |= _strings(conn, "SELECT run_id FROM automation_runs WHERE tenant_id = :t AND"
                                 " (idempotency_key = ANY(:k) OR (detail->'result'->>'run_id') = ANY(:r))",
                           t=tid, k=list(keys), r=list(runs))
-        out |= {f"pr-{r}" for r in runs}
+        out |= {f"pr-{r}" for r in runs if _uuid(r)}
     if autos:
         out |= {f"ar-{r}" for r in autos}
         out |= {f"ar-{r}" for r in _strings(

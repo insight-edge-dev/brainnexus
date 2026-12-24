@@ -4,6 +4,7 @@ quality review that measures both. Renders with Chromium where it is available; 
 
 from __future__ import annotations
 
+import io
 import re
 
 import pytest
@@ -137,3 +138,73 @@ def test_empty_share_measures_the_largest_flat_area():
     buf = io.BytesIO()
     im.save(buf, "PNG")
     assert P.empty_share(buf.getvalue(), (240, 240), safe) == pytest.approx(0.5, abs=0.06)
+
+
+# ---- lists, counted headlines and low charts --------------------------------------------------------------------
+def test_a_headline_never_announces_more_items_than_it_shows():
+    seen = 0
+    for topic in ("sip compounding", "inflation", "emergency fund", "expense ratio", "diversification", "goal planning"):
+        for fmt, platform in (("motion_graphic", "whatsapp"), ("faceless_short", "youtube"), ("carousel", "whatsapp")):
+            for seed in ("a", "b", "c", "gallery"):
+                b = _brief(topic, fmt, platform, seed)
+                for u in b.units:
+                    n = B.promised_items(u.headline)
+                    if n is not None and u.role == "checklist":
+                        seen += 1
+                        assert n == len(u.points), (topic, fmt, seed, u.headline)
+                assert b.messaging.hook == b.units[0].headline or B.promised_items(b.messaging.hook) is None or \
+                    b.units[0].role != "checklist"
+    assert seen >= 10
+    assert B.promised_items("Four checks before you start") == 4 and B.promised_items("5 common mistakes to avoid") == 5
+    assert B.promised_items("Four in ten families save") is None  # a statement about people, not a list
+
+
+def test_milestones_keep_an_even_pace():
+    b = next(x for x in (_brief("emergency fund", "faceless_short", seed=s) for s in ("gallery", "a", "b", "c", "e"))
+             if any(u.milestones for u in x.units))
+    labels = [a for u in b.units for a, _v in u.milestones]
+    at = [int(x[1:]) for x in labels]
+    assert 3 <= len(at) <= 6 and at[0] == 0 and len({b - a for a, b in zip(at, at[1:], strict=False)}) == 1, labels
+
+
+def test_the_parts_of_a_list_come_in_one_by_one_and_stay_long_enough_to_read():
+    for n, dur in ((1, 4.0), (3, 10.0), (4, 6.0), (6, 5.0), (3, 2.0)):
+        at = P.step_times(n, dur, 0.95)
+        assert len(at) == n and at == sorted(at) and len(set(at)) == n and at[0] <= 0.95
+        assert at[-1] + 0.35 <= dur * 0.7, "all parts are on screen when the key frame is taken"
+    assert P.step_times(0, 5.0, 0.9) == []
+
+
+@needs_renderer
+def test_a_low_chart_keeps_its_labels_apart_and_a_page_is_complete_with_all_its_parts(tmp_path):
+    from PIL import Image, ImageChops
+
+    from brain_nexus.media.creative import charts as ch
+
+    pal = derive_palette(None, SCHEMES[0])
+    b = next(x for x in (_brief("inflation", "motion_graphic", "whatsapp", s) for s in ("gallery", "a", "b", "c"))
+             if any(u.chart for u in x.units))
+    calc = b.calculation
+    full, low = ch.chart_for(calc, pal, 936, 520, unit_px=1.0), ch.chart_for(calc, pal, 936, 170, unit_px=1.0)
+    assert low.svg.count("<line") < full.svg.count("<line") and low.axis_labels == full.axis_labels
+    pages, lists = [], {}
+    for u in b.units:
+        spec, _c, _w = P.page_spec(b, u, "1:1", (1080, 1080), video=True)
+        html = H.page_html(spec)
+        n = len(set(re.findall(r'data-step="(\d+)"', html)))
+        lists[u.unit_id] = n
+        shots = [R.Shot(id="all", layers=["surface", "typography", "furniture"], transparent=True)] + [
+            R.Shot(id=f"s{k}", layers=["surface", "typography", "furniture"], transparent=True, step=k)
+            for k in range(n + 1)]
+        pages.append(R.Page(id=u.unit_id, html=html, width=1080, height=1080, shots=shots))
+    res = R.render_pages(pages, tmp_path)
+    assert max(lists.values()) >= 3
+    for uid, n in lists.items():
+        assert res[uid].metrics["chart_collisions"] == []
+        im = [Image.open(io.BytesIO(res[uid].png(x))).convert("RGBA") for x in ["all", *(f"s{k}" for k in range(n + 1))]]
+        joined = im[1]
+        for part in im[2:]:
+            assert part.getchannel("A").getbbox(), "every part has something to show"
+            joined = Image.alpha_composite(joined, part)
+        diff = ImageChops.difference(joined.getchannel("A"), im[0].getchannel("A"))
+        assert sum(diff.histogram()[64:]) < 200, "nothing is lost between the parts"

@@ -342,7 +342,7 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
                    "fit_ok": e.get("fit_ok"), "overflow": e.get("overflow"), "fallback": e.get("fallback"),
                    "box": e.get("box"), "text": (e.get("text") or "")[:400]} for e in text_els],
         "svg_text": (svg or {}).get("text", ""), "svg_fallback": (svg or {}).get("fallback", []),
-        "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "outside_frame":
+        "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
         "artwork": m.get("artwork", []),
@@ -586,9 +586,43 @@ def _music_bed(duration_ms: int, work: Path) -> Path:
     return work / "music_bed.wav"
 
 
+@dataclass(frozen=True)
+class Step:
+    """One part of a list that appears on its own: its cropped picture, where it stands and when it comes in."""
+    path: Path
+    x: int
+    y: int
+    at_s: float
+
+
+def step_times(n: int, dur_s: float, first_s: float) -> list[float]:
+    """When each of ``n`` parts comes in: one after another, all there by half of the scene so that they can be read."""
+    if n <= 0:
+        return []
+    first = min(first_s, dur_s * 0.25)
+    gap = min(2.4, max(0.12, (dur_s * 0.5 - first) / max(1, n - 1)))
+    return [round(first + gap * i, 3) for i in range(n)]
+
+
+def _steps(pr: Any, n: int, folder: Path, dur_s: float, motion: str) -> list[Step]:
+    from PIL import Image
+
+    out = []
+    for i, at in enumerate(step_times(n, dur_s, 0.45 + MOTION.get(motion, MOTION["measured"])["in_s"])):
+        im = Image.open(io.BytesIO(pr.png(f"s_{i + 1:02d}"))).convert("RGBA")
+        box = im.getchannel("A").getbbox()
+        if box is None:
+            continue
+        p = folder / f"step_{i + 1:02d}.png"
+        im.crop(box).save(p)
+        out.append(Step(path=p, x=box[0], y=box[1], at_s=at))
+    return out
+
+
 def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path,
                 chart_dir: Path | None, presenter: Path | None, window: dict[str, int] | None, motion: str,
-                work: Path, real_presenter: bool = False, build_dir: Path | None = None) -> Path:
+                work: Path, real_presenter: bool = False, build_dir: Path | None = None,
+                steps: list[Step] | None = None) -> Path:
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -630,8 +664,14 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
         cur, k = "[b3]", k + 1
     t0, ins, sl = 0.15, m["in_s"], m["slide"] * u
     fg.append(f"[2:v]format=rgba,fade=t=in:st={t0}:d={ins}:alpha=1[ty]")
-    fg.append(f"{cur}[ty]overlay=x=0:y='{sl:.1f}*max(0,1-(t-{t0})/{ins})*gte(t,0)':format=auto,"
-              f"trim=end_frame={nf},setpts=PTS-STARTPTS,format=yuv420p[v]")
+    fg.append(f"{cur}[ty]overlay=x=0:y='{sl:.1f}*max(0,1-(t-{t0})/{ins})*gte(t,0)':format=auto[s0]")
+    cur = "[s0]"
+    for i, st in enumerate(steps or [], 1):  # the parts of a list, one after another
+        args += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(st.path)]
+        fg.append(f"[{k}:v]format=rgba,fade=t=in:st={st.at_s}:d=0.3:alpha=1[p{i}]")
+        fg.append(f"{cur}[p{i}]overlay=x={st.x}:y='{st.y}+{22 * u:.1f}*max(0,1-max(0,t-{st.at_s})/0.35)':format=auto[s{i}]")
+        cur, k = f"[s{i}]", k + 1
+    fg.append(f"{cur}trim=end_frame={nf},setpts=PTS-STARTPTS,format=yuv420p[v]")
     name = f"{sc.scene_id}.mp4"
     args += ["-filter_complex", ";".join(fg), "-map", "[v]", "-frames:v", str(nf),
              *encoder_args(engine.h264_encoder(), width=w, height=h, fps=fps, crf=18, preset="ultrafast",
@@ -674,9 +714,12 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     for unit in brief.units:
         spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media, reserve_bottom_px=reserve)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"]),
-                 R.Shot(id="surface", layers=["surface"], transparent=True),
-                 R.Shot(id="typography", layers=["typography", "furniture"], transparent=True)]
+                 R.Shot(id="surface", layers=["surface"], transparent=True, step=0),
+                 R.Shot(id="typography", layers=["typography", "furniture"], transparent=True, step=0)]
         html = H.page_html(spec_p)
+        n_steps = len(set(re.findall(r'data-step="(\d+)"', html)))
+        shots += [R.Shot(id=f"s_{k + 1:02d}", layers=["surface", "typography", "furniture"], transparent=True, step=k + 1)
+                  for k in range(n_steps)]
         has_chart = 'data-layer="chart"' in html  # a chart, or bars in true proportion
         builds = 'data-anim="rise"' in html and 'data-scene=' in html
         if builds:  # the picture is built up piece by piece
@@ -687,7 +730,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                              progress=round(k / (CHART_FRAMES - 1), 4)) for k in range(CHART_FRAMES)]
         pid = f"{unit.unit_id}_{aspect.replace(':', 'x')}"
         pages.append(R.Page(id=pid, html=html, width=fr[0], height=fr[1], shots=shots))
-        meta[unit.unit_id] = (pid, chart, window, page_safe, has_chart, builds)
+        meta[unit.unit_id] = (pid, chart, window, page_safe, has_chart, builds, n_steps)
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
@@ -707,7 +750,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     clips, units_out = [], []
     for sc, nf in zip(sb.scenes, counts, strict=True):
         unit = brief.units[sc.section_index]
-        pid, chart, window, safe, has_chart, builds = meta[unit.unit_id]
+        pid, chart, window, safe, has_chart, builds, n_steps = meta[unit.unit_id]
         pr = res[pid]
         d = work / sc.scene_id
         d.mkdir(exist_ok=True)
@@ -734,7 +777,8 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
         clips.append(_scene_clip(sc, nf, fps, fr, d / "plate.png", d / "surface.png", d / "typography.png",
                                  chart_dir, pc, window if unit.presenter else None,
                                  brief.visual.design.motion_language, d, real_presenter=real is not None,
-                                 build_dir=build_dir))
+                                 build_dir=build_dir,
+                                 steps=_steps(pr, n_steps, d, nf / fps, brief.visual.design.motion_language)))
         at = int(nf / fps * 1000 * 0.7)
         key_png = rvideo.poster_frame(clips[-1], at_ms=at, out_name=f"{sc.scene_id}_key.png").read_bytes()
         key = out.put("scene_keyframe", key_png, label=f"{brief.brief_id} {sc.scene_id} key frame at {at} ms "
@@ -746,7 +790,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                           "presenter": unit.presenter, "start_ms": sc.start_ms, "duration_ms": sc.duration_ms,
                           "transition_in": sc.transition_in, "keyframe_sha256": key["asset_sha256"],
                           "dhash": dhash(key_png), "chart_frames": CHART_FRAMES if has_chart else 0,
-                          "build_frames": BUILD_FRAMES if builds else 0,
+                          "build_frames": BUILD_FRAMES if builds else 0, "steps": n_steps,
                           "keyframe_at_ms": at, "metrics": {
                               **_metrics_summary(pr.metrics, chart, safe, fr, window if unit.presenter else None),
                               "empty_share": empty_share(pr.png("full"), fr, safe)}})
@@ -921,8 +965,9 @@ def render_script(out: Any, brief: StructuredCreativeBrief) -> dict[str, Any]:
                                                                                             strict=True)],
            "duration_ms": sb.duration_ms, "disclaimers": [d.text for d in brief.disclaimers],
            "timing": f"estimated at {wps} words per second (no measured narration in the sandbox)", "synthetic": True}
-    md = "\n".join([f"# {brief.units[0].headline}", "", f"Hook: {brief.messaging.hook}", ""] + [
-        f"## {i + 1}. {s['on_screen']} ({s['start_ms'] / 1000:.1f}s)\n\n{s['narration']}\n"
+    title, hook = brief.units[0].headline, brief.messaging.hook
+    md = "\n".join([f"# {title}", "", *([f"Hook: {hook}", ""] if hook != title else [])] + [
+        f"## {i + 1}. {'Hook' if i == 0 else s['on_screen']} ({s['start_ms'] / 1000:.1f}s)\n\n{s['narration']}\n"
         for i, s in enumerate(doc["sections"])] + ["---", *doc["disclaimers"]])
     a = out.put("script", json.dumps(doc, sort_keys=True).encode(), label=f"{brief.brief_id} script (JSON)",
                 kind="json")

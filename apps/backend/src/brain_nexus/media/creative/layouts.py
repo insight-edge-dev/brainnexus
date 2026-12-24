@@ -12,6 +12,7 @@ above the artwork layer); bars whose length is a verified ratio are ``chart``; w
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from brain_nexus.media.creative import html as H
@@ -214,7 +215,7 @@ def explainer(s: PageSpec, z: dict[str, float]) -> str:
     ly = ay + ah + 26 * u
     parts = [f'<div class="col" data-fit-box="head" style="{_box(x, z["y0"], w, top_h)}gap:{_px(20 * u)}">{H._kicker(s)}'
              f'{_t("headline", "headline", s.headline, max_lines=3, inner=H._headline_html(s.headline, s.highlight), style=f"font-size:{_px(head)}")}</div>']
-    cols = "".join(f'<div class="xcol" data-layer="surface" data-el="point_box_{i + 1}">'
+    cols = "".join(f'<div class="xcol" data-step="{i + 1}" data-layer="surface" data-el="point_box_{i + 1}">'
                    f'{_t(f"point_{i + 1}", "body", p, max_lines=2, cls="strongish")}</div>' for i, p in enumerate(pts))
     low = _t("body", "body", said, cls="muted", max_lines=3) + (f'<div class="xcols">{cols}</div>' if pts else "")
     if low:
@@ -224,7 +225,7 @@ def explainer(s: PageSpec, z: dict[str, float]) -> str:
 
 
 def _point_rows(s: PageSpec, pts: list[str]) -> str:
-    return "".join(f'<div class="crow body" data-layer="typography" data-el="point_{i + 1}" data-text="1" data-fit '
+    return "".join(f'<div class="crow body" data-step="{i + 1}" data-layer="typography" data-el="point_{i + 1}" data-text="1" data-fit '
                    f'data-max-lines="2"><span class="pbar" data-layer="surface"></span><span>{E(p)}</span></div>'
                    for i, p in enumerate(pts))
 
@@ -284,15 +285,20 @@ def data_hero(s: PageSpec, z: dict[str, float]) -> str:
     fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block">'
            f'{_t("figure", "figure", s.figure, max_lines=1)}{_t("figure_label", "subhead", s.figure_label, max_lines=2)}'
            f'{_t("figure_caption", "body", "" if small else s.figure_caption, cls="muted", max_lines=2)}</div>')
-    fh = H._line_px(s, "figure") + min(_est_lines(s.figure_label, _size(s, s.scale.level("subhead")), st.w), 2) \
-        * H._line_px(s, "subhead") + (min(_est_lines(s.figure_caption, _size(s, s.scale.level("body")), st.w), 2)
+    fh = H._line_px(s, "figure") + min(_est_lines(s.figure_label, _size(s, s.scale.level("subhead")), st.w, em=0.5), 2) \
+        * H._line_px(s, "subhead") + (min(_est_lines(s.figure_caption, _size(s, s.scale.level("body")), st.w, em=0.5), 2)
                                       * H._line_px(s, "body") if s.figure_caption and not small else 0) + 26 * u
+    if small and asp == "1:1":  # a square has little height: the label stands beside the figure, the chart gets the room
+        fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block" style="display:flex;flex-direction:row;'
+               f'align-items:center;gap:{_px(28 * u)}">{_t("figure", "figure", s.figure, max_lines=1, style="flex:0 0 auto")}'
+               f'{_t("figure_label", "body", s.figure_label, max_lines=3, cls="grow")}</div>')
+        fh = max(H._line_px(s, "figure"), 3 * H._line_px(s, "body")) + 8 * u
     fh = min(fh, st.h * 0.5) if s.chart_svg else st.h
     first = s.composition != "chart_first" or asp == "16:9" or not s.chart_svg
     ch_h = st.h - fh - 22 * u
     fy, cy = (st.y, st.y + fh + 22 * u) if first else (st.y + ch_h + 22 * u, st.y)
     box = (f'<div class="col" data-fit-box="text" style="{_box(st.x, fy, st.w, fh)}'
-           f'justify-content:{"center" if not s.chart_svg else "flex-start"}">{fig}</div>')
+           f'justify-content:center">{fig}</div>')
     pad = (18 if small else 26) * u
     card = (f'<div class="card" data-layer="surface" data-el="chart_card" style="{_box(st.x, cy, st.w, ch_h)}"></div>'
             + H._chart(s, st.x + pad, cy + pad, st.w - 2 * pad, ch_h - 2 * pad)) if s.chart_svg else ""
@@ -375,7 +381,7 @@ def framework(s: PageSpec, z: dict[str, float]) -> str:
         else:
             inner = f'{icon}<div class="grp grow" style="gap:{_px(8 * u)}">{title}{text}</div>'
             d = f"flex-direction:row;align-items:center;gap:{_px(24 * u)}"
-        out.append(f'<div class="cell" data-layer="surface" data-el="cell_{i + 1}" style="{_box(x, y, cw, chh)}">'
+        out.append(f'<div class="cell" data-step="{i + 1}" data-layer="surface" data-el="cell_{i + 1}" style="{_box(x, y, cw, chh)}">'
                    f'<div class="cellin" data-fit-box="cell_{i + 1}" data-fit-group="cells" style="inset:{_px(16 * u)} '
                    f'{_px(26 * u)};{d}">{inner}</div></div>')
     return st.html + "".join(out) + st.foot
@@ -502,13 +508,13 @@ def checklist(s: PageSpec, z: dict[str, float]) -> str:
     rh = min((st.h - note - (g if s.body else 0) - g * (n - 1)) / n, 190 * u)
     cs = min(56 * u, rh * 0.6)
     rows = "".join(
-        f'<div class="cell" data-layer="surface" data-el="row_{i + 1}" style="{_box(st.x, st.y + i * (rh + g), st.w, rh)}">'
+        f'<div class="cell" data-step="{i + 1}" data-layer="surface" data-el="row_{i + 1}" style="{_box(st.x, st.y + i * (rh + g), st.w, rh)}">'
         f'<div class="cellin" data-fit-box="row_{i + 1}" data-fit-group="rows" style="inset:{_px(6 * u)} {_px(26 * u)};flex-direction:row;'
         f'align-items:center;gap:{_px(22 * u)}"><span class="cmark">{H._check_svg(cs)}</span>'
         f'{_t(f"item_{i + 1}", "subhead" if n <= 5 else "body", t, cls="sinkc grow", max_lines=2)}</div></div>'
         for i, t in enumerate(items))
     y = st.y + n * rh + (n - 1) * g + g
-    tail = (f'<div class="panel" data-layer="surface" data-el="note" style="{_box(st.x, y, st.w, st.y + st.h - y)}">'
+    tail = (f'<div class="panel" data-step="{n + 1}" data-layer="surface" data-el="note" style="{_box(st.x, y, st.w, st.y + st.h - y)}">'
             f'<div class="cellin" data-fit-box="note" style="inset:{_px(12 * u)} {_px(30 * u)};justify-content:center">'
             f'{_t("body", "body", s.body, cls="onpanel", max_lines=3)}</div></div>') if s.body else ""
     return st.html + rows + tail + st.foot
@@ -531,6 +537,7 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     bw = st.w - lw - vw - 30 * u
     out = []
     for i, (lab, val) in enumerate(ms):
+        lab = re.sub(r"^([YM])(\d+)$", lambda m: f"{'Year' if m[1] == 'Y' else 'Month'} {m[2]}", lab)
         y = top + i * (rh + g)
         r = s.milestone_ratio[i] if i < len(s.milestone_ratio) else None
         last = i == n - 1

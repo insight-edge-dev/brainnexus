@@ -172,6 +172,17 @@ def test_a_promotion_uses_only_the_clients_words_and_keeps_the_finance_call_to_a
     assert e.value.code == "COPY_POLICY_BLOCKED"
 
 
+@pytest.mark.parametrize("seed", ["t", "gallery", "x3"])
+def test_a_carousel_of_the_clients_points_gives_each_point_its_own_slide(seed):
+    b = _brief(seed, topic="Safe updates", format_key="carousel", copy_override=_copy(), category="technology")
+    first, *body, last = b.units
+    assert last.role == "takeaway" and [(u.headline, u.body) for u in body] == [
+        ("Copy", "Keep one copy elsewhere."), ("Test", "Open a file from it."), ("Update", "Start after that.")]
+    b = _brief(seed, topic="Safe updates", format_key="carousel", copy_override=_copy(), category="technology", units=4)
+    lists = [u.points for u in b.units[1:-1] if u.points]
+    assert lists and all(": " in x for p in lists for x in p)  # points that share a slide keep their explanation
+
+
 def test_named_sources_are_shown_and_may_carry_their_year():
     br = _brief(topic="Safe updates", format_key="educational_graphic", category="technology",
                 copy_override=_copy(sources=("IT handbook, 2025",)))

@@ -163,6 +163,17 @@ def test_a_run_moves_to_the_automation_run_that_started_it(center, many, admin_e
     assert [(i["content_id"], i["versions_count"]) for i in got["items"]] == [(f"ar-{root}", 2)]  # one item, no copies
     assert center.list(p, q="Automated item")["total"] == 1
     assert {"id": str(auto), "label": "M43 daily"} in got["facets"]["automations"]
+    # a record whose result names no real run never hides the client's list
+    odd = uuid.uuid4()
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version,"
+                       " trigger, idempotency_key, status, attempt, detail, created_by) SELECT :r, tenant_id, brand_id,"
+                       " automation_id, 1, 'manual', :k, 'failed', 1, CAST(:d AS jsonb), 'm43' FROM automation_runs"
+                       " WHERE run_id = :s"), {"r": odd, "k": f"m43-odd-{odd}", "s": root,
+                                               "d": json.dumps({"result": {"run_id": "not-a-run"}})})
+    assert center.list(p, automation_id=str(auto))["total"] == 2
+    with admin_engine.begin() as c:
+        c.execute(text("DELETE FROM automation_runs WHERE run_id = :r"), {"r": odd})
     # a later change of the production run alone is traced back to the same item
     with admin_engine.begin() as c:
         c.execute(text("UPDATE brain_executions SET status = 'FAILED' WHERE execution_id = :e"), {"e": row["e"]})
