@@ -378,7 +378,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         st = store()
         rec = st.put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
                      label=label[:200])
-        _register_one(p, b, st, rec)  # PostgreSQL is authoritative for every stored file, on every backend
+        if p.human:  # PostgreSQL is authoritative for every stored file, on every backend
+            _register_one(p, b, st, rec)
+        # A workload never registers a non-synthetic asset (media_asset_events_guard). Its upload stays on local storage,
+        # and the library's record comparison lists it until a person registers it.
         now = format_utc(utc_now_ms())
         return {**rec.model_dump(mode="json"),
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
