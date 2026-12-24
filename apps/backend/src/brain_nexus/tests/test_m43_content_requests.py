@@ -138,6 +138,20 @@ def test_an_accepted_request_is_one_production_run_and_shows_its_status(api, adm
     item = ok(c.get(f"/sandbox/v1/content/items/{v['content_id']}", headers=h("editor")))
     assert item["topic"] == v["topic"] and item["property_id"] == PA
     assert v["content_status"] == item["status"] == "awaiting_approval", item["status_reason"]
+    url = "/sandbox/v1/content/lifecycle"
+    life = ok(c.get(f"{url}/rq-{rid}", headers=h("asker")))
+    assert life["current"] == "awaiting_approval" and life["content_id"] == v["content_id"]
+    asked = next(p for p in life["phases"] if p["key"] == "requested")
+    assert asked["started_at"] == v["created_at"] and "m43r-asker" in asked["note"]
+    assert ok(c.get(f"{url}/{v['content_id']}", headers=h("viewer")))["request_id"] == rid
+    waiting = ok(ask(c), 201)["request_id"]
+    w = ok(c.get(f"{url}/rq-{waiting}", headers=h("viewer")))
+    assert (w["current"], w["content_id"], w["status"]) == ("requested", None, None)
+    for who in ("other", "a2"):
+        assert no(c.get(f"{url}/rq-{waiting}", headers=h(who))) == (404, "NOT_FOUND")
+        assert no(c.get(f"{url}/rq-{rid}", headers=h(who))) == (404, "NOT_FOUND")
+    assert no(c.get(f"{url}/rq-{waiting}", headers=h("super"))) == (422, "CLIENT_REQUIRED")
+    assert ok(c.get(f"{url}/rq-{waiting}", headers=h("super"), params={"tenant_id": T1}))["current"] == "requested"
     # again, by anybody: the same request, no second run
     assert ok(c.post(f"{URL}/{rid}/accept", headers=h("editor2")))["content_id"] == v["content_id"]
     with admin_engine.connect() as conn:

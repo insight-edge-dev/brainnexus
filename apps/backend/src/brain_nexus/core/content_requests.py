@@ -67,13 +67,16 @@ class ContentRequests:
             raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         return brand_id or p.scope.brand_id
 
-    def _row(self, conn: Any, p: Principal, request_id: str) -> dict[str, Any]:
+    def _row(self, conn: Any, p: Principal, request_id: str, *, tid: str | None = None, brand: str | None = None
+             ) -> dict[str, Any]:
+        """The request in the caller's own scope; ``tid`` and ``brand`` are a scope the caller was already granted."""
         try:
             rid = uuid.UUID(request_id)
         except ValueError:
             raise ContentError(404, "NOT_FOUND", "content request not found") from None
         r = conn.execute(text(f"SELECT * FROM client_content_requests WHERE {_SCOPE} AND request_id = :r"),
-                         {"t": p.scope.tenant_id, "b": p.scope.brand_id, "r": rid}).mappings().one_or_none()
+                         {"t": tid or p.scope.tenant_id, "b": brand if tid else p.scope.brand_id, "r": rid}
+                         ).mappings().one_or_none()
         if r is None:
             raise ContentError(404, "NOT_FOUND", "content request not found")
         return dict(r)
@@ -148,6 +151,21 @@ class ContentRequests:
                 "state_counts": [{"state": s, "count": counts[s]} for s in STATES],
                 "can_accept_with_automation": self.start_automation is not None,
                 "can_submit": not is_platform_admin(p) and not is_client(p) and bool(p.human)}
+
+    def lifecycle(self, p: Principal, request_id: str, *, tenant_id: str | None = None) -> dict[str, Any]:
+        """The one lifecycle of a request: its content item's once there is one, else the waiting or closed request."""
+        from brain_nexus.core.content_lifecycle import of_request
+
+        (tid, brand), = self.center.scopes(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            row = self._row(conn, p, request_id, tid=tid, brand=brand)
+        if row["content_id"]:
+            return {**self.center.lifecycle(p, row["content_id"], tenant_id=tid if is_platform_admin(p) else None),
+                    "item_id": f"rq-{row['request_id']}", "request_id": str(row["request_id"])}
+        self.center._audit(p, "platform.content.viewed", {"client": tid, "request_id": str(row["request_id"])})
+        return {**of_request(row, format_utc(row["created_at"]), format_utc(row["decided_at"]) if row["decided_at"]
+                             else None), "item_id": f"rq-{row['request_id']}", "content_id": None,
+                "request_id": str(row["request_id"]), "tenant_id": tid, "version": None, "versions_count": 0}
 
     # ---- ask ---------------------------------------------------------------------------------------------------
     def submit(self, p: Principal, *, brand_id: str | None, topic: str, details: str | None, fmt: str,

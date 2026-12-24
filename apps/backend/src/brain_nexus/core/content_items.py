@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import content_index
+from brain_nexus.core import content_about, content_index
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
@@ -773,11 +773,77 @@ class ContentCenter:
                "actions": self._actions(p, d, cid, versions, summary),
                "costs": self._costs(stages, sel) if _costs_visible(p) else None,
                "costs_visible": _costs_visible(p),
-               "links": {"production_run": (f"/production?run={sel.prun['execution_id']}"
+               "about": content_about.about(
+                   self.db, p, d.tid, summary["brand_id"],
+                   raw_stages=[s for s in (((full or {}).get("result") or {}).get("stages") or []) if isinstance(s, dict)],
+                   execution_ids=[str(u) for u in (_uuid((state.get("run") or {}).get("execution_id")),
+                                                   sel.prun["execution_id"] if sel.prun else None) if u],
+                   assets=[a for a in assets if a["version"] == n]),
+               "links": {"execution": (None if is_client(p) else f"/executions/automation/{sel.arun['run_id']}" if sel.arun
+                                       else f"/executions/production/{sel.prun['execution_id']}" if sel.prun else None),
+                         "production_run": (f"/production?run={sel.prun['execution_id']}"
                                             if sel.prun and not is_client(p) and not is_platform_admin(p) else None),
                          "automation": ("/automations" if sel.arun and not is_client(p) else None)},
                "live_publishing": "OFF", "publication_note": LIVE_OFF}
         return out
+
+    def lifecycle(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
+                  ) -> dict[str, Any]:
+        """Where the item is (``content_lifecycle.phases``) and which outputs of each phase this caller can open."""
+        from brain_nexus.core import content_lifecycle as cl
+
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid, "part": "lifecycle"})
+        n = len(versions) if version is None else version
+        if not 1 <= n <= len(versions):
+            raise ContentError(404, "NOT_FOUND", f"version {version} does not exist (1..{len(versions)})")
+        v = versions[n - 1]
+        facts, ctx = self._facts(d, cid, v, n)
+        with self.db.scoped(d.tid) as conn:
+            asked = conn.execute(text("SELECT request_id, requested_by, created_at FROM client_content_requests"
+                                      " WHERE tenant_id = :t AND brand_id = :b AND content_id = :c LIMIT 1"),
+                                 {"t": d.tid, "b": summary["brand_id"], "c": cid}).mappings().first() if n == 1 else None
+        ap, intent = self._approval_view(d.tid, ctx["approval"]), self._intent_view(ctx["intent"])
+        signed = [s["signed_at"] for s in (ap or {}).get("signoffs", []) if s["signed_at"]]
+        pub = self._publication_view(ctx["pubs"])["verified"]
+        by = (v.prun or {}).get("actor_id") or (v.arun or {}).get("created_by")
+        view = cl.phases(
+            facts, ctx["stages"], requested_at=_ts(asked["created_at"] if asked else v.created_at),
+            requested_by=asked["requested_by"] if asked else by,
+            approval={"requested_at": ap["requested_at"], "decided_at": max(signed) if signed else None,
+                      "note": ap["note"] or ap["revoked_reason"]} if ap else None,
+            intent=intent, published_at=pub[0]["published_at"] if pub else None,
+            published_note=f"{pub[0]['platform']} {pub[0]['platform_ref']}" if pub else None)
+        outputs: dict[str, list[dict[str, Any]]] = {k: [] for k in cl.ORDER}
+
+        def add(phase: str, kind: str, label: str, shas: list[str] | None = None) -> None:
+            outputs[phase].append({"kind": kind, "label": label, "assets": shas or []})
+        assets = self._assets(ctx["stages"], ctx["state"], n) if v.prun else []
+        index_of = {s["key"]: s["index"] for s in ctx["stages"]}
+        for phase, idx in cl.STAGES_OF.items():
+            shas = [a["sha256"] for a in assets if index_of.get(a["stage_key"]) in idx]
+            if shas:
+                add(phase, "media", f"{len(shas)} file{'' if len(shas) == 1 else 's'}", shas)
+        if v.prun and v.prun.get("knowledge_count") and not is_client(p):
+            add("researching", "research", f"{int(v.prun['knowledge_count'])} knowledge reference(s)")
+        if (ctx["state"].get("run") or {}).get("execution_id"):
+            outputs["generating"].insert(0, {"kind": "script", "label": "Script and captions", "assets": []})
+        if any(s["index"] == 15 and s["status"] in ("PASS", "HELD", "FAILED") for s in ctx["stages"]):
+            add("quality_review", "quality", "Quality result")
+        if ap:
+            add("awaiting_approval", "approval", "Approval request")
+            if ap["decision"] != "PENDING":
+                add("approved", "approval", "Decision and sign-offs")
+        if intent:
+            add("scheduled", "schedule", "Schedule")
+        if pub:
+            add("published", "publication", "Platform receipt")
+        if any(s["index"] == 18 and s["status"] == "PASS" for s in ctx["stages"]):
+            add("performance", "performance", "Recorded observations (synthetic)")
+        for ph in view["phases"]:
+            ph["outputs"] = outputs[ph["key"]]
+        return {**view, "item_id": cid, "content_id": cid, "request_id": str(asked["request_id"]) if asked else None,
+                "tenant_id": d.tid, "version": n, "versions_count": len(versions)}
 
     def _full_run(self, tid: str, prun: dict[str, Any]) -> dict[str, Any] | None:
         with self.db.scoped(tid) as conn:
