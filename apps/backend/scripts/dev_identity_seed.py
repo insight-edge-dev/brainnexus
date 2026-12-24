@@ -12,6 +12,11 @@ memberships are ``human = false``: these are synthetic identities, so any sandbo
   dev-approver         sandbox_approver                 brand scope
   dev-approver-nomfa   sandbox_approver                 brand scope (withheld at login without MFA)
   dev-suspended        publisher                        brand scope, account status ``suspended``
+  dev-client-viewer    client_viewer (client)           brand scope (read-only Client portal)
+  dev-platform-admin   platform_admin                   operator tenant, tenant-wide, human (Super Admin portal)
+
+Mission 41 lane I (operator instruction 2026-12-24, development only): the operator tenant row is ensured through
+``ClientStore.ensure_operator()``; platform administration stays unassignable through the admin API.
 
   python scripts/dev_identity_seed.py --issuer http://127.0.0.1:8189 [--tenant tenant-synthetic-1]
                                       [--brand brand-synthetic-a]
@@ -35,6 +40,12 @@ PLAN = (  # user id, actor id, roles, tenant-wide, human (administration needs a
     ("dev-approver-nomfa", "dev-approver-nomfa", ("sandbox_approver",), False, False),
     ("dev-suspended", "dev-suspended", ("publisher",), False, False),
 )
+CLIENT_PLAN = (  # Mission 41 lane I: client memberships (kind "client": client roles only), brand scope
+    ("dev-client-viewer", "dev-client-viewer", ("client_viewer",), False, False),
+)
+OPERATOR_PLAN = (  # Mission 41 lane I: operator tenant, tenant-wide, human (platform administration)
+    ("dev-platform-admin", "dev-platform-admin", ("platform_admin",), True, True),
+)
 
 
 def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[str]:
@@ -42,23 +53,30 @@ def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[st
 
     from brain_nexus.core.identity_store import DbMembershipStore
 
+    from brain_nexus.core.clients import ClientStore, operator_tenant
+
     store = DbMembershipStore(db)
     out = []
-    for uid, actor, roles, wide, human in PLAN:
+    op = operator_tenant()
+    ClientStore(db, settings).ensure_operator()  # idempotent (ON CONFLICT DO NOTHING); the operator tenant row only
+    plans = ([(tenant_id, kind, row) for kind, rows in (("internal", PLAN), ("client", CLIENT_PLAN)) for row in rows]
+             + [(op, "internal", row) for row in OPERATOR_PLAN])
+    for tenant, kind, (uid, actor, roles, wide, human) in plans:
         sub = SYNTHETIC_USERS[uid]["sub"]
         brand = None if wide else brand_id
         with db.engine.begin() as conn:
-            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})
+            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant})
             exists = conn.execute(text(
                 "SELECT 1 FROM tenant_memberships m JOIN users u ON u.user_id = m.user_id WHERE m.tenant_id = :t"
                 " AND m.actor_id = :a AND m.active AND coalesce(m.brand_id, '') = coalesce(:b, '')"),
-                {"t": tenant_id, "a": actor, "b": brand}).first()
+                {"t": tenant, "a": actor, "b": brand}).first()
+        where = f"{brand or '(tenant-wide)'}" + (f" in {tenant}" if tenant != tenant_id else "")
         if exists:
-            out.append(f"kept    {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
+            out.append(f"kept    {uid} -> {actor} {list(roles)} {where}")
         else:
-            store.grant(issuer=issuer, subject=sub, actor_id=actor, tenant_id=tenant_id, brand_id=brand,
-                        property_id=None, roles=roles, human=human, created_by="dev-identity-seed")
-            out.append(f"granted {uid} -> {actor} {list(roles)} {brand or '(tenant-wide)'}")
+            store.grant(issuer=issuer, subject=sub, actor_id=actor, tenant_id=tenant, brand_id=brand,
+                        property_id=None, roles=roles, kind=kind, human=human, created_by="dev-identity-seed")
+            out.append(f"granted {uid} -> {actor} {list(roles)} {where}")
     with db.engine.begin() as conn:  # the suspended synthetic user
         conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})
         conn.execute(text("SELECT set_config('app.oidc_issuer', :i, true), set_config('app.oidc_subject', :s, true)"),

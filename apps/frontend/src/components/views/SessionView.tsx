@@ -126,12 +126,17 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
   const st = status.state.data;
   const loginAvailable = !offline && !!st?.available && st.data.login_available === true && !!tenantId;
   const signedIn = session.state.data?.state === "SIGNED_IN";
-  async function signIn() {
-    if (!tenantId) return;
+  // Mission 41 lane I: the Super Admin portal needs a tenant-wide sign-in to the platform operator tenant. The id is
+  // the backend's (GET /sandbox/v1/portal/me operator_tenant_id); the backend still decides the membership and roles.
+  const operatorTenant = shell.portal.status === "ok" ? shell.portal.data?.operator_tenant_id || null : null;
+  const platformLoginAvailable = !offline && !!st?.available && st.data.login_available === true && !!operatorTenant;
+  async function signIn(scope?: { tenant: string; brand: string | null }) {
+    const tenant = scope ? scope.tenant : tenantId;
+    if (!tenant) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenantId, brand_id: brandId });
+      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: scope ? scope.brand : brandId });
       const url = safeIdpUrl(r.authorization_url);
       if (!url) throw new Error("The backend returned an identity provider URL that is neither https nor a loopback development IdP; not navigating.");
       window.location.assign(url);
@@ -212,8 +217,19 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
           </p>
         )}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={signIn} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
+          <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={() => signIn()} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
             <Icon name="user" size={14} /> Sign in with identity provider
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || !platformLoginAvailable || signedIn}
+            onClick={() => operatorTenant && signIn({ tenant: operatorTenant, brand: null })}
+            data-testid="auth-sign-in-platform"
+            data-tenant={operatorTenant ?? ""}
+            title={platformLoginAvailable ? `Tenant-wide sign-in to the platform operator tenant ${operatorTenant}` : IDP_PENDING_TEXT}
+          >
+            <Icon name="lock" size={14} /> Sign in to the Super Admin workspace
           </button>
           <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={() => signOut(false)} data-testid="auth-sign-out">
             Sign out

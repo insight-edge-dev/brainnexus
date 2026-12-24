@@ -72,12 +72,20 @@ There are two ways to act in the UI.
 | `dev-approver` | `sandbox_approver`, brand scope | Signs in with MFA. Use it to approve someone else's request. |
 | `dev-approver-nomfa` | `sandbox_approver` | Refused at login without MFA. This is expected. |
 | `dev-suspended` | `publisher` | Refused with `ACCOUNT_SUSPENDED`. This is expected. |
+| `dev-platform-admin` | `platform_admin`, tenant-wide on the operator tenant (`platform-operator`) | **Super Admin portal** (Mission 41 lane I). On `/session`, choose **Sign in to the Super Admin workspace**, then pick `dev-platform-admin`. Human principal, MFA. |
+| `dev-client-viewer` | `client_viewer` (client membership), `tenant-synthetic-1` / `brand-synthetic-a` | **Client portal, read-only** (Mission 41 lane I). On `/session`, choose **Sign in with identity provider**, then pick `dev-client-viewer`. |
 
 An IdP session always takes precedence over the development token. Sign out on `/admin`.
 
-**No dev identity holds `platform_admin` (Super Admin).** Platform administration needs a human, MFA-authenticated, tenant-wide member of the operator tenant (`BN_PLATFORM_OPERATOR_TENANT`, default `platform-operator`). The dev seed deliberately grants no such role, and no principal can elevate itself. See §3.
+**Super Admin in development (Mission 41 lane I, operator instruction 2026-12-24).** The only development identity holding `platform_admin` is `dev-platform-admin`, a synthetic user of the loopback dev IdP.
+- Platform administration needs a human, MFA-authenticated, tenant-wide member of the operator tenant (`BN_PLATFORM_OPERATOR_TENANT`, default `platform-operator`).
+- `./dev.sh idp seed` bootstraps this one membership server-side.
+- `platform_admin` is never assignable through the admin API (`ROLE_NOT_ASSIGNABLE`) or `BN_AUTH_ADMIN_ASSIGNABLE_ROLES`, and no principal can elevate itself.
+- A token without MFA gets no role (`NO_ROLES`).
+- The identity has no membership in any client tenant.
+- The dev IdP refuses deployed environments and non-loopback binds, so no staging or production identity is created by this repository. See §3.
 
-## 3. Super Admin (platform) dashboard: **IMPLEMENTED + SANDBOX-TESTED (backend + fixture UI), no interactive dev path**
+## 3. Super Admin (platform) dashboard: **IMPLEMENTED + SANDBOX-TESTED (backend, fixture UI, connected browser sign-in)**
 
 The pages are `/platform`, `/platform/clients`, `/platform/clients/[tenantId]`, `/platform/plans` and `/platform/readiness`.
 
@@ -96,7 +104,14 @@ Run them with `./dev.sh test backend` and `./dev.sh test frontend`.
 
 Every platform action is audited in both the operator chain and the client chain, and grants no RLS bypass.
 
-To test the Super Admin UI by hand, an owner must create a human `platform_admin` membership in the operator tenant through an identity provider with MFA. That is an owner decision; it is not set up by this repository.
+To test the Super Admin UI by hand in development:
+1. Run `./dev.sh idp up` and `./dev.sh idp seed`. Restart the backend if it was already running (`./dev.sh stop && ./dev.sh up`).
+2. Open http://127.0.0.1:3100/session and choose **Sign in to the Super Admin workspace**.
+3. Pick `dev-platform-admin`.
+
+The navigation then shows the Super Admin layout (Platform, Content operations, Creative production, Intelligence & automation, Category intelligence, Insights & costs, System, Administration). Open `/platform`, `/platform/clients` and `/platform/readiness`. The connected spec `e2e-integration/m41-portals-sign-in.spec.ts` drives the same journey in Chromium.
+
+A real (non-development) platform administrator still needs an owner decision: a human `platform_admin` membership in the operator tenant through the production identity provider, with MFA.
 
 ## 4. Client dashboard, brands, channels and team: **IMPLEMENTED + SANDBOX-TESTED**
 

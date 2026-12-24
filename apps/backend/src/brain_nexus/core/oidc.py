@@ -96,7 +96,12 @@ LOGIN_TTL_S = 600  # a login transaction lives at most 10 minutes and is single-
 INTERNAL_ROLES = frozenset({"founder", "publisher", "brand_editor", "sandbox_approver", "sandbox_reviewer",
                             "viewer", "agent",
                             "tenant_admin",  # batch 8 lane D: tenant identity administration (privileged)
-                            "financial_reviewer"})  # Mission 39 lane H: financial/regulated sign-off (privileged)
+                            "financial_reviewer",  # Mission 39 lane H: financial/regulated sign-off (privileged)
+                            # Mission 41 lane I: platform administration through an OIDC session. MFA on every
+                            # request (DEFAULT_PRIVILEGED_ROLES); a membership is bootstrapped server-side only
+                            # (identity_admin.NEVER_ASSIGNABLE); core.clients.is_platform_admin still requires a
+                            # human, tenant-wide membership in the operator tenant.
+                            "platform_admin"})
 
 
 class OidcError(AuthError):

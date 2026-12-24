@@ -40,7 +40,9 @@ log = logging.getLogger("brain_nexus.identity_admin")
 ADMIN_ROLE = "tenant_admin"
 DEFAULT_ASSIGNABLE_ROLES = frozenset({"publisher", "brand_editor", "sandbox_reviewer", "sandbox_approver", "viewer",
                                       "client_viewer"})
-NEVER_ASSIGNABLE = frozenset({"agent"})  # non-human service identity: never through the admin API
+# agent: non-human service identity. platform_admin (Mission 41 lane I): bootstrapped server-side only, so no
+# tenant admin (not even one of the operator tenant) can grant platform administration through the admin API.
+NEVER_ASSIGNABLE = frozenset({"agent", "platform_admin"})
 APPROVAL_POWERS = APPROVER_ROLES | frozenset({"approver", "billing_approver", "account_owner",
                                               "financial_reviewer"})  # Mission 39 lane H
 STATUSES = ("active", "suspended", "disabled")
