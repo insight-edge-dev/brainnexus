@@ -1400,6 +1400,67 @@ export interface ClientAnalytics {
   "totals": AnalyticsFigures;
 }
 
+export interface ClientContentRequest {
+  "automation_run_id": string | null;
+  "brand_id": string;
+  "brand_name": string | null;
+  "can_accept": boolean;
+  "can_cancel": boolean;
+  "can_decline": boolean;
+  "client_name": string | null;
+  "content_id": string | null;
+  "content_status": string | null;
+  "content_status_label": string | null;
+  "content_status_reason": string | null;
+  "created_at": string;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "details": string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "format_label": string;
+  "language": string | null;
+  "request_id": string;
+  "requested_by": string;
+  "state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+  "tenant_id": string;
+  "topic": string;
+  "updated_at": string;
+  "wanted_by": string | null;
+}
+
+export interface ClientContentRequestAccept {
+  "automation_id"?: string | null;
+}
+
+export interface ClientContentRequestDecline {
+  "reason": string;
+}
+
+export interface ClientContentRequestIn {
+  "brand_id"?: string | null;
+  "details"?: string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "language"?: string | null;
+  "topic": string;
+  "wanted_by"?: string | null;
+}
+
+export interface ClientContentRequestList {
+  "can_accept_with_automation": boolean;
+  "can_submit": boolean;
+  "items": ClientContentRequest[];
+  "limit": number;
+  "offset": number;
+  "state_counts": ClientContentRequestStateCount[];
+  "total": number;
+}
+
+export interface ClientContentRequestStateCount {
+  "count": number;
+  "state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+}
+
 export interface ClientCounts {
   "accounts": number;
   "automations": number;
@@ -4352,6 +4413,277 @@ export interface LearningTransitionIn {
   "tenant_id"?: string | null;
 }
 
+export interface LibraryAsset {
+  "asset_id": string;
+  "asset_role": string | null;
+  "brand_id": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "duration_ms": number | null;
+  "expired_by_date": boolean;
+  "expires_at": string | null;
+  "final_deliverable": boolean;
+  "height": number | null;
+  "in_use": boolean;
+  "in_use_reason": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+  "license_status": string;
+  "mime_type": string | null;
+  "on_hold": boolean;
+  "registered_by": string;
+  "retention_days": number;
+  "rights_status": string;
+  "sha256": string;
+  "source": string;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+  "synthetic": boolean;
+  "tier": "MANAGED" | "WORKING";
+  "upload": LibraryUpload | null;
+  "width": number | null;
+}
+
+export interface LibraryAssetDetail {
+  "asset_id": string;
+  "asset_role": string | null;
+  "brand_id": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "duration_ms": number | null;
+  "expired_by_date": boolean;
+  "expires_at": string | null;
+  "final_deliverable": boolean;
+  "height": number | null;
+  "history": LifecycleEvent_Output[];
+  "holds": LibraryHoldEvent[];
+  "in_use": boolean;
+  "in_use_reason": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+  "license_status": string;
+  "made_from": LibraryRelated[];
+  "made_from_unregistered": string[];
+  "made_into": LibraryRelated[];
+  "mime_type": string | null;
+  "on_hold": boolean;
+  "provenance": Record<string, unknown>;
+  "registered_by": string;
+  "retention_days": number;
+  "rights": LibraryRights;
+  "rights_status": string;
+  "sha256": string;
+  "source": string;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+  "storage_object": MediaStorageObject | null;
+  "synthetic": boolean;
+  "tier": "MANAGED" | "WORKING";
+  "upload": LibraryUpload | null;
+  "used_by": LibraryUse[];
+  "versions": LibraryVersion[];
+  "width": number | null;
+}
+
+export interface LibraryBrandIn {
+  "brand_id"?: string | null;
+}
+
+export interface LibraryBrandUsage {
+  "brand_id": string;
+  "brand_name": string;
+  "by_kind": LibraryKindSize[];
+  "by_state": LibraryStateSize[];
+  "managed": LibrarySize;
+  "managed_usage": MediaStorageUsage | null;
+  "on_hold": number;
+  "total": LibrarySize;
+  "uploads_failed": number;
+  "uploads_open": number;
+  "working": LibrarySize;
+}
+
+export interface LibraryCopy {
+  "asset_role": string | null;
+  "brand_id": string;
+  "brand_name": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+}
+
+export interface LibraryDuplicate {
+  "byte_size": number;
+  "copies": LibraryCopy[];
+  "extra_bytes": number;
+  "kind": "image" | "video" | "audio" | "document";
+  "sha256": string;
+}
+
+export interface LibraryDuplicates {
+  "brands_compared": number;
+  "extra_bytes": number | null;
+  "items": LibraryDuplicate[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryFile {
+  "label": string;
+  "sha256": string;
+}
+
+export interface LibraryHoldEvent {
+  "action": "PLACE" | "RELEASE";
+  "actor_id": string;
+  "created_at": string | null;
+  "reason": string;
+}
+
+export interface LibraryHoldIn {
+  "action": "PLACE" | "RELEASE";
+  "brand_id"?: string | null;
+  "reason": string;
+}
+
+export interface LibraryKindSize {
+  "bytes": number | null;
+  "files": number;
+  "kind": "image" | "video" | "audio" | "document";
+}
+
+export interface LibraryList {
+  "items": LibraryAsset[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryPurgeIn {
+  "brand_id"?: string | null;
+  /** The first 12 or more characters of the file's hash */
+  "confirm": string;
+  "reason": string;
+}
+
+export interface LibraryReconcile {
+  "files": number;
+  "managed_not_checked": number;
+  "missing_files": LibraryFile[];
+  "missing_files_total": number;
+  "records": number;
+  "repairs_made": number;
+  "unregistered_files": LibraryFile[];
+  "unregistered_files_total": number;
+}
+
+export interface LibraryRegistered {
+  "registered": number;
+}
+
+export interface LibraryRelated {
+  "asset_role": string | null;
+  "created_at": string | null;
+  "label": string;
+  "sha256": string;
+  "source": string;
+}
+
+export interface LibraryRights {
+  "expires_at": string | null;
+  "reasons": string[];
+  "status": string;
+  "uses": string[];
+}
+
+export interface LibrarySize {
+  "bytes": number | null;
+  "files": number;
+}
+
+export interface LibraryStateSize {
+  "bytes": number | null;
+  "files": number;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+}
+
+export interface LibraryStoreHealth {
+  "backend": string;
+  "codes": string[];
+  "free_bytes": number | null;
+  "managed_provider": string | null;
+  "managed_state": "NOT_SELECTED" | "AUTHORIZED" | "REFUSED";
+  "managed_uploads": "NOT_SELECTED" | "AUTHORIZED" | "REFUSED";
+  "provider_contacted": false;
+  "working_state": "AVAILABLE" | "UNAVAILABLE" | "NOT_CREATED";
+}
+
+export interface LibraryUpload {
+  "asset_role": string | null;
+  "attempts": number;
+  "brand_id": string;
+  "created_at": string | null;
+  "last_code": string | null;
+  "reason": "FINAL_DELIVERABLE" | "REUSABLE_ASSET";
+  "requested_by": string;
+  "retryable": boolean;
+  "sha256": string;
+  "source_ref": string;
+  "state": "QUEUED" | "STORED" | "FAILED" | "UNCERTAIN";
+  "stored_at": string | null;
+  "task_id": string;
+  "updated_at": string | null;
+}
+
+export interface LibraryUploadFailure {
+  "code": string;
+  "retryable": boolean;
+  "sha256": string;
+}
+
+export interface LibraryUploadRun {
+  "collected": number;
+  "failed": LibraryUploadFailure[];
+  "managed_store": boolean;
+  "missing_files": string[];
+  "open_tasks": number | null;
+  "queued": number;
+  "stopped_by": string | null;
+  "stored": number;
+  "unregistered_real": string[];
+}
+
+export interface LibraryUploads {
+  "items": LibraryUpload[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryUsage {
+  "brands": LibraryBrandUsage[];
+  "managed": LibrarySize;
+  "tenant_id": string;
+  "total": LibrarySize;
+  "working": LibrarySize;
+}
+
+export interface LibraryUse {
+  "approval_id": string;
+  "brand_id": string;
+  "production_run_id": string;
+  "reason": string;
+}
+
+export interface LibraryVersion {
+  "asset_role": string | null;
+  "created_at": string | null;
+  "current": boolean;
+  "production_run_id": string;
+  "sha256": string;
+  "version": number;
+}
+
 export interface LifecycleBody {
   "action": "soft_delete" | "restore" | "request_purge";
   "brand_id"?: string | null;
@@ -4527,6 +4859,7 @@ export interface ManualObservationCreate {
 
 export interface MediaAssetRecord {
   "asset_id": string;
+  "asset_role"?: string | null;
   "backend": "local" | "s3" | "cloudinary";
   "brand_id": string;
   "byte_size": number;
@@ -4539,6 +4872,7 @@ export interface MediaAssetRecord {
   "label": string;
   "license_status": string;
   "mime_type"?: string | null;
+  "on_hold"?: boolean;
   "provenance": Record<string, unknown>;
   "registered_by": string;
   "registered_human": boolean;
