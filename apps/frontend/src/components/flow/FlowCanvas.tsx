@@ -27,7 +27,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, flowState, groupBoxes, matchNodes, type FlowEdgeData, type FlowNodeData } from "../../lib/flow-graph";
+import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, foldedLayout, flowState, groupBoxes, matchNodes, type FlowEdgeData, type FlowNodeData } from "../../lib/flow-graph";
 import { Icon, type IconName } from "../ui/Icon";
 
 /** Data type of a palette item dragged onto the canvas; set it with `dataTransfer.setData(FLOW_DRAG_TYPE, nodeType)`. */
@@ -275,7 +275,10 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
         ) : null}
         <span className="grow" />
         {editable && onLayout ? (
-          <button type="button" className="btn btn-sm" data-testid="flow-layout" onClick={() => onLayout(autoLayout(nodes, edges))}>
+          <button type="button" className="btn btn-sm" data-testid="flow-layout" onClick={() => {
+              onLayout(foldedLayout(nodes, edges));
+              window.setTimeout(() => void flow.fitView({ padding: 0.12, maxZoom: 1.1 }), 60);
+            }}>
             Arrange
           </button>
         ) : null}
