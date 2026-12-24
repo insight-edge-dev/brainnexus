@@ -130,6 +130,7 @@ class ContentItemList(_Out):
     offset: int
     status_counts: list[ContentStatusCount]
     facets: ContentFacets
+    truncated: bool  # a client has more records than one read covers: totals and counts cover only the newest
     live_publishing: Literal["OFF"]
     synthetic: Literal[True]
 
@@ -488,6 +489,7 @@ class ContentOverview(_Out):
     pending_approvals: int
     published_verified: int
     clients: list[OverviewClient]
+    truncated: bool
     performance: OverviewPerformance
     live_publishing: Literal["OFF"]
     synthetic: Literal[True]

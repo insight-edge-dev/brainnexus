@@ -88,6 +88,7 @@ AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})  # = wor
 REGEN_ROLES = frozenset({"publisher", "brand_editor"})
 REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
 MAX_LIST = 100
+MAX_RECORDS = 5000  # production runs, and automation runs, read per client; more are reported as ``truncated``
 LIVE_OFF = ("Live publishing is OFF in this sandbox: publication jobs are constrained to live_enabled = false, so no "
             "verified platform receipt can exist. Scheduled content is a prepared schedule intent, never a "
             "publication.")
@@ -341,6 +342,7 @@ class _Tenant:
     intents: dict[str, dict[str, Any]]
     pubs: list[dict[str, Any]]
     accounts: dict[str, dict[str, Any]]
+    truncated: bool = False  # more records exist than ``MAX_RECORDS``: only the newest were read
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -379,7 +381,7 @@ class ContentCenter:
     def _load(self, tid: str, brand: str | None, *, content_id: str | None = None, strict: bool = True) -> _Tenant:
         """All records of a client (``content_id`` None) or only those one content item can consist of. A brand the
         client does not have is a 404 (``strict``) or an empty result (a platform-wide list)."""
-        args: dict[str, Any] = {"t": tid, "b": brand}
+        args: dict[str, Any] = {"t": tid, "b": brand, "cap": MAX_RECORDS + 1}
         bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
         with self.db.scoped(tid) as conn:
             name = conn.execute(text("SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id=:t"),
@@ -411,7 +413,7 @@ class ContentCenter:
             auto = {}
             if content_id is None or auto_where:
                 for r in conn.execute(text(_AUTO_SQL + bsql.replace("brand_id", "r.brand_id") + auto_where +
-                                           " ORDER BY r.created_at DESC LIMIT 5000"), args).mappings():
+                                           " ORDER BY r.created_at DESC LIMIT :cap"), args).mappings():
                     auto[str(r["run_id"])] = dict(r)
             if auto_where:  # the chain's production runs: linked by result.run_id or by the run's idempotency key
                 linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
@@ -420,9 +422,14 @@ class ContentCenter:
                 prod_where = " AND (execution_id = ANY(:ids) OR idempotency_key = ANY(:keys))"
             revisions: list[dict[str, Any]] = []
             prod: dict[str, dict[str, Any]] = {}
-            for r in conn.execute(text(_PROD_SQL + bsql + prod_where + " ORDER BY created_at DESC LIMIT 5000"),
+            for r in conn.execute(text(_PROD_SQL + bsql + prod_where + " ORDER BY created_at DESC LIMIT :cap"),
                                   args).mappings():
                 prod[str(r["execution_id"])] = dict(r)
+            truncated = False
+            for found in (auto, prod):  # newest first: one record over the limit was asked for, and is dropped again
+                if len(found) > MAX_RECORDS:
+                    truncated = True
+                    found.popitem()
         for b in brands:  # content_revisions has a brand policy: read it per brand under the brand claim
             with self.db.scoped(tid, b) as conn:
                 q = "SELECT * FROM content_revisions WHERE tenant_id=:t AND brand_id=:b"
@@ -460,7 +467,7 @@ class ContentCenter:
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
-        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts)
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, truncated)
 
     # ---- assembly ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -652,8 +659,10 @@ class ContentCenter:
         facets: dict[str, dict[str, str | None]] = {k: {} for k in ("clients", "brands", "platforms", "formats",
                                                                     "destinations", "automations")}
         scopes = self.scopes(p, tenant_id, all_clients=True)
+        truncated = False
         for tid, scope_brand in scopes:
             d = self._load(tid, brand_id or scope_brand, strict=not is_platform_admin(p) or tenant_id is not None)
+            truncated = truncated or d.truncated
             facets["clients"][tid] = d.name
             for cid, versions in self._assemble(d).items():
                 it = self._summary(p, d, cid, versions)
@@ -701,7 +710,7 @@ class ContentCenter:
                 "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": counts[s]} for s in STATUSES],
                 "facets": {k: [{"id": i, "label": v or i} for i, v in sorted(m.items()) if i]
                            for k, m in facets.items()},
-                "live_publishing": "OFF", "synthetic": True}
+                "truncated": truncated, "live_publishing": "OFF", "synthetic": True}
 
     @staticmethod
     def _visible(p: Principal, it: dict[str, Any]) -> bool:
@@ -1175,8 +1184,10 @@ class ContentCenter:
         tot = {s: 0 for s in STATUSES}
         upcoming = 0
         pending_approvals = 0
+        truncated = False
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
             d = self._load(tid, brand)
+            truncated = truncated or d.truncated
             counts = {s: 0 for s in STATUSES}
             for cid, versions in self._assemble(d).items():
                 it = self._summary(p, d, cid, versions)
@@ -1204,7 +1215,7 @@ class ContentCenter:
                 "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": tot[s]} for s in STATUSES],
                 "scheduled_next_7_days": upcoming, "pending_approvals": pending_approvals,
                 "published_verified": tot["published"],
-                "clients": clients if is_platform_admin(p) else [],
+                "clients": clients if is_platform_admin(p) else [], "truncated": truncated,
                 "performance": {"reported": False, "views": None, "engagement_rate": None,
                                 "reason": "no verified platform analytics exist: live publishing and analytics are "
                                           "OFF"},

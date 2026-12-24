@@ -21,6 +21,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { SectionGate } from "./common";
 import { ContentOverviewPanel } from "./ContentOverviewPanel";
+import { ContentTruncated } from "./ContentTruncated";
 
 const LIMIT = 25;
 type FacetKey = keyof ContentItemList["facets"];
@@ -223,6 +224,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
             );
           })}
         </div>
+        {data?.truncated ? <ContentTruncated testId="content-truncated" /> : null}
         <SectionGate state={list.state} retry={list.retry} what="Content items" testId="content-list-state">
           {(d) =>
             d.items.length === 0 ? (

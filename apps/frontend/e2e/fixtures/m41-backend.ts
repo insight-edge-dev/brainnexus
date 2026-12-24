@@ -60,7 +60,7 @@ export function list(items: unknown[], over: Record<string, unknown> = {}) {
       automations: [], brands: [{ id: "fx-brand-a", label: "Fixture Brand A" }, { id: "fx-brand-b", label: "Fixture Brand B" }], clients: [],
       destinations: [{ id: "fx-channel-ig", label: "Instagram channel 1" }], formats: [{ id: "instagram_carousel", label: "Instagram carousel" }], platforms: [{ id: "instagram", label: "instagram" }],
     },
-    items, limit: 25, live_publishing: "OFF", offset: 0, status_counts: statusCounts({ awaiting_approval: items.length }), synthetic: true, total: items.length, ...over,
+    items, limit: 25, live_publishing: "OFF", offset: 0, status_counts: statusCounts({ awaiting_approval: items.length }), synthetic: true, total: items.length, truncated: false, ...over,
   };
 }
 
@@ -126,7 +126,7 @@ export function overview(over: Record<string, unknown> = {}) {
   return {
     clients: [], generated_at: T, in_production: 2, items: 5, live_publishing: "OFF", pending_approvals: 1,
     performance: { engagement_rate: null, reason: "no verified platform analytics exist: live publishing and analytics are OFF", reported: false, views: null },
-    published_verified: 0, scheduled_next_7_days: 1, status_counts: statusCounts({ researching: 1, generating: 1, awaiting_approval: 1, scheduled: 1, failed: 1 }), synthetic: true, ...over,
+    published_verified: 0, scheduled_next_7_days: 1, status_counts: statusCounts({ researching: 1, generating: 1, awaiting_approval: 1, scheduled: 1, failed: 1 }), synthetic: true, truncated: false, ...over,
   };
 }
 
