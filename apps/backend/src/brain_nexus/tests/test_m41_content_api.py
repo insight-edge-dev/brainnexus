@@ -192,20 +192,21 @@ def test_production_runs_are_content_items_with_a_derived_status(env, runs):
 
 
 def test_a_capped_read_says_that_its_totals_are_not_complete(env, runs, monkeypatch):
-    """Mission 42: the newest records are kept, and list and overview both say that older ones were left out."""
-    from brain_nexus.core import content_items as ci
+    """Mission 42, 43: while the search index has a backlog, list and overview both say that records are missing."""
+    from brain_nexus.core import content_index as ci
 
     c = env
     full = _list(c, "a_admin")
     ov = lambda: c.get(U("/content/overview"), headers=H("a_admin")).json()  # noqa: E731
     assert full["truncated"] is False and ov()["truncated"] is False
-    monkeypatch.setattr(ci, "MAX_RECORDS", full["total"])  # exactly at the limit nothing is left out
-    assert _list(c, "a_admin")["truncated"] is False
-    monkeypatch.setattr(ci, "MAX_RECORDS", 1)
+    monkeypatch.setattr(ci, "MAX_BATCHES", 0)  # nothing is brought up to date by these reads
+    assert _list(c, "a_admin")["truncated"] is False  # and nothing has changed
+    with env.app.state.sandbox.db.scoped(T1) as conn:
+        conn.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"),
+                     {"t": T1, "r": runs["a"]["run"]["run_id"]})
     cut = _list(c, "a_admin")
     assert cut["truncated"] is True and ov()["truncated"] is True
-    newest = max(full["items"], key=lambda i: i["created_at"])
-    assert [i["content_id"] for i in cut["items"]] == [newest["content_id"]]
+    assert cut["total"] == full["total"]
     assert _item(c, "a_admin", runs["a"]["cid"])["content_id"] == runs["a"]["cid"]  # an item is read by its own id
 
 
