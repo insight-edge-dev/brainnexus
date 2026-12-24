@@ -296,6 +296,8 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
             roles = ((s.get("evidence") or {}).get("plan_steps") or []) if k == "agent_delegation" else []
             use = _provider(prov)
             n.reason = _text(s.get("reason") or "", 400) or None
+            if state == "skipped" and (n.reason or "").startswith("needs "):
+                n.reason = "Not run: an earlier step stopped before it delivered what this step needs."
             n.sub = ", ".join(u["provider"] for u in use["uses"] if u["provider"] != "mock") or (
                 "simulated" if use["mode"] == "simulated" else None)
             comp = STAGE_COMPONENTS.get(k, ("", None))[0]
