@@ -6,6 +6,7 @@
  */
 import { expect, test } from "@playwright/test";
 import {
+  artworkText,
   batchBody,
   batchErrors,
   batches,
@@ -16,10 +17,12 @@ import {
   formatsFor,
   groupAssets,
   maybe,
+  mediaPickProblem,
   orderedChecks,
   originView,
   pageViews,
   productionAssets,
+  providerMediaBody,
   repairEntry,
   repairOffered,
   scoreText,
@@ -232,7 +235,7 @@ test("formats per platform come from the backend list only; refused pairs are ne
       { key: "faceless_short", label: "Faceless Short", kind: "video", platform: "youtube", aspects: ["9:16"] },
     ],
   };
-  expect(formatsFor(f, "whatsapp")).toEqual([{ key: "social_static", label: "Static social graphic", kind: "static", aspects: ["1:1", "4:5"] }]);
+  expect(formatsFor(f, "whatsapp")).toEqual([{ key: "social_static", label: "Static social graphic", kind: "static", aspects: ["1:1", "4:5"], artworkLed: false }]);
   expect(formatsFor(f, "instagram")).toEqual([]);
 });
 
@@ -335,4 +338,25 @@ test("offline: the lab views say they need the backend; no sample output stands 
     await expect(page.getByRole("navigation", { name: "Primary" }).locator(`a[href="${path}"]`)).toHaveCount(1);
   }
   expect(calls).toEqual([]);
+});
+
+test("provider media (Mission 42): a choice names stored assets only; speech is every scene or none; origin follows the backend", async () => {
+  expect(providerMediaBody({ artwork: "", units: { u01: "" } })).toBeUndefined();
+  expect(providerMediaBody({ artwork: A, units: { u01: `presenter:${B}`, u02: `narration:${C}` } })).toEqual({
+    artwork_sha256: A,
+    narration: { u02: C },
+    presenter: { u01: B },
+  });
+  expect(mediaPickProblem({ artwork: "", units: { u01: `narration:${B}` } }, ["u01", "u02"])).toContain("1 of 2");
+  expect(mediaPickProblem({ artwork: A, units: {} }, ["u01", "u02"])).toBeNull();
+  expect(mediaPickProblem({ artwork: "", units: { u01: `narration:${B}`, u02: `narration:${C}` } }, ["u01", "u02"])).toBeNull();
+  const { f, calls } = recorder(200, { label: "x", items: [] });
+  await creativeLabApi.providerMedia("brand x", f);
+  expect(calls[0].url).toContain("creative/lab/provider-media?brand_id=brand%20x");
+  const [real, unsaid] = productionAssets({ assets: [{ role: "static", asset_sha256: A, synthetic: false }, { role: "poster", asset_sha256: B }] });
+  expect([real.synthetic, unsaid.synthetic]).toEqual([false, true]);
+  expect(artworkText({ artwork: { used_in_render: true, style: "s", gateway: { provider_id: "openai", receipt: "r-1" } } })).toContain("request on record: r-1");
+  const row = { topic: "SIP basics", topicKey: "", formatKey: "social_static", platform: "whatsapp", aspect: "" } as const;
+  expect(batchBody("b", "s", [{ ...row, artworkLed: true }], true, true).items[0].artwork_led).toBe(true);
+  expect("artwork_led" in batchBody("b", "s", [row], true, true).items[0]).toBe(false);
 });

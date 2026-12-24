@@ -34,11 +34,12 @@ use ``GET /sandbox/v1/creative/assets/{sha}/preview`` (registered, authorized as
 from __future__ import annotations
 
 import json
+import re
 import threading
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
@@ -81,6 +82,7 @@ class CreativeLabItem(BaseModel):
     calc_kind: str | None = Field(default=None, max_length=40)
     calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
     copy_override: CreativeLabCopy | None = None
+    artwork_led: bool = Field(default=False, description="use a layout that shows the picture large")
 
 
 class CreativeLabBatchBody(BaseModel):
@@ -98,6 +100,48 @@ class CreativeLabDnaBody(BaseModel):
     limit: int = Field(default=40, ge=1, le=200)
 
 
+class CreativeLabProviderMedia(BaseModel):
+    """Stored provider media to use instead of the sandbox placeholders (Mission 42). Only this brand's own assets with
+    a recorded successful provider request are accepted; nothing is generated or paid for by this request."""
+
+    model_config = ConfigDict(extra="forbid")
+    artwork_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    narration: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> speech asset")
+    presenter: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> avatar clip")
+
+    @field_validator("narration", "presenter")
+    @classmethod
+    def _refs(cls, v: dict[str, str]) -> dict[str, str]:
+        if any(not re.fullmatch(r"u[0-9]{2}", k) or not re.fullmatch(r"[0-9a-f]{64}", x) for k, x in v.items()):
+            raise ValueError("maps a unit id (u01..) to a sha256 hex digest")
+        return v
+
+    def wanted(self) -> list[tuple[str, str | None, str]]:
+        art: list[tuple[str, str | None, str]] = [("artwork", None, self.artwork_sha256)] if self.artwork_sha256 else []
+        return [*art, *(("narration", u, s) for u, s in sorted(self.narration.items())),
+                *(("presenter", u, s) for u, s in sorted(self.presenter.items()))]
+
+
+class CreativeLabProviderAsset(BaseModel):
+    asset_sha256: str
+    role: Literal["artwork", "narration", "presenter"]
+    mime_type: str
+    width: int | None = None
+    height: int | None = None
+    duration_ms: int | None = None
+    label: str
+    provider_id: str
+    model_id: str | None = None
+    receipt: str  # the recorded successful provider request
+    license_status: str
+    created_at: str
+
+
+class CreativeLabProviderMediaList(BaseModel):
+    label: str
+    items: list[CreativeLabProviderAsset]
+
+
 class CreativeLabProductionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brand_id: str | None = Field(default=None, max_length=128)
@@ -108,6 +152,7 @@ class CreativeLabProductionBody(BaseModel):
     burn_in: bool = True
     request_artwork: bool = True
     ai_advisory: bool = True
+    provider_media: CreativeLabProviderMedia | None = None
 
 
 class CreativeLabRepairBody(BaseModel):
@@ -406,7 +451,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                 "ON CONFLICT (tenant_id, brand_id, report_id) DO NOTHING"),
                 {"r": rep.report_id, "t": p.scope.tenant_id, "b": b, "i": rep.brief_id, "j": str(job) if job else None,
                  "v": rep.verdict, "s": rep.score, "a": rep.attempt, "doc": _canon(doc), "sha": rep.report_sha256,
-                 "syn": True, "by": p.actor_id[:200]})
+                 "syn": rep.synthetic, "by": p.actor_id[:200]})
 
     # ---- QC context (deterministic, from stored rows) -------------------------------------------------------------
     def qc_context(t: str, b: str, brief: Any) -> dict[str, Any]:
@@ -446,6 +491,17 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         return qc.evaluate(brief, production, tenant_id=p.scope.tenant_id, brand_id=b, attempt=attempt,
                            peer_hashes=ctx["peer_hashes"], dna_profiles=ctx["dna_profiles"],
                            batch_duplicates=ctx["batch_duplicates"], ai=ai)
+
+    def provider_inputs(p: Principal, b: str, st: Any, wanted: list[tuple[str, str | None, str]]) -> list[Any]:
+        from brain_nexus.media.creative import provider_media as pm
+
+        if wanted and not p.human:  # real (non-synthetic) outputs are registered by a person only
+            raise SandboxError(403, "HUMAN_OPERATOR_REQUIRED", "using provider media needs a signed-in person")
+        try:
+            return pm.authorize(svc.db, st, p.scope.tenant_id, b, wanted) if wanted else []
+        except pm.ProviderMediaRefused as e:
+            status = e.details.get("status") or (404 if e.code == "INPUT_ASSET_NOT_FOUND" else 422)
+            raise SandboxError(status, e.code, e.message[:400]) from e
 
     def render(p: Principal, b: str, request: Request, st: Any, brief: Any, *, artwork: dict[str, Any] | None,
                idempotency_key: str | None, repair_of: str | None = None, **kw: Any) -> tuple[dict[str, Any], int]:
@@ -622,6 +678,16 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         return {"label": LABEL, "analyzer": dna.ANALYZER, "dimensions": list(dna.DIMENSIONS), "profiles": lib,
                 "active": sum(1 for x in lib if x["usable"]), "hints": dna.hints(act) if act else {}}
 
+    @r.get("/provider-media", response_model=CreativeLabProviderMediaList)
+    def provider_media(brand_id: str | None = Query(default=None, max_length=128),
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """This brand's stored provider media a production may use (recorded provider request, ACTIVE, not held)."""
+        from brain_nexus.media.creative import provider_media as pm
+
+        p, b = scope(authorization, brand_id)
+        items = pm.available(svc.db, store(), p.scope.tenant_id, b)
+        return {"label": LABEL, "items": [{**x, "created_at": format_utc(x["created_at"])} for x in items]}
+
     @r.post("/productions", response_model=CreativeLabProductionOut)
     def produce(body: CreativeLabProductionBody, request: Request,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -638,9 +704,11 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         if brief.format_kind == "video" and len(body.aspects) > 1:
             raise SandboxError(422, "VALIDATION_FAILED", "a video production renders one aspect per request")
         st = store()
-        gw = gateway() if (body.request_artwork or body.ai_advisory) else None
+        given = provider_inputs(p, b, st, body.provider_media.wanted() if body.provider_media else [])
+        ask = body.request_artwork and not any(i.role == "artwork" for i in given)
+        gw = gateway() if (ask or body.ai_advisory) else None
         artwork = None
-        if body.request_artwork and brief.format_kind != "text":
+        if ask and brief.format_kind != "text":
             asp = (body.aspects or list(brief.visual.aspects))[0]
             w, h = cp.frame_for(brief, asp, thumbnail=brief.format_kind == "thumbnail")
             artwork = art.request_artwork(gw, p, tenant_id=t, brand_id=b,
@@ -650,7 +718,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                                           width=w, height=h)
         res, n = render(p, b, request, st, brief, artwork=artwork,
                         idempotency_key=request.headers.get("Idempotency-Key"),
-                        aspects=tuple(body.aspects) or None, scale=body.scale, burn_in=body.burn_in)
+                        aspects=tuple(body.aspects) or None, scale=body.scale, burn_in=body.burn_in,
+                        provider_inputs=given)
         rep = evaluate(p, b, brief, res, attempt=0, ai_advisory=body.ai_advisory, gw=gw, ctx=qc_context(t, b, brief))
         store_report(p, b, rep, res, None)
         return {**qc_out(t, b, rep.report_id), "registered_assets": n}
@@ -714,13 +783,16 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             ctx = qc_context(t, b, brief)
             production = doc.get("production") or {}
             artwork = (production.get("artwork") or {}).get("gateway")  # reused: a repair sends nothing new
+            given = provider_inputs(p, b, st, [(i["role"], i.get("unit_id"), i["asset_sha256"])  # verified again
+                                               for i in production.get("provider_inputs") or []])
             registered = 0
             attempt_ids: list[str] = []
 
             def do_render(kw: dict[str, Any], attempt: int) -> dict[str, Any]:
                 nonlocal registered
                 res, n = render(p, b, request, st, brief, artwork=artwork if isinstance(artwork, dict) else None,
-                                idempotency_key=f"{report_id}:repair:{attempt}", repair_of=report_id, **kw)
+                                idempotency_key=f"{report_id}:repair:{attempt}", repair_of=report_id,
+                                provider_inputs=given, **kw)
                 registered += n
                 return res
 

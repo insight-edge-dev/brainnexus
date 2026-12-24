@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from brain_nexus.media.creative import charts as ch
 from brain_nexus.media.creative import finance as fin
 from brain_nexus.media.creative import fonts as fnt
 from brain_nexus.media.creative import html as H
+from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative.brief import (
     NARRATION_WPS,
@@ -55,6 +57,8 @@ VIDEO_KINDS = {k: {"voice": k in VOICED_FORMATS, "captions": k in VOICED_FORMATS
 MOTION = {"measured": {"in_s": 0.5, "slide": 36}, "kinetic": {"in_s": 0.3, "slide": 64},
           "editorial": {"in_s": 0.7, "slide": 0}}
 PRESENTER = {"name": "Synthetic presenter", "role": "Mock provider placeholder: no avatar, no AI video"}
+AI_PRESENTER = {"name": "AI presenter", "role": "AI-generated avatar"}  # disclosed on screen
+AI_BADGE = "Includes AI-generated media"
 
 
 class CreativeProductionError(Exception):
@@ -83,19 +87,26 @@ def _safe(brief: StructuredCreativeBrief, aspect: str, frame: tuple[int, int], *
     return {k: int(z[k]) for k in ("top_px", "bottom_px", "left_px", "right_px")}
 
 
+def anchor_for(unit: ContentUnit, seed: int) -> int:
+    """Which part of a provider image a unit shows when its box crops it (a repair seed moves it on)."""
+    return unit.index + seed
+
+
 def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) -> dict[str, int]:
     w, h = frame
     if aspect == "16:9":
         pw = int(w * 0.34)
         return {"x": w - safe["right_px"] - pw, "y": safe["top_px"] + int(h * 0.04), "w": pw,
                 "h": int((h - safe["top_px"] - safe["bottom_px"]) * 0.86)}
-    pw = int((w - safe["left_px"] - safe["right_px"]) * 0.78)
-    return {"x": (w - pw) // 2, "y": safe["top_px"], "w": pw, "h": int(h * 0.22)}
+    # a vertical frame: the presenter is the subject (head and shoulders, name tag below the face). The window may start
+    # above the platform's text-safe top: it holds a picture, and its name tag sits at its lower edge
+    pw = int(w * 0.86)
+    return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.365)}
 
 
 def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, frame: tuple[int, int], *,
-              video: bool = False, thumbnail: bool = False, counter: str = "", overrides: dict[str, Any] | None = None
-              ) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
+              video: bool = False, thumbnail: bool = False, counter: str = "", overrides: dict[str, Any] | None = None,
+              media: PM.ProviderMedia | None = None) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
     """The page of one unit at one frame (``overrides``: repair adjustments, e.g. ``type_scale``, ``art_seed``,
     ``max_lines``)."""
     ov = overrides or {}
@@ -117,7 +128,10 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     if unit.chart and calc is not None and not pres_v:  # beside a presenter the figure is the hero, not a chart
         chart = ch.chart_for(calc, pal, int(936 * u) or 2, int(520 * u) or 2, unit_px=u)
     seed = f"{brief.brief_id}|{unit.unit_id}|{aspect}|{ov.get('art_seed', 0)}"
-    svg = art.stand_in_svg(brief.visual.artwork.style, pal, max(2, w // 2), max(2, h // 2), seed=seed)
+    image = media.artwork if media is not None else None
+    svg = (image.svg(anchor_for(unit, int(ov.get("art_seed", 0)))) if image is not None else
+           art.stand_in_svg(brief.visual.artwork.style, pal, max(2, w // 2), max(2, h // 2), seed=seed))
+    who = AI_PRESENTER if media is not None and unit.unit_id in media.of("presenter") else PRESENTER
     shows_fig = bool(unit.figure or unit.milestones or unit.chart or any(s.figure for s in unit.sides))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "") if shows_fig else ""
     finance_d = next(d.text for d in brief.disclaimers if d.kind == "finance")
@@ -144,9 +158,11 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         figure=unit.figure, figure_label=unit.figure_label,
         figure_caption="" if (thin or pres_v) else unit.figure_caption, sides=sides,
         myth=unit.myth, fact=unit.fact, milestones=[tuple(m) for m in miles],  # type: ignore[misc]
-        chart_svg=chart.svg if chart else "", artwork_svg=svg, disclaimer=finance_d, source_line=disclosure,
+        chart_svg=chart.svg if chart else "", artwork_svg=svg, artwork_tones=image.tones if image is not None
+        else (), badge=AI_BADGE if media is not None and media.inputs else H.PageSpec.badge, disclaimer=finance_d,
+        source_line=disclosure,
         counter=counter, video=video, presenter=window,
-        lower_third=(PRESENTER["name"], PRESENTER["role"]) if window else None,
+        lower_third=(who["name"], who["role"]) if window else None,
         max_lines=dict(ov.get("max_lines") or {}), thumb=thumbnail)
     return spec, chart, window
 
@@ -248,8 +264,8 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
 # ---- statics, carousels, thumbnails ----------------------------------------------------------------------------
 def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...], scale: int,
                    thumbnail: bool, work: Path, overrides: dict[str, dict[str, Any]] | None = None,
-                   reuse: dict[str, dict[str, str]] | None = None, only_layers: dict[str, list[str]] | None = None
-                   ) -> list[dict[str, Any]]:
+                   reuse: dict[str, dict[str, str]] | None = None, only_layers: dict[str, list[str]] | None = None,
+                   media: PM.ProviderMedia | None = None) -> list[dict[str, Any]]:
     """Render every unit at every aspect; ``reuse[page_id][layer] = sha`` keeps stored layers (component repair:
     ``only_layers[page_id]`` lists the layers that are re-rendered)."""
     from brain_nexus.media.composer import checks
@@ -262,7 +278,7 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
             fr = frame_for(brief, a, scale=scale, thumbnail=thumbnail)
             counter = f"{unit.index + 1}/{n}" if brief.format_kind == "carousel" else ""
             spec, chart, _w = page_spec(brief, unit, a, fr, thumbnail=thumbnail, counter=counter,
-                                        overrides=overrides.get(unit.unit_id))
+                                        overrides=overrides.get(unit.unit_id), media=media)
             pid = f"{unit.unit_id}_{a.replace(':', 'x')}"
             pages.append(R.Page(id=pid, html=H.page_html(spec), width=fr[0], height=fr[1], shots=_shots_static()))
             meta[pid] = (unit, a, fr, chart, spec.safe)
@@ -286,7 +302,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
         layer_assets = {name: out.put(f"layer:{name}", data, label=f"{brief.brief_id} {pid} layer {name}",
                                       kind="png")["asset_sha256"] for name, data in layers.items()}
         role = "thumbnail" if thumbnail else ("slide" if brief.format_kind == "carousel" else "static")
-        rec = out.put(role, final, label=f"{brief.format_key} {pid} {fr[0]}x{fr[1]} (SYNTHETIC sandbox render)",
+        rec = out.put(role, final, label=f"{brief.format_key} {pid} {fr[0]}x{fr[1]} " + ("(SYNTHETIC sandbox "
+                      "render)" if out.synthetic else "(includes AI-generated media; rights not cleared by code)"),
                       derived=tuple(layer_assets.values()), kind="png",
                       extra={"unit_id": unit.unit_id, "aspect": a, "layout_family": unit.layout_family})
         if thumbnail:
@@ -332,23 +349,100 @@ def _section_kind(unit: ContentUnit, i: int, n: int) -> str:
     return "cta" if unit.role == "takeaway" else "point"
 
 
-def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, int], fps: int) -> Any:
-    from brain_nexus.media.composer.storyboard import ProductionScript, ScriptSection, build_storyboard
+def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, int], fps: int, *,
+                   voice: dict[int, Voice] | None = None) -> Any:
+    """``voice``: measured provider speech per unit index; its scene follows the real length, never the estimate."""
+    from brain_nexus.media.composer.storyboard import (ProductionScript, ScriptSection, StoryboardError,
+                                                       build_storyboard)
 
     vk = VIDEO_KINDS[brief.format_key]
     secs = []
     for i, u in enumerate(brief.units):
         refs = tuple(r for r in ([f"calculation:{brief.calculation.calc_id}"] if brief.calculation and (
             u.figure or u.chart or u.milestones) else []))
+        who = AI_PRESENTER if voice and i in voice and voice[i].presenter else PRESENTER
         secs.append(ScriptSection(kind=_section_kind(u, i, len(brief.units)),  # type: ignore[arg-type]
                                   text=timed_text(u, bool(vk["voice"])), heading=u.headline[:80],
-                                  on_screen=u.headline[:200], speaker=PRESENTER["name"] if u.presenter else "",
-                                  speaker_title="Mock provider placeholder"[:60] if u.presenter else "",
+                                  on_screen=u.headline[:200], speaker=who["name"] if u.presenter else "",
+                                  speaker_title=(who["role"] if who is AI_PRESENTER else "Mock provider placeholder")
+                                  if u.presenter else "",
                                   source_refs=refs))
     script = ProductionScript(script_id=brief.brief_id, title=brief.units[0].headline[:100] or brief.topic[:100],
                               brand_name="", sections=tuple(secs), words_per_second=vk["wps"],
                               source_refs=(brief.brief_id,))
-    return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False)
+    try:
+        return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False,
+                                narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None)
+    except StoryboardError as e:
+        raise CreativeProductionError(e.code, e.message, e.details) from e
+
+
+@dataclass(frozen=True)
+class Voice:
+    """The real speech of one unit: a narration recording, or the sound of its presenter clip."""
+
+    wav: Path
+    duration_ms: int
+    source: PM.ProviderInput
+    presenter: bool
+    words_per_second: float
+
+
+def provider_voice(brief: StructuredCreativeBrief, media: PM.ProviderMedia, work: Path) -> dict[int, Voice]:
+    """Unit index -> real speech. All spoken units or none: a video never mixes real speech with timing pulses."""
+    from brain_nexus.media.composer import compose
+    from brain_nexus.media.render import engine
+
+    narr, pres = media.of("narration"), media.of("presenter")
+    if not narr and not pres:
+        return {}
+    if not VIDEO_KINDS[brief.format_key]["voice"]:
+        raise CreativeProductionError("PROVIDER_MEDIA_FORMAT", f"{brief.format_key} has no narration")
+    out: dict[int, Voice] = {}
+    missing = []
+    for i, u in enumerate(brief.units):
+        clip, rec = pres.get(u.unit_id), narr.get(u.unit_id)
+        if clip is not None and rec is not None:
+            raise CreativeProductionError("NARRATION_CONFLICT", f"{u.unit_id}: the presenter clip carries its own "
+                                          "voice; send either the clip or a narration")
+        src = clip or rec
+        if src is None:
+            missing.append(u.unit_id)
+            continue
+        path = media.file(src, work)
+        info = engine.probe(path)
+        if not info.audio_codec or (clip is not None and not info.video_codec):
+            raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: the {src.role} has no usable "
+                                          + ("picture and sound" if clip is not None else "sound"))
+        wav = compose.extract_audio(path, work, f"voice_{u.unit_id}") if clip is not None else _decode(path, work, u)
+        ms = engine.probe(wav).duration_ms
+        if not ms:
+            raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: the {src.role} has no length")
+        out[i] = Voice(wav, ms, src, clip is not None, round(len(timed_text(u, True).split()) / (ms / 1000), 2))
+    if missing:
+        raise CreativeProductionError("NARRATION_INCOMPLETE", "real speech is missing for " + ", ".join(missing),
+                                      {"units": missing})
+    return out
+
+
+def _decode(path: Path, work: Path, unit: ContentUnit) -> Path:
+    from brain_nexus.media.render import engine
+
+    name = f"voice_{unit.unit_id}.wav"
+    engine.run_ffmpeg(["-y", "-i", path.name, "-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", "-map_metadata",
+                       "-1", name], cwd=work)
+    return work / name
+
+
+def _voice_track(sb: Any, voice: dict[int, Voice], work: Path) -> Path:
+    from brain_nexus.media.composer import compose
+
+    pl = [compose.AudioPlacement(path=voice[sc.section_index].wav, start_ms=sc.narration_start_ms,
+                                 max_ms=sc.start_ms + sc.duration_ms - sc.narration_start_ms,
+                                 sha256=voice[sc.section_index].source.asset_sha256)
+          for sc in sb.scenes if sc.section_index in voice and sc.narration_start_ms is not None]
+    mix = compose.mix_audio(sb.duration_ms, pl, work, normalize=False)
+    return mix.rename(work / "voice_track.wav")
 
 
 def _narration_guide(duration_ms: int, scenes: list[Any], work: Path) -> Path:
@@ -402,7 +496,7 @@ def _music_bed(duration_ms: int, work: Path) -> Path:
 
 def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path,
                 chart_dir: Path | None, presenter: Path | None, window: dict[str, int] | None, motion: str,
-                work: Path) -> Path:
+                work: Path, real_presenter: bool = False) -> Path:
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -424,10 +518,18 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
         fg.append(f"{cur}[ch]overlay=0:0:format=auto[b2]")
         cur, k = "[b2]", k + 1
     if presenter is not None and window is not None:
-        args += ["-stream_loop", "-1", "-i", presenter.name]
         pw, ph = _even(window["w"]), _even(window["h"])
-        fg.append(f"[{k}:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},setsar=1,"
-                  f"format=rgba[pv]")
+        if real_presenter:  # plays once from the start of the speech (lips and sound together), never looped; a crop
+            # keeps the head: the picture is anchored near its top
+            lead = max(0, (sc.narration_start_ms or sc.start_ms) - sc.start_ms) / 1000
+            args += ["-i", presenter.name]
+            fg.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={lead:.3f}:"
+                      f"stop_mode=clone:stop_duration={dur:.3f},scale={pw}:{ph}:force_original_aspect_ratio=increase,"
+                      f"crop={pw}:{ph}:(iw-ow)/2:(ih-oh)*0.12,setsar=1,format=rgba[pv]")
+        else:
+            args += ["-stream_loop", "-1", "-i", presenter.name]
+            fg.append(f"[{k}:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},setsar=1,"
+                      f"format=rgba[pv]")
         fg.append(f"{cur}[pv]overlay={window['x']}:{window['y']}:shortest=0[b3]")
         cur, k = "[b3]", k + 1
     t0, ins, sl = 0.15, m["in_s"], m["slide"] * u
@@ -445,7 +547,7 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
 
 
 def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: str, scale: int, work: Path,
-                 burn_in: bool = True) -> dict[str, Any]:
+                 burn_in: bool = True, media: PM.ProviderMedia | None = None) -> dict[str, Any]:
     from brain_nexus.media.composer import compose
     from brain_nexus.media.composer.produce import presenter_route_for
     from brain_nexus.media.composer.spec import spec_for
@@ -457,8 +559,10 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     spec = spec_for(brief.restrictions.platform.base_spec)
     fr = frame_for(brief, aspect, scale=scale)
     fps = int(spec.fps or 30)
-    vk = VIDEO_KINDS[brief.format_key]
-    sb = storyboard_for(brief, spec, fr, fps)
+    media = media or PM.ProviderMedia()
+    work.mkdir(parents=True, exist_ok=True)
+    voice = provider_voice(brief, media, work)
+    sb = storyboard_for(brief, spec, fr, fps, voice=voice)
     max_ms = brief.restrictions.platform.max_duration_ms
     if max_ms and sb.duration_ms > max_ms:
         raise CreativeProductionError("SCRIPT_TOO_LONG_FOR_FORMAT", f"{sb.duration_ms} ms exceeds {max_ms} ms "
@@ -468,7 +572,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     # layers per unit: plate (background + artwork), surface, typography, chart progress frames
     pages, meta = [], {}
     for unit in brief.units:
-        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True)
+        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"]),
                  R.Shot(id="surface", layers=["surface"], transparent=True),
                  R.Shot(id="typography", layers=["typography", "furniture"], transparent=True)]
@@ -481,7 +585,11 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
-    if any(u.presenter for u in brief.units):
+    real_clips = {unit_id: media.data[i.asset_sha256] for unit_id, i in media.of("presenter").items()}
+    if real_clips:
+        route = presenter_route_for({"presenter_audio": "provider_tts", "presenter": media.of("presenter")[
+            next(iter(real_clips))].provider_id})
+    if any(u.presenter and u.unit_id not in real_clips for u in brief.units):
         route = presenter_route_for({"presenter_audio": "assembly", "presenter": "mock"})
         pw = presenter_window(aspect, fr, _safe(brief, aspect, fr, thumbnail=False))
         clip = presenter_video.synthetic_clip(ctx, _even(pw["w"] / 2), _even(pw["h"] / 2), 4)
@@ -506,12 +614,13 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             for k in range(CHART_FRAMES):
                 (chart_dir / f"c_{k:03d}.png").write_bytes(pr.png(f"c_{k:03d}"))
         pc = None
-        if unit.presenter and presenter_clip is not None:
+        real = real_clips.get(unit.unit_id)
+        if unit.presenter and (real is not None or presenter_clip is not None):
             pc = d / "presenter.mp4"
-            pc.write_bytes(presenter_clip.read_bytes())
+            pc.write_bytes(real if real is not None else presenter_clip.read_bytes())  # type: ignore[union-attr]
         clips.append(_scene_clip(sc, nf, fps, fr, d / "plate.png", d / "surface.png", d / "typography.png",
                                  chart_dir, pc, window if unit.presenter else None,
-                                 brief.visual.design.motion_language, d))
+                                 brief.visual.design.motion_language, d, real_presenter=real is not None))
         at = int(nf / fps * 1000 * 0.7)
         key_png = rvideo.poster_frame(clips[-1], at_ms=at, out_name=f"{sc.scene_id}_key.png").read_bytes()
         key = out.put("scene_keyframe", key_png, label=f"{brief.brief_id} {sc.scene_id} key frame at {at} ms "
@@ -529,18 +638,48 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     joined_asset = out.put("video_joined", joined.read_bytes(), label=f"{brief.brief_id} joined scenes (no audio)",
                            kind="mp4", derived=(sb_asset["asset_sha256"],))
     res = _finish_video(ctx, out, brief, sb, joined, joined_asset["asset_sha256"], aspect=aspect, fr=fr, fps=fps,
-                        work=work, burn_in=burn_in)
+                        work=work, burn_in=burn_in, voice=voice_record(out, sb, voice, work))
     return {**res, "storyboard_asset_sha256": sb_asset["asset_sha256"], "scenes": units_out,
             "transitions": transitions,
-            "presenter": None if route is None else {**route, "clip_sha256": p_asset["asset_sha256"],
-                                                     "provider_id": "mock", "synthetic": True}}
+            "presenter": _presenter_record(route, media, None if presenter_clip is None else p_asset["asset_sha256"])}
+
+
+def _presenter_record(route: dict[str, Any] | None, media: PM.ProviderMedia, mock_sha: str | None
+                      ) -> dict[str, Any] | None:
+    if route is None:
+        return None
+    real = media.of("presenter")
+    if mock_sha is not None:  # one placeholder makes the whole video a placeholder
+        return {**route, "clip_sha256": mock_sha, "provider_id": "mock", "synthetic": True}
+    first = next(iter(real.values()))
+    return {**route, "clip_sha256": first.asset_sha256, "provider_id": first.provider_id, "synthetic": False,
+            "clips": {u: i.asset_sha256 for u, i in real.items()},
+            "receipts": sorted({i.receipt for i in real.values()})}
+
+
+def voice_record(out: Any, sb: Any, voice: dict[int, Voice], work: Path) -> dict[str, Any] | None:
+    """The placed real speech as one stored track (a caption or level repair reuses it) and where it came from."""
+    if not voice:
+        return None
+    track = _voice_track(sb, voice, work)
+    shas = tuple(v.source.asset_sha256 for v in voice.values())
+    a = out.put("voice_track", track.read_bytes(), label="provider speech placed on the timeline", kind="wav",
+                derived=shas)
+    first = next(iter(voice.values())).source
+    return {"track_sha256": a["asset_sha256"], "provider_id": first.provider_id,
+            "request_id": first.provider_request_id,
+            "sources": [{"unit_id": v.source.unit_id, "asset_sha256": v.source.asset_sha256, "role": v.source.role,
+                         "provider_id": v.source.provider_id, "receipt": v.source.receipt, "duration_ms": v.duration_ms,
+                         "words_per_second": v.words_per_second} for v in voice.values()]}
 
 
 def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, joined: Path, joined_sha: str, *,
                   aspect: str, fr: tuple[int, int], fps: int, work: Path, burn_in: bool,
-                  music_gain_db: float | None = None, min_cue_ms: int | None = None) -> dict[str, Any]:
+                  music_gain_db: float | None = None, min_cue_ms: int | None = None,
+                  voice: dict[str, Any] | None = None) -> dict[str, Any]:
     """Audio (SYNTHETIC narration guide + SYNTHETIC music bed, ducked, loudness normalised), captions, final encode,
-    technical validation, poster and preview over the joined scenes (also the component repair path: ``remix``)."""
+    technical validation, poster and preview over the joined scenes (also the component repair path: ``remix``).
+    ``voice`` (``voice_record``): real provider speech; then neither the guide nor the synthetic bed is used."""
     from brain_nexus.media import subtitles
     from brain_nexus.media.composer import checks, compose
     from brain_nexus.media.composer.spec import spec_for
@@ -551,12 +690,19 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     spec = spec_for(brief.restrictions.platform.base_spec)
     max_ms = brief.restrictions.platform.max_duration_ms
     vk = VIDEO_KINDS[brief.format_key]
-    music = _music_bed(sb.duration_ms, work)
-    music_in = raudio.AudioInput(path=music, provenance=Provenance(
+    music = None if voice else _music_bed(sb.duration_ms, work)
+    music_in = None if music is None else raudio.AudioInput(path=music, provenance=Provenance(
         source="synthetic", license_status="SYNTHETIC", synthetic=True,
         recorded_by="creative.produce._music_bed (own synthetic generation)"), sha256=_sha(music.read_bytes()))
     voice_in = None
-    if vk["voice"]:
+    if voice:
+        vp = work / "voice_in.wav"
+        vp.write_bytes(ctx.store.get(ctx.tenant_id, ctx.brand_id, voice["track_sha256"]))  # hash-verified
+        voice_in = raudio.AudioInput(path=vp, sha256=voice["track_sha256"], provenance=Provenance(
+            source="provider_generated", license_status="UNKNOWN", provider_id=voice["provider_id"],
+            request_id=voice["request_id"], derived_from=tuple(s["asset_sha256"] for s in voice["sources"]),
+            recorded_by="creative.produce.voice_record"))
+    elif vk["voice"]:
         g = _narration_guide(sb.duration_ms, list(sb.scenes), work)
         voice_in = raudio.AudioInput(path=g, provenance=Provenance(
             source="synthetic", license_status="SYNTHETIC", synthetic=True,
@@ -564,7 +710,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     gain = music_gain_db if music_gain_db is not None else (-12.0 if voice_in is not None else -3.0)
     mix = raudio.assemble(out=work / "mix.wav", duration_ms=sb.duration_ms, voice=voice_in, music=music_in,
                           as_of=ctx.as_of, use="youtube", duck=voice_in is not None, normalize=True,
-                          music_gain_db=gain)
+                          music_gain_db=gain, allow_uncleared_provider_voice=voice is not None)
     cues, windows = compose.narration_cues(sb) if vk["captions"] else ([], [])
     cues = balance_cues(cues, min_cue_ms)
     srt = subtitles.render_srt(cues) if cues else ""
@@ -575,10 +721,12 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     val = checks.validate_video(final, frame=fr, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=max_ms, srt=srt or None,
                                 windows=windows or None)
-    vid = out.put("video", final.read_bytes(), label=f"{brief.format_key} {fr[0]}x{fr[1]}@{fps} (SYNTHETIC)",
+    vid = out.put("video", final.read_bytes(), label=f"{brief.format_key} {fr[0]}x{fr[1]}@{fps} "
+                  + ("(SYNTHETIC)" if out.synthetic else "(includes AI-generated media)"),
                   derived=(joined_sha,), kind="mp4")
-    audio_a = out.put("audio_mix", mix.path.read_bytes(), label="mix: SYNTHETIC narration guide + SYNTHETIC music "
-                      "bed (ducked, loudness normalised)", kind="wav")
+    audio_a = out.put("audio_mix", mix.path.read_bytes(), label="mix: provider speech (loudness normalised)" if voice
+                      else "mix: SYNTHETIC narration guide + SYNTHETIC music bed (ducked, loudness normalised)",
+                      kind="wav")
     extra: dict[str, Any] = {}
     if srt:
         extra["srt_sha256"] = out.put("srt", srt.encode(), label="captions (SRT, narration-timed)", kind="srt",
@@ -595,8 +743,11 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
             "duration_ms": sb.duration_ms, "storyboard_sha256": sb.storyboard_sha256, "joined_sha256": joined_sha,
             "audio_sha256": audio_a["asset_sha256"], "validation": val, "burned_in_captions": burned,
             "cues": len(cues), "srt": srt, "windows": [list(w) for w in windows],
-            "audio": {"voice": "SYNTHETIC narration guide (timing guide, not speech)" if voice_in else None,
-                      "music": "SYNTHETIC pad bed (own generation, licence SYNTHETIC)", "ducked": mix.ducked,
+            "audio": {"voice": "provider speech" if voice else
+                      "SYNTHETIC narration guide (timing guide, not speech)" if voice_in else None,
+                      "voice_synthetic": voice is None, "provider_voice": voice,
+                      "music": None if music_in is None else "SYNTHETIC pad bed (own generation, licence SYNTHETIC)",
+                      "ducked": mix.ducked,
                       "normalized": mix.normalized, "music_gain_db": gain,
                       "target": "loudnorm I=-16 LUFS, TP=-1.5 dBTP"},
             "min_cue_ms": min_cue_ms, **extra}
@@ -622,7 +773,7 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
     fr = (int(prior["frame"][0]), int(prior["frame"][1]))
     res = _finish_video(ctx, out, brief, sb, joined, prior["joined_sha256"], aspect=prior["aspect"], fr=fr,
                         fps=int(prior["fps"]), work=work, burn_in=burn_in, music_gain_db=music_gain_db,
-                        min_cue_ms=min_cue_ms)
+                        min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"))
     keep = {k: prior[k] for k in ("storyboard_asset_sha256", "scenes", "transitions", "presenter") if k in prior}
     return {**res, **keep, "repaired_components": list(components)}
 
@@ -664,11 +815,24 @@ def render_script(out: Any, brief: StructuredCreativeBrief) -> dict[str, Any]:
             "caption_errors": errs, "sections": doc["sections"]}
 
 
+def placeholders(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
+    """True while the result still holds sandbox placeholders (labelled SYNTHETIC). A design is real once its artwork
+    is; a video once every spoken unit has real speech and every presenter unit a real clip. A video without speech
+    keeps the SYNTHETIC music bed, so it stays labelled."""
+    if brief.format_kind in ("static", "carousel", "thumbnail"):
+        return media.artwork is None
+    if brief.format_kind != "video":
+        return True
+    pres, narr = media.of("presenter"), media.of("narration")
+    return not (VIDEO_KINDS[brief.format_key]["voice"] and media.artwork is not None and all(
+        u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
+
+
 def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...] | None = None,
                   scale: int = 1, artwork_results: dict[str, Any] | None = None, burn_in: bool = True,
                   overrides: dict[str, dict[str, Any]] | None = None, reuse: dict[str, dict[str, str]] | None = None,
-                  only_layers: dict[str, list[str]] | None = None, video_repair: dict[str, Any] | None = None
-                  ) -> dict[str, Any]:
+                  only_layers: dict[str, list[str]] | None = None, video_repair: dict[str, Any] | None = None,
+                  provider_inputs: list[Any] | None = None) -> dict[str, Any]:
     from brain_nexus.media.composer.produce import _Out, rights_manifest
 
     if not R.available():
@@ -679,21 +843,36 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     if not asp:
         raise CreativeProductionError("ASPECT_NOT_SUPPORTED", f"{brief.format_key} renders {brief.visual.aspects}")
     refs = tuple(dict.fromkeys([brief.brief_id, *(e.ref_id for e in brief.evidence)]))[:40]
-    out = _Out(ctx, True, refs)
+    try:
+        media = PM.load(ctx, brief, provider_inputs)
+    except PM.ProviderMediaRefused as e:
+        raise CreativeProductionError(e.code, e.message, e.details) from e
+    synthetic = placeholders(brief, media)
+    out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs)))
+    for i in media.inputs:
+        out.add_input(f"provider_{i.role}", i.asset_sha256, media.records[i.asset_sha256],
+                      {"status": "CHECKED_AT_GENERATION_BY_GATEWAY", "receipt": i.receipt})
+    art_in = media.of("artwork").get(None)
+    if art_in is not None:
+        artwork_results = {"decision": "STORED_PROVIDER_ASSET", "reason": "authorized provider image composed",
+                           "provider_id": art_in.provider_id, "synthetic": False, "receipt": art_in.receipt,
+                           "asset": {"sha256": art_in.asset_sha256}}
     work = ctx.scratch(f"creative-{brief.brief_id}")
     result: dict[str, Any] = {"label": LANE, "brief_id": brief.brief_id, "brief_sha256": brief.brief_sha256,
                               "format_key": brief.format_key, "format_kind": brief.format_kind,
-                              "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": True,
+                              "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": synthetic,
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
-                              "artwork": {"stand_in": art.STAND_IN, "style": brief.visual.artwork.style,
+                              "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
+                              "artwork": {"stand_in": None if art_in is not None else art.STAND_IN,
+                                          "style": brief.visual.artwork.style,
                                           "gateway": artwork_results or {"decision": "NOT_SENT",
                                                                          "reason": "no gateway answer replayed"},
-                                          "used_in_render": False},
+                                          "used_in_render": art_in is not None},
                               "fonts": fnt.resolve(brief.brand_id).record()}
     if brief.format_kind in ("static", "carousel", "thumbnail"):
         result["pages"] = render_statics(ctx, out, brief, aspects=asp, scale=scale,
                                          thumbnail=brief.format_kind == "thumbnail", work=work / "statics",
-                                         overrides=overrides, reuse=reuse, only_layers=only_layers)
+                                         overrides=overrides, reuse=reuse, only_layers=only_layers, media=media)
         result["primary_sha256"] = result["pages"][0]["asset_sha256"]
     elif brief.format_kind == "video" and video_repair:
         man = json.loads(ctx.store.get(ctx.tenant_id, ctx.brand_id, video_repair["prior_manifest_sha256"]))
@@ -710,24 +889,25 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
         if prior.get("thumbnail"):
             result["thumbnail"] = prior["thumbnail"]  # unchanged by an audio/caption repair (stored asset reused)
             out.assets.append({"role": "thumbnail", "asset_sha256": prior["thumbnail"]["asset_sha256"],
-                               "mime_type": "image/png", "synthetic": True, "publish_status": "BLOCKED",
+                               "mime_type": "image/png", "synthetic": synthetic, "publish_status": "BLOCKED",
                                "reused": True})
     elif brief.format_kind == "video":
         result["video"] = render_video(ctx, out, brief, aspect=asp[0], scale=scale, work=work / "video",
-                                       burn_in=burn_in)
+                                       burn_in=burn_in, media=media)
         result["primary_sha256"] = result["video"]["primary_sha256"]
         if brief.platform == "youtube":  # thumbnail from the lead unit (16:9 long-form / 9:16 Shorts)
             ta = "16:9" if asp[0] == "16:9" else "9:16"
             lead = brief.model_copy(update={"units": brief.units[:1], "format_kind": "thumbnail"})
             result["thumbnail"] = render_statics(ctx, out, lead, aspects=(ta,), scale=scale, thumbnail=True,
-                                                 work=work / "thumb")[0]
+                                                 work=work / "thumb", media=media)[0]
     else:
         result["script"] = render_script(out, brief)
         result["primary_sha256"] = result["script"]["primary_sha256"]
     manifest = rights_manifest(out, as_of=ctx.as_of, use=brief.platform)
     result["rights"] = {"publishable": manifest["publishable"], "records": len(manifest["records"]),
                         "not_cleared": [r["asset_sha256"] for r in manifest["records"]
-                                        if r["license_status"] not in ("SYNTHETIC", "CLEARED")]}
+                                        if r["license_status"] not in ("SYNTHETIC", "CLEARED")],
+                        "inputs": media.rights(use=brief.platform, as_of=ctx.as_of)}
     man = out.put("manifest", json.dumps({"production": {k: v for k, v in result.items() if k != "pages"},
                                           "rights_manifest": manifest}, sort_keys=True, default=str).encode(),
                   label=f"{brief.brief_id} production manifest", kind="json")
@@ -739,30 +919,39 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
 
 
 def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[str, Any] | None = None,
-             idempotency_key: str | None = None, repair_of: str | None = None, **kw: Any) -> dict[str, Any]:
+             idempotency_key: str | None = None, repair_of: str | None = None,
+             provider_inputs: list[Any] | None = None, **kw: Any) -> dict[str, Any]:
     """``queue`` mode: one ``creative_render`` media job on a media worker (the artwork gateway answer travels in the
     job's server-side ``internal`` inputs, never in client parameters); ``inprocess``: run here."""
     from brain_nexus.media.render import remote
 
     if not remote.should_dispatch(ctx):
-        res = produce_brief(ctx, brief, artwork_results=artwork_results, **kw)
+        res = produce_brief(ctx, brief, artwork_results=artwork_results, provider_inputs=provider_inputs, **kw)
         return {**res, "repair_of": repair_of} if repair_of else res
     vr = kw.get("video_repair")
     params = {"brief": brief.model_dump(mode="json"), "aspects": list(kw.get("aspects") or ()),
               "scale": int(kw.get("scale") or 1), "burn_in": bool(kw.get("burn_in", True)),
               "overrides": kw.get("overrides") or {}, "reuse": kw.get("reuse") or {},
-              "only_layers": kw.get("only_layers") or {}, "repair_of": repair_of, "video_repair": vr}
+              "only_layers": kw.get("only_layers") or {}, "repair_of": repair_of, "video_repair": vr,
+              "provider_media": sorted({i.asset_sha256 for i in provider_inputs or ()})}
     shas = [sha for layers in (kw.get("reuse") or {}).values() for sha in layers.values()]
+    shas += params["provider_media"]
     if vr:  # the worker reads the prior manifest, storyboard and joined scenes from the shared store
         man = json.loads(ctx.store.get(ctx.tenant_id, ctx.brand_id, vr["prior_manifest_sha256"]))
         v = (man.get("production") or {}).get("video") or {}
         shas += [vr["prior_manifest_sha256"], *(x for x in (v.get("storyboard_asset_sha256"), v.get("joined_sha256"),
+                                                             ((v.get("audio") or {}).get("provider_voice") or {}).get(
+                                                                 "track_sha256"),
                                                              (man.get("production") or {}).get("thumbnail", {}).get(
                                                                  "asset_sha256")) if x)]
-    return remote.run_job(ctx, "creative_render", params, internal={"artwork": artwork_results} if artwork_results
-                          else None, input_shas=shas, idempotency_key=idempotency_key)
+    internal: dict[str, Any] = {"artwork": artwork_results} if artwork_results else {}
+    if provider_inputs:  # verified by the API against the database; the worker re-checks scope, hash and provenance
+        internal["provider_inputs"] = [i.model_dump(mode="json") for i in provider_inputs]
+    return remote.run_job(ctx, "creative_render", params, internal=internal or None, input_shas=shas,
+                          idempotency_key=idempotency_key)
 
 
-__all__ = ["CreativeProductionError", "LAYERS", "balance_cues", "composite", "dispatch", "remix_video", "dhash", "frame_for", "layer_consistency",
+__all__ = ["CreativeProductionError", "LAYERS", "balance_cues", "composite", "dispatch", "remix_video", "dhash", "frame_for",
+           "layer_consistency",
            "page_spec", "presenter_window", "produce_brief", "render_script", "render_statics", "render_video",
            "storyboard_for"]

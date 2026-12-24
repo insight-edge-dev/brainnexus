@@ -67,6 +67,7 @@ class PageSpec:
     milestones: list[tuple[str, str]] = field(default_factory=list)  # (x label, verified value text)
     chart_svg: str = ""
     artwork_svg: str = ""
+    artwork_tones: tuple[str, ...] = ()  # provider image: its measured colours (default: the palette's artwork tones)
     disclaimer: str = ""
     source_line: str = ""
     counter: str = ""
@@ -215,18 +216,21 @@ def _artwork(s: PageSpec, x: float, y: float, w: float, h: float, *, radius: flo
             f'{s.artwork_svg}</div>')
 
 
-def overlay_opacity(p: Palette, *, display_min: float = 3.0, body_min: float = 4.5) -> float:
+def overlay_opacity(p: Palette, *, tones: tuple[str, ...] = (), display_min: float = 3.0, body_min: float = 4.5
+                    ) -> float:
     """Largest artwork opacity (0.15..1, 0.05 steps) at which the display ink keeps ``display_min`` and the body ink
-    ``body_min`` against every artwork tone blended over the background. Used where text sits on artwork."""
-    tones = (*p.artwork, p.accent)
+    ``body_min`` against every artwork tone blended over the background. Used where text sits on artwork.
+    ``tones``: the measured colours of a provider image, which can be anything: it may fade out completely (0)."""
+    floor = 0.0 if tones else 0.15
+    tones = tones or (*p.artwork, p.accent)
     a = 1.0
-    while a > 0.15:
+    while a > floor + 1e-9:
         blended = [mix(p.background, t, a) for t in tones]
         if (min(contrast(p.display, b) for b in blended) >= display_min
                 and min(contrast(p.ink, b) for b in blended) >= body_min):
             return round(a, 2)
         a -= 0.05
-    return 0.15
+    return floor
 
 
 def _chart(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
@@ -425,7 +429,7 @@ def _poster(s: PageSpec, z: dict[str, float]) -> str:
     comp = s.composition
     asp = _aspect(s)
     m = min(W, H)
-    op = overlay_opacity(s.palette)
+    op = overlay_opacity(s.palette, tones=s.artwork_tones)
     big = s.scale.level("display").size_px * u * (1.3 if asp == "9:16" else 1.18)
     ty_od = 0.0
     if comp == "centered_axis":
@@ -756,7 +760,7 @@ def _video_extras(s: PageSpec) -> str:
         name, role = s.lower_third
         if s.presenter:  # inside the presenter window, bottom left (never over the layout's own text)
             p = s.presenter
-            x, y, mw = p["x"] + 24 * u, p["y"] + p["h"] - 150 * u, p["w"] - 48 * u
+            x, y, mw = p["x"] + 24 * u, p["y"] + p["h"] - 140 * u, p["w"] - 48 * u
         else:
             x, y, mw = s.safe["left_px"], s.height - s.safe["bottom_px"] - 300 * u, s.width * 0.7
         out.append(f'<div class="lt" data-layer="typography" data-el="lower_third" data-text="1" '
@@ -849,7 +853,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .pchip{{background:var(--surface);border-radius:{_px(radius * 0.7)};border:{_px(1.5 * u)} solid var(--rule);
  padding:{_px(18 * u)} {_px(22 * u)};display:flex;flex-direction:column;gap:{_px(6 * u)}}}
 .pchipB{{border-color:var(--accent);border-width:{_px(3 * u)}}} .pchip .msval{{color:var(--surface-ink)}}
-.pslot{{position:absolute;border-radius:{_px(34 * u)};background:var(--surface);border:{_px(4 * u)} solid var(--accent)}}
+.pslot{{position:absolute;border-radius:{_px(8 * u)};background:var(--surface);border:{_px(4 * u)} solid var(--accent)}}
 .lt{{position:absolute;display:flex;align-items:stretch;gap:{_px(16 * u)};background:var(--surface);
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}

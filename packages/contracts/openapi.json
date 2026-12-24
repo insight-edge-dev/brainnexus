@@ -17760,6 +17760,12 @@
       "CreativeLabItem": {
         "additionalProperties": false,
         "properties": {
+          "artwork_led": {
+            "default": false,
+            "description": "use a layout that shows the picture large",
+            "title": "Artwork Led",
+            "type": "boolean"
+          },
           "aspect": {
             "anyOf": [
               {
@@ -17912,6 +17918,16 @@
             "title": "Burn In",
             "type": "boolean"
           },
+          "provider_media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeLabProviderMedia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_artwork": {
             "default": true,
             "title": "Request Artwork",
@@ -18005,6 +18021,162 @@
           "registered_assets"
         ],
         "title": "CreativeLabProductionOut",
+        "type": "object"
+      },
+      "CreativeLabProviderAsset": {
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "license_status": {
+            "title": "License Status",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "receipt": {
+            "title": "Receipt",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "artwork",
+              "narration",
+              "presenter"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "asset_sha256",
+          "role",
+          "mime_type",
+          "label",
+          "provider_id",
+          "receipt",
+          "license_status",
+          "created_at"
+        ],
+        "title": "CreativeLabProviderAsset",
+        "type": "object"
+      },
+      "CreativeLabProviderMedia": {
+        "additionalProperties": false,
+        "description": "Stored provider media to use instead of the sandbox placeholders (Mission 42). Only this brand's own assets with\na recorded successful provider request are accepted; nothing is generated or paid for by this request.",
+        "properties": {
+          "artwork_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artwork Sha256"
+          },
+          "narration": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> speech asset",
+            "maxProperties": 24,
+            "title": "Narration",
+            "type": "object"
+          },
+          "presenter": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> avatar clip",
+            "maxProperties": 24,
+            "title": "Presenter",
+            "type": "object"
+          }
+        },
+        "title": "CreativeLabProviderMedia",
+        "type": "object"
+      },
+      "CreativeLabProviderMediaList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabProviderAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "items"
+        ],
+        "title": "CreativeLabProviderMediaList",
         "type": "object"
       },
       "CreativeLabQcList": {
@@ -18589,8 +18761,11 @@
             "type": "array"
           },
           "output_origin": {
-            "const": "synthetic_sandbox",
             "default": "synthetic_sandbox",
+            "enum": [
+              "synthetic_sandbox",
+              "provider_composed"
+            ],
             "title": "Output Origin",
             "type": "string"
           },
@@ -78320,6 +78495,70 @@
           }
         },
         "summary": "Produce"
+      }
+    },
+    "/sandbox/v1/creative/lab/provider-media": {
+      "get": {
+        "description": "This brand's stored provider media a production may use (recorded provider request, ACTIVE, not held).",
+        "operationId": "provider_media_sandbox_v1_creative_lab_provider_media_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabProviderMediaList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Provider Media"
       }
     },
     "/sandbox/v1/creative/lab/qc": {

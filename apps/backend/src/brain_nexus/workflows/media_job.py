@@ -128,7 +128,10 @@ class MediaJobCore:
         # Mission 41 lane B: the core worker registers from the credential-free index view (Cloudinary backend)
         store = mj.job_store(db=self.db, index_only=True) if fin.state == "SUCCEEDED" and fin.outputs else None
         if store is not None:  # the same backend the media worker committed into (local volume or S3)
-            registered = mj.register_outputs(self.db, store, fin.tenant_id, fin.brand_id,
-                                             list(fin.outputs), actor_id=row["created_by"])
+            # an output made from real provider media is registered by the person who asked for it (the API call that
+            # waits for this job): a worker is no human actor, and the registry refuses it (migration 0041 guard)
+            mine = [s for s in fin.outputs if store.head(fin.tenant_id, fin.brand_id, s).provenance.synthetic]
+            registered = mj.register_outputs(self.db, store, fin.tenant_id, fin.brand_id, mine,
+                                             actor_id=row["created_by"])
         return {**mj.view(row), "registered_assets": registered}
 

@@ -446,11 +446,15 @@ def _creative(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[di
             _read(ctx, sha)  # scope + integrity of every reused layer first (explicit codes)
     if p.get("video_repair"):
         _read(ctx, p["video_repair"]["prior_manifest_sha256"])  # the prior production of THIS brand, hash-verified
+    provider_inputs = list(internal.get("provider_inputs") or [])
+    if sorted({str(i.get("asset_sha256")) for i in provider_inputs}) != sorted(p.get("provider_media") or []):
+        raise JobFailure("INPUT_INVALID", "PROVIDER_MEDIA_MISMATCH: the job's provider media was not authorized")
     try:
         out = produce_brief(ctx, brief, aspects=tuple(p.get("aspects") or ()) or None, scale=int(p.get("scale") or 1),
                             artwork_results=internal.get("artwork"), burn_in=bool(p.get("burn_in", True)),
                             overrides=p.get("overrides") or None, reuse=p.get("reuse") or None,
-                            only_layers=p.get("only_layers") or None, video_repair=p.get("video_repair"))
+                            only_layers=p.get("only_layers") or None, video_repair=p.get("video_repair"),
+                            provider_inputs=provider_inputs)
     except CreativeProductionError as e:
         code = e.code if e.code in _CREATIVE_CODES else "INPUT_INVALID"
         raise JobFailure(code, f"{e.code}: {e.message}", details={"code": e.code, **e.details}) from None
