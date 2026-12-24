@@ -237,7 +237,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
       </div>
       <div className="card-body stack">
         <div className="row" style={{ alignItems: "flex-end", gap: "1rem", flexWrap: "wrap" }}>
-          <BrandSelect id={`${id}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
+          {brands.state.data ? <BrandSelect id={`${id}-brand`} brands={brands.state.data.items} value={brand} onChange={setChosen} /> : null}
           <div className="field">
             <label htmlFor={`${id}-stage`}>Stage</label>
             <select id={`${id}-stage`} className="select" value={stage} onChange={(e) => setStage(e.target.value as Stage)}>

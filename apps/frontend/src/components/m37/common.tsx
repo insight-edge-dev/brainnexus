@@ -219,6 +219,8 @@ export interface ScopeOption {
 }
 
 const STORE = "bn_m37_scope";
+/** Every useWorkspaceScope on the page follows a selection made in any of them (Mission 42). */
+const SCOPE_EVENT = "bn:workspace-scope";
 
 /**
  * A client's display label from a possibly narrowed admin list row (Mission 38: the platform list may expose only the
@@ -286,21 +288,43 @@ export function useWorkspaceScope(mode: ApiMode) {
   /** Only a platform administrator addressing another client names it; everyone else is pinned by the backend. */
   const tenantParam = admin && tenantId && !(ctx.state.data?.scopes ?? []).some((s) => s.tenant_id === tenantId) ? tenantId : null;
 
+  useEffect(() => {
+    const follow = (e: Event) => setChosen((e as CustomEvent<{ tenant_id: string; brand_id: string | null }>).detail);
+    window.addEventListener(SCOPE_EVENT, follow);
+    return () => window.removeEventListener(SCOPE_EVENT, follow);
+  }, []);
   const select = useCallback((t: string, b: string | null) => {
-    setChosen({ tenant_id: t, brand_id: b });
+    window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { tenant_id: t, brand_id: b } }));
     try {
       window.sessionStorage.setItem(STORE, JSON.stringify({ tenant_id: t, brand_id: b }));
     } catch {
       /* ignore */
     }
   }, []);
-  return { ctx, admin, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+  /** The memberships are known: before that, tenantParam is not final (an admin's client list is still loading). */
+  const settled = ctx.state.status === "ok" && (!admin || adminClients.state.status === "ok" || adminClients.state.status === "error");
+  const clientsError = admin ? adminClients.state.error : null;
+  return { ctx, admin, settled, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+}
+
+/** Selects a client for the workspace pages from outside them (a client's own page linking to its workspace). */
+export function rememberScope(tenantId: string, brandId: string | null = null): void {
+  try {
+    window.sessionStorage.setItem(STORE, JSON.stringify({ tenant_id: tenantId, brand_id: brandId }));
+  } catch {
+    /* ignore: the workspace then opens on the first membership, with its selector */
+  }
 }
 
 export type WorkspaceScope = ReturnType<typeof useWorkspaceScope>;
 
 export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScope; testId?: string }) {
   const ids = { t: useId(), b: useId() };
+  // Mission 42: "No membership" / "No brand" are claims about loaded data, never shown while it is loading or failed.
+  const ctxStatus = scope.ctx.state.status;
+  const noTenant = ctxStatus === "ok" ? "No membership" : ctxStatus === "error" ? "Not available" : "Loading…";
+  const clientStatus = scope.client.state.status;
+  const noBrand = ctxStatus === "ok" && !scope.tenantId ? "No brand" : clientStatus === "error" ? "Not available" : scope.client.state.data ? "No brand" : "Loading…";
   return (
     <div className="toolbar" data-testid={testId} role="group" aria-label="Organization and brand">
       <div className="field">
@@ -313,7 +337,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           disabled={scope.options.length < 2}
           onChange={(e) => scope.select(e.target.value, null)}
         >
-          {scope.options.length === 0 ? <option value="">No membership</option> : null}
+          {scope.options.length === 0 ? <option value="">{noTenant}</option> : null}
           {scope.options.map((o) => (
             <option key={`${o.tenant_id}|${o.brand_id ?? ""}`} value={o.tenant_id}>
               {o.label}
@@ -331,7 +355,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           disabled={scope.brands.length < 2}
           onChange={(e) => scope.tenantId && scope.select(scope.tenantId, e.target.value)}
         >
-          {scope.brands.length === 0 ? <option value="">No brand</option> : null}
+          {scope.brands.length === 0 ? <option value="">{noBrand}</option> : null}
           {scope.brands.map((b) => (
             <option key={b.brand_id} value={b.brand_id}>
               {b.name} ({b.brand_id})
@@ -343,5 +367,23 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
         Only the memberships this principal holds are listed; the backend re-checks scope on every request.
       </p>
     </div>
+  );
+}
+
+/**
+ * Mission 42: a record addressed by its id that the selected client does not hold answers 404. A platform
+ * administrator can be looking at the wrong client, so the page offers the client selector next to "Not found".
+ */
+export function ScopeOnNotFound({ scope, error }: { scope: WorkspaceScope; error: { status: number } | null }) {
+  if (!scope.admin || error?.status !== 404) return null;
+  return (
+    <section className="card" aria-label="Choose another client" data-testid="not-found-scope">
+      <div className="card-body">
+        <p className="small" style={{ margin: 0 }}>
+          This record is looked up in the client selected here. If it belongs to another client, select that client.
+        </p>
+      </div>
+      <ScopeBar scope={scope} testId="not-found-scope-bar" />
+    </section>
   );
 }

@@ -15,7 +15,7 @@ import { NOT_REPORTED, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
-import { ActionStatus, ReasonDialog, RoleNote, useAction } from "../m37/common";
+import { ActionStatus, ReasonDialog, RoleNote, type Action } from "../m37/common";
 import { roleBlock } from "../../lib/roles";
 import { absentReason } from "../../lib/optional";
 
@@ -34,7 +34,8 @@ function optional<T>(p: Promise<T>): Promise<{ available: true; data: T } | { av
   );
 }
 
-export function SignoffPanel({ approvalId, roles, onChanged }: { approvalId: string; roles: string[] | null; onChanged?: () => void }) {
+/** `revision` is held by the parent: a revision changes the content version, which remounts this panel (Mission 42). */
+export function SignoffPanel({ approvalId, roles, revision, onChanged }: { approvalId: string; roles: string[] | null; revision: Action; onChanged?: () => void }) {
   const load = useCallback(() => optional(signoffsApi.get(approvalId)), [approvalId]);
   const st = useSandbox("connected-sandbox", load);
   return (
@@ -45,6 +46,7 @@ export function SignoffPanel({ approvalId, roles, onChanged }: { approvalId: str
           <Body
             v={v}
             roles={roles}
+            revision={revision}
             onRevised={() => {
               st.refresh();
               onChanged?.();
@@ -56,7 +58,7 @@ export function SignoffPanel({ approvalId, roles, onChanged }: { approvalId: str
   );
 }
 
-function Body({ v, roles, onRevised }: { v: SignoffView; roles: string[] | null; onRevised: () => void }) {
+function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string[] | null; revision: Action; onRevised: () => void }) {
   const r = v.requirement ?? null;
   const prog = signoffProgress(r);
   const auth = v.publish_authorization;
@@ -152,14 +154,13 @@ function Body({ v, roles, onRevised }: { v: SignoffView; roles: string[] | null;
           </table>
         </div>
       )}
-      <Revision v={v} roles={roles} onRevised={onRevised} />
+      <Revision v={v} roles={roles} act={revision} onRevised={onRevised} />
     </div>
   );
 }
 
-function Revision({ v, roles, onRevised }: { v: SignoffView; roles: string[] | null; onRevised: () => void }) {
+function Revision({ v, roles, act, onRevised }: { v: SignoffView; roles: string[] | null; act: Action; onRevised: () => void }) {
   const id = useId();
-  const act = useAction();
   const [open, setOpen] = useState(false);
   const [hash, setHash] = useState("");
   const block = roleBlock(roles, REVISE);
@@ -170,7 +171,7 @@ function Revision({ v, roles, onRevised }: { v: SignoffView; roles: string[] | n
       <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap", alignItems: "end" }}>
         <div className="field" style={{ flex: "1 1 320px" }}>
           <label htmlFor={`${id}-h`}>Revised content asset hash (sha256)</label>
-          <input id={`${id}-h`} className="input mono" data-testid="revision-hash" value={hash} maxLength={64} disabled={!!block || final} onChange={(e) => setHash(e.target.value.toLowerCase())} />
+          <input id={`${id}-h`} className="input mono" data-testid="revision-hash" value={hash} maxLength={64} disabled={!!block || final} onChange={(e) => (setHash(e.target.value.toLowerCase()), act.done && act.reset())} />
         </div>
         <button type="button" className="btn btn-sm" data-testid="revision-open" disabled={!!block || final || !ok || act.busy} onClick={() => setOpen(true)}>
           Record content revision
@@ -191,7 +192,7 @@ function Revision({ v, roles, onRevised }: { v: SignoffView; roles: string[] | n
               .run(async () => {
                 await signoffsApi.revise(v.approval_id, { asset_hash: hash.trim(), expected_content_version: v.content_version as number, reason });
                 setHash("");
-                return "Revision recorded: the approval is pending again and earlier sign-offs no longer count.";
+                return "Revision recorded: the content version changed and earlier sign-offs no longer count.";
               })
               .then(() => {
                 setOpen(false);

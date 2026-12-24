@@ -43,6 +43,7 @@ import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { RenderPanel } from "./MediaRender";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -777,6 +778,17 @@ export function MediaView({ mode }: { mode: ApiMode }) {
   return (
     <ResourceGate resources={[brands, assets]} header={<Header />} loadingLabel="Loading the media library…" rows={2}>
       {() => {
+        // Mission 42: every request below names a brand; without one the backend can only refuse them all.
+        if (!offline && !brand)
+          return (
+            <>
+              <Header />
+              <div className="stack" data-testid="media-no-brand">
+                <DevPrincipalSwitch mode={mode} />
+                <ScopeRequired missing="brand" />
+              </div>
+            </>
+          );
         const r = assets.state.data as StoreResult<CreativeAssetList>;
         const firstSha = r.state === "OK" ? (r.data.items[0]?.sha256 ?? "") : "";
         return (

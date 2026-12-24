@@ -21,6 +21,7 @@
  * (single / dual independent, enforced by the backend's single decision function) and the brand voice.
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { UsageOut } from "../../contracts/generated";
 import type { AccountCreate, AccountTransition, AccountUpdate, BrandOut, ClientOut, LifecycleList, PlatformConnectorList, PlatformConnectorView } from "../../contracts/generated";
@@ -91,16 +92,18 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
-/** The tab named by ?tab= (client only; nothing renders from it before the context loads, so SSR output matches). */
-function initialTab(): Tab {
-  if (typeof window === "undefined") return "overview";
-  const t = new URLSearchParams(window.location.search).get("tab");
+/**
+ * The tab named by ?tab=. Mission 42: read from the router, not window.location: during an in-app navigation the first
+ * render runs before the address changes, so every <Link href="/workspace?tab=…"> opened the Overview tab.
+ */
+function tabOf(t: string | null): Tab {
   return (TABS.find(([k]) => k === t)?.[0] ?? "overview") as Tab;
 }
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const params = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => tabOf(params.get("tab")));
   const unread = useUnreadCount(scope.ctx.state.status === "ok" ? mode : "offline-demo", scope.tenantId);
   useEffect(() => {
     try {
@@ -469,7 +472,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                           <td>{a.credential_configured ? <span className="badge badge-ok">vault reference set</span> : <span className="badge badge-neutral">no reference</span>}</td>
                           <td>
                             <div className="btn-row">
-                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => setEditing(a)}>
+                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setEditing(a))}>
                                 Edit
                               </button>
                               {(ACCOUNT_TRANSITIONS[a.status] ?? []).includes("disabled") ? (
@@ -552,8 +555,10 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
           key={editing.account_id}
           tp={tp}
           a={editing}
-          onDone={() => {
+          onDone={(message) => {
+            // Mission 42: the editor closes, so the confirmation is shown by this card.
             setEditing(null);
+            void act.run(async () => message);
             list.refresh();
           }}
           onCancel={() => setEditing(null)}
@@ -687,7 +692,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
   );
 }
 
-function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a: AccountRow; onDone: () => void; onCancel: () => void }) {
+function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a: AccountRow; onDone: (message: string) => void; onCancel: () => void }) {
   const id = useId();
   const [name, setName] = useState(acc.display_name);
   const [tz, setTz] = useState(acc.timezone ?? "");
@@ -713,8 +718,8 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
         if (instr !== (acc.instructions ?? "")) body.instructions = instr || null;
         if (budget.trim() !== (acc.budget_microcredits == null ? "" : String(acc.budget_microcredits))) body.budget_microcredits = budget.trim() ? Number(budget) : null;
         void a.run(async () => {
-          await accountsApi.update(tp, acc.account_id, body);
-          onDone();
+          const r = await accountsApi.update(tp, acc.account_id, body);
+          onDone(`Account ${r.display_name} saved (version ${r.version}).`);
           return null;
         });
       }}

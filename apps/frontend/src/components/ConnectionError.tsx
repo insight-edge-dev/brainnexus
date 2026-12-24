@@ -1,4 +1,6 @@
+import { missingScope } from "../lib/scope-required";
 import type { SandboxErrorInfo } from "../lib/use-sandbox";
+import { ScopeRequired } from "./ScopeRequired";
 import { Icon } from "./ui/Icon";
 
 /**
@@ -51,6 +53,30 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
         </p>
         {code}
         <p className="small">Nothing is shown in its place. Check the link, or choose another organization or brand.</p>
+      </section>
+    );
+  }
+  // Mission 42: a tenant-wide principal (e.g. a Super Admin) without a client or brand in scope. Not a failure at all.
+  const missing = missingScope(error);
+  if (missing) return <ScopeRequired missing={missing} error={error} />;
+  // Mission 42: any other 400/422 is an answer too: the backend is up and rejected this request. Its code is shown;
+  // Retry stays (a re-read is harmless) but there is no "start the backend" hint.
+  if (error.status === 422 || error.status === 400) {
+    return (
+      <section role="alert" data-testid="request-rejected" data-state="REJECTED" className="connection-error">
+        <h2>
+          <Icon name="alert" size={18} /> Request rejected
+        </h2>
+        <p>
+          The backend answered and rejected this request as invalid. <strong>{error.message}</strong>
+        </p>
+        {code}
+        <p className="small">Nothing is shown in its place. If it happens again, report the code above.</p>
+        <div>
+          <button type="button" className="btn" onClick={onRetry} data-testid="request-rejected-retry">
+            <Icon name="refresh" size={15} /> Load again
+          </button>
+        </div>
       </section>
     );
   }

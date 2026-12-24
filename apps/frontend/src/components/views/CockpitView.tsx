@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import type { BrandList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
   cockpitApi,
@@ -12,11 +13,12 @@ import {
   type CockpitSnapshot,
   type CockpitStream,
 } from "../../lib/cockpit-client";
-import { SandboxApiError } from "../../lib/sandbox-client";
+import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatInt, formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
+import { BrandSelect } from "../forms/shared";
 import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 // Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four distinct states per governed scope
@@ -331,7 +333,7 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
   );
 }
 
-function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; onDone: () => void; disabled?: boolean }) {
+function PrepareReport({ windowDays, brandId, onDone, disabled }: { windowDays: number; brandId?: string | null; onDone: () => void; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CockpitReportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -339,7 +341,7 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
     setBusy(true);
     setError(null);
     try {
-      const r = await cockpitApi.createReport({ trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
+      const r = await cockpitApi.createReport({ brand_id: brandId ?? null, trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
       setResult(r);
       onDone();
     } catch (e) {
@@ -374,10 +376,18 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
 
 function ConnectedCockpit() {
   const [windowDays, setWindowDays] = useState<number>(7);
-  const load = useCallback(() => cockpitApi.snapshot(windowDays), [windowDays]);
-  const { state, retry, refresh } = useSandbox<CockpitSnapshot>("connected-sandbox", load);
+  // Mission 42: the cockpit reads one brand. A tenant-wide account names it (GET /brands lists only authorized
+  // brands); without one the request goes out unscoped and the backend's own answer is shown.
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
+  const [chosen, setChosen] = useState("");
+  const brandsSettled = brands.state.status === "ok" || brands.state.status === "error";
+  const brandItems = brands.state.data?.items ?? [];
+  const brand = brandItems.find((b) => b.brand_id === chosen)?.brand_id ?? brandItems[0]?.brand_id ?? null;
+  const load = useCallback(() => cockpitApi.snapshot(windowDays, brand), [windowDays, brand]);
+  const { state, retry, refresh } = useSandbox<CockpitSnapshot>(brandsSettled ? "connected-sandbox" : "offline-demo", load);
   const controls = (
     <div className="row">
+      {brandItems.length > 1 ? <BrandSelect id="cockpit-brand" brands={brandItems} value={brand ?? ""} onChange={setChosen} /> : null}
       <label className="small" htmlFor="cockpit-window">
         Window
       </label>{" "}
@@ -442,7 +452,7 @@ function ConnectedCockpit() {
               </div>
             </div>
             <div className="card-body">
-              <PrepareReport windowDays={windowDays} onDone={refresh} />
+              <PrepareReport key={snap.brand_id} windowDays={windowDays} brandId={snap.brand_id} onDone={refresh} />
             </div>
           </section>
         )}

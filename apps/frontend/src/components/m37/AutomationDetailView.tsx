@@ -48,7 +48,7 @@ import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
-import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
   return (
@@ -81,11 +81,21 @@ export function AutomationDetailView({ mode, automationId }: { mode: ApiMode; au
 function Connected({ mode, automationId }: { mode: ApiMode; automationId: string }) {
   const scope = useWorkspaceScope(mode);
   const tp = scope.tenantParam;
-  const ready = scope.ctx.state.status === "ok";
+  const ready = scope.settled;
   const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
   return (
-    <ResourceGate resources={[scope.ctx, auto]} header={<Header />} loadingLabel="Loading the automation…" rows={2}>
+    <ResourceGate
+      resources={[scope.ctx, auto]}
+      header={
+        <>
+          <Header />
+          <ScopeOnNotFound scope={scope} error={auto.state.error} />
+        </>
+      }
+      loadingLabel="Loading the automation…"
+      rows={2}
+    >
       {() => <Body key={automationId} mode={mode} scope={scope} a={auto.state.data as AutomationDetail} refresh={auto.refresh} />}
     </ResourceGate>
   );

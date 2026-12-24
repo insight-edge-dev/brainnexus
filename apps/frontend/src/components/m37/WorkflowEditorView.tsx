@@ -49,7 +49,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsFields, useBrandAccounts } from "../m38/AutomationSettings";
-import { ActionError, ActionStatus, ConnectedOnly, RoleNote, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
+import { ActionError, ActionStatus, ConnectedOnly, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
   return (
@@ -82,14 +82,24 @@ export function WorkflowEditorView({ mode, automationId }: { mode: ApiMode; auto
 function Connected({ mode, automationId }: { mode: ApiMode; automationId: string }) {
   const scope = useWorkspaceScope(mode);
   const tp = scope.tenantParam;
-  const ready = scope.ctx.state.status === "ok";
+  const ready = scope.settled;
   const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
   const catalog = useSandbox<Catalog>(mode, automationsApi.catalog);
   // Held here, not in Editor: a save changes latest_version, which remounts Editor and would discard its confirmation.
   const save = useAction();
   return (
-    <ResourceGate resources={[scope.ctx, auto, catalog]} header={<Header />} loadingLabel="Loading the editor…" rows={2}>
+    <ResourceGate
+      resources={[scope.ctx, auto, catalog]}
+      header={
+        <>
+          <Header />
+          <ScopeOnNotFound scope={scope} error={auto.state.error} />
+        </>
+      }
+      loadingLabel="Loading the editor…"
+      rows={2}
+    >
       {() => {
         const a = auto.state.data as AutomationDetail;
         return (
