@@ -69,8 +69,30 @@ SYNTHETIC_USERS: dict[str, dict] = {
     "dev-client-viewer": {"sub": "dev-sub-client-viewer-0007", "groups": ["bn-client-viewers"], "amr": ["pwd", "mfa"],
                           "label": "Client viewer (read-only Client portal)"},
 }
+# Mission 43: the people of the three synthetic demo clients (``./dev.sh demo clients``), one per role and client.
+DEMO_CLIENTS = {"demo-forex": "Northlight FX School (synthetic demo)",
+                "demo-bakery": "Hearth and Crumb Bakery (synthetic demo)",
+                "demo-fitness": "Steady Home Fitness (synthetic demo)"}
+DEMO_PEOPLE: dict[str, dict] = {
+    "owner": {"groups": ["bn-admins"], "roles": ("tenant_admin",), "wide": True, "kind": "internal",
+              "label": "Client administrator"},
+    "manager": {"groups": ["bn-admins"], "roles": ("tenant_admin",), "wide": True, "kind": "internal",
+                "label": "Second administrator (reviews the owner's notes)"},
+    "editor": {"groups": ["bn-editors", "bn-publishers"], "roles": ("brand_editor", "publisher"), "wide": False,
+               "kind": "internal", "label": "Editor: automations and content"},
+    "reviewer": {"groups": ["bn-editors"], "roles": ("brand_editor",), "wide": False, "kind": "internal",
+                 "label": "Second editor (reviews knowledge)"},
+    "approver": {"groups": ["bn-approvers"], "roles": ("sandbox_approver",), "wide": False, "kind": "internal",
+                 "label": "Independent approver"},
+    "viewer": {"groups": ["bn-client-viewers"], "roles": ("client_viewer",), "wide": False, "kind": "client",
+               "label": "Read-only client user"},
+}
+SYNTHETIC_USERS |= {f"{c}-{p}": {"sub": f"dev-sub-{c}-{p}", "groups": s["groups"], "amr": ["pwd", "mfa"],
+                                 "label": f"{n.split(' (')[0]}: {s['label']}"}
+                    for c, n in DEMO_CLIENTS.items() for p, s in DEMO_PEOPLE.items()}
 ROLE_MAP = {"bn-admins": ["tenant_admin"], "bn-publishers": ["publisher"], "bn-approvers": ["sandbox_approver"],
-            "bn-platform-admins": ["platform_admin"]}  # Mission 41 lane I
+            "bn-platform-admins": ["platform_admin"],  # Mission 41 lane I
+            "bn-editors": ["brand_editor"]}  # Mission 43: the demo clients' editors
 CLIENT_ROLE_MAP = {"bn-client-viewers": ["client_viewer"]}  # Mission 41 lane I: client roles only
 
 

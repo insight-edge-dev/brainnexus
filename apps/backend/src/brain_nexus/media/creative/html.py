@@ -16,6 +16,7 @@ fallbacks give different widths only when the embedded font lacks the glyph).
 from __future__ import annotations
 
 import html as _html
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -363,6 +364,11 @@ def _poster_need(s: PageSpec, w: float, big: float) -> float:
     return need * 1.08  # measured lines run a little taller than the estimate
 
 
+def when(lab: str) -> str:
+    """A series point in words: ``Y4`` is "Year 4"."""
+    return re.sub(r"^([YM])(\d+)$", lambda m: f"{'Year' if m[1] == 'Y' else 'Month'} {m[2]}", lab)
+
+
 def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
     """Below the presenter window: the kicker, the headline and ONE supporting element of the unit (the presenter
     speaks the explanation)."""
@@ -382,13 +388,15 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
     elif s.milestones:
         chips = "".join(f'<div class="pchip" data-layer="surface" data-el="ms_{i + 1}">'
                         f'{_t(f"ms{i + 1}_val", "subhead", val, cls="msval", max_lines=1)}'
-                        f'{_t(f"ms{i + 1}_lab", "label", lab, cls="sinkc", max_lines=1)}</div>'
+                        f'{_t(f"ms{i + 1}_lab", "label", when(lab), cls="sinkc", max_lines=1)}</div>'
                         for i, (lab, val) in enumerate(s.milestones[:4]))
         parts.append(f'<div class="pgrid">{chips}</div>')
     elif s.sides:
         chips = "".join(f'<div class="pchip{" pchipB" if i else ""}" data-layer="surface" data-el="side_{i + 1}">'
                         f'{_t(f"side{i + 1}_label", "label", sd.label, cls="sinkc", max_lines=2)}'
-                        f'{_t(f"side{i + 1}_figure", "subhead", sd.figure, cls="msval", max_lines=1)}</div>'
+                        f'{_t(f"side{i + 1}_figure", "subhead", sd.figure, cls="msval", max_lines=1)}'
+                        + "".join(_t(f"side{i + 1}_p{k + 1}", "body", p, max_lines=2) for k, p in enumerate(
+                            [] if sd.figure else sd.points[:2])) + '</div>'
                         for i, sd in enumerate(s.sides[:2]))
         parts.append(f'<div class="pgrid">{chips}</div>')
     elif s.cells:
@@ -396,7 +404,7 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
     elif s.points:
         cs = 40 * u
         parts.append('<div class="clist" data-layer="surface" data-el="checklist">' + "".join(
-            f'<div class="crow body" data-layer="typography" data-el="item_{i + 1}" data-text="1" data-fit '
+            f'<div class="crow body" data-step="{i + 1}" data-layer="typography" data-el="item_{i + 1}" data-text="1" data-fit '
             f'data-max-lines="2"><span class="cmark" data-layer="surface">{_check_svg(cs)}</span><span>{E(t)}</span>'
             f'</div>' for i, t in enumerate(s.points[:3])) + "</div>")
     if s.body:
@@ -470,7 +478,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .kbar{{display:inline-block;width:{_px(46 * u)};height:{_px(6 * u)};background:var(--accent);border-radius:{_px(3 * u)}}}
 .points{{display:flex;flex-direction:column;gap:{_px(16 * u)}}}
 .point{{display:flex;gap:{_px(18 * u)};align-items:baseline}}
-.pnum{{color:var(--primary);min-width:{_px(44 * u)};font-variant-numeric:tabular-nums;font-size:0.72em;font-weight:700}}
+.pnum{{color:var(--display);min-width:{_px(44 * u)};font-variant-numeric:tabular-nums;font-size:0.72em;font-weight:700}}
 .footer{{position:absolute;display:flex;flex-direction:column;justify-content:flex-end;gap:{_px(8 * u)};overflow:hidden}}
 .footer .rule{{height:{_px(2 * u)};background:var(--rule);width:100%}}
 .footrow{{display:flex;align-items:flex-end;justify-content:space-between;gap:{_px(24 * u)}}}
@@ -483,7 +491,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .cell,.side,.myth,.fact{{position:absolute;background:var(--surface);border-radius:{_px(radius)};
  border:{_px(1.5 * u)} solid var(--rule)}}
 .cellin{{position:absolute;inset:{_px(30 * u)};display:flex;flex-direction:column;gap:{_px(12 * u)};overflow:hidden}}
-.cellnum{{color:var(--primary);font-size:{_px(30 * u)};flex:0 0 auto}}
+.cellnum{{color:var(--display);font-size:{_px(30 * u)};flex:0 0 auto}}
 .cellrow .cellin{{inset:{_px(12 * u)} {_px(28 * u)}}}
 .sinkc{{color:var(--surface-ink)}} .sinkh{{color:var(--surface-ink)}}
 .cell .subhead,.side .label,.fact .label,.myth .label,.side .sidefig{{color:var(--surface-ink)}}

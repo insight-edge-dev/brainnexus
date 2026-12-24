@@ -12,7 +12,6 @@ above the artwork layer); bars whose length is a verified ratio are ``chart``; w
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from brain_nexus.media.creative import html as H
@@ -537,12 +536,11 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     bw = st.w - lw - vw - 30 * u
     out = []
     for i, (lab, val) in enumerate(ms):
-        lab = re.sub(r"^([YM])(\d+)$", lambda m: f"{'Year' if m[1] == 'Y' else 'Month'} {m[2]}", lab)
         y = top + i * (rh + g)
         r = s.milestone_ratio[i] if i < len(s.milestone_ratio) else None
         last = i == n - 1
         out.append(f'<div class="ms row" data-fit-box="ms_{i + 1}" data-fit-group="ms" style="{_box(st.x, y, st.w, rh)}">'
-                   f'<div style="flex:0 0 {_px(lw)};min-width:0">{_t(f"ms{i + 1}_lab", "subhead", lab, max_lines=1, style=f"font-size:{_px(vsize * 0.8)}")}</div>'
+                   f'<div style="flex:0 0 {_px(lw)};min-width:0">{_t(f"ms{i + 1}_lab", "subhead", H.when(lab), max_lines=1, style=f"font-size:{_px(vsize * 0.8)}")}</div>'
                    f'<div style="flex:1 1 auto"></div><div style="flex:0 0 {_px(vw)};min-width:0;text-align:right">'
                    f'{_t(f"ms{i + 1}_val", "headline", val, cls="msval", max_lines=1, style=f"font-size:{_px(vsize)}")}</div></div>')
         if r is not None:

@@ -584,6 +584,9 @@ cmd_stop() {
 #                                       end-to-end demo through the API; report + media in .local/demo/runs/<UTC ts>
 #                                       (BN_DEMO_RUNS_DIR); view them on the frontend page /demo
 #   ./dev.sh demo list                  list demo runs
+#   ./dev.sh demo clients [--first-run-in MIN] [--paused] [--list]
+#                                       three synthetic client organizations with people, knowledge and approved
+#                                       automations (Mission 43; needs ./dev.sh idp up, up and workers start all)
 cmd_demo() {
   local p; p="$(py)"
   local runs="${BN_DEMO_RUNS_DIR:-$LOCAL_DIR/demo/runs}"
@@ -597,6 +600,9 @@ cmd_demo() {
       mkdir -p "$runs"
       BN_DEMO_RUNS_DIR="$runs" with_backend_env "$p" scripts/demo_run.py --allow-persistent-sandbox --scenario "$sc" "$@" ;;
     list) ls -1 "$runs" 2>/dev/null || say "no demo runs yet ($runs)" ;;
+    clients) shift; require_dev "./dev.sh demo clients"  # Mission 43: needs the backend and the dev IdP (idp up)
+      with_backend_env "$p" scripts/demo_clients.py --api "http://127.0.0.1:$BACKEND_PORT" \
+        --issuer "http://127.0.0.1:$IDP_PORT" --origin "http://127.0.0.1:$FRONTEND_PORT" "$@" ;;
     *) sed -n '/^# ---- Batch 8 lane F/,/^cmd_demo()/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   esac
 }

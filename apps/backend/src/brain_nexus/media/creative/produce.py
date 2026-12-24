@@ -206,7 +206,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         if len(miles) > 4:
             k = len(miles) - 1
             miles = [miles[i] for i in sorted({0, round(k / 3), round(2 * k / 3), k})]
-        sides = [H.Side(sd.label, sd.figure, "", [], sd.ratio) for sd in sides]
+        sides = [H.Side(sd.label, sd.figure, "", [] if sd.figure else sd.points[:2], sd.ratio) for sd in sides]
     spec = H.PageSpec(
         unit_id=unit.unit_id, width=w, height=h, safe=safe, palette=pal, scale=scale,
         fonts=fnt.resolve(brief.brand_id), family=unit.layout_family, composition=unit.composition,

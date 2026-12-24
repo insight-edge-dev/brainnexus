@@ -167,6 +167,18 @@ def test_milestones_keep_an_even_pace():
     assert 3 <= len(at) <= 6 and at[0] == 0 and len({b - a for a, b in zip(at, at[1:], strict=False)}) == 1, labels
 
 
+def test_a_presenter_scene_shows_what_the_two_sides_say():
+    b = next(x for x in (_brief("diversification", "presenter_short", seed=s) for s in ("gallery", "a", "b", "c", "e", "f"))
+             if any(u.role == "comparison" for u in x.units))
+    u = next(u for u in b.units if u.role == "comparison")
+    spec, _c, window = P.page_spec(b, u, "9:16", (1080, 1920), video=True)
+    html = H.page_html(spec)
+    assert window and all(sd.figure or sd.points for sd in u.sides)
+    for sd in u.sides:
+        assert H.E(sd.figure or sd.points[0]) in html
+    assert H.when("Y4") == "Year 4" and H.when("M12") == "Month 12" and H.when("2024") == "2024"
+
+
 def test_the_parts_of_a_list_come_in_one_by_one_and_stay_long_enough_to_read():
     for n, dur in ((1, 4.0), (3, 10.0), (4, 6.0), (6, 5.0), (3, 2.0)):
         at = P.step_times(n, dur, 0.95)
