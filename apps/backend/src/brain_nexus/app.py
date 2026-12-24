@@ -255,6 +255,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
         app.include_router(_r)
     # end Mission 41 Lane D
+    from brain_nexus.sandbox.intelligence_ops_router import build_intelligence_ops_router  # Mission 43
+    app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
     from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
 

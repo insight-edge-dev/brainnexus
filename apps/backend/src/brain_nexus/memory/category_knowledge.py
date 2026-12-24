@@ -51,6 +51,7 @@ from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorize
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import enrichment
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
 
 COMPOSER_VERSION = "m41-ld-composer-v1"
@@ -273,6 +274,9 @@ class KnowledgeStore:
                          "sp": self.embedder.embedder_id, "dim": dim}).scalar_one())
             except IntegrityError:
                 raise ClientError(409, "DUPLICATE", "the same intelligence already exists for this node") from None
+            enrichment.apply(conn, level="client", tenant=tenant_id, item_id=iid, node_id=node, title=title,
+                             content=content, synthetic=bool(body.get("synthetic", False)), embedder=self.embedder,
+                             dedupe=not quarantined)
             audit_both(conn, self.settings, p, tenant_id, "client.knowledge.item_added", iid,
                        {"item_id": iid, "node_id": node, "quarantined": quarantined}, niche=node)
         return {"item_id": iid, "status": "quarantined" if quarantined else "active", "review_state": "unreviewed",
@@ -377,6 +381,9 @@ class KnowledgeStore:
                          "sp": self.embedder.embedder_id, "dim": dim}).scalar_one())
             except IntegrityError:
                 raise ClientError(409, "DUPLICATE", "the same shared knowledge already exists for this node") from None
+            enrichment.apply(conn, level="shared", tenant=op, item_id=iid, node_id=node, title=title, content=content,
+                             synthetic=bool(body.get("synthetic", False)), embedder=self.embedder, index=index,
+                             dedupe=not quarantined)
             audit_event(conn, self.settings, tenant=op, actor=p.actor_id, event_type="platform.knowledge.shared_added",
                         ref=iid, detail={"item_id": iid, "node_id": node, "source_id": sid,
                                          "quarantined": quarantined}, niche=node)
@@ -624,6 +631,9 @@ class KnowledgeStore:
                 except IntegrityError:
                     raise ClientError(409, "ALREADY_SHARED", "identical shared knowledge already exists for this "
                                       "node") from None
+                enrichment.apply(conn, level="shared", tenant=op, item_id=shared_id, node_id=str(pr["node_id"]),
+                                 title=pr["title"], content=pr["content"], synthetic=bool(syn),
+                                 embedder=self.embedder, index=index)
                 claim(conn, tenant_id, platform=True)
             conn.execute(text(
                 "UPDATE knowledge_promotions SET status=:s, reviewer_id=:a, reviewer_user=:u, reviewed_at=now(),"
@@ -635,6 +645,18 @@ class KnowledgeStore:
                        {"promotion_id": pid, "shared_item_id": shared_id}, niche=str(pr["node_id"]))
         return {"promotion_id": pid, "status": "approved" if decision == "approve" else "rejected",
                 "shared_item_id": shared_id}
+
+
+# Mission 43: the closest passage of an item decides its distance (an item without chunks keeps its own vector), and a
+# near duplicate is left out while its original is usable (an approved copy of an unreviewed original stays).
+_BEST = ("least(i.embedding <=> CAST(:q AS vector), coalesce(c.distance, 2)) AS distance, c.seq AS chunk_seq,"
+         " c.content AS chunk_content")
+_CHUNK = ("LEFT JOIN LATERAL (SELECT k.seq, k.content, k.embedding <=> CAST(:q AS vector) AS distance"
+          " FROM knowledge_chunks k WHERE k.level = '{level}' AND k.item_id = i.item_id AND k.tenant_id = i.tenant_id"
+          " AND k.space_id = :sp AND k.dim = :dim ORDER BY distance, k.seq LIMIT 1) c ON true")
+_NOT_DUPLICATE = (" AND NOT EXISTS (SELECT 1 FROM {table} o WHERE o.item_id = i.semantic_duplicate_of AND"
+                  " o.status = 'active' AND (o.expires_at IS NULL OR o.expires_at > :now)"
+                  " AND (o.review_state = 'approved' OR i.review_state <> 'approved'))")
 
 
 # ---- the composer ----------------------------------------------------------------------------------------------------
@@ -672,11 +694,12 @@ class KnowledgeComposer:
                 "SELECT grant_id, node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b"
                 " AND status='active'"), {"t": tenant_id, "b": brand_id}).mappings()]
             client_rows = [] if "client" not in levels or not grants else [row(r) for r in conn.execute(text(
-                "SELECT item_id, node_id, title, content, origin, source_label, permission_basis, published_at,"
-                " collected_at, expires_at, review_state, synthetic, embedding_synthetic,"
-                " (embedding <=> CAST(:q AS vector)) AS distance FROM client_intelligence_items"
-                " WHERE tenant_id=:t AND status='active' AND space_id=:sp AND dim=:dim"
-                " AND (expires_at IS NULL OR expires_at > :now) ORDER BY distance, item_id LIMIT :n"),
+                "SELECT i.item_id, i.node_id, i.title, i.content, i.origin, i.source_label, i.permission_basis,"
+                " i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic, i.embedding_synthetic,"
+                f" i.topics, {_BEST} FROM client_intelligence_items i {_CHUNK.format(level='client')}"
+                " WHERE i.tenant_id=:t AND i.status='active' AND i.space_id=:sp AND i.dim=:dim"
+                " AND (i.expires_at IS NULL OR i.expires_at > :now)"
+                f"{_NOT_DUPLICATE.format(table='client_intelligence_items')} ORDER BY distance, i.item_id LIMIT :n"),
                 {"q": q, "t": tenant_id, "sp": self.embedder.embedder_id, "dim": dim, "now": now,
                  "n": per}).mappings()]
         kids = children_map(index)
@@ -690,12 +713,13 @@ class KnowledgeComposer:
         if "shared" in levels and scope_nodes:
             with self.db.scoped(operator_tenant()) as conn:
                 shared_rows = [row(r) for r in conn.execute(text(
-                    "SELECT item_id, node_id, title, content, source_kind, source_label, permission_basis,"
-                    " published_at, collected_at, expires_at, review_state, synthetic, embedding_synthetic,"
-                    " (embedding <=> CAST(:q AS vector)) AS distance FROM shared_knowledge_items"
-                    " WHERE tenant_id=:t AND status='active' AND node_id = ANY(CAST(:nodes AS uuid[]))"
-                    " AND space_id=:sp AND dim=:dim AND (expires_at IS NULL OR expires_at > :now)"
-                    " ORDER BY distance, item_id LIMIT :n"),
+                    "SELECT i.item_id, i.node_id, i.title, i.content, i.source_kind, i.source_label,"
+                    " i.permission_basis, i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic,"
+                    f" i.embedding_synthetic, i.topics, {_BEST} FROM shared_knowledge_items i"
+                    f" {_CHUNK.format(level='shared')}"
+                    " WHERE i.tenant_id=:t AND i.status='active' AND i.node_id = ANY(CAST(:nodes AS uuid[]))"
+                    " AND i.space_id=:sp AND i.dim=:dim AND (i.expires_at IS NULL OR i.expires_at > :now)"
+                    f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY distance, i.item_id LIMIT :n"),
                     {"q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
                      "dim": dim, "now": now, "n": per}).mappings()]
         # 3. brand memory (unchanged semantics)
@@ -775,8 +799,12 @@ class KnowledgeComposer:
     def _item(ref: str, iid: str, level: str, r: dict[str, Any], relevance: float, fresh: str, *, node: str | None,
               node_path: str | None, source_kind: str, access: str, claim_support: bool) -> dict[str, Any]:
         syn = bool(r["synthetic"] or r["embedding_synthetic"])
+        body = str(r["content"])
+        if len(body) > SNIPPET and r.get("chunk_content"):  # a long item is quoted at the passage that matched
+            body = str(r["chunk_content"])
         return {"item_ref": ref, "item_id": iid, "level": level, "title": r["title"],
-                "content": str(r["content"])[:SNIPPET], "relevance": max(0.0, relevance),
+                "content": body[:SNIPPET], "relevance": max(0.0, relevance), "chunk_seq": r.get("chunk_seq"),
+                "topics": list(r.get("topics") or []),
                 "distance": float(r["distance"]), "claim_support": claim_support,
                 "provenance": {"level": level, "node_id": node, "node_path": node_path,
                                "source_label": r["source_label"], "source_kind": source_kind,

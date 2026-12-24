@@ -412,9 +412,12 @@ class PromotionQueue(_Out):
 class KnowledgeSourceIn(_In):
     node_id: str = Field(pattern=UUID_RE)
     name: str = Field(min_length=1, max_length=200)
-    collector: Literal["fixture", "manual", "rss", "website_fetch", "public_api"] = "fixture"
-    source_type: Literal["website", "rss_feed", "api", "dataset", "publication", "manual_entry",
-                         "fixture"] | None = None
+    collector: Literal["fixture", "manual", "rss", "website_fetch", "public_api", "youtube_channel", "document_upload",
+                       "licensed_import", "social_export", "client_knowledge"] = "fixture"
+    source_type: Literal["website", "rss_feed", "api", "dataset", "publication", "manual_entry", "fixture",
+                         "youtube_channel", "competitor", "social", "licensed_data", "document",
+                         "client_knowledge"] | None = None
+    competitor_label: str | None = Field(default=None, min_length=1, max_length=120)
     url: str | None = Field(default=None, max_length=2048)
     permission_basis: Literal["own_property", "public_api_terms", "licensed", "client_supplied", "open_license"]
     terms_url: str | None = Field(default=None, max_length=2048)
@@ -468,6 +471,10 @@ class KnowledgeSourceOut(_Out):
     schedule_state: str | None = None
     schedule_error: str | None = None
     schedule_synced_at: str | None = None
+    competitor_label: str | None = None
+    consecutive_failures: int = 0
+    next_retry_at: str | None = None
+    last_error_code: str | None = None
     synthetic: bool
     created_by: str
     created_at: str | None = None
@@ -515,6 +522,8 @@ class KnowledgeRunOut(_Out):
     duplicate: bool = False
     started_at: str | None = None
     finished_at: str | None = None
+    attempt: int = 1
+    retry_of: str | None = None
 
 
 class KnowledgeRunList(_Out):
@@ -843,7 +852,7 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
     tax = TaxonomyStore(svc.db, svc.settings)
     kn = KnowledgeStore(svc.db, svc.settings)
     composer = KnowledgeComposer(svc.db, svc.settings)
-    acq = KnowledgeAcquisition(svc.db, svc.settings)
+    acq = KnowledgeAcquisition(svc.db, svc.settings, egress=getattr(svc, "knowledge_egress", None))
     lc = LearningCenter(svc.db, svc.settings)
 
     def call(fn, *a, **kw):

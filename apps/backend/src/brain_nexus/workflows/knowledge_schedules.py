@@ -71,8 +71,17 @@ def temporal_schedule_id(tenant_id: str, source_id: str) -> str:
 CLIENT_PAUSED = frozenset({"suspended", "archived"})
 
 
+def _schedulable(collector: str | None) -> bool:
+    """The fixture collector always; a network collector only while connector egress is on (it ships off)."""
+    if collector == "fixture":
+        return True
+    from brain_nexus.sandbox.knowledge_collectors import NETWORK_COLLECTORS, egress_enabled
+
+    return collector in NETWORK_COLLECTORS and egress_enabled()
+
+
 def desired_state(row: dict[str, Any]) -> str:
-    if row.get("status") == "revoked" or row.get("collector") != "fixture":
+    if row.get("status") == "revoked" or not _schedulable(row.get("collector")):
         return "absent"
     if row.get("level") == "client" and row.get("client_status") in CLIENT_PAUSED:
         return "paused"  # a suspended or archived client's own sources (shared sources belong to the platform)
@@ -126,7 +135,8 @@ def build_schedule(row: dict[str, Any], queue: str):
         id=tsid, task_queue=queue, execution_timeout=timedelta(minutes=30))
     return Schedule(action=action, spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(seconds=every))]),
                     policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP, catchup_window=CATCHUP),
-                    state=ScheduleState(note=f"every={every}s synthetic fixture collection",
+                    state=ScheduleState(note=f"every={every}s " + ("synthetic fixture collection" if row.get("collector")
+                                              in (None, "fixture") else "knowledge collection"),
                                         paused=desired_state(row) == "paused"))
 
 
