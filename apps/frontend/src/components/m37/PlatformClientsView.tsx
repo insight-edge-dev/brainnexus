@@ -16,7 +16,9 @@ import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ActionStatus, ConnectedOnly, Pager, clientLabel, useAction } from "./common";
+import { useActorRoles } from "../forms/shared";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { ActionStatus, ConnectedOnly, Pager, RoleNote, clientLabel, useAction } from "./common";
 import { PlatformTabs } from "./PlatformOverviewView";
 
 const LIMIT = 25;
@@ -53,6 +55,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => platformApi.clients({ q: applied, status, limit: LIMIT, offset }), [applied, status, offset]);
   const list = useSandbox<ClientList>(mode, load);
   const plans = useSandbox<PlanList>(mode, platformApi.plans);
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.platformAdmin);
   return (
     <ResourceGate resources={[list]} header={<Header />} loadingLabel="Loading clients…" rows={2}>
       {() => {
@@ -63,12 +66,19 @@ function Connected({ mode }: { mode: ApiMode }) {
             <section className="card" aria-labelledby="clients-h">
               <div className="card-head">
                 <h2 id="clients-h">Client organizations</h2>
-                <button type="button" className="btn btn-primary" data-testid="onboard-open" onClick={() => setOnboarding((v) => !v)} aria-expanded={onboarding}>
+                <button type="button" className="btn btn-primary" data-testid="onboard-open" disabled={!!block} onClick={() => setOnboarding((v) => !v)} aria-expanded={onboarding}>
                   {onboarding ? "Close onboarding" : "Onboard client"}
                 </button>
               </div>
-              {onboarding ? (
+              {block ? (
+                <div className="card-body">
+                  <RoleNote reason={block} />
+                </div>
+              ) : null}
+              {onboarding && !block ? (
                 <OnboardForm
+                  plansState={plans.state.status === "ok" ? "ok" : plans.state.error ? `Plans could not be loaded: ${plans.state.error.message} (${plans.state.error.error_code})` : "loading"}
+                  onRetryPlans={plans.retry}
                   plans={plans.state.data?.items.filter((p) => p.active) ?? []}
                   onCreated={() => {
                     setOffset(0);
@@ -248,7 +258,7 @@ function toBody(d: OnboardDraft): ClientCreate {
   return b;
 }
 
-function OnboardForm({ plans, onCreated }: { plans: { plan_id: string; name: string }[]; onCreated: () => void }) {
+function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { plan_id: string; name: string }[]; plansState: "ok" | "loading" | string; onRetryPlans: () => void; onCreated: () => void }) {
   const [d, setD] = useState<OnboardDraft>(EMPTY);
   const [step, setStep] = useState(0);
   const a = useAction();
@@ -301,13 +311,21 @@ function OnboardForm({ plans, onCreated }: { plans: { plan_id: string; name: str
         <div className="field">
           <label htmlFor={`${id}-p`}>Plan</label>
           <select id={`${id}-p`} className="select" data-testid="onboard-plan" value={d.plan_id} onChange={(e) => set({ plan_id: e.target.value })}>
-            <option value="">No plan (platform defaults)</option>
+            <option value="">{plansState === "loading" ? "Loading plans…" : "No plan (platform defaults)"}</option>
             {plans.map((p) => (
               <option key={p.plan_id} value={p.plan_id}>
                 {p.name} ({p.plan_id})
               </option>
             ))}
           </select>
+          {plansState !== "ok" && plansState !== "loading" ? (
+            <p className="small" role="alert" data-testid="onboard-plans-error" style={{ margin: 0 }}>
+              {plansState}. A client created now gets no plan.{" "}
+              <button type="button" className="btn btn-sm" onClick={onRetryPlans}>
+                Load plans again
+              </button>
+            </p>
+          ) : null}
           <span className="field-hint">Plans carry entitlements and limits only. Prices are pending the owner and never shown.</span>
         </div>
       )}

@@ -8,6 +8,7 @@
 import Link from "next/link";
 import type { ContentOverview } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
+import { countText } from "../../lib/reported";
 import type { SandboxState } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { KpiCard } from "../ui/primitives";
@@ -29,8 +30,11 @@ export function ContentOverviewPanel({
     <section aria-label="Content overview" data-testid="content-overview">
       <SectionGate state={state} retry={retry} what="Content overview" testId="content-overview-state" rows={1}>
         {(o) => {
-          const count = (s: string) => o.status_counts.find((c) => c.status === s)?.count ?? 0;
-          const attention = count("revision_required") + count("failed") + count("held");
+          // Mission 42: a status the backend left out is "not reported", never 0.
+          const n = (s: string) => o.status_counts.find((c) => c.status === s)?.count ?? null;
+          const count = (s: string) => countText(n(s));
+          const parts = [n("revision_required"), n("failed"), n("held")];
+          const attention = countText(parts.some((x) => x === null) ? null : parts.reduce<number>((a, x) => a + (x ?? 0), 0));
           return (
             <div className="stack">
               <div className="grid grid-kpi" data-testid="content-kpis">
