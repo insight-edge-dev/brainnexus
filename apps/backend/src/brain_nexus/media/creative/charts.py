@@ -38,6 +38,11 @@ def _nice(vmax: float) -> tuple[float, int]:
     return step, max(1, math.ceil(vmax / step))
 
 
+def _every(gap: float, fs: float) -> int:
+    """Draw every how-manieth scale mark so that two labels never touch in a low chart."""
+    return max(1, math.ceil(fs * 1.35 / max(gap, 0.01)))
+
+
 def _esc(s: str) -> str:
     import html
 
@@ -99,6 +104,9 @@ def _frame(w: int, h: int, u: float) -> tuple[float, float, float, float]:
 def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette, w: int, h: int,
           u: float) -> ChartRender:
     px, py, pw, ph = _frame(w, h, u)
+    low = h < 300 * u and len(series) == 1  # a low chart of one series: its label stands beside the chart, no legend
+    if low:
+        py, ph = 36 * u, ph + 20 * u
     vmax = max(v for s in series for _, v in s.points)
     step, n = _nice(vmax)
     top = step * n
@@ -112,6 +120,7 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         return py + ph * (1 - v / top)
 
     fs_axis, fs_end, fs_leg = 22 * u, 30 * u, 22 * u
+    every = _every(ph / n, fs_axis)
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">',
            f'<defs><clipPath id="rv"><rect data-anim="reveal" data-full="{pw + 8 * u:.1f}" x="{px - 4 * u:.1f}" '
            f'y="0" width="{pw + 8 * u:.1f}" height="{h}"/></clipPath>'
@@ -124,6 +133,8 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         y = Y(v)
         t = axis_text(v, series[0].unit) if v > 0 else "0"
         labels.append(t)
+        if k % every:
+            continue
         out.append(f'<line x1="{px:.1f}" y1="{y:.1f}" x2="{px + pw:.1f}" y2="{y:.1f}" stroke="{pal.rule}" '
                    f'stroke-width="{1.4 * u:.2f}"/>')
         out.append(f'<text x="{px - 14 * u:.1f}" y="{y + fs_axis * 0.35:.1f}" text-anchor="end" '
@@ -175,7 +186,7 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
                    f'{_esc(ends[si])}</text></g>')  # a background halo keeps gridlines out of the label
     # legend
     lx = px
-    for si, s in enumerate(series):
+    for si, s in enumerate([] if low else series):
         col = pal.data[si % len(pal.data)]
         out.append(f'<rect x="{lx:.1f}" y="{py - 40 * u:.1f}" width="{26 * u:.1f}" height="{8 * u:.1f}" rx="{4 * u:.1f}" '
                    f'fill="{col}"/><text x="{lx + 36 * u:.1f}" y="{py - 30 * u:.1f}" style="{E_FONT};'
@@ -200,6 +211,8 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
         y = py + ph * (1 - v / top)
         t = axis_text(v, s.unit) if v > 0 else "0"
         labels.append(t)
+        if k % _every(ph / n, 22 * u):
+            continue
         out.append(f'<line x1="{px:.1f}" y1="{y:.1f}" x2="{px + pw:.1f}" y2="{y:.1f}" stroke="{pal.rule}" '
                    f'stroke-width="{1.4 * u:.2f}"/><text x="{px - 14 * u:.1f}" y="{y + 8 * u:.1f}" text-anchor="end" '
                    f'style="{E_FONT};font-size:{22 * u:.1f}px" fill="{pal.ink_muted}">{_esc(t)}</text>')
@@ -262,7 +275,9 @@ def _line(ds: SourcedDataset, pal: Palette, w: int, h: int, u: float) -> ChartRe
 
     out = [_open(w, h, f'<defs><clipPath id="rv"><rect data-anim="reveal" data-full="{pw + 40 * u:.1f}" x="{px:.1f}" '
                        f'y="0" width="{pw + 40 * u:.1f}" height="{h}"/></clipPath></defs>')]
-    for t, lab in zip(ticks, labs, strict=True):
+    for k, (t, lab) in enumerate(zip(ticks, labs, strict=True)):
+        if k % _every(ph / n, fs):
+            continue
         out.append(f'<line x1="{px:.1f}" y1="{Y(t):.1f}" x2="{px + pw:.1f}" y2="{Y(t):.1f}" stroke="{pal.rule}" '
                    f'stroke-width="{1.4 * u:.2f}"/>' + _txt(px - 12 * u, Y(t) + fs * 0.35, lab, fs, pal.ink_muted,
                                                             anchor="end"))

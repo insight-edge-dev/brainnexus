@@ -163,7 +163,7 @@ def build(req: DataRequest) -> SourcedDataset:
         claim = f"{req.measure}: {tb} ({b.label}), compared with {ta} ({a.label}): {ch}."
         add("latest", b.value, tb, f"{req.measure}, {b.label}", claim)
         add("first", a.value, ta, a.label, claim)
-        add("change", b.value - a.value, ch, "Change", claim, "ratio")
+        add("change", b.value - a.value, ch, f"Change since {a.label}", claim, "ratio")
         add("highest", hi.value, value_text(hi.value, u), f"Highest: {hi.label}",
             f"The highest value shown is {value_text(hi.value, u)} ({hi.label}).")
         add("lowest", lo.value, value_text(lo.value, u), f"Lowest: {lo.label}",

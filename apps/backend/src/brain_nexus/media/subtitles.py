@@ -33,8 +33,22 @@ class Cue(BaseModel):
     lines: tuple[str, ...] = Field(min_length=1)
 
 
+# a figure and its unit are read together: "₹12 lakh", "8% a year", "10 years" never break across lines or cues
+_FIGURE = re.compile(r"^[^\w\s]*\d[\d,.]*%?$")
+UNITS = frozenset(("lakh", "crore", "thousand", "million", "billion", "percent", "per", "a", "year", "years", "month",
+                   "months", "week", "weeks", "day", "days", "hour", "hours", "minute", "minutes", "points", "rupees"))
+
+
+def joined_to_next(word: str, following: str) -> bool:
+    """True when a line break between the two words would part a figure from its unit."""
+    return bool(_FIGURE.match(word)) and re.sub(r"\W+$", "", following).lower() in UNITS
+
+
 def _split_lines(text: str, width: int) -> list[str]:
-    return textwrap.wrap(" ".join(text.split()), width=width, break_long_words=True) or [text.strip()]
+    words = text.split()
+    held = "".join(w + ("\u00a0" if i + 1 < len(words) and joined_to_next(w, words[i + 1]) else " ")
+                   for i, w in enumerate(words)).strip()
+    return [x.replace("\u00a0", " ") for x in textwrap.wrap(held, width=width, break_long_words=True)] or [text.strip()]
 
 
 def cues_from_script(segments: list[ScriptSegment], *, offset_ms: int = 0) -> list[Cue]:

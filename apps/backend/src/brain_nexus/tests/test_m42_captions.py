@@ -20,7 +20,7 @@ from brain_nexus.media.creative import render as R
 from brain_nexus.media.render import engine
 from brain_nexus.media.render.pipelines import RenderContext
 from brain_nexus.media.store import LocalAssetStore
-from brain_nexus.media.subtitles import Cue
+from brain_nexus.media.subtitles import Cue, ScriptSegment, cues_from_script, joined_to_next
 
 T, BR = "tenant-a", "brand-a1"
 SAFE_V = {"left_px": 60, "right_px": 130, "top_px": 200, "bottom_px": 400}
@@ -76,6 +76,19 @@ def test_parts_end_at_a_sentence_where_the_strip_allows_it():
     parts = cap.split(_cues("Leverage raises gains and losses. Set a limit first.", ms=6_000, n=1),
                       cap.band((1080, 1920), SAFE_V), cap.font_for())
     assert [p.lines[-1][-1] for p in parts] == ["."] * len(parts)
+
+
+def test_a_figure_is_never_parted_from_its_unit():
+    text = ("₹10,000 a month for 10 years at an assumed 8% a year grows to about ₹18.42 lakh: ₹12 lakh invested and "
+            "₹6.42 lakh of growth.")
+    srt = [x for c in cues_from_script([ScriptSegment(text=text)]) for x in c.lines]
+    burned = [x for p in cap.split(_cues(text, ms=10_000, n=2), cap.band((1080, 1920), SAFE_V), cap.font_for())
+              for x in p.lines]
+    for lines in (srt, burned):
+        assert " ".join(lines) == text and len(lines) > 2
+        assert not [(a, b) for a, b in zip(lines, lines[1:], strict=False)
+                    if joined_to_next(a.split()[-1], b.split()[0])]
+    assert not joined_to_next("In", "10") and not joined_to_next("step", "a") and joined_to_next("8%", "a")
 
 
 def test_script_text_cannot_inject_ass_override_tags():

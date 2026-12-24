@@ -23,6 +23,7 @@ import {
   type RunDetail,
   type RunStage,
 } from "../../lib/multiclient-client";
+import { executionHref } from "../../lib/executions-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -41,9 +42,16 @@ function Header({ automationId, run }: { automationId: string; run?: RunDetail }
       title={run ? `Run ${shortId(run.run_id)}` : "Run"}
       subtitle="Stage-by-stage progress of one synthetic run. The backend executes it through the production pipeline in mock mode; every output waits for an independent human approval and publication is held."
       actions={
-        <Link href={`/automations/${encodeURIComponent(automationId)}`} className="btn" data-testid="run-back">
-          Back to automation
-        </Link>
+        <>
+          {run ? (
+            <Link href={executionHref("automation", run.run_id)} className="btn" data-testid="run-canvas">
+              View as workflow
+            </Link>
+          ) : null}
+          <Link href={`/automations/${encodeURIComponent(automationId)}`} className="btn" data-testid="run-back">
+            Back to automation
+          </Link>
+        </>
       }
     />
   );

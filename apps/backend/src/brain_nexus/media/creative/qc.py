@@ -185,7 +185,8 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, \
         split_sentences
     from brain_nexus.media.creative import dataset as dset
-    from brain_nexus.media.creative.brief import CATEGORY_NOTICE, _allowed_numbers, _allowed_percents, is_financial
+    from brain_nexus.media.creative.brief import CATEGORY_NOTICE, _allowed_numbers, \
+        _allowed_percents, is_financial, promised_items
 
     out: list[Check] = []
 
@@ -195,6 +196,11 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
                          component=component, target=target, detail=detail[:400],  # type: ignore[arg-type]
                          repairable=bool(repairable) and not passed))
 
+    for u in brief.units:  # "Four checks" over three items is a mistake every viewer sees
+        n, shown = promised_items(u.headline), len(u.points) or len(u.cells)
+        if n is not None and u.role in ("checklist", "framework") and shown:
+            add(f"S-COUNT:{u.unit_id}", "readability_storytelling", n == shown, "major", "copy",
+                f"the headline announces {n} items and {shown} are shown", target=u.unit_id)
     calc = brief.calculation
     allowed = _allowed_numbers(calc)
     for d in brief.disclaimers:  # a named source may carry its year or issue number
@@ -233,6 +239,10 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         add(f"V-COLLIDE:{tid}", "visual_design", not coll, "major", "typography",
             "no overlapping text" if not coll else f"{len(coll)} text overlap(s): {coll[:3]}", target=tid,
             repairable=True)
+        cc = m.get("chart_collisions") or []
+        if m.get("chart"):
+            add(f"V-CHARTTEXT:{tid}", "visual_design", not cc, "major", "chart",
+                "every chart label readable" if not cc else f"chart labels on top of each other: {cc[:3]}", target=tid)
         clip = m.get("clipped") or []
         add(f"V-CLIP:{tid}", "visual_design", not clip, "major", "typography",
             "no clipped text" if not clip else f"clipped: {clip[:6]}", target=tid, repairable=True)

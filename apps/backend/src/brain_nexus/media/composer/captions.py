@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from brain_nexus.media.subtitles import joined_to_next
+
 MIN_PART_MS = 1000
 PANEL, INK = "0B1B2B", "FFFFFF"  # contrast 17:1, independent of the picture or the brand palette behind it
 
@@ -97,6 +99,8 @@ def _even_lines(words: list[str], f: Any, width: float) -> list[str]:
     if len(best) != 2:
         return best
     opts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    held = [i for i in range(1, len(words)) if joined_to_next(words[i - 1], words[i])]
+    opts = [o for i, o in enumerate(opts, 1) if i not in held] or opts
     fit = [o for o in opts if max(f.getlength(o[0]), f.getlength(o[1])) <= width]
     return list(min(fit, key=lambda o: max(f.getlength(o[0]), f.getlength(o[1])))) if fit else best
 
@@ -121,10 +125,12 @@ def _runs(cues: list[Any]) -> list[tuple[int, int, list[str]]]:
     return runs
 
 
-def _break_cost(word: str, last: bool) -> float:
+def _break_cost(word: str, last: bool, following: str = "") -> float:
+    if following and joined_to_next(word, following):
+        return 3.0  # a figure stays with its unit
     if last or word.endswith((".", "?", "!")):
         return 0.0
-    return 0.4 if word.endswith((",", ";", ":")) else 1.0
+    return 0.4 if word.endswith((",", ";", ":")) else 1.6
 
 
 def split(cues: list[Any], b: Band, font: CaptionFont) -> list[Part]:
@@ -148,7 +154,7 @@ def split(cues: list[Any], b: Band, font: CaptionFont) -> list[Part]:
                 if len(ls) > b.lines and k < i - 1:  # one word always stands alone rather than being dropped
                     break
                 short = span * (chars[i] - chars[k]) / chars[n] < MIN_PART_MS and (k, i) != (0, n)
-                opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n) + (2.0 if short else 0.0), k, ls))
+                opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n, words[i] if i < n else "") + (2.0 if short else 0.0), k, ls))
             best.append(min(opts, key=lambda o: o[0]))
         cuts, i = [], n
         while i:

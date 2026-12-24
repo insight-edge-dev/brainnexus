@@ -57,6 +57,23 @@ DEFAULT_UNITS = {"carousel": 5, "motion_graphic": 4, "faceless_short": 6, "prese
                  "longform_education": 9, "script_captions": 5}
 DEFAULT_UNITS_ON = {("motion_graphic", "whatsapp"): 3}  # the 30 s WhatsApp motion format holds three readable beats
 COUNT_WORDS = {3: "Three", 4: "Four", 5: "Five", 6: "Six"}
+_COUNTED = re.compile(rf"^({'|'.join(COUNT_WORDS.values())}|[3-6]) (?=(?:\w+ )?(?:checks|steps|things|questions|habits|ways|rules|"
+                      r"points|reasons|tips|mistakes|signs)\b)", re.I)
+
+
+def promised_items(headline: str) -> int | None:
+    """How many items a headline announces ("Four checks before …"), or None when it announces none."""
+    m = _COUNTED.match(headline)
+    if m is None:
+        return None
+    w = m.group(1).capitalize()
+    return int(w) if w.isdigit() else next(k for k, v in COUNT_WORDS.items() if v == w)
+
+
+def _recount(line: str, shown: int) -> str:
+    """The same line announcing the number of items that are really shown."""
+    n = promised_items(line)
+    return line if n is None or n == shown or shown not in COUNT_WORDS else _COUNTED.sub(f"{COUNT_WORDS[shown]} ", line)
 # Timing plan (the composer storyboard's own estimate: no measured narration exists in the sandbox). Voiced formats are
 # timed by their narration; a motion graphic (no voice) by the on-screen copy a viewer has to read.
 NARRATION_WPS = {"motion_graphic": 4.0, "faceless_short": 2.6, "presenter_short": 2.6, "hybrid_short": 2.6,
@@ -654,10 +671,11 @@ def _milestones(calc: fin.VerifiedCalculation | None) -> tuple[tuple[str, str], 
         return tuple((x, dset.point_text(calc, v)) for x, v in rows) if (
             calc.kind == "dataset_trend" and len(rows) <= 6 and min(v for _x, v in rows) >= 0) else ()
     pts = calc.series[0].points
-    step = max(1, (len(pts) - 1) // 5)
-    idx = list(range(0, len(pts), step))[:5]
-    if idx[-1] != len(pts) - 1:
-        idx.append(len(pts) - 1)
+    end = len(pts) - 1
+    step = max(1, -(-end // 5))  # equal distances, six rows at most: a skipped month would change the pace shown
+    idx = list(range(0, len(pts), step))
+    if idx[-1] != end:
+        idx = [*(idx[:-1] if len(idx) > 5 or end - idx[-1] < step / 2 else idx), end]
     return tuple((str(pts[i][0]), dset.point_text(calc, pts[i][1]))
                  for i in idx)
 
@@ -808,8 +826,8 @@ def _family_for(role: Role, lead: LayoutFamily, i: int, fmt_layouts: tuple[str, 
 
 
 def _supplied(topic: Topic) -> bool:
-    """The points are the caller's own sentences (``_copy_point``): there is no shorter title to list them by."""
-    return any(not p.text for p in topic.points)
+    """The points are the caller's own (``_topic_from_copy``): the units tell each one once, never the same list twice."""
+    return topic.key == "caller_copy" or any(not p.text for p in topic.points)
 
 
 def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignChoice, roles: list[Role],
@@ -887,7 +905,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
                                        + f"Fact: {topic.fact} {topic.fact_why}").strip())
         elif supplied and role in ("framework", "checklist") and i == 0:  # shows every point; the next units tell them
             u = ContentUnit(**base, headline=head, cells=cells if role == "framework" else (),
-                            points=tuple(p.title for p in topic.points[:6]) if role == "checklist" else (),
+                            points=tuple(p.narration for p in topic.points[:6]) if role == "checklist" else (),
                             body=topic.takeaway if role == "checklist" else "", narration=f"{say} {topic.key_message}")
         elif supplied and role == "framework":  # the recap of a long video: a list of every point
             base |= {"role": "checklist", "layout_family": "checklist_card",
@@ -900,7 +918,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
             head = mine[0].title if len(mine) == 1 else "More to remember" if told else "Points to remember"
             told += len(mine)
             u = ContentUnit(**base, headline=head, body=mine[0].text if len(mine) == 1 else "",
-                            points=() if len(mine) == 1 else tuple(p.title for p in mine),
+                            points=() if len(mine) == 1 else tuple(p.narration for p in mine),
                             narration=" ".join(p.narration for p in mine))
         elif role == "framework":
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,
@@ -999,7 +1017,7 @@ def duration_limits(spec: Any) -> tuple[int | None, int | None]:
     return spec.min_duration_ms, hi
 
 
-def _fit_timing(units: tuple[ContentUnit, ...], fmt: Any, spec: Any
+def _fit_timing(units: tuple[ContentUnit, ...], fmt: Any, spec: Any, *, own_words: bool = False
                 ) -> tuple[tuple[ContentUnit, ...], TimingPlan | None]:
     """Plan every timed format inside its platform limits BEFORE anything is rendered: the longest scene is shortened
     one step at a time (``_shorter``); when nothing more can go the brief is refused (never truncated mid-sentence,
@@ -1031,6 +1049,9 @@ def _fit_timing(units: tuple[ContentUnit, ...], fmt: Any, spec: Any
             raise BriefRefused("SCRIPT_TOO_LONG_FOR_FORMAT", f"{len(us)} units need about {est} ms; {fmt.key} allows "
                                f"{hi} ms (planned to {target} ms): use fewer units",
                                {"estimated_ms": est, "max_ms": hi, "target_ms": target, "units": len(us)})
+    for i, u in enumerate(us):  # a list that lost an item no longer announces it
+        if u.role == "checklist" and u.points and not own_words and (h := _recount(u.headline, len(u.points))) != u.headline:
+            us[i] = u.model_copy(update={"headline": h, "narration": u.narration.replace(u.headline, h)})
     scenes = tuple(scene_ms(u, voiced, wps) for u in us)
     if lo is not None and sum(scenes) < lo:
         raise BriefRefused("SCRIPT_TOO_SHORT_FOR_FORMAT", f"{len(us)} units give about {sum(scenes)} ms; {fmt.key} "
@@ -1194,7 +1215,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
         n = len(roles)
         units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot)
         try:
-            units, timing = _fit_timing(units, fmt, spec)
+            units, timing = _fit_timing(units, fmt, spec, own_words=_supplied(topic))
             break
         except BriefRefused as e:
             if req.units or e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or n <= lo:
@@ -1276,6 +1297,8 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
         disclaimers.append(Disclaimer(kind="source", text=("Source: " if len(named) == 1 else "Sources: ")
                                       + "; ".join(named) + ".", placement="footer of every unit without a figure note",
                                       status="NAMED_BY_THE_SCRIPT_PENDING_HUMAN_REVIEW"))
+    if units[0].role == "checklist" and units[0].points and not _supplied(topic):
+        hook = _recount(hook, len(units[0].points))
     messaging = Messaging(objective=topic.objective, angle=angle, hook=hook, hook_pattern=hook_pattern,
                           key_message=topic.key_message, supporting_points=tuple(p.text for p in topic.points[:4]),
                           myth=topic.myth, fact=topic.fact, takeaway=topic.takeaway, cta=topic.cta,

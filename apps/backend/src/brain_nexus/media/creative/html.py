@@ -137,6 +137,9 @@ window.__bn={
   for(let i=0;i<tn.length;i++)for(let j=i+1;j<tn.length;j++){const a=tn[i],b=tn[j];if(a.contains(b)||b.contains(a))continue;
    const p=a.getBoundingClientRect(),q=b.getBoundingClientRect();const ox=Math.min(p.right,q.right)-Math.max(p.left,q.left);
    const oy=Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top);if(ox>4&&oy>4)coll.push({a:a.dataset.el,b:b.dataset.el,w:ox,h:oy});}
+  const ct=Array.from(document.querySelectorAll('[data-layer="chart"] svg text')).map(n=>({t:n.textContent,r:n.getBoundingClientRect()}));const cc=[];
+  for(let i=0;i<ct.length;i++)for(let j=i+1;j<ct.length;j++){const p=ct[i].r,q=ct[j].r,h=Math.min(p.height,q.height);
+   if(Math.min(p.right,q.right)-Math.max(p.left,q.left)>2&&Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>h*0.3)cc.push([ct[i].t,ct[j].t]);}
   const clipped=tn.filter(n=>{const r=n.getBoundingClientRect();let a=n.parentElement;
    while(a&&a!==document.body){const cs=getComputedStyle(a);if(cs.overflow!=='visible'||cs.overflowY!=='visible'){const q=a.getBoundingClientRect();
     return r.bottom>q.bottom+1||r.top<q.top-1||r.right>q.right+1||r.left<q.left-1;}a=a.parentElement;}return false;}).map(n=>n.dataset.el);
@@ -145,7 +148,7 @@ window.__bn={
   const pics=[];document.querySelectorAll('[data-layer="artwork"] svg[data-scene]').forEach(v=>{const f=v.closest('[data-layer]').getBoundingClientRect();
    v.querySelectorAll('[data-anim="rise"]').forEach((n,i)=>{if(i===0)return;const r=(n.closest('[clip-path]')?v.querySelector('[data-anim="rise"]'):n).getBoundingClientRect();const x=Math.max(r.x,f.x),y=Math.max(r.y,f.y);
     pics.push({scene:v.dataset.scene,x:x,y:y,w:Math.min(r.right,f.right)-x,h:Math.min(r.bottom,f.bottom)-y});});});
-  return {elements:out,pictures:pics,fit_boxes:boxes,collisions:coll,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
+  return {elements:out,pictures:pics,fit_boxes:boxes,collisions:coll,chart_collisions:cc,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
  show(shot){const root=document.documentElement;root.classList.toggle('transparent',!!shot.transparent);
   const nodes=Array.from(document.querySelectorAll('[data-layer]'));
   if(shot.element){const t=document.querySelector('[data-el="'+shot.element+'"]');nodes.forEach(n=>{n.style.visibility='hidden';});
@@ -153,6 +156,7 @@ window.__bn={
    progress(shot.progress==null?1:shot.progress);const r=t.getBoundingClientRect();const pad=Math.ceil(Math.max(6,r.height*0.06));
    return {box:{x:r.x-pad,y:r.y-pad,w:r.width+2*pad,h:r.height+2*pad}};}
   nodes.forEach(n=>{n.style.visibility=(!shot.layers||shot.layers.includes(n.dataset.layer))?'visible':'hidden';});
+  if(shot.step!=null)nodes.forEach(n=>{const h=n.closest('[data-step]');if((h?parseInt(h.dataset.step):0)!==shot.step)n.style.visibility='hidden';});
   progress(shot.progress==null?1:shot.progress);
   if(shot.clip_element){const t=document.querySelector('[data-el="'+shot.clip_element+'"]');if(!t)return {box:null};
    const r=t.getBoundingClientRect();return {box:{x:r.x,y:r.y,w:r.width,h:r.height}};}
@@ -294,7 +298,7 @@ def _points(s: PageSpec, items: list[str], el: str, *, numbered: bool = True, ma
     for i, p in enumerate(items):
         num = (f'<span class="pnum label" data-layer="typography" data-el="{el}_n{i + 1}">{i + 1:02d}</span>'
                if numbered else '<span class="pdot" data-layer="surface"></span>')
-        out.append(f'<div class="point body" data-layer="typography" data-el="{el}_{i + 1}" data-text="1" data-fit '
+        out.append(f'<div class="point body" data-step="{i + 1}" data-layer="typography" data-el="{el}_{i + 1}" data-text="1" data-fit '
                    f'data-max-lines="{max_lines}">{num}<span>{E(p)}</span></div>')
     return f'<div class="points">{"".join(out)}</div>'
 
@@ -456,7 +460,7 @@ body{{position:relative;font-family:{font_stack()};color:var(--ink);font-kerning
 .display,.headline{{color:var(--display);text-wrap:balance}}
 .figure{{color:var(--display);white-space:nowrap}}
 .subhead{{color:var(--ink)}} .body{{color:var(--ink)}} .muted{{color:var(--ink-muted)}}
-.caption{{color:var(--ink-muted)}} .disclaimer{{color:var(--ink-muted)}}
+.caption{{color:var(--ink-muted)}} .disclaimer{{color:var(--ink-muted);text-wrap:balance}}
 .label{{color:var(--ink)}}
 mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent) 78%,transparent) 74%,
  color-mix(in srgb,var(--accent) 78%,transparent) 94%,transparent 94%);color:inherit;padding:0 0.04em}}
