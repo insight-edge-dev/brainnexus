@@ -303,7 +303,7 @@ class BenchmarkRunner:
                 return self._finish(t, b, eid, sample_view, ExecutionStatus.HELD,
                                     f"provider sample halted: {sample_view['halted']['code']}")
             self._compose(api, t, b, eid, body, sample_view, providers, prepared)
-        self._deliverables(api, t, b, eid, body, objective["deliverables"])
+        self._deliverables(api, t, b, eid, body, objective["deliverables"], sample_view.get("samples") or {})
         return self._finish(t, b, eid, sample_view, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
 
@@ -441,7 +441,7 @@ class BenchmarkRunner:
 
     # ---- deliverables --------------------------------------------------------------------------------------------
     def _deliverables(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate,
-                      chosen: list[str]) -> None:
+                      chosen: list[str], samples: dict[str, Any]) -> None:
         d = definition()
         items = [d.deliverable(x) for x in chosen]
         runs: dict[str, dict[str, Any]] = {}
@@ -497,10 +497,14 @@ class BenchmarkRunner:
                              "research": br.get("research"), "dna": br.get("dna")}
             # the artwork request follows the deliverable's steps (D10, the presenter Short, has no artwork step)
             wants_art = any(s.step == "artwork" for s in dl.steps)
+            pbody = {"brand_id": b, "brief_id": br.get("brief_id"), "aspects": [dl.aspect], "scale": body.scale,
+                     "burn_in": True, "request_artwork": wants_art, "ai_advisory": True}
+            picture = _sample_picture(d, dl.deliverable_id, samples) if wants_art else None
+            if picture:  # the stored provider picture of this deliverable's own sample: no second image request
+                pbody["provider_media"] = {"artwork_sha256": picture}
+                view["provider_artwork_sha256"] = picture
             status, prod = api.call("POST", "/sandbox/v1/creative/lab/productions",
-                                    body={"brand_id": b, "brief_id": br.get("brief_id"), "aspects": [dl.aspect],
-                                          "scale": body.scale, "burn_in": True, "request_artwork": wants_art,
-                                          "ai_advisory": True}, idem=f"bm41-{eid}-{dl.deliverable_id}-prod")
+                                    body=pbody, idem=f"bm41-{eid}-{dl.deliverable_id}-prod")
             if status != 200 or not isinstance(prod, dict):
                 view.update(status="FAILED", stage="production", **_err(status, prod))
                 self._record_deliverable(t, b, eid, view)
@@ -554,6 +558,18 @@ class BenchmarkRunner:
         self.store.record(t, b, eid, "step", {"deliverable_id": view["deliverable_id"], "status": view.get("status"),
                                               "verdict": view.get("verdict")}, step_view=view,
                           step_id=view["step_id"])
+
+
+def _sample_picture(d: Any, deliverable_id: str, samples: dict[str, Any]) -> str | None:
+    """The non-synthetic provider picture made for this deliverable in this run (never a mock stand-in)."""
+    for sid, rec in samples.items():
+        s = d.sample(sid)
+        if s.op != "artwork_image" or s.deliverable_id != deliverable_id or rec.get("status") != "SUCCEEDED":
+            continue
+        for a in rec.get("assets") or []:
+            if a.get("role") == "provider_artwork_image" and a.get("synthetic") is False:
+                return str(a["sha256"])
+    return None
 
 
 __all__ = ["BenchmarkError", "BenchmarkRunCreate", "BenchmarkRunner", "KIND"]

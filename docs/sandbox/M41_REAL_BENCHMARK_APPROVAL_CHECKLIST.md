@@ -157,7 +157,7 @@ Then start the stack with `BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh up`. **Blo
 ## 5. Maximum cost per operation and per stage
 
 The table below is the output of `./dev.sh benchmark plan --stage first --mode live` on 2026-12-24 (offline;
-definition `2026-12-24.2`, sha256 `58ea55bd2690c9ee4494f3c198fd854381bf219c3e94de51fe82c778b7d3b247`). The
+definition `2026-12-24.3`, sha256 `e88898be8d7bdc915a5b8f37e5dc785a934b882b6fcc6d1dd864c5bc6cc49ef5`). The
 conversion is 1 µcr = USD 0.000001 (PROPOSED). Every amount is **ESTIMATED** or **PENDING_OWNER**; none is approved.
 
 | Item | Step | Provider | Label | Maximum | Derivation |

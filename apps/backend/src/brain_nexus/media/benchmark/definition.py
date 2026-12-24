@@ -34,7 +34,7 @@ from brain_nexus.media.benchmark import LABEL
 SCHEMA_ID = "bn.benchmark.m41.v1"
 # 2026-12-24.2: the D02 myth no longer uses an absolute word ("always"): the deterministic claim ledger types any
 # sentence with one as PREDICTIVE -> PROHIBITED, so the brief was refused whenever the seed put the myth on screen.
-VERSION = "2026-12-24.2"
+VERSION = "2026-12-24.3"
 NICHE = {"industry": "Financial services", "category": "Financial education", "subcategory": "Forex education",
          "niche": "Forex risk management for beginners"}
 Stage = Literal["first", "full"]
@@ -77,6 +77,7 @@ class BenchmarkBriefInput(_M):
     calc_kind: str | None = None
     calc_inputs: dict[str, float] | None = None
     copy_override: dict[str, Any] | None = None
+    artwork_led: bool | None = None  # the picture is shown large (the deliverable of the paid image sample)
 
     def item(self) -> dict[str, Any]:
         return {k: v for k, v in self.model_dump(mode="json").items() if v is not None}
@@ -217,7 +218,7 @@ def _deliverables() -> tuple[BenchmarkDeliverable, ...]:
              kind="static", production_topic=rm, knowledge_refs=("risk_per_trade", "risk_practice", "position_size"),
              stages=("first", "full"), brief=BenchmarkBriefInput(
                  topic="Forex loss limits per trade", format_key="social_static", platform="whatsapp", aspect="1:1",
-                 copy_override=_copy("d01", "Decide your loss limit before you trade",
+                 artwork_led=True, copy_override=_copy("d01", "Decide your loss limit before you trade",
                                      "Risk management means deciding in advance how much of your trading capital you "
                                      "are prepared to lose on a single trade.",
                                      ["Write the limit down before you open a position.",

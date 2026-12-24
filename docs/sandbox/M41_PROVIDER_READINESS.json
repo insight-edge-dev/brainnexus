@@ -70,8 +70,8 @@
     "READY": 6
   },
   "definition": {
-    "definition_sha256": "58ea55bd2690c9ee4494f3c198fd854381bf219c3e94de51fe82c778b7d3b247",
-    "version": "2026-12-24.2"
+    "definition_sha256": "e88898be8d7bdc915a5b8f37e5dc785a934b882b6fcc6d1dd864c5bc6cc49ef5",
+    "version": "2026-12-24.3"
   },
   "first_stage_blocking": [
     "openai:endpoints",
