@@ -1,7 +1,7 @@
 # Development Guide
 
 ## Prerequisites (status in `docs/h0/ENVIRONMENT_INVENTORY.json`)
-- Python 3.12 (PENDING install), Node ≥22.13 (26.15 OK), pnpm, Git, Docker Desktop with WSL2 (PENDING: WSL missing, engine unresponsive).
+- Python 3.12 with uv, Node 24 with npm, Git, Docker Desktop with WSL2. Setup and commands: `docs/operations/DEVELOPER_HANDOVER.md`.
 
 ## Reference verification (read-only)
 ```sh

@@ -1,20 +1,15 @@
-# Current Status — updated 2026-12-24 18:20 IST (new workstation: restored, safely stopped; Mission 41 IN PROGRESS)
+# Current Status — updated 2026-12-25 (new workstation: migration complete; Mission 41 technically verified; Mission 42 merged)
 
-> **RESUME HERE: `docs/operations/WORKSTATION_MIGRATION_RESUME.md`** (exact commands, evidence, next tasks). It
-> supersedes the laptop checkpoint and migration notes below.
+> **START HERE.** Restore, services and test results: `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`. Mission 41:
+> `docs/sandbox/M41_CLOSURE.md`. Current work: `docs/sandbox/M42_PROGRESS.md`.
 >
-> - **Restored on the new workstation:** Git (94 refs), database (125 tables identical, `0045_rc4_governance`), Temporal,
->   object storage, credentials and 120 of 120 registered media assets.
-> - **Missing:** 52 production-run media files (17 runs) that the source laptop kept in `%TEMP%`; list with checksums in
->   `docs/operations/MIGRATION_MISSING_MEDIA_2026-12-24.csv`.
-> - **Fixed:** the four failures of the source regression (`cf905a7`) and a false "No brand in scope" message (`78540e1`,
->   targeted tests only).
-> - **OPEN, not resolved:** 15 backend failures of unknown cause in a run stopped at 1,766 of 4,397 tests; 1 live
->   integration failure (the missing media); 3 integration skips to reconfirm. Mission 41 is not complete.
-> - **State:** every service, worker and container is stopped cleanly; volumes kept; final backup
->   `.local/backups/20261224T124617Z`. 0 real provider requests, 0 publications, 0 activation records. Nothing is pushed.
-> - **Owner:** copy the missing media from the source laptop; rotate the exposed credentials
->   (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`, none rotated yet).
+> - Branch `development/dec21-home`, not pushed. Database at `0046_media_rights_decisions`.
+> - Tests: backend 4,426 passed at `0111629`; later changes have targeted tests (`docs/sandbox/M42_PROGRESS.md`); frontend 692, live integration 122, WhatsApp gateway 41; 0 failures.
+> - Production HOLD. 0 real provider requests, 0 publications, 0 activation records. No human review is recorded.
+> - **Owner:** rotate the exposed credentials (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`), name the reviewers and
+>   approvers, decide D1-D7 (`docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`), copy the backups to another disk.
+>
+> Everything below is history.
 
 > Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 complete, 2026-12-23).
 > Mission 40 recovery / Mission 41 resume file (single progress document): `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.

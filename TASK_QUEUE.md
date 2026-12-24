@@ -2,6 +2,18 @@
 
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
+## Mission 42 (sandbox, 2026-12-24; details in `docs/sandbox/M42_PROGRESS.md`)
+- [x] YouTube refuses real delivery before sending; Cloudinary obeys the emergency stop
+- [x] Provider pictures, voices and presenter clips in finished designs, with human rights decisions (migration 0046)
+- [x] Super Admin and Client dashboard fixes
+- [x] Captions, scripts and supplied text: nothing covered, cut or repeated; no myth without its fact
+- [ ] Vertical thumbnail: use a shorter headline when the opening question is long (`V-FIT`)
+- [ ] Owner: rotate credentials, decide D1-D7, name reviewers; then the first authorized provider run
+- [ ] T18: canary, drift alarms and shadow comparison
+- [ ] Content Command Center: page in the database instead of in memory
+- [ ] Dedicated error codes for "no client" and "no brand" (the console matches the message text today)
+- [ ] Let a Super Admin open another client's media, connections and analytics pages directly
+
 ## Now (H0, humans) — consolidated in `docs/approvals/T00_APPROVAL_PACKAGE.md`
 - [x] Re-enable AMD SVM (B-08), done 2026-12-18 12:25
 - [x] **B-08 regressed again (2026-12-19, desktop)**, resolved the same day: SVM enabled, Docker up; DB backed up (`.local/backups/20261219T082338Z`) and migrated 0002 → 0006; backend 462/0 and connected integration 19/19 (checkpoint #23)

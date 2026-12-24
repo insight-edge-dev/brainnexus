@@ -1,3 +1,6 @@
+> **Superseded.** The restore is complete: see [WORKSTATION_MIGRATION_2026-12-24.md](WORKSTATION_MIGRATION_2026-12-24.md).
+> This file is the checkpoint of 18:20 IST, kept as a record.
+
 # Workstation migration: resume checkpoint (2026-12-24, 18:20 IST)
 
 Safe stop before the laptop was moved. Everything is stopped. Nothing was pushed, deployed, published or deleted, and
