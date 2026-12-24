@@ -24,8 +24,9 @@ from sqlalchemy.engine import Connection
 
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand
-from brain_nexus.core.contracts import format_utc
+from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.redaction import secret_kinds
+from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.intelligence_collect import (
     MANUAL_SOURCE_TYPES,
@@ -76,6 +77,27 @@ def _uuid_or_404(value: str, what: str) -> str:
         raise SandboxError(404, "NOT_FOUND", f"{what} not found") from None
 
 
+# Mission 41 Lane G (operator-approved beyond RC4; RC4 R16-02 separation of duties): who requested a brief.
+REQUESTER_UNKNOWN = "REQUESTER_UNKNOWN"
+
+
+def _brief(row: Any) -> dict[str, Any]:
+    """A brief row on the wire, plus ``requested_by``: the actor who requested it (``metadata.generated_by``;
+    None on a brief generated before requesters were recorded)."""
+    out = _wire(row)
+    md = out.get("metadata") if isinstance(out.get("metadata"), dict) else {}
+    out["requested_by"] = md.get("generated_by")
+    return out
+
+
+def _require_active_client(conn: Connection, tenant_id: str, what: str) -> None:
+    """Mission 41 Lane G (findings 8/9): a suspended or archived client starts no new work, exactly like collection
+    (``CollectionRunner.run``): 403 ``CLIENT_SUSPENDED`` / ``CLIENT_ARCHIVED``, before anything is written."""
+    st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
+    if st in ("suspended", "archived"):
+        raise SandboxError(403, f"CLIENT_{st.upper()}", f"client is {st}: new {what} is refused")
+
+
 class IntelligenceService:
     def __init__(self, db: Database, settings: Any = None, *, schedules: Any = None, clock: Any = None) -> None:
         self.db = db
@@ -109,6 +131,18 @@ class IntelligenceService:
                                    idempotency_key=f"{event_type}:{ref}:{uuid.uuid4().hex[:8]}",
                                    payload_ref=f"intelligence:{ref}")
         audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
+
+    def _audit_refused(self, p: Principal, brand_id: str, event_type: str, ref: str, detail: dict[str, Any]) -> None:
+        """A refused decision is a no-op recorded in the audit chain (status ``rejected``), in its own transaction:
+        the refused one rolled back. Fail closed: an audit failure propagates instead of the refusal."""
+        if self.settings is None or not getattr(self.settings, "audit_hmac_key", None):
+            raise SandboxError(503, "AUDIT_UNAVAILABLE", "audit is not configured; the change was refused")
+        env = audit.audit_envelope(tenant_id=p.scope.tenant_id, brand_id=brand_id, property_id=None,
+                                   actor_id=p.actor_id, event_type=event_type, task_id="n/a", correlation_id=ref,
+                                   idempotency_key=f"{event_type}:{ref}:{uuid.uuid4().hex[:8]}",
+                                   payload_ref=f"intelligence:{ref}", status=EventStatus.rejected)
+        with self._scoped(p, brand_id) as conn:
+            audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
     def _deployed(self) -> bool:
         from brain_nexus.config.environment import DEPLOYED, canonical_env
@@ -608,11 +642,12 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM intelligence_briefs WHERE {where} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-            return [_wire(r) for r in rows]
+            return [_brief(r) for r in rows]
 
     def generate_brief(self, p: Principal, brand_id: str, body: BriefRequest) -> dict[str, Any]:
         """Deterministic brief from the brand's own live research (every section cites evidence item ids). The brief
-        stays ``generated`` until a human reviews it (``review_brief``)."""
+        stays ``generated`` until a human other than its requester reviews it (``review_brief``). The requester is
+        recorded (actor id and, on a session, the IdP user) so separation of duties can be decided later."""
         from brain_nexus.sandbox import intelligence_analysis as A
 
         _require_write(p)
@@ -620,6 +655,7 @@ class IntelligenceService:
         now = self.clock()
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
+            _require_active_client(conn, t, "brief generation")
             sections, summary, ids, synthetic = A.brief_sections(conn, t, brand_id, now, body.brief_type)
             conn.execute(text(
                 "INSERT INTO intelligence_briefs (brief_id, tenant_id, brand_id, brief_type, title, summary, "
@@ -628,36 +664,64 @@ class IntelligenceService:
                 ":syn, CAST(:md AS jsonb))"),
                 {"id": bid, "t": t, "b": brand_id, "bt": body.brief_type, "title": body.title, "sum": summary,
                  "sec": _json(sections), "ids": _json(ids), "now": now, "syn": synthetic,
-                 "md": _json({"generator": A.GENERATOR, "generated_by": p.actor_id})})
+                 "md": _json({"generator": A.GENERATOR, "generated_by": p.actor_id,
+                              "generated_by_user": p.user_id})})
             row = conn.execute(text("SELECT * FROM intelligence_briefs WHERE brief_id=:id"),
                                {"id": bid}).mappings().first()
-            return _wire(row) if row else {"brief_id": bid}
+            return _brief(row) if row else {"brief_id": bid}
 
     def review_brief(self, p: Principal, brand_id: str, brief_id: str, decision: str, note: str) -> dict[str, Any]:
-        """A human marks a generated brief reviewed (or archives it). Deterministic generation is never a review."""
+        """A human marks a generated brief reviewed (or archives it). Deterministic generation is never a review.
+
+        Mission 41 Lane G (RC4 R16-02, the shared rule of ``core.separation`` and ``core.approval_decision``): the
+        person who requested the brief can neither review nor reject it (403 ``SELF_APPROVAL``): not by the same
+        actor id, and not as the same human (``human_key``: one IdP user across actor ids, roles and sessions). A
+        brief generated before requesters were recorded fails closed (409 ``REQUESTER_UNKNOWN``): independence
+        cannot be shown, so no review is recorded; generating a new brief records its requester. Every refusal is
+        audited (status ``rejected``)."""
+        from brain_nexus.core.approval_decision import human_key
+
         _require_write(p)
         if not p.human:
             raise SandboxError(403, "HUMAN_REVIEW_REQUIRED", "a brief is reviewed by an authenticated person")
         brief_id = _uuid_or_404(brief_id, "brief")
         status = {"reviewed": "reviewed", "rejected": "archived"}[decision]
+        t = p.scope.tenant_id
+        refused: tuple[int, str, str] | None = None
         with self._scoped(p, brand_id) as conn:
-            row = conn.execute(text("SELECT status FROM intelligence_briefs WHERE brief_id=:i AND tenant_id=:t AND "
-                                    "brand_id=:b FOR UPDATE"), {"i": brief_id, "t": p.scope.tenant_id,
-                                                                "b": brand_id}).first()
+            row = conn.execute(text("SELECT status, metadata FROM intelligence_briefs WHERE brief_id=:i AND "
+                                    "tenant_id=:t AND brand_id=:b FOR UPDATE"),
+                               {"i": brief_id, "t": t, "b": brand_id}).mappings().first()
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "brief not found")
-            if row[0] != "generated":
-                raise SandboxError(409, "BRIEF_NOT_REVIEWABLE", f"the brief is {row[0]}; only a generated brief is "
-                                   "reviewed")
-            conn.execute(text("UPDATE intelligence_briefs SET status=:s, reviewed_by=:a, reviewed_at=:now, "
-                              "metadata = COALESCE(metadata, '{}'::jsonb) || CAST(:md AS jsonb) WHERE brief_id=:i"),
-                         {"s": status, "a": p.actor_id, "now": self.clock(), "i": brief_id,
-                          "md": _json({"review_note": (note or "")[:500], "review_decision": decision})})
-            self._audit(conn, p, brand_id, "intelligence.brief_reviewed", brief_id,
-                        {"brief_id": brief_id, "decision": decision})
-            got = conn.execute(text("SELECT * FROM intelligence_briefs WHERE brief_id=:i"),
-                               {"i": brief_id}).mappings().first()
-        return _wire(got)
+            md = row["metadata"] if isinstance(row["metadata"], dict) else {}
+            requester = md.get("generated_by")
+            if not requester:
+                refused = (409, REQUESTER_UNKNOWN, "this brief predates requester recording, so an independent "
+                                                   "review cannot be shown (R16-02); generate a new brief")
+            elif is_self_decision(requester, p.actor_id) or (
+                    human_key(conn, t, requester, md.get("generated_by_user")) == human_key(conn, t, p.actor_id,
+                                                                                             p.user_id)):
+                refused = (403, SELF_APPROVAL, "the person who requested this brief cannot review it (R16-02)")
+            elif row["status"] != "generated":
+                raise SandboxError(409, "BRIEF_NOT_REVIEWABLE", f"the brief is {row['status']}; only a generated "
+                                   "brief is reviewed")
+            else:
+                conn.execute(text("UPDATE intelligence_briefs SET status=:s, reviewed_by=:a, reviewed_at=:now, "
+                                  "metadata = COALESCE(metadata, '{}'::jsonb) || CAST(:md AS jsonb) WHERE brief_id=:i"),
+                             {"s": status, "a": p.actor_id, "now": self.clock(), "i": brief_id,
+                              "md": _json({"review_note": (note or "")[:500], "review_decision": decision})})
+                self._audit(conn, p, brand_id, "intelligence.brief_reviewed", brief_id,
+                            {"brief_id": brief_id, "decision": decision, "requested_by": requester,
+                             "separation_of_duties": "OK"})
+                got = conn.execute(text("SELECT * FROM intelligence_briefs WHERE brief_id=:i"),
+                                   {"i": brief_id}).mappings().first()
+        if refused is not None:
+            self._audit_refused(p, brand_id, "intelligence.brief_review_refused", brief_id,
+                                {"brief_id": brief_id, "requested_decision": decision, "error_code": refused[1],
+                                 "status_unchanged": row["status"], "requirement": "R16-02"})
+            raise SandboxError(*refused)
+        return _brief(got)
 
     # ---- Analysis (deterministic; intelligence_analysis) ----
 
@@ -668,6 +732,7 @@ class IntelligenceService:
         now = self.clock()
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
+            _require_active_client(conn, t, "analysis")  # Mission 41 Lane G (finding 9): nothing is written
             rows = A.load_rows(conn, t, brand_id, now - timedelta(days=2 * window_days))
             tr = A.trends(rows, now, window_days, A.earliest(conn, t, brand_id))
             opp = A.opportunities(rows, now, window_days, A.own_source_count(conn, t, brand_id))

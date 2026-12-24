@@ -288,11 +288,15 @@ def build_intelligence_router(svc: SandboxService) -> APIRouter:
         return isvc.list_briefs(p, _brand(p, brand_id),
                                 brief_type=brief_type, limit=limit, offset=offset)
 
-    @r.post("/briefs/{brief_id}/review", response_model=BriefOut)
+    @r.post("/briefs/{brief_id}/review", response_model=BriefOut,
+            responses={409: {"model": m.ErrorBody, "description": "Not reviewable (BRIEF_NOT_REVIEWABLE) or no "
+                                                                  "recorded requester (REQUESTER_UNKNOWN)"}})
     def review_brief(brief_id: str, body: BriefReviewRequest,
                      brand_id: str = Query(...),
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """A person marks a generated brief reviewed (or rejected: archived)."""
+        """A person marks a generated brief reviewed (or rejected: archived). Never the person who requested it
+        (403 SELF_APPROVAL, R16-02); a brief without a recorded requester cannot be reviewed (409 REQUESTER_UNKNOWN).
+        Every refusal is audited."""
         p = _p(authorization)
         return isvc.review_brief(p, _brand(p, brand_id), brief_id, body.decision, body.note)
 
