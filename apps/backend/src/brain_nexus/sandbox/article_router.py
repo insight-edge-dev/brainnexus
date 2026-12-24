@@ -48,8 +48,9 @@ def article_summary(view: dict[str, Any], decision: str | None = None) -> dict[s
     outs = {s.get("capability_id"): s.get("output") or {} for s in view.get("steps") or []}
     brief, draft, fc = outs.get("C014") or {}, outs.get("C065") or {}, outs.get("C038") or {}
     seo, tech = outs.get("C066") or {}, outs.get("C067") or {}
-    dist = next((s.get("output") or {} for s in view.get("steps") or []
-                 if s.get("capability_id") == "C036"), {})
+    dist = next((s.get("output") or {} for s in view.get("steps") or []  # Mission 41 S7: or the A28 C027 variant
+                 if s.get("capability_id") == "C036" or (s.get("role_id"), s.get("capability_id")) == ("A28", "C027")),
+                {})
     meta, tres, dres = res.get("meta") or {}, res.get("technical") or {}, res.get("distribution") or {}
     sections = res.get("sections") or [
         {"section_id": x["section_id"], "heading": x["heading"],
@@ -145,7 +146,7 @@ def build_article_router(svc: SandboxService) -> APIRouter:
             research_notes=tuple(ArticleResearchNoteIn(note_id=n.note_id, text=n.text, source_ref=n.source_ref)
                                  for n in body.research_notes),
             slug=body.slug, structured_data_type=body.structured_data_type,
-            distribution_platforms=tuple(body.distribution_platforms))
+            distribution_platforms=tuple(body.distribution_platforms), variant=body.variant)  # Mission 41 S7
         key = request.headers.get("Idempotency-Key")
         if not key or not key.strip():
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")

@@ -155,7 +155,8 @@ def test_implemented_but_unauthorized_is_not_executable():
     ("A14", None, "W12", "registry.unknown_capability"),
     ("A14", "C018", "W08", "registry.unmapped"),
     ("A15", "C089", "W12", "registry.not_implemented"),  # Batch 6 lane C: was A15 C020 (now a W12 format variant)
-    ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
+    # Mission 41 S7: was (A28, C027, W12), now a W12 format variant (message_keyword_metadata); W14 stays undeclared
+    ("A28", "C027", "W14", "registry.workflow_not_declared"),
 ])
 def test_authorize_step_denies(reg, role, cap, wf, policy):
     d = reg.authorize_step(role, cap, wf)

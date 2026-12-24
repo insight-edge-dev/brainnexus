@@ -46,8 +46,14 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # ['W07', 'W08', 'W09'] only, not W06" -> "... ['W07', 'W08', 'W09', 'W10'] only, not W06": the W10 carousel
 # storyboard variant), verified by a field diff of both plans (regulated False/True); every selected pair is
 # unchanged (asserted below). Before: False daa14fcd..., True 1c33f08b....
-WHATSAPP_PLAN_DIGEST = {False: "dbeb24855c767b49ccb0ec8c5a588053be049404a23e0516233ae1b21d80c2db",
-                        True: "bde2a743e7260a10bea135ccea1b3ad091ab7b082ba0003588fd1d0d623cc98e"}
+# Mission 41 S7: only three rejection texts changed, verified by a field diff of both plans (regulated False/True,
+# formats text and text_post) against base 30128d3: W06 step 6 A28 C027 "declared for ['W08', 'W09']" ->
+# "['W08', 'W09', 'W10', 'W11', 'W12']" (the W10/W11/W12 keyword-metadata variants), W06 step 9 A38 C048
+# "['W04', 'W16', 'W18', 'W19']" -> "['W04', 'W13', 'W16', 'W17', 'W18', 'W19']" (the W13/W17 metric-definition
+# variants) and A38 C103 "['W15']" -> "['W04', 'W15']" (the W04 WhatsApp Channel performance variant). Every selected
+# pair and disposition is unchanged (asserted below). Before: False dbeb2485..., True bde2a743....
+WHATSAPP_PLAN_DIGEST = {False: "f9cd2d4cc6b1d2f1053ea85849788ed63e759e4129d36cfbb988f5428d215f47",
+                        True: "a728fbe25cf4167c185b0aacdf71c6a133e1605826a3697f80e84aa758705d9c"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "
@@ -104,7 +110,7 @@ def test_whatsapp_plan_is_byte_identical(reg, fmt, regulated):
     assert s3["C021"] == "implementation is declared for ['W09'] only, not W06"  # the YouTube variant is invisible
     assert s3["C058"] == "platform 'YouTube' does not match whatsapp"
     s6 = {r.capability_id: r.reason for r in plan.steps[5].routing.rejected}
-    assert s6["C027"] == "implementation is declared for ['W08', 'W09'] only, not W06"
+    assert s6["C027"] == "implementation is declared for ['W08', 'W09', 'W10', 'W11', 'W12'] only, not W06"  # M41 S7
 
 
 @pytest.mark.parametrize("fmt,script", [("short_video", "C021"), ("long_video", "C058")])

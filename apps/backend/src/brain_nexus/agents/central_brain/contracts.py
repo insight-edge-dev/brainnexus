@@ -131,6 +131,9 @@ class ManualEvidenceParams(BrainModel):
     window_start: DateStr
     window_end: DateStr
     observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
+    # Mission 41 S7: one W04 format variant (A38 C062 on a YouTube channel / C103 on a WhatsApp channel at step 3,
+    # skills_m41_s7; any other channel platform is refused before planning); None keeps the default capabilities
+    variant: Literal["youtube_search_diagnostics", "whatsapp_channel_performance"] | None = None
 
 
 PromptRefId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")]
@@ -514,6 +517,8 @@ class ArticleParams(BrainModel):
     slug: Annotated[str, Field(min_length=3, max_length=80)] | None = None
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: Annotated[tuple[Literal["whatsapp", "youtube"], ...], Field(max_length=2)] = ()
+    # Mission 41 S7: one W11 format variant (A28 C027 at step 6, skills_m41_s7); None keeps the default capabilities
+    variant: Literal["article_keyword_metadata"] | None = None
 
 
 UTC_MS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
@@ -648,6 +653,11 @@ class FirstPartyEventIn(BrainModel):
         return self
 
 
+# the workflow each analytics format variant belongs to (S6B: link_tag_validation; Mission 41 S7: the others)
+ANALYTICS_VARIANT_WORKFLOW = {"link_tag_validation": "W17", "funnel_metric_definitions": "W17",
+                              "first_party_interaction_facts": "W16", "first_party_interaction_signal": "W18"}
+
+
 class AnalyticsParams(BrainModel):
     """W16 metrics collection / W17 first-party attribution / W18 diagnostics and controlled optimization
     (platform/channel "analytics"). W16/W17 carry recorded or synthetic observations/events only; W18 names
@@ -667,15 +677,18 @@ class AnalyticsParams(BrainModel):
     objective_metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")] | None = None
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
     # Mission 40 recovery S6B: one W17 format variant (A36 C122 at step 1, skills_m40r_journey); None keeps the
-    # default capabilities. W16/W18 have no variant.
-    variant: Literal["link_tag_validation"] | None = None
+    # default capabilities. Mission 41 S7 (skills_m41_s7): W17 ``funnel_metric_definitions`` (A38 C048 at step 3),
+    # W16 ``first_party_interaction_facts`` (A38 C127 at step 3), W18 ``first_party_interaction_signal`` (A38 C127 at
+    # step 1). Each variant belongs to one workflow (ANALYTICS_VARIANT_WORKFLOW).
+    variant: Literal["link_tag_validation", "funnel_metric_definitions", "first_party_interaction_facts",
+                     "first_party_interaction_signal"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "AnalyticsParams":
         if self.trigger not in ANALYTICS_TRIGGERS[self.workflow]:
             raise ValueError(f"trigger must be one of {list(ANALYTICS_TRIGGERS[self.workflow])} for {self.workflow}")
-        if self.variant is not None and self.workflow != "W17":  # Mission 40 recovery S6B
-            raise ValueError("variant is for W17 only")
+        if self.variant is not None and self.workflow != ANALYTICS_VARIANT_WORKFLOW[self.variant]:  # S6B / M41 S7
+            raise ValueError(f"variant {self.variant!r} is for {ANALYTICS_VARIANT_WORKFLOW[self.variant]} only")
         if self.workflow == "W18":
             if not self.source_execution_ids or self.observations or self.events:
                 raise ValueError("W18 names approved W16/W17 executions and carries no observations or events")
