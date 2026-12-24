@@ -4,7 +4,10 @@ Started 2026-12-23 from `development/dec21-home` @ `2d74922`. Durable resume fil
 Evidence: [`evidence/m40_recovery_verification.md`](evidence/m40_recovery_verification.md). Logs: `.run/m40r/` (git-ignored).
 Production HOLD. Live/paid OFF. No provider call, publication or scraping happened in this recovery.
 
-## Workstation migration (resume here on the new workstation), 2026-12-24
+## Workstation migration (restored; regression still open), 2026-12-24
+
+**Resume from `docs/operations/WORKSTATION_MIGRATION_RESUME.md`.** It has the restore result, the fixes for the four
+failures below, the open test failures and the next tasks. The rest of this section is the source laptop's record.
 
 The source laptop is frozen and development moves to a new Windows workstation. Follow
 `RESTORE_INSTRUCTIONS.md` and `NEXT_DEVELOPMENT_TASKS.md` in the migration package

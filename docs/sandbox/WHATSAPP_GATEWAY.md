@@ -234,7 +234,7 @@ either library (open question).
   switch, tenant isolation, session encryption and revocation, capabilities, idempotency, receipts, simulated
   browser crash recovery, lease fence, the restart-mid-send ambiguity, and drift against the backend matrix.
 - Python, run one file at a time with
-  `BN_CI_PG_PORT=55641 BN_CI_TEMPORAL_PORT=57441 ./dev.sh test backend src/brain_nexus/tests/<file>`:
+  `BN_CI_PG_PORT=55561 BN_CI_TEMPORAL_PORT=57561 ./dev.sh test backend src/brain_nexus/tests/<file>`:
   - `test_m39_wa_unit.py` (8);
   - `test_m39_wa_api.py` (16): manual default and receipt, authz, QR never stored, idempotent send, ambiguous →
     HOLD → reconcile with no switch meanwhile, human resolve and supersede, switch fence and FENCE_STALE,
