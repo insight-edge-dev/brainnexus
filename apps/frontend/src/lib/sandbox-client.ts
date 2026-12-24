@@ -116,6 +116,7 @@ import type {
   WorkflowExecutionList,
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
+import { clientPath } from "./client-read";
 
 export class SandboxApiError extends Error {
   constructor(
@@ -146,7 +147,7 @@ function readError(json: unknown, status: number): { message: string; errorCode:
 export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetch): Promise<T> {
   let res: Response;
   try {
-    res = await fetchImpl(`/api/sandbox/${path}`, {
+    res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method: "GET",
       headers: { accept: "application/json" },
       cache: "no-store",
@@ -253,7 +254,7 @@ async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, bo
   const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
-    res = await fetchImpl(`/api/sandbox/${path}`, {
+    res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method,
       headers,
       body: JSON.stringify(body),

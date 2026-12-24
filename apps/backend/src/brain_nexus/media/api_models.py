@@ -252,6 +252,8 @@ class MediaAssetRecord(_Out):
     registered_human: bool
     created_at: str | None = None
     storage_object: MediaStorageObject | None = None  # Mission 41 lane B
+    asset_role: str | None = None  # Mission 43: what the asset is; None = not recorded
+    on_hold: bool = False          # Mission 43: a legal hold blocks delete, expiry and purge
 
 
 class LifecycleEvent(_Out):

@@ -304,8 +304,27 @@ class BenchmarkRunner:
                                     f"provider sample halted: {sample_view['halted']['code']}")
             self._compose(api, t, b, eid, body, sample_view, providers, prepared)
         self._deliverables(api, t, b, eid, body, objective["deliverables"], sample_view.get("samples") or {})
+        sample_view["managed_store"] = self._store_finals(p, t, b, eid, st)
         return self._finish(t, b, eid, sample_view, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
+
+    def _store_finals(self, p: Any, t: str, b: str, eid: str, st: Any) -> dict[str, Any] | None:
+        """Mission 43 (D5): when the stage is done, the finished files of the outputs that passed go to the managed
+        store. Samples, layers, keyframes, manifests, replaced repair attempts and held outputs stay on local storage.
+        A failed upload is reported with the run and stays queued in the media library; it fails no output."""
+        from brain_nexus.media import asset_roles, deliverables
+
+        if not deliverables.managed(st):
+            return None
+        done = [s for s in (self.store.get(t, b, eid) or {}).get("steps") or []
+                if (s.get("kind") == "deliverable" and s.get("verdict") == "QC_PASSED_PENDING_HUMAN_REVIEW")
+                or (s.get("sample_id") == "L4" and str(s.get("status") or "").startswith("PRODUCED"))]
+        finals = asset_roles.finals_of(a for s in done for a in s.get("assets") or [])
+        try:
+            return deliverables.store_finals(self.svc.db, st, t, b, finals, source_ref=f"benchmark_run:{eid}",
+                                             actor_id=p.actor_id, actor_human=p.human)
+        except deliverables.DeliverableError as e:
+            return {"stored": 0, "failed": [{"code": e.code}], "open_tasks": None, "stopped_by": e.code}
 
     def _finish(self, t: str, b: str, eid: str, sample_view: dict[str, Any], status: Any, reason: str
                 ) -> dict[str, Any]:
@@ -319,7 +338,8 @@ class BenchmarkRunner:
                   "network_calls": sample_view.get("network_calls", 0),
                   "calls_by_provider": sample_view.get("calls_by_provider", {}),
                   "spent_microcredits": sample_view.get("spent_microcredits", {}),
-                  "halted": sample_view.get("halted"), "real_outputs": len(real), "human_acceptance": "PENDING",
+                  "halted": sample_view.get("halted"), "managed_store": sample_view.get("managed_store"),
+                  "real_outputs": len(real), "human_acceptance": "PENDING",
                   "publish": "BLOCKED"}
         fields: dict[str, Any] = {"result": result}
         if sample_view.get("halted"):

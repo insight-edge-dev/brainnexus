@@ -60,7 +60,7 @@ Two facts limit what the first stage proves:
 | D2 | **The Mission 40 avatar cap of USD 5.00 conflicts with the worst case of USD 6.00 per clip.** | At USD 6/min a 60 s increment costs USD 6.00, which exceeds 5.00 at any script length. Fix it one of two ways: (a) the owner verifies a price of USD 5/min or less, or (b) the owner approves a USD 6.00 cap for this single clip. |
 | D3 | **OpenAI per-image ceiling.** | Every OpenAI route is `PENDING_OWNER`. The owner must OWNER_VERIFY the ceiling for one 1024×1024 `low` image. Until then L1 is refused with `MODEL_NOT_ROUTED` / `COST_UNKNOWN`, and the stage maximum stays PENDING_OWNER. |
 | D4 | **The brand's provider pipeline** (git-ignored `.local/provider_pipelines.json`). | It must select `narration: elevenlabs`, `presenter: heygen` and `presenter_audio: provider_tts` (or `assembly`). The default narration is `openai`, which is refused with `PIPELINE_PROVIDER_MISMATCH`. `external_audio_lipsync` is refused with `EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED`. The benchmark never overrides the pipeline. |
-| D5 | **Cloudinary uploads versus the GO request ceiling.** | Each stored object is one Cloudinary upload, and each upload is one Cloudinary GO request. A GO allows at most `GO_MAX_REQUESTS` = 10. Measured on the mock first stage on a fresh brand (2026-12-24): **53 objects** when no item was repaired, and **58** when D01 used all 3 of its repair attempts. These cover the samples, the composed video's outputs, and every layer, keyframe and manifest; D01 stored 7 assets and D10 20. The mock D10 is always HELD by the mock narration and presenter blockers, so it was never repaired; a live D10 can be. The live preflight therefore uses an **ESTIMATED upper bound of 135 uploads** (`costs.STAGE_STORE_UPLOADS`; an assumption, not a measurement): 53 + 3 full-regeneration repair attempts of D01 and D10 (3 × 27) + the provider image of a live L1. Even with no repair at all, the first stage needs more than one GO allows. The plan reports `STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS`, and the live preflight refuses with `CLOUDINARY_GO_UPLOADS_INSUFFICIENT` (or `CLOUDINARY_GO_MISSING`) before anything is submitted. It also asks the Cloudinary store for its own write decision for the tenant, so a store that would refuse an upload refuses the run first. Independently of the preflight, the store's governor refuses every upload beyond the GO's request count (`GO_EXHAUSTED`; reservations are serialized), so an under-estimate can never upload more than the GO allows. That store step would fail instead, after the provider calls before it were paid. Decide one of: store only the final outputs on Cloudinary for the benchmark (a reviewed change), or make a reviewed L00 change to the GO ceiling of the media store, sized against the upper bound. Cloudinary's cost basis is also PENDING_OWNER (a free-plan attestation or a rate card). |
+| D5 | **Cloudinary uploads versus the GO request ceiling: solved in code (Mission 43).** | Each upload is one Cloudinary GO request, and a GO allows at most `GO_MAX_REQUESTS` = 10 (unchanged). Until Mission 43 every stored object was an upload: 53 to 58 measured for the mock first stage. Now only finished files are uploaded (`media/asset_roles`): the video, static post, carousel page and cover image of an output that passed. Samples, layers, keyframes, manifests, captions, posters and replaced repair attempts stay on local storage. The first stage therefore plans **at most 5 uploads** (`costs.STAGE_STORE_UPLOADS`, ESTIMATED upper bound): D01 1, D10 2, L4 2. The API test checks these numbers against what the mock first stage produces. An output that is held uploads nothing. A failed upload that a person retries is a further GO request. The governor still refuses every upload beyond the GO (`GO_EXHAUSTED`), and the preflight still refuses with `CLOUDINARY_GO_MISSING` or `CLOUDINARY_GO_UPLOADS_INSUFFICIENT` before anything is submitted. Still open: Cloudinary's cost basis is PENDING_OWNER (a free-plan attestation or a rate card). |
 | D6 | **The full-stage live run is NOT_DEFINED.** | The whole twelve-deliverable live stage is refused with `LIVE_STAGE_NOT_DEFINED` until the owner defines and caps it. |
 | D7 | **A sample that already exists for the same billable key.** | Request keys are deterministic per brand and sample. A SUCCEEDED earlier request is replayed from its record: no call and no spend. An earlier UNCERTAIN request must be reconciled first (`RECONCILIATION_REQUIRED`). A request still in flight is refused (`DUPLICATE_IN_FLIGHT`). A request in any other final state (for example RECONCILED or FAILED) is never sent again (`PRIOR_REQUEST_FINAL`). A new variant is an owner decision. |
 
@@ -140,9 +140,9 @@ role, a full name of at least two parts, and an actor id that matches.
 3. `./dev.sh cloudinary authorize --tenant tenant-sandbox …`
 4. `./dev.sh cloudinary billing-approve --tenant tenant-sandbox …`
 5. `./dev.sh cloudinary go --tenant tenant-sandbox … --max-requests <uploads, ≤ 10>` (one request per upload; the
-   first stage needs up to 135, ESTIMATED; see D5)
+   first stage needs up to 5, ESTIMATED; see D5)
 
-Then start the stack with `BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh up`. **Blocked by D5.**
+Then start the stack with `BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh up`.
 
 **The live run** (§6) comes after all four providers hold every record.
 
@@ -167,7 +167,7 @@ conversion is 1 µcr = USD 0.000001 (PROPOSED). Every amount is **ESTIMATED** or
 | L3 | presenter | heygen | ESTIMATED | USD 3.0000–6.0000 (≤ 6,000,000 µcr) | bound = ceil(456 / 8) + 3 s, rounded up to the 60 s increment = 60 s; 60 s × USD 3–6/min (planning range; `./dev.sh heygen estimate --chars 456 --usd-per-minute 6` gives the worst case) |
 | L4 | composition | local | NONE | — | composer `presenter_short` (local FFmpeg) |
 | L1–L4 | store | cloudinary | PENDING_OWNER | — | cost basis PENDING_OWNER; each upload is one GO request (`GO_MAX_REQUESTS` = 10 per GO) |
-| stage | store | cloudinary | ESTIMATED upper bound | 135 uploads (135 GO requests) | 53 objects measured on the mock first stage with no repair (fresh brand) + 3 full-regeneration repair attempts of D01 (7 assets) and D10 (20 assets) + the provider image of a live L1; two mock runs stored 53 and 58; one GO allows 10 |
+| stage | store | cloudinary | ESTIMATED upper bound | 5 uploads (5 GO requests) | finished files only (Mission 43): D01 1, D10 2, L4 2; one GO allows 10; working files stay on local storage |
 
 **Stage maximum: PENDING_OWNER.** It is incomplete because the L1 artwork and every store line are unpriced. The
 known part is ESTIMATED at USD 3.0480–6.0480 (≤ 6,048,000 µcr).
@@ -175,8 +175,7 @@ known part is ESTIMATED at USD 3.0480–6.0480 (≤ 6,048,000 µcr).
 The plan reports these conflicts:
 
 - `ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT`, `_PER_RUN_LIMIT`, `_DAILY_LIMIT` and `_TOTAL_LIMIT` (HeyGen L3);
-- `ESTIMATE_ABOVE_M40_PLAN_CAP` (USD 6.00 > the USD 5.00 avatar cap);
-- `STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS` (up to 135 planned uploads > the 10 requests one Cloudinary GO allows; D5).
+- `ESTIMATE_ABOVE_M40_PLAN_CAP` (USD 6.00 > the USD 5.00 avatar cap).
 
 The Mission 40 plan caps (OpenAI 1.00, image 0.50, TTS 0.50, avatar 5.00, total 7.01) are recorded for reference;
 they are not approved limits.

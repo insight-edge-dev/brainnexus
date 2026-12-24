@@ -77,9 +77,9 @@ export type {
 } from "../contracts/generated";
 
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
-/** A path segment from an id the backend issued; anything else is refused before a request is made. */
+/** A path segment from an id the backend issued; anything else names no record, and no request is made for it. */
 export function seg(id: string): string {
-  if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
+  if (!SAFE_ID.test(id)) throw new SandboxApiError("no record has this identifier", 404, "NOT_FOUND", null, false);
   return encodeURIComponent(id);
 }
 

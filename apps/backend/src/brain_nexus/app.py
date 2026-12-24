@@ -207,6 +207,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # its literal paths win over GET /sandbox/v1/media/{asset_id} (asset ids are UUIDs, never "jobs" / "workers").
     from brain_nexus.sandbox.media_jobs_router import build_media_jobs_router
     app.include_router(build_media_jobs_router(sandbox))
+    from brain_nexus.sandbox.media_library_router import build_media_library_router
+
+    app.include_router(build_media_library_router(sandbox))  # Mission 43: /sandbox/v1/media/library
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
@@ -268,6 +271,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
+    app.include_router(build_content_requests_router(sandbox))  # /sandbox/v1/content/requests
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)

@@ -31,11 +31,12 @@ from __future__ import annotations
 import os
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
@@ -44,7 +45,8 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.media import asset_roles  # Mission 43
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
 from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
@@ -250,7 +252,8 @@ def _download_mime(info_mime: str | None, data: bytes) -> str:
 
 
 def build_media_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/creative")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/creative", dependencies=[Depends(client_scope)])
 
     def scope(authorization: str | None, brand_id: str | None, *, write: bool = False) -> tuple[Principal, str]:
         p = svc.principal(authorization)  # a client principal is refused
@@ -260,7 +263,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -375,8 +378,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         st = store()
         rec = st.put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
                      label=label[:200])
-        if getattr(st, "backend", None) == "cloudinary":  # Mission 41 lane B: PostgreSQL is authoritative
+        if p.human:  # PostgreSQL is authoritative for every stored file, on every backend
             _register_one(p, b, st, rec)
+        # A workload never registers a non-synthetic asset (media_asset_events_guard). Its upload stays on local storage,
+        # and the library's record comparison lists it until a person registers it.
         now = format_utc(utc_now_ms())
         return {**rec.model_dump(mode="json"),
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
@@ -515,13 +520,13 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if _backend() == "cloudinary":
             _owner_check(p.scope.tenant_id, b, sha)
 
-    def _register_one(p: Principal, b: str, st: Any, rec: Any) -> None:
+    def _register_one(p: Principal, b: str, st: Any, rec: Any, role: str | None = None) -> None:
         from brain_nexus.media.cloudinary_ops import storage_identity
 
         pol, _ = media_retention.load_policy(p.scope.tenant_id)
         be, key, obj = storage_identity(st, p.scope.tenant_id, b, rec.sha256)
         registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                            actor_human=p.human, use="any", storage_object=obj,
+                            actor_human=p.human, use="any", storage_object=obj, asset_role=role,
                             retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
                                                         source=rec.provenance.source))
 
@@ -533,15 +538,17 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         runs = getattr(bundle, "capability_runs", None) or getattr(bundle, "runs", ())
         shas = list(dict.fromkeys([*(a.asset_sha256 for a in bundle.assets),
                                    *(r.record_sha256 for r in runs if r.record_sha256)]))
+        roles = asset_roles.roles_of([{"sha256": a.asset_sha256, "role": getattr(a, "role", None)}
+                                      for a in bundle.assets])
         for sha in shas:
             rec = st.head(p.scope.tenant_id, b, sha)
             if be == "cloudinary":
-                _register_one(p, b, st, rec)
+                _register_one(p, b, st, rec, roles.get(sha))
                 continue
             key = (st._obj_keys(p.scope.tenant_id, b, sha)[0] if be == "s3"
                    else f"{p.scope.tenant_id}/{b}/objects/{sha[:2]}/{sha}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                                actor_human=p.human, use="any",
+                                actor_human=p.human, use="any", asset_role=roles.get(sha),
                                 retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
                                                             source=rec.provenance.source))
         return bundle

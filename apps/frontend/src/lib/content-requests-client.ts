@@ -1,0 +1,46 @@
+/** Mission 43: content requests (GET/POST /sandbox/v1/content/requests). The backend decides who may ask and answer. */
+import type { ClientContentRequest, ClientContentRequestIn, ClientContentRequestList } from "../contracts/generated";
+import { intentKey, qs, seg } from "./multiclient-client";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
+
+export type { ClientContentRequest, ClientContentRequestIn, ClientContentRequestList };
+export type RequestState = ClientContentRequest["state"];
+export const REQUEST_STATES: readonly RequestState[] = ["SUBMITTED", "ACCEPTED", "DECLINED", "CANCELLED"];
+export const REQUEST_STATE_LABEL: Record<RequestState, string> = { SUBMITTED: "Waiting for an answer", ACCEPTED: "Accepted", DECLINED: "Declined", CANCELLED: "Withdrawn" };
+export const REQUEST_FORMATS: readonly [ClientContentRequest["format"], string][] = [
+  ["shorts", "YouTube Short"],
+  ["longform", "YouTube long-form video"],
+  ["whatsapp", "WhatsApp post"],
+  ["static", "Static creative"],
+  ["carousel", "Carousel"],
+];
+
+/** Languages offered in the form (BCP 47 tags); another tag that a request carries is shown as it is. */
+export const REQUEST_LANGUAGES: readonly [string, string][] = [
+  ["en", "English"],
+  ["hi", "Hindi"],
+  ["hi-Latn", "Hinglish"],
+];
+export function languageLabel(tag: string | null): string {
+  return tag === null ? "not reported" : (REQUEST_LANGUAGES.find(([v]) => v === tag)?.[1] ?? tag);
+}
+
+const URL = "content/requests";
+export const contentRequestsApi = {
+  list: (p: { tenant_id: string | null; brand_id?: string; state?: string; limit: number; offset: number }) => sandboxGet<ClientContentRequestList>(`${URL}${qs(p)}`),
+  /** One key per filled-in form: sending it twice (a retry after a lost answer) creates one request. */
+  submit: (body: ClientContentRequestIn, key: string) => sandboxPost<ClientContentRequest>(URL, body, key),
+  /** Without an automation the request becomes one ordinary production run. */
+  accept: (id: string, automationId: string | null) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/accept`, { automation_id: automationId }, intentKey("request-accept")),
+  decline: (id: string, reason: string) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/decline`, { reason }, intentKey("request-decline")),
+  cancel: (id: string) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/cancel`, {}, intentKey("request-cancel")),
+};
+
+export const REQUEST_ERROR_TEXT: Record<string, string> = {
+  REQUEST_ANSWERED: "Someone answered this request in the meantime. Load the list again.",
+  REQUEST_IN_PRODUCTION: "Production has started, or somebody is starting it now. Load the list again.",
+  AUTOMATION_NOT_FOUND: "The brand of this request has no such automation. Load the page again.",
+  AUTOMATION_START_UNAVAILABLE: "This server cannot start an automation for a request. Accept it as a single production.",
+  NOT_REQUESTER: "Only the person who asked can withdraw the request.",
+  HUMAN_REQUIRED: "Content requests are made and answered by people, not by service accounts.",
+};

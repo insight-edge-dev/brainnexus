@@ -74,7 +74,11 @@ def _settings(env: Any):
 def _store(env: Any, db: Any, io: dict[str, Any]):
     from brain_nexus.media import cloudinary_store as cs
 
-    return cs.store_from_env(env, db=db, transport=io.get("transport"))
+    from brain_nexus.media import s3_store
+
+    # with the working tier, so that a purge also removes the local working copy
+    root = (env.get(cs.STORE_DIR_ENV) or "").strip() or None
+    return s3_store.tiered(cs.store_from_env(env, db=db, transport=io.get("transport")), root)
 
 
 def build_parser() -> argparse.ArgumentParser:

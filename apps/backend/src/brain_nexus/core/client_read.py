@@ -1,0 +1,103 @@
+"""A platform administrator opens a client's brand-scoped page, read-only (Mission 43; operator OP-13, beyond RC4).
+
+The media, connections, analytics and cockpit routes (and the brand and channel lists they start from) read the
+organization of the signed-in principal. A Super Admin belongs to the operator organization, so those pages could not
+show a client. With ``?tenant_id=<client>&brand_id=<brand>`` the server now decides, for these routes only (the routers
+that declare ``client_scope``):
+
+* only a platform administrator (human, ``platform_admin``, tenant-wide in the operator organization) may name another
+  organization; anyone else gets 403 SCOPE_DENIED;
+* only GET and HEAD: any other method is 403 CLIENT_READ_ONLY. The principal handed to the route holds the single role
+  ``platform_client_reader``, which no write, approval or publishing rule accepts;
+* one named brand at a time (422 BRAND_REQUIRED without one); an unknown client or brand is 404;
+* every read is recorded in the operator audit chain (who, which client and brand, which path) BEFORE it is served.
+  A later byte range of a file is not recorded again only while this process recorded the same person's read of the same
+  file within the last hour; a range request alone never skips the record.
+
+Row-level security is unchanged: the route opens its transactions with the client's own tenant and brand claims, exactly
+as for the client's own team, so a query still sees that one client and brand and nothing else.
+"""
+
+from __future__ import annotations
+
+import time
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import Query, Request
+from sqlalchemy import text
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import BRAND_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant
+from brain_nexus.core.contracts import Scope
+
+READER_ROLE = "platform_client_reader"
+
+
+@dataclass(frozen=True)
+class Asked:
+    tenant_id: str
+    brand_id: str | None
+    method: str
+    path: str
+    continuation: bool  # a later byte range of the same media playback
+
+
+PLAYBACK_SECONDS = 3600
+_played: dict[tuple[str, str, str, str], float] = {}  # recorded reads of file bytes, by person, client, brand and path
+
+_ASKED: ContextVar[Asked | None] = ContextVar("client_read_asked", default=None)
+
+
+async def client_scope(request: Request, tenant_id: str | None = Query(
+        default=None, min_length=1, max_length=128,
+        description="Platform administrators only: read this client (GET only, audited). Needs brand_id.")) -> None:
+    """Router dependency. Async on purpose: it runs in the request's own context, which the route inherits."""
+    rng = (request.headers.get("range") or "").replace(" ", "")
+    _ASKED.set(None if tenant_id is None else Asked(
+        tenant_id, request.query_params.get("brand_id") or None, request.method, request.url.path,
+        rng.startswith("bytes=") and not rng.startswith("bytes=0-")))
+
+
+def is_reader(p: Principal) -> bool:
+    return p.roles == frozenset({READER_ROLE})
+
+
+def _recorded(p: Principal, asked: Asked, now: float) -> bool:
+    """True when this is a later byte range of a file read that this process has already recorded."""
+    return asked.continuation and now - _played.get((p.actor_id, asked.tenant_id, asked.brand_id or "", asked.path),
+                                                    float("-inf")) < PLAYBACK_SECONDS
+
+
+def narrow(db: Any, settings: Any, p: Principal) -> Principal:
+    """The principal a route works with: ``p``, or its read-only view of the client the request names."""
+    asked = _ASKED.get()
+    if asked is None or asked.tenant_id == p.scope.tenant_id:
+        return p
+    if not is_platform_admin(p):
+        raise ClientError(403, "SCOPE_DENIED", "tenant is outside the authenticated scope")
+    if asked.method not in ("GET", "HEAD"):
+        raise ClientError(403, "CLIENT_READ_ONLY", "a platform administrator reads client records; only the client's own "
+                                                   "team changes them")
+    if asked.brand_id is None:
+        raise ClientError(422, BRAND_REQUIRED, "brand_id is required to read a client")
+    with db.scoped(asked.tenant_id, asked.brand_id) as conn:
+        found = conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b"),
+                             {"t": asked.tenant_id, "b": asked.brand_id}).first()
+    if found is None or asked.tenant_id == operator_tenant():
+        raise ClientError(404, "NOT_FOUND", "client or brand not found")
+    now = time.monotonic()
+    if not _recorded(p, asked, now):
+        cs = ClientStore(db, settings)
+        cs.ensure_operator()
+        cs._audit_platform_read(p, "platform.client_page.read", {"client": asked.tenant_id, "brand": asked.brand_id,
+                                                                 "path": asked.path[:200]})
+        for key in [k for k, at in _played.items() if now - at >= PLAYBACK_SECONDS]:
+            _played.pop(key, None)
+        _played[(p.actor_id, asked.tenant_id, asked.brand_id, asked.path)] = now
+    return Principal(actor_id=p.actor_id, roles=frozenset({READER_ROLE}), human=p.human, user_id=p.user_id,
+                     scope=Scope(tenant_id=asked.tenant_id, brand_id=asked.brand_id, property_id=None))
+
+
+__all__ = ["READER_ROLE", "client_scope", "is_reader", "narrow"]

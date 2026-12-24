@@ -16,7 +16,7 @@ export const REAL_MODE_REASON = "requires owner verification, billing approval a
 
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 function rid(id: string): string {
-  if (!RUN_ID.test(id)) throw new SandboxApiError("Invalid run identifier.", 400, "VALIDATION_FAILED", null, false);
+  if (!RUN_ID.test(id)) throw new SandboxApiError("no run has this identifier", 404, "NOT_FOUND", null, false);
   return encodeURIComponent(id);
 }
 

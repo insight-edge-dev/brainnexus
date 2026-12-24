@@ -21,13 +21,15 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.media import asset_roles
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -94,7 +96,8 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
     from brain_nexus.media import artifacts as art
     from brain_nexus.media import media_jobs as mj
 
-    r = APIRouter(prefix="/sandbox/v1/creative/production")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/creative/production", dependencies=[Depends(client_scope)])
 
     def scope(authorization: str | None, brand_id: str | None, *, write: bool = False) -> tuple[Principal, str]:
         p = svc.principal(authorization)  # a client principal is refused
@@ -104,7 +107,7 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -178,7 +181,8 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
             code = 503 if e.code in ("RENDERER_UNAVAILABLE", "WORKER_SHUTDOWN") else 422
             raise SandboxError(code, e.code, str(e.detail)[:400], details={"job_id": e.job_id}) from e
         shas = [a["asset_sha256"] for a in res.get("assets", [])]
-        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human)
+        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human,
+                                roles=asset_roles.roles_of(res.get("assets", [])))
         return {**res, "registered_assets": n}
 
     @r.post("/artifacts/{sha}/access", response_model=AccessOut)

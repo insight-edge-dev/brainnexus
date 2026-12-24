@@ -214,15 +214,9 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
                       )}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled
-                        aria-label={`Enable live publishing for ${r.label} (disabled: live publishing OFF)`}
-                        data-testid="live-publish-control"
-                      >
-                        <Icon name="lock" size={13} /> Enable live
-                      </button>
+                      <span className="row small muted" data-testid="live-publish-state">
+                        <Icon name="lock" size={13} /> Live OFF
+                      </span>
                     </td>
                   </tr>
                 );

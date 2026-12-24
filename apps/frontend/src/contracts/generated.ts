@@ -1405,6 +1405,67 @@ export interface ClientAnalytics {
   "totals": AnalyticsFigures;
 }
 
+export interface ClientContentRequest {
+  "automation_run_id": string | null;
+  "brand_id": string;
+  "brand_name": string | null;
+  "can_accept": boolean;
+  "can_cancel": boolean;
+  "can_decline": boolean;
+  "client_name": string | null;
+  "content_id": string | null;
+  "content_status": string | null;
+  "content_status_label": string | null;
+  "content_status_reason": string | null;
+  "created_at": string;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "details": string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "format_label": string;
+  "language": string | null;
+  "request_id": string;
+  "requested_by": string;
+  "state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+  "tenant_id": string;
+  "topic": string;
+  "updated_at": string;
+  "wanted_by": string | null;
+}
+
+export interface ClientContentRequestAccept {
+  "automation_id"?: string | null;
+}
+
+export interface ClientContentRequestDecline {
+  "reason": string;
+}
+
+export interface ClientContentRequestIn {
+  "brand_id"?: string | null;
+  "details"?: string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "language"?: string | null;
+  "topic": string;
+  "wanted_by"?: string | null;
+}
+
+export interface ClientContentRequestList {
+  "can_accept_with_automation": boolean;
+  "can_submit": boolean;
+  "items": ClientContentRequest[];
+  "limit": number;
+  "offset": number;
+  "state_counts": ClientContentRequestStateCount[];
+  "total": number;
+}
+
+export interface ClientContentRequestStateCount {
+  "count": number;
+  "state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+}
+
 export interface ClientCounts {
   "accounts": number;
   "automations": number;
@@ -1946,6 +2007,13 @@ export interface ContainmentActionOut {
   "target": string;
 }
 
+export interface ContentAbout {
+  "category": ContentCategory[] | null;
+  "generation": "real" | "simulated" | "mixed" | null;
+  "internal": ContentInternal | null;
+  "rights": ContentRights | null;
+}
+
 export interface ContentActionOut {
   "action": "approve" | "reject" | "request_revision" | "regenerate";
   "approval_decision": string | null;
@@ -1971,6 +2039,12 @@ export interface ContentActions {
   "request_revision": ContentActionState;
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
+}
+
+export interface ContentAgent {
+  "capability_id": string | null;
+  "role_id": string | null;
+  "status": string | null;
 }
 
 export interface ContentApproval {
@@ -2009,6 +2083,11 @@ export interface ContentAutomationRef {
   "name": string | null;
   "run_id": string;
   "trigger": string;
+}
+
+export interface ContentCategory {
+  "path": string;
+  "primary": boolean;
 }
 
 export interface ContentCheck {
@@ -2074,7 +2153,14 @@ export interface ContentHold {
   "status": string;
 }
 
+export interface ContentInternal {
+  "agents": ContentAgent[] | null;
+  "providers": ContentProvider[] | null;
+  "research": ContentResearch[] | null;
+}
+
 export interface ContentItemDetail {
+  "about": ContentAbout;
   "actions": ContentActions;
   "approval": ContentApproval | null;
   "approval_decision": string | null;
@@ -2181,8 +2267,37 @@ export interface ContentItemSummary {
   "versions_count": number;
 }
 
+export interface ContentLifecycle {
+  "content_id": string | null;
+  "current": "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning";
+  "current_label": string;
+  "item_id": string;
+  "phases": ContentLifecyclePhase[];
+  "reason": string;
+  "request_id": string | null;
+  "required_action": string | null;
+  "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled" | null;
+  "status_label": string | null;
+  "stopped": "held" | "rejected" | "failed" | "cancelled" | "revision_requested" | null;
+  "stopped_label": string | null;
+  "tenant_id": string;
+  "version": number | null;
+  "versions_count": number;
+}
+
+export interface ContentLifecyclePhase {
+  "finished_at": string | null;
+  "key": "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning";
+  "label": string;
+  "note": string | null;
+  "outputs": ContentPhaseOutput[];
+  "started_at": string | null;
+  "state": "done" | "current" | "held" | "failed" | "rejected" | "cancelled" | "not_needed" | "not_started";
+}
+
 export interface ContentLinks {
   "automation": string | null;
+  "execution": string | null;
   "production_run": string | null;
 }
 
@@ -2226,6 +2341,21 @@ export interface ContentPhase {
   "stages": ContentStageRef[];
   "started_at": string | null;
   "status": string;
+}
+
+export interface ContentPhaseOutput {
+  "assets": string[];
+  "kind": "research" | "script" | "media" | "quality" | "approval" | "schedule" | "publication" | "performance";
+  "label": string;
+}
+
+export interface ContentProvider {
+  "kind": "real" | "simulated" | "computed";
+  "model_id": string | null;
+  "origin": string | null;
+  "provider_id": string | null;
+  "stage": string;
+  "stage_index": number;
 }
 
 export interface ContentPublication {
@@ -2313,6 +2443,17 @@ export interface ContentRequestOut {
   "workflow_id": string;
 }
 
+export interface ContentResearch {
+  "category": string | null;
+  "freshness": string | null;
+  "level": string;
+  "source": string | null;
+  "source_kind": string | null;
+  "synthetic": boolean;
+  "title": string;
+  "usage": string;
+}
+
 export interface ContentRetry {
   "attempt": number | null;
   "automation_run_id": string | null;
@@ -2339,6 +2480,16 @@ export interface ContentRevisionOut {
   "requested_human": boolean;
   "revision_id": string;
   "source_version": number;
+}
+
+export interface ContentRights {
+  "by_status": ContentRightsCount[];
+  "not_in_library": number;
+}
+
+export interface ContentRightsCount {
+  "files": number;
+  "status": string;
 }
 
 export interface ContentRunAction {
@@ -2417,6 +2568,14 @@ export interface ContentStatusCount {
   "count": number;
   "label": string;
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+}
+
+export interface ContentTextPreview {
+  "mime_type": string;
+  "sha256": string;
+  "synthetic": boolean;
+  "text": string;
+  "truncated": boolean;
 }
 
 export interface ContentVerifiedPublication {
@@ -4478,6 +4637,277 @@ export interface LearningTransitionIn {
   "tenant_id"?: string | null;
 }
 
+export interface LibraryAsset {
+  "asset_id": string;
+  "asset_role": string | null;
+  "brand_id": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "duration_ms": number | null;
+  "expired_by_date": boolean;
+  "expires_at": string | null;
+  "final_deliverable": boolean;
+  "height": number | null;
+  "in_use": boolean;
+  "in_use_reason": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+  "license_status": string;
+  "mime_type": string | null;
+  "on_hold": boolean;
+  "registered_by": string;
+  "retention_days": number;
+  "rights_status": string;
+  "sha256": string;
+  "source": string;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+  "synthetic": boolean;
+  "tier": "MANAGED" | "WORKING";
+  "upload": LibraryUpload | null;
+  "width": number | null;
+}
+
+export interface LibraryAssetDetail {
+  "asset_id": string;
+  "asset_role": string | null;
+  "brand_id": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "duration_ms": number | null;
+  "expired_by_date": boolean;
+  "expires_at": string | null;
+  "final_deliverable": boolean;
+  "height": number | null;
+  "history": LifecycleEvent_Output[];
+  "holds": LibraryHoldEvent[];
+  "in_use": boolean;
+  "in_use_reason": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+  "license_status": string;
+  "made_from": LibraryRelated[];
+  "made_from_unregistered": string[];
+  "made_into": LibraryRelated[];
+  "mime_type": string | null;
+  "on_hold": boolean;
+  "provenance": Record<string, unknown>;
+  "registered_by": string;
+  "retention_days": number;
+  "rights": LibraryRights;
+  "rights_status": string;
+  "sha256": string;
+  "source": string;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+  "storage_object": MediaStorageObject | null;
+  "synthetic": boolean;
+  "tier": "MANAGED" | "WORKING";
+  "upload": LibraryUpload | null;
+  "used_by": LibraryUse[];
+  "versions": LibraryVersion[];
+  "width": number | null;
+}
+
+export interface LibraryBrandIn {
+  "brand_id"?: string | null;
+}
+
+export interface LibraryBrandUsage {
+  "brand_id": string;
+  "brand_name": string;
+  "by_kind": LibraryKindSize[];
+  "by_state": LibraryStateSize[];
+  "managed": LibrarySize;
+  "managed_usage": MediaStorageUsage | null;
+  "on_hold": number;
+  "total": LibrarySize;
+  "uploads_failed": number;
+  "uploads_open": number;
+  "working": LibrarySize;
+}
+
+export interface LibraryCopy {
+  "asset_role": string | null;
+  "brand_id": string;
+  "brand_name": string;
+  "byte_size": number;
+  "created_at": string | null;
+  "kind": "image" | "video" | "audio" | "document";
+  "label": string;
+}
+
+export interface LibraryDuplicate {
+  "byte_size": number;
+  "copies": LibraryCopy[];
+  "extra_bytes": number;
+  "kind": "image" | "video" | "audio" | "document";
+  "sha256": string;
+}
+
+export interface LibraryDuplicates {
+  "brands_compared": number;
+  "extra_bytes": number | null;
+  "items": LibraryDuplicate[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryFile {
+  "label": string;
+  "sha256": string;
+}
+
+export interface LibraryHoldEvent {
+  "action": "PLACE" | "RELEASE";
+  "actor_id": string;
+  "created_at": string | null;
+  "reason": string;
+}
+
+export interface LibraryHoldIn {
+  "action": "PLACE" | "RELEASE";
+  "brand_id"?: string | null;
+  "reason": string;
+}
+
+export interface LibraryKindSize {
+  "bytes": number | null;
+  "files": number;
+  "kind": "image" | "video" | "audio" | "document";
+}
+
+export interface LibraryList {
+  "items": LibraryAsset[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryPurgeIn {
+  "brand_id"?: string | null;
+  /** The first 12 or more characters of the file's hash */
+  "confirm": string;
+  "reason": string;
+}
+
+export interface LibraryReconcile {
+  "files": number;
+  "managed_not_checked": number;
+  "missing_files": LibraryFile[];
+  "missing_files_total": number;
+  "records": number;
+  "repairs_made": number;
+  "unregistered_files": LibraryFile[];
+  "unregistered_files_total": number;
+}
+
+export interface LibraryRegistered {
+  "registered": number;
+}
+
+export interface LibraryRelated {
+  "asset_role": string | null;
+  "created_at": string | null;
+  "label": string;
+  "sha256": string;
+  "source": string;
+}
+
+export interface LibraryRights {
+  "expires_at": string | null;
+  "reasons": string[];
+  "status": string;
+  "uses": string[];
+}
+
+export interface LibrarySize {
+  "bytes": number | null;
+  "files": number;
+}
+
+export interface LibraryStateSize {
+  "bytes": number | null;
+  "files": number;
+  "state": "ACTIVE" | "SOFT_DELETED" | "EXPIRED" | "PURGE_PENDING" | "PURGED";
+}
+
+export interface LibraryStoreHealth {
+  "backend": string;
+  "codes": string[];
+  "free_bytes": number | null;
+  "managed_provider": string | null;
+  "managed_state": "NOT_SELECTED" | "AUTHORIZED" | "REFUSED";
+  "managed_uploads": "NOT_SELECTED" | "AUTHORIZED" | "REFUSED";
+  "provider_contacted": false;
+  "working_state": "AVAILABLE" | "UNAVAILABLE" | "NOT_CREATED";
+}
+
+export interface LibraryUpload {
+  "asset_role": string | null;
+  "attempts": number;
+  "brand_id": string;
+  "created_at": string | null;
+  "last_code": string | null;
+  "reason": "FINAL_DELIVERABLE" | "REUSABLE_ASSET";
+  "requested_by": string;
+  "retryable": boolean;
+  "sha256": string;
+  "source_ref": string;
+  "state": "QUEUED" | "STORED" | "FAILED" | "UNCERTAIN";
+  "stored_at": string | null;
+  "task_id": string;
+  "updated_at": string | null;
+}
+
+export interface LibraryUploadFailure {
+  "code": string;
+  "retryable": boolean;
+  "sha256": string;
+}
+
+export interface LibraryUploadRun {
+  "collected": number;
+  "failed": LibraryUploadFailure[];
+  "managed_store": boolean;
+  "missing_files": string[];
+  "open_tasks": number | null;
+  "queued": number;
+  "stopped_by": string | null;
+  "stored": number;
+  "unregistered_real": string[];
+}
+
+export interface LibraryUploads {
+  "items": LibraryUpload[];
+  "limit": number;
+  "offset": number;
+  "total": number;
+}
+
+export interface LibraryUsage {
+  "brands": LibraryBrandUsage[];
+  "managed": LibrarySize;
+  "tenant_id": string;
+  "total": LibrarySize;
+  "working": LibrarySize;
+}
+
+export interface LibraryUse {
+  "approval_id": string;
+  "brand_id": string;
+  "production_run_id": string;
+  "reason": string;
+}
+
+export interface LibraryVersion {
+  "asset_role": string | null;
+  "created_at": string | null;
+  "current": boolean;
+  "production_run_id": string;
+  "sha256": string;
+  "version": number;
+}
+
 export interface LifecycleBody {
   "action": "soft_delete" | "restore" | "request_purge";
   "brand_id"?: string | null;
@@ -4653,6 +5083,7 @@ export interface ManualObservationCreate {
 
 export interface MediaAssetRecord {
   "asset_id": string;
+  "asset_role"?: string | null;
   "backend": "local" | "s3" | "cloudinary";
   "brand_id": string;
   "byte_size": number;
@@ -4665,6 +5096,7 @@ export interface MediaAssetRecord {
   "label": string;
   "license_status": string;
   "mime_type"?: string | null;
+  "on_hold"?: boolean;
   "provenance": Record<string, unknown>;
   "registered_by": string;
   "registered_human": boolean;
