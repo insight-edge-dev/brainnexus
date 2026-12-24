@@ -77,6 +77,26 @@ export function autoLayout(nodes: readonly FlowNodeData[], edges: readonly FlowE
   return out;
 }
 
+/**
+ * The automatic layout folded into rows of `perRow` steps, so that a long chain stays readable instead of being shrunk to
+ * fit. A graph that is short enough, or that has groups (a frame must stay in one piece), keeps the plain layout.
+ */
+export function foldedLayout(nodes: readonly FlowNodeData[], edges: readonly FlowEdgeData[], perRow = 4): Record<string, { x: number; y: number }> {
+  const at = autoLayout(nodes, edges);
+  const columns = [...new Set(Object.values(at).map((p) => p.x))].sort((a, b) => a - b);
+  if (columns.length <= perRow + 1 || nodes.some((n) => n.group)) return at;
+  const out: Record<string, { x: number; y: number }> = {};
+  let top = 0;
+  for (let c = 0; c < columns.length; c += perRow) {
+    const xs = columns.slice(c, c + perRow);
+    const row = Object.entries(at).filter(([, p]) => xs.includes(p.x));
+    const minY = Math.min(...row.map(([, p]) => p.y));
+    for (const [id, p] of row) out[id] = { x: columns[xs.indexOf(p.x)], y: top + p.y - minY };
+    top += Math.max(...row.map(([, p]) => p.y)) - minY + FLOW_NODE_H + 70;
+  }
+  return out;
+}
+
 export interface FlowGroupBox {
   id: string;
   label: string;

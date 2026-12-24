@@ -1,6 +1,6 @@
 /** Mission 43: pure checks of the shared workflow-graph helpers (src/lib/flow-graph.ts). Synthetic nodes only. */
 import { expect, test } from "@playwright/test";
-import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, flowState, groupBoxes, matchNodes, type FlowNodeData } from "../src/lib/flow-graph";
+import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, foldedLayout, flowState, groupBoxes, matchNodes, type FlowNodeData } from "../src/lib/flow-graph";
 
 const n = (id: string, o: Partial<FlowNodeData> = {}): FlowNodeData => ({ id, label: id, kind: "media", ...o });
 const nodes = [n("start"), n("voice", { group: "Media" }), n("picture", { group: "Media" }), n("render"), n("check", { kind: "control", state: "waiting_approval", tags: ["qa"] })];
@@ -33,4 +33,15 @@ test("search and state filter; an unknown state is shown as reported, never as s
   expect(flowState("sent_to_moon")).toMatchObject({ label: "sent to moon", tone: "idle" });
   expect(flowState(null).label).toBe("State not reported");
   expect(Object.keys(FLOW_STATES)).toHaveLength(11);
+});
+
+test("a long chain is folded into rows without overlaps; a short or grouped graph is left as it is", () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `s${i}`);
+  const chain = ids.slice(1).map((target, i) => ({ source: ids[i], target }));
+  const at = foldedLayout(ids.map((i) => n(i)), chain);
+  const list = Object.values(at);
+  expect(new Set(list.map((p) => p.y)).size).toBe(3); // 4 + 4 + 2
+  expect(at.s4.x).toBe(at.s0.x);
+  list.forEach((a, i) => list.slice(i + 1).forEach((b) => expect(Math.abs(a.x - b.x) >= FLOW_NODE_W || Math.abs(a.y - b.y) >= FLOW_NODE_H).toBe(true)));
+  expect(foldedLayout(nodes, edges)).toEqual(autoLayout(nodes, edges));
 });
