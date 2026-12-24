@@ -13,6 +13,7 @@ import type {
   CreativeLabBriefList,
   CreativeLabBriefOut,
   CreativeLabBriefSummary,
+  CreativeLabCopy,
   CreativeLabDnaAnalyzeOut,
   CreativeLabDnaLibrary,
   CreativeLabFormatsOut,
@@ -28,6 +29,9 @@ import type {
   CreativeLabRepairOut,
   CreativeQcCheck,
   CreativeQcReport,
+  DataRequest,
+  DataRow,
+  DataSource,
   MediaRightsBody,
   MediaRightsResponse,
 } from "../contracts/generated";
@@ -449,7 +453,114 @@ export interface BatchRow {
   aspect: Aspect | "";
   /** Use a layout that shows the picture large (worth a paid provider image). */
   artworkLed?: boolean;
+  /** Mission 43: the subject area, the client's own approved words and supplied figures. */
+  category?: Category;
+  copy?: RowCopy;
+  data?: RowData;
 }
+
+export type Category = NonNullable<CreativeLabItem["category"]>;
+export const CATEGORIES: readonly { value: Category; label: string }[] = [
+  { value: "finance", label: "Finance and trading" },
+  { value: "education", label: "Education" },
+  { value: "technology", label: "Technology" },
+  { value: "healthcare", label: "Healthcare" },
+  { value: "real_estate", label: "Real estate" },
+  { value: "general", label: "General" },
+];
+export const UNITS: readonly { value: DataRequest["unit"]; label: string }[] = [
+  { value: "count", label: "Number" },
+  { value: "INR", label: "Rupees" },
+  { value: "percent", label: "Percent" },
+  { value: "points", label: "Index points" },
+];
+export const SHAPES: readonly { value: DataRequest["shape"]; label: string }[] = [
+  { value: "compare", label: "Comparison (bars)" },
+  { value: "trend", label: "Change over time (line)" },
+  { value: "snapshot", label: "Now and before (board)" },
+];
+export const BASES: readonly { value: DataSource["basis"]; label: string }[] = [
+  { value: "client_records", label: "The client's own records" },
+  { value: "official_publication", label: "An official publication" },
+  { value: "licensed_feed", label: "A licensed data feed" },
+  { value: "sample", label: "Sample figures (layout test only)" },
+];
+
+export interface RowCopy {
+  scriptRef: string;
+  headline: string;
+  message: string;
+  points: string;
+  takeaway: string;
+  sources: string;
+}
+export interface RowData {
+  title: string;
+  measure: string;
+  unit: DataRequest["unit"];
+  shape: DataRequest["shape"];
+  basis: DataSource["basis"];
+  source: string;
+  asOf: string;
+  asOfTime: string;
+  market: boolean;
+  rows: string;
+}
+export const emptyCopy = (): RowCopy => ({ scriptRef: "", headline: "", message: "", points: "", takeaway: "", sources: "" });
+export const emptyData = (): RowData => ({ title: "", measure: "", unit: "count", shape: "compare", basis: "client_records", source: "", asOf: "", asOfTime: "", market: false, rows: "" });
+
+const lines = (s: string): string[] => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+
+/** "Rent; 18,000" per line (snapshot: a third value). Returns the rows, or the first line that cannot be read. */
+export function parseRows(textIn: string, shape: DataRequest["shape"]): { rows: DataRow[]; problem: string | null } {
+  const rows: DataRow[] = [];
+  const want = shape === "snapshot" ? 3 : 2;
+  for (const line of lines(textIn)) {
+    const parts = line.split(/[;\t]/).map((x) => x.trim());
+    const nums = parts.slice(1).map((x) => (/^-?[\d,]*\.?\d+$/.test(x) ? Number(x.replace(/,/g, "")) : NaN));
+    if (parts.length !== want || !parts[0] || nums.some((n) => !Number.isFinite(n)))
+      return { rows, problem: `cannot read “${line.slice(0, 40)}”: use ${want === 3 ? "name; value; previous value" : "name; value"}` };
+    rows.push({ label: parts[0], value: nums[0], ...(want === 3 ? { previous: nums[1] } : {}) });
+  }
+  const [lo, hi] = shape === "trend" ? [3, 12] : shape === "compare" ? [2, 8] : [2, 6];
+  return { rows, problem: rows.length < lo || rows.length > hi ? `${lo} to ${hi} rows are needed` : null };
+}
+
+function copyProblem(c: RowCopy): string | null {
+  if (!c.scriptRef.trim()) return "say where the words were approved";
+  if (!c.headline.trim()) return "the approved words need a headline";
+  if (lines(c.points).length > 8) return "at most eight points";
+  if (lines(c.sources).length > 3) return "at most three sources";
+  return null;
+}
+
+function dataProblem(d: RowData): string | null {
+  if (d.title.trim().length < 4) return "the figures need a title";
+  if (d.measure.trim().length < 2) return "say what the figures measure";
+  if (d.source.trim().length < 2) return "name the source of the figures";
+  if (!d.asOf) return "give the date of the figures";
+  if (d.market && !d.asOfTime) return "market figures need their time";
+  if (d.market && d.basis === "sample") return "market figures cannot be sample figures";
+  return parseRows(d.rows, d.shape).problem;
+}
+
+const copyBody = (c: RowCopy): CreativeLabCopy => ({
+  script_ref: c.scriptRef.trim(),
+  headline: c.headline.trim(),
+  key_message: c.message.trim(),
+  points: lines(c.points),
+  takeaway: c.takeaway.trim(),
+  sources: lines(c.sources),
+});
+const dataBody = (d: RowData): DataRequest => ({
+  title: d.title.trim(),
+  measure: d.measure.trim(),
+  unit: d.unit,
+  shape: d.shape,
+  rows: parseRows(d.rows, d.shape).rows,
+  source: { name: d.source.trim(), basis: d.basis, as_of: d.asOf, as_of_time: d.asOfTime ? `${d.asOfTime} IST` : "" },
+  market: d.market,
+});
 
 /** Client-side mirror of the batch body limits (the backend re-validates everything). */
 export function batchErrors(seed: string, rows: readonly BatchRow[]): string[] {
@@ -460,6 +571,8 @@ export function batchErrors(seed: string, rows: readonly BatchRow[]): string[] {
   rows.forEach((r, i) => {
     if (r.topic.trim().length < 3 || r.topic.length > 120) e.push(`Item ${i + 1}: the topic needs 3 to 120 characters.`);
     if (!r.formatKey) e.push(`Item ${i + 1}: choose a format.`);
+    const own = (r.copy && copyProblem(r.copy)) || (r.data && dataProblem(r.data));
+    if (own) e.push(`Item ${i + 1}: ${own}.`);
   });
   return e;
 }
@@ -472,6 +585,9 @@ export function batchBody(brandId: string, seed: string, rows: readonly BatchRow
     ...(r.topicKey ? { topic_key: r.topicKey } : {}),
     ...(r.aspect ? { aspect: r.aspect } : {}),
     ...(r.artworkLed ? { artwork_led: true } : {}),
+    ...(r.category ? { category: r.category } : {}),
+    ...(r.copy ? { copy_override: copyBody(r.copy) } : {}),
+    ...(r.data ? { dataset: dataBody(r.data) } : {}),
   }));
   return { brand_id: brandId, seed: seed.trim(), items, use_research: useResearch, use_dna: useDna };
 }
@@ -512,7 +628,7 @@ export function mediaPickProblem(p: MediaPick, unitIds: readonly string[]): stri
 }
 
 /** Formats the backend lists for a platform (a disabled platform is listed under `refused`, never offered). */
-export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: string): { key: string; label: string; kind: string; aspects: string[]; artworkLed: boolean }[] {
+export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: string): { key: string; label: string; kind: string; aspects: string[]; artworkLed: boolean; needsData?: true; needsCopy?: true }[] {
   return f.formats
     .filter((x) => x.platform === platform && typeof x.key === "string")
     .map((x) => ({
@@ -521,6 +637,8 @@ export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: 
       kind: typeof x.kind === "string" ? x.kind : NOT_REPORTED,
       aspects: Array.isArray(x.aspects) ? x.aspects.filter((a): a is string => typeof a === "string") : [],
       artworkLed: Array.isArray(x.layouts) && x.layouts.includes("editorial_split"),
+      ...(x.requires_dataset === true ? { needsData: true as const } : {}),
+      ...(x.requires_copy === true ? { needsCopy: true as const } : {}),
     }));
 }
 

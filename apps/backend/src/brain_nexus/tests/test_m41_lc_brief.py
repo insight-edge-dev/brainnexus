@@ -117,6 +117,11 @@ def test_every_playbook_topic_and_format_builds_a_compliant_brief():
                     _batch([_req(topic.label, fk, sorted(f.base)[0], topic_key=key)])
                 assert e.value.code == "CALCULATION_REQUIRED"
                 continue
+            if f.requires_dataset or f.requires_copy:  # made only from supplied data or the client's own words
+                with pytest.raises(B.BriefRefused) as e:
+                    _batch([_req(topic.label, fk, sorted(f.base)[0], topic_key=key)])
+                assert e.value.code == ("DATASET_REQUIRED" if f.requires_dataset else "COPY_REQUIRED")
+                continue
             plan = _batch([_req(topic.label, fk, sorted(f.base)[0], topic_key=key)], seed=f"{key}-{fk}")
             b = plan.briefs[0]
             text = b.all_text()
@@ -133,6 +138,8 @@ def test_the_first_unit_of_every_brief_opens_with_its_hook(seed):
     # QC check S-HOOK: the lead unit shows the hook as its headline or speaks it first (a myth/fact lead included)
     keys = sorted(TOPICS)
     for fk, f in FORMATS.items():
+        if f.requires_dataset or f.requires_copy:
+            continue  # refused without supplied material (test_m43_creative_types)
         ks = [k for k in keys if TOPICS[k].calc is not None] if f.requires_calculation else keys
         for pl in sorted(f.base):
             plan = _batch([_req(TOPICS[k].label, fk, pl, topic_key=k) for k in ks], seed=f"{seed}-{fk}-{pl}")

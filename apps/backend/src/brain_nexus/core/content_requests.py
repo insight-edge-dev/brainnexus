@@ -43,7 +43,8 @@ def _human(p: Principal) -> None:
 
 
 # (principal, tenant_id, brand_id, automation_id, topic, language, format, idempotency key) -> automation run id. The run
-# must carry that idempotency key in automation_runs, and the same key must return the same run.
+# must carry that idempotency key in automation_runs (as it is, or as AutomationStore.queue_requested_run writes it:
+# ``event:content_request:<brand>:<key>``), and the same key must return the same run.
 StartAutomation = Callable[[Principal, str, str, str, str, "str | None", str, str], str]
 
 
@@ -203,7 +204,8 @@ class ContentRequests:
                          {"t": tid, "k": f"{_STORED_RUN_KEY}{request_id}"}).scalar()
         if v:
             return "production", str(v)
-        v = conn.execute(text("SELECT run_id FROM automation_runs WHERE tenant_id = :t AND idempotency_key = :k"),
+        v = conn.execute(text("SELECT run_id FROM automation_runs WHERE tenant_id = :t AND idempotency_key IN"
+                              " (CAST(:k AS text), 'event:content_request:' || brand_id || ':' || CAST(:k AS text))"),
                          {"t": tid, "k": f"{RUN_KEY}{request_id}"}).scalar()
         return ("automation", str(v)) if v else None
 

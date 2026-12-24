@@ -25,7 +25,7 @@ queue are derived and are dropped; the 0041 lifecycle guard is restored; ``asset
 the production records that made the asset).
 
 Revision ID: 0048_media_library_content
-Revises: 0046_media_rights_decisions
+Revises: 0047_intelligence_operations
 """
 
 from alembic import op
@@ -33,7 +33,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0048_media_library_content"
-down_revision = "0046_media_rights_decisions"
+down_revision = "0047_intelligence_operations"
 branch_labels = None
 depends_on = None
 
@@ -258,7 +258,8 @@ CREATE INDEX brain_executions_b9c_intent_idx
 CREATE INDEX brain_executions_b9c_payload_idx ON brain_executions (tenant_id, (result->'state'->>'payload_sha256'))
   WHERE objective->>'kind' = 'production_run_b9c';
 -- an automation run with its retries, and the automation run that started a production run
-CREATE INDEX automation_runs_chain_idx ON automation_runs (tenant_id, split_part(idempotency_key, ':retry:', 1));
+CREATE INDEX automation_runs_chain_idx ON automation_runs 
+  (tenant_id, split_part(split_part(idempotency_key, ':retry:', 1), ':auto:', 1));
 CREATE INDEX automation_runs_production_idx ON automation_runs (tenant_id, (detail->'result'->>'run_id'));
 
 -- Appends only (no upsert): two transactions that change the same content never wait for each other here.

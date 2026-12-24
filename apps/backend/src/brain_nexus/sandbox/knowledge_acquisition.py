@@ -16,8 +16,12 @@ Extends the Intelligence Hub collectors (``sandbox.intelligence_collect``) to ta
   Temporal schedules, incremental from the cursor);
 * collectors: ``fixture`` (deterministic synthetic entries derived from the node's own names and keywords, any
   industry), ``manual`` (entries supplied by the caller) and the REAL kinds ``rss``, ``website_fetch``,
-  ``public_api``, which ship DISABLED: the adapter validates the URL statically and refuses with
-  ``COLLECTOR_DISABLED`` before any network I/O (no DNS, no socket). No real scraping or external fetch exists here.
+  ``public_api``, ``youtube_channel``, which ship DISABLED: the adapter validates the URL statically and refuses with
+  ``COLLECTOR_DISABLED`` before any network I/O (no DNS, no socket);
+* Mission 43: the working collectors live in ``sandbox.knowledge_collectors`` and replace the disabled adapter only
+  while ``BN_CONNECTOR_EGRESS_ENABLED`` is on (every fetch goes through the allowlisted egress fetcher); authorized
+  file imports (documents, licensed data, social exports, client knowledge); enrichment, chunks and near-duplicate
+  links on every stored item; failure backoff, recovery of interrupted runs and an explicit retry.
 
 Collected items land unreviewed (context only); an independent human review makes them claim support. Instruction-like
 text is quarantined, credential-like text is rejected, duplicates are skipped by content hash.
@@ -49,13 +53,26 @@ from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorized_roots, authorized_set, decorate,
                                        node_index, path_label, tenant_reader, uuid_or_422)
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import enrichment
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
+from brain_nexus.sandbox.knowledge_collectors import (IMPORT_COLLECTORS, NETWORK_COLLECTORS, NetworkCollector, backoff,
+                                                       channel_feed_url, default_egress, egress_enabled,
+                                                       extract_document)
 
 UTC = timezone.utc
 FIXTURE, MANUAL = "fixture", "manual"
-REAL_COLLECTORS = ("rss", "website_fetch", "public_api")
-COLLECTORS = (FIXTURE, MANUAL) + REAL_COLLECTORS
-SOURCE_TYPES = ("website", "rss_feed", "api", "dataset", "publication", "manual_entry", "fixture")
+REAL_COLLECTORS = NETWORK_COLLECTORS
+ENTRY_COLLECTORS = (MANUAL,) + IMPORT_COLLECTORS  # a human supplies the entries or the file
+COLLECTORS = (FIXTURE, MANUAL) + REAL_COLLECTORS + IMPORT_COLLECTORS
+SOURCE_TYPES = ("website", "rss_feed", "api", "dataset", "publication", "manual_entry", "fixture", "youtube_channel",
+                "competitor", "social", "licensed_data", "document", "client_knowledge")
+DEFAULT_TYPE = {FIXTURE: "fixture", "rss": "rss_feed", "website_fetch": "website", "public_api": "api",
+                "youtube_channel": "youtube_channel", "document_upload": "document", "licensed_import": "licensed_data",
+                "social_export": "social", "client_knowledge": "client_knowledge"}
+# a refusal by configuration or policy is not a source failure: it does not back the source off
+NOT_A_FAILURE = frozenset({"COLLECTOR_DISABLED", "EGRESS_DISABLED", "KILL_SWITCH", "NO_POLICY", "HOST_NOT_ALLOWLISTED"})
+STALE_RUN = timedelta(minutes=30)
+MAX_ATTEMPTS = 5
 PERMISSION_BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "open_license")
 ROBOTS = ("allowed", "disallowed", "not_applicable", "unknown")
 SYSTEM_ACTOR = "system:knowledge-scheduler"
@@ -70,10 +87,12 @@ SOURCE_COLS = ("source_id, tenant_id, level, node_id, name, source_type, url, co
                " attribution_text, compliance_notes, rate_limit_per_minute, max_items_per_run, min_interval_minutes,"
                " fetch_interval_minutes, sandbox_interval_seconds, backfill_days, retention_days, status, cursor,"
                " last_collected_at, last_run_at, schedule_state, schedule_error, schedule_synced_at, synthetic,"
-               " created_by, created_at, updated_at")
+               " created_by, created_at, updated_at, competitor_label, consecutive_failures, next_retry_at,"
+               " last_error_code")
 RUN_COLS = ("run_id, tenant_id, source_id, level, mode, trigger, collector, status, window_start, window_end,"
             " cursor_before, cursor_after, new_count, duplicate_count, rejected_count, quarantined_count, error_code,"
-            " idempotency_key, temporal_workflow_id, actor_id, detail, synthetic, started_at, finished_at")
+            " idempotency_key, temporal_workflow_id, actor_id, detail, synthetic, started_at, finished_at, attempt,"
+            " retry_of")
 
 
 # ---- SSRF-safe URL validation ----------------------------------------------------------------------------------------
@@ -244,11 +263,13 @@ class DisabledNetworkCollector:
                              "access is off); no request was made")
 
 
-def collector_for(kind: str, entries: list[dict[str, Any]] | None = None):
+def collector_for(kind: str, entries: list[dict[str, Any]] | None = None, egress: Any = None):
     if kind == FIXTURE:
         return TaxonomyFixtureCollector()
-    if kind == MANUAL:
+    if kind in ENTRY_COLLECTORS:
         return ManualCollector(entries)
+    if kind in REAL_COLLECTORS and egress is not None:
+        return NetworkCollector(kind, egress)
     if kind in REAL_COLLECTORS:
         return DisabledNetworkCollector(kind)
     raise CollectorError("COLLECTOR_UNKNOWN", f"unknown collector {kind!r}")
@@ -257,9 +278,9 @@ def collector_for(kind: str, entries: list[dict[str, Any]] | None = None):
 def freshness_label(src: dict[str, Any], now: datetime) -> str:
     if src.get("status") == "revoked":
         return "revoked"
-    if src.get("collector") == MANUAL:
+    if src.get("collector") in ENTRY_COLLECTORS:
         return "manual"
-    if src.get("collector") in REAL_COLLECTORS:
+    if src.get("collector") in REAL_COLLECTORS and not egress_enabled():
         return "collector_disabled"
     last = src.get("last_collected_at")
     if last is None:
@@ -288,6 +309,7 @@ class KnowledgeAcquisition:
     settings: Settings
     embedder: SyntheticHashingEmbedder = field(default_factory=SyntheticHashingEmbedder)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    egress: Any = None  # connectors.egress.EgressFetcher; None = the configured one (off by default)
     schedules: Any = None  # workflows.knowledge_schedules.KnowledgeSchedules (built lazily)
 
     def _sched(self):
@@ -348,6 +370,26 @@ class KnowledgeAcquisition:
                     check_url(body[key])
                 except UrlRefused as e:
                     raise ClientError(422, "URL_REFUSED", e.message, {"field": key, "reason": e.code}) from None
+        if body.get("source_type") and body["source_type"] not in SOURCE_TYPES:
+            raise ClientError(422, "VALIDATION_FAILED", "source_type must be one of " + ", ".join(SOURCE_TYPES))
+        if (body.get("source_type") == "competitor") != bool((body.get("competitor_label") or "").strip()):
+            raise ClientError(422, "VALIDATION_FAILED", "a competitor source (and only one) names its competitor_label")
+        if collector == "client_knowledge" and level != "client":
+            raise ClientError(422, "VALIDATION_FAILED", "client knowledge is never a platform source")
+        if collector == "licensed_import" and (basis != "licensed" or not body.get("terms_reviewed")
+                                               or not (body.get("compliance_notes") or "").strip()):
+            raise ClientError(422, "COMPLIANCE_REQUIRED", "a licensed import needs permission_basis licensed, a "
+                              "recorded terms review and the licence reference in compliance_notes")
+        if collector == "social_export" and (basis not in ("own_property", "client_supplied")
+                                             or not (body.get("compliance_notes") or "").strip()):
+            raise ClientError(422, "COMPLIANCE_REQUIRED", "a social export needs the account owner's authorization: "
+                              "permission_basis own_property or client_supplied, and its reference in "
+                              "compliance_notes")
+        if collector == "youtube_channel" and body.get("url"):
+            try:
+                channel_feed_url(body["url"])
+            except CollectorError as e:
+                raise ClientError(422, e.code, e.message) from None
         if collector in REAL_COLLECTORS:
             if not body.get("url") or not body.get("terms_url") or not body.get("terms_reviewed"):
                 raise ClientError(422, "COMPLIANCE_REQUIRED", "a real collector needs url, terms_url and a recorded "
@@ -376,11 +418,11 @@ class KnowledgeAcquisition:
                 " permission_basis, terms_url, terms_reviewed_by, terms_reviewed_at, robots_policy, robots_checked_at,"
                 " attribution_required, attribution_text, compliance_notes, rate_limit_per_minute, max_items_per_run,"
                 " min_interval_minutes, fetch_interval_minutes, sandbox_interval_seconds, backfill_days,"
-                " retention_days, synthetic, created_by) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
-                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a)"
+                " retention_days, synthetic, created_by, competitor_label) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
+                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a, :cl)"
                 " RETURNING source_id"),
                 {"t": tenant, "lv": level, "n": node, "name": body["name"].strip(),
-                 "st": body.get("source_type") or ("fixture" if collector == FIXTURE else "manual_entry"),
+                 "st": body.get("source_type") or DEFAULT_TYPE.get(collector, "manual_entry"),
                  "url": body.get("url"), "col": collector, "pb": basis, "tu": body.get("terms_url"),
                  "trb": p.actor_id if reviewed else None, "tra": self.clock() if reviewed else None, "rp": robots,
                  "rca": self.clock() if robots in ("allowed", "disallowed") else None,
@@ -389,7 +431,8 @@ class KnowledgeAcquisition:
                  "mi": int(body.get("max_items_per_run") or 20), "mn": int(body.get("min_interval_minutes") or 60),
                  "fi": int(body.get("fetch_interval_minutes") or 1440), "sbx": body.get("sandbox_interval_seconds"),
                  "bd": int(body.get("backfill_days") or 30), "rd": int(body.get("retention_days") or 365),
-                 "syn": collector == FIXTURE, "a": p.actor_id}).scalar_one())
+                 "syn": collector == FIXTURE, "a": p.actor_id,
+                 "cl": (body.get("competitor_label") or "").strip() or None}).scalar_one())
             ev = "platform.knowledge.source_created" if level == "shared" else "client.knowledge.source_created"
             detail = {"source_id": sid, "node_id": node, "collector": collector, "permission_basis": basis}
             if level == "shared":
@@ -411,8 +454,11 @@ class KnowledgeAcquisition:
         nid = str(src["node_id"])
         return {**src, "node_path": path_label(index, nid) if nid in index else None,
                 "freshness": freshness_label(src, self.clock()),
-                "collector_enabled": src["collector"] not in REAL_COLLECTORS,
-                "network_access": False}
+                "collector_enabled": src["collector"] not in REAL_COLLECTORS or self._egress() is not None,
+                "network_access": src["collector"] in REAL_COLLECTORS and self._egress() is not None}
+
+    def _egress(self) -> Any:
+        return self.egress if self.egress is not None else default_egress(self.db)
 
     def get_source(self, p: Principal, level: str, tenant_id: str | None, source_id: str) -> dict[str, Any]:
         tenant = operator_tenant() if level == "shared" else (tenant_id or "")
@@ -439,7 +485,7 @@ class KnowledgeAcquisition:
                 f"SELECT {SOURCE_COLS} FROM knowledge_sources WHERE tenant_id=:t AND level=:lv ORDER BY created_at"
                 " DESC LIMIT 500"), {"t": tenant, "lv": level}).mappings()]
         return {"level": level, "tenant_id": tenant, "sources": [self._present(r, index) for r in rows],
-                "label": LABEL, "network_access": False}
+                "label": LABEL, "network_access": self._egress() is not None}
 
     def set_status(self, p: Principal, level: str, tenant_id: str | None, source_id: str,
                    status: str) -> dict[str, Any]:
@@ -479,7 +525,8 @@ class KnowledgeAcquisition:
     # ---- the runner -----------------------------------------------------------------------------------------
     def run(self, p: Principal | None, level: str, tenant_id: str | None, source_id: str, *, mode: str = "incremental",
             trigger: str = "api", idempotency_key: str | None = None, entries: list[dict[str, Any]] | None = None,
-            temporal_workflow_id: str | None = None, actor_id: str | None = None) -> dict[str, Any]:
+            temporal_workflow_id: str | None = None, actor_id: str | None = None,
+            document: dict[str, Any] | None = None, retry_of: dict[str, Any] | None = None) -> dict[str, Any]:
         """One collection run: run row first (own transaction), fetch with no transaction held, then one transaction
         persists items + cursor + counts. ``p`` None means the scheduler (system actor, schedule trigger)."""
         tenant = self._owner(p, level, tenant_id)
@@ -506,9 +553,9 @@ class KnowledgeAcquisition:
                 raise ClientError(409, "SOURCE_NOT_ACTIVE", f"the source is {src['status']}")
             if src["robots_policy"] == "disallowed":
                 raise ClientError(409, "ROBOTS_DISALLOWED", "the site's robots policy disallows collection")
-            if src["collector"] == MANUAL and not entries:
-                raise ClientError(422, "ENTRIES_REQUIRED", "a manual source collects only the entries supplied")
-            if entries and src["collector"] != MANUAL:
+            if src["collector"] in ENTRY_COLLECTORS and not entries:
+                raise ClientError(422, "ENTRIES_REQUIRED", "this source collects only the entries or file supplied")
+            if entries and src["collector"] not in ENTRY_COLLECTORS:
                 raise ClientError(422, "ENTRIES_NOT_ALLOWED", "only a manual source accepts supplied entries")
             # the taxonomy decision is re-made on every run: a retired node or a revoked client authorization stops
             # collection at once (the source row itself stays, auditable)
@@ -530,44 +577,70 @@ class KnowledgeAcquisition:
                 gap = int(src["sandbox_interval_seconds"] or 0) or src["min_interval_minutes"] * 60
                 if (now - last).total_seconds() < gap * 0.9:
                     raise ClientError(429, "RATE_LIMITED", "the source's minimum interval has not elapsed")
+            if trigger == "schedule" and src["next_retry_at"] is not None:
+                if now < datetime.fromisoformat(src["next_retry_at"].replace("Z", "+00:00")):
+                    raise ClientError(429, "RETRY_BACKOFF", "the source is backing off after repeated failures")
+            self._recover(conn, tenant, sid, now)
+            running = conn.execute(text("SELECT 1 FROM knowledge_collection_runs WHERE tenant_id=:t AND source_id=:s"
+                                        " AND status='running'"), {"t": tenant, "s": sid}).first()
+            if running is not None and src["collector"] in REAL_COLLECTORS:
+                raise ClientError(409, "RUN_IN_PROGRESS", "a collection of this source is still running")
             cursor = src["cursor"] or {}
             position = cursor.get("position")
             if mode == "incremental" and position:
                 since = datetime.fromisoformat(position.replace("Z", "+00:00"))
             else:
                 mode, since = "backfill", now - timedelta(days=int(src["backfill_days"]))
-            if src["collector"] == MANUAL:
+            if retry_of is not None and retry_of["window_start"]:  # the failed window again, up to now
+                since = datetime.fromisoformat(retry_of["window_start"].replace("Z", "+00:00"))
+            if src["collector"] in ENTRY_COLLECTORS:
                 mode = "manual"  # the supplied entries are the whole run: no backfill / incremental window applies
             run_id = str(conn.execute(text(
                 "INSERT INTO knowledge_collection_runs (tenant_id, source_id, level, mode, trigger, collector, status,"
                 " window_start, window_end, cursor_before, idempotency_key, temporal_workflow_id, actor_id, synthetic,"
-                " started_at) VALUES (:t, :s, :lv, :m, :tr, :c, 'running', :ws, :we, CAST(:cb AS jsonb), :k, :wf, :a,"
-                " :syn, :we) RETURNING run_id"),
+                " started_at, attempt, retry_of) VALUES (:t, :s, :lv, :m, :tr, :c, 'running', :ws, :we,"
+                " CAST(:cb AS jsonb), :k, :wf, :a, :syn, :we, :att, CAST(:ro AS uuid)) RETURNING run_id"),
                 {"t": tenant, "s": sid, "lv": level, "m": mode, "tr": trigger, "c": src["collector"], "ws": since,
                  "we": now, "cb": json.dumps(cursor), "k": idempotency_key, "wf": temporal_workflow_id, "a": actor,
-                 "syn": src["collector"] == FIXTURE}).scalar_one())
+                 "syn": src["collector"] == FIXTURE,
+                 "att": int(retry_of["attempt"]) + 1 if retry_of is not None else 1,
+                 "ro": retry_of["run_id"] if retry_of is not None else None}).scalar_one())
             conn.execute(text("UPDATE knowledge_sources SET last_run_at=:n WHERE source_id=:s"), {"n": now, "s": sid})
             node = decorate(index, nid)
         # fetch: no transaction held; real collectors refuse here before any I/O
+        collector = collector_for(src["collector"], entries, self._egress())
+        if isinstance(collector, NetworkCollector):
+            collector.correlation_id = f"knowledge-run-{run_id}"
         try:
-            fetched = collector_for(src["collector"], entries).fetch(src, node, since, now,
-                                                                     int(src["max_items_per_run"]))
+            fetched = collector.fetch(src, node, since, now, len(entries) if entries else int(src["max_items_per_run"]))
             error = None
         except CollectorError as e:
             fetched, error = [], e
+        except Exception as e:  # noqa: BLE001 - the run must not stay "running"; the type is recorded, no content
+            fetched, error = [], CollectorError("COLLECTOR_ERROR", type(e).__name__)
+        fetch_info = {**getattr(collector, "detail", {}), "network_calls": getattr(collector, "network_calls", 0)}
         with self._scope(tenant) as conn:
             if error is not None:
                 conn.execute(text("UPDATE knowledge_collection_runs SET status='failed', error_code=:e,"
                                   " finished_at=:fin, detail=CAST(:d AS jsonb) WHERE run_id=:r"),
-                             {"e": error.code, "d": json.dumps({"message": error.message, "network_calls": 0}),
+                             {"e": error.code, "d": json.dumps({**fetch_info, "message": error.message}),
                               "r": run_id, "fin": max(self.clock(), now)})
+                if error.code not in NOT_A_FAILURE:
+                    fails = int(src["consecutive_failures"]) + 1
+                    conn.execute(text("UPDATE knowledge_sources SET consecutive_failures=:n, next_retry_at=:at,"
+                                      " last_error_code=:e WHERE source_id=:s"),
+                                 {"n": fails, "at": now + backoff(fails), "e": error.code[:64], "s": sid})
                 audit_event(conn, self.settings, tenant=tenant, actor=actor, event_type="knowledge.collection_failed",
                             ref=run_id, detail={"run_id": run_id, "source_id": sid, "error_code": error.code},
                             ok=False)
                 return self._run_row(conn, tenant, run_id)
             counts = {"new": 0, "duplicate": 0, "rejected": 0, "quarantined": 0}
             new_ids: list[str] = []
+            near = 0
             latest = position
+            if getattr(collector, "position", None) is not None:
+                iso = format_utc(collector.position)
+                latest = iso if latest is None or iso > latest else latest
             table = "shared_knowledge_items" if level == "shared" else "client_intelligence_items"
             for e in fetched:
                 body = f"{e.title}\n{e.content}"
@@ -596,23 +669,106 @@ class KnowledgeAcquisition:
                     continue
                 counts["quarantined" if quarantined else "new"] += 1
                 new_ids.append(str(r[0]))
+                if src["collector"] in REAL_COLLECTORS and e.external_ref and not quarantined:
+                    # an updated page or entry: the newer text replaces the older one in retrieval (kept, expired)
+                    conn.execute(text(f"UPDATE {table} SET expires_at=:now WHERE tenant_id=:t AND source_id=:s AND"
+                                      " external_ref=:er AND item_id<>:i AND (expires_at IS NULL OR expires_at > :now)"),
+                                 {"now": now, "t": tenant, "s": sid, "er": e.external_ref[:500], "i": r[0]})
+                info = enrichment.apply(conn, level=level, tenant=tenant, item_id=str(r[0]), node_id=nid,
+                                        title=e.title[:300], content=e.content[:20000], synthetic=e.synthetic,
+                                        embedder=self.embedder, index=index, now=now,
+                                        dedupe=not quarantined and src["collector"] != FIXTURE)
+                near += info["semantic_duplicate_of"] is not None
                 if e.published_at is not None:
                     iso = format_utc(e.published_at)
                     latest = iso if latest is None or iso > latest else latest
+            earlier = enrichment.enrich_missing(conn, level=level, tenant=tenant)  # items stored before enrichment
             after = {**cursor, "position": latest} if latest else cursor
             conn.execute(text("UPDATE knowledge_sources SET cursor=CAST(:c AS jsonb), last_collected_at=:n,"
-                              " updated_at=now() WHERE source_id=:s"), {"c": json.dumps(after), "n": now, "s": sid})
+                              " consecutive_failures=0, next_retry_at=NULL, last_error_code=NULL, updated_at=now()"
+                              " WHERE source_id=:s"), {"c": json.dumps(after), "n": now, "s": sid})
+            if document is not None:
+                conn.execute(text(
+                    "INSERT INTO knowledge_documents (tenant_id, level, source_id, run_id, filename, media_type,"
+                    " byte_size, sha256, extractor, char_count, part_count, truncated, uploaded_by) VALUES (:t, :lv,"
+                    " :s, :r, :filename, :media_type, :byte_size, :sha256, :extractor, :char_count, :part_count,"
+                    " :truncated, :a)"), {**document, "t": tenant, "lv": level, "s": sid, "r": run_id, "a": actor})
             conn.execute(text(
                 "UPDATE knowledge_collection_runs SET status='completed', finished_at=:fin, cursor_after=CAST(:ca AS"
                 " jsonb), new_count=:nc, duplicate_count=:dc, rejected_count=:rc, quarantined_count=:qc,"
                 " detail=CAST(:d AS jsonb) WHERE run_id=:r"),
                 {"ca": json.dumps(after), "nc": counts["new"], "dc": counts["duplicate"], "rc": counts["rejected"],
-                 "qc": counts["quarantined"], "d": json.dumps({"item_ids": new_ids[:200], "network_calls": 0}),
+                 "qc": counts["quarantined"], "d": json.dumps({**fetch_info, "item_ids": new_ids[:200],
+                                                                  "semantic_duplicates": near,
+                                                                  "enriched_earlier": earlier}),
                  "r": run_id, "fin": max(self.clock(), now)})
             audit_event(conn, self.settings, tenant=tenant, actor=actor, event_type="knowledge.collection_completed",
                         ref=run_id, detail={"run_id": run_id, "source_id": sid, **counts},
                         niche=str(src["node_id"]) if node["level"] == "niche" else None)
             return self._run_row(conn, tenant, run_id)
+
+    # ---- Mission 43: imports, recovery, retry ------------------------------------------------------------------
+    def import_document(self, p: Principal, level: str, tenant_id: str | None, source_id: str, filename: str,
+                        data: bytes, idempotency_key: str | None = None) -> dict[str, Any]:
+        """One authorized file into an import source. The bytes are not kept: hash, size and extractor are."""
+        src = self.get_source(p, level, tenant_id, source_id)
+        self._owner(p, level, tenant_id)
+        if src["collector"] not in IMPORT_COLLECTORS:
+            raise ClientError(422, "NOT_AN_IMPORT_SOURCE", "files go into a document, licensed, social or client "
+                              "knowledge source")
+        if secret_kinds(filename or ""):
+            raise ClientError(422, "SECRET_REFUSED", "the file name looks like it contains a credential")
+        try:
+            doc = extract_document(filename, data, max_items=int(src["max_items_per_run"]))
+        except CollectorError as e:
+            raise ClientError(422, e.code, e.message) from None
+        entries = [{"title": e.title, "content": e.content, "external_ref": e.external_ref,
+                    "published_at": e.published_at} for e in doc.entries]
+        return self.run(p, level, tenant_id, source_id, mode="incremental", trigger="api", entries=entries,
+                        idempotency_key=idempotency_key, document={
+                            "filename": re.split(r"[\\/]", filename)[-1].strip()[:200], "media_type": doc.media_type,
+                            "byte_size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                            "extractor": doc.extractor, "char_count": doc.char_count, "part_count": len(entries),
+                            "truncated": doc.truncated})
+
+    def _recover(self, conn: Connection, tenant: str, sid: str | None, now: datetime) -> int:
+        """Runs left ``running`` by a crashed process become ``failed`` / RUN_INTERRUPTED (their items were never
+        committed: items, cursor and completion share one transaction)."""
+        return conn.execute(text(
+            "UPDATE knowledge_collection_runs SET status='failed', error_code='RUN_INTERRUPTED', finished_at=:n"
+            " WHERE tenant_id=:t AND status='running' AND started_at < :old"
+            + (" AND source_id=:s" if sid else "")), {"n": now, "t": tenant, "old": now - STALE_RUN, "s": sid}).rowcount
+
+    def retry_run(self, p: Principal, level: str, tenant_id: str | None, source_id: str, run_id: str,
+                  idempotency_key: str | None = None) -> dict[str, Any]:
+        """Collect a failed run's window again. The new run names the failed one; attempts are bounded."""
+        tenant = self._owner(p, level, tenant_id)
+        sid, rid = uuid_or_422(source_id, "source_id"), uuid_or_422(run_id, "run_id")
+        with self._scope(tenant) as conn:
+            self._recover(conn, tenant, sid, self.clock())
+            old = conn.execute(text(f"SELECT {RUN_COLS} FROM knowledge_collection_runs WHERE tenant_id=:t AND"
+                                    " source_id=:s AND run_id=:r AND level=:lv"),
+                               {"t": tenant, "s": sid, "r": rid, "lv": level}).mappings().first()
+            if old is None:
+                raise ClientError(404, "NOT_FOUND", "collection run not found")
+            old = row(old)
+            if old["status"] != "failed":
+                raise ClientError(409, "INVALID_STATE", f"the run is {old['status']}")
+            if old["collector"] in ENTRY_COLLECTORS:
+                raise ClientError(409, "SUPPLY_AGAIN", "supply the entries or file again; they were not kept")
+            if int(old["attempt"]) >= MAX_ATTEMPTS:
+                raise ClientError(409, "ATTEMPTS_EXHAUSTED", f"a run is retried at most {MAX_ATTEMPTS - 1} times")
+        return self.run(p, level, tenant_id, source_id, mode="incremental" if old["mode"] == "incremental" else
+                        "backfill", trigger="manual", idempotency_key=idempotency_key or f"retry:{rid}", retry_of=old)
+
+    def documents(self, p: Principal, level: str, tenant_id: str | None, source_id: str) -> dict[str, Any]:
+        src = self.get_source(p, level, tenant_id, source_id)
+        with self._scope(src["tenant_id"]) as conn:
+            rows = [row(r) for r in conn.execute(text(
+                "SELECT document_id, run_id, filename, media_type, byte_size, sha256, extractor, char_count, part_count,"
+                " truncated, uploaded_by, created_at FROM knowledge_documents WHERE tenant_id=:t AND source_id=:s"
+                " ORDER BY created_at DESC LIMIT 200"), {"t": src["tenant_id"], "s": source_id}).mappings()]
+        return {"source_id": source_id, "documents": rows}
 
     def _run_row(self, conn: Connection, tenant: str, run_id: str) -> dict[str, Any]:
         r = conn.execute(text(f"SELECT {RUN_COLS} FROM knowledge_collection_runs WHERE run_id=:r AND tenant_id=:t"),
@@ -620,6 +776,6 @@ class KnowledgeAcquisition:
         return {**row(r), "duplicate": False}
 
 
-__all__ = ["COLLECTORS", "CollectorError", "DisabledNetworkCollector", "KnowledgeAcquisition", "KnowledgeEntry",
+__all__ = ["COLLECTORS", "CollectorError", "ENTRY_COLLECTORS", "DisabledNetworkCollector", "KnowledgeAcquisition", "KnowledgeEntry",
            "REAL_COLLECTORS", "TaxonomyFixtureCollector", "UrlRefused", "check_redirect", "check_resolution",
            "check_url", "collector_for", "validate_chain"]

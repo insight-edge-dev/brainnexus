@@ -121,6 +121,11 @@ class ProductionRunCreate(_In):
     property_id: str | None = Field(default=None, max_length=128)
     pipeline: Pipeline
     topic: str = Field(default="Risk management basics for forex beginners", min_length=3, max_length=200)
+    # Mission 43: "knowledge" = the topic is chosen from the brand's approved stored knowledge, with ``topic`` as the
+    # theme (``topic_choice``); without a qualifying item the run HOLDs or uses the requested topic, as set here
+    topic_source: Literal["requested", "knowledge"] = "requested"
+    on_no_topic: Literal["hold", "use_requested"] = "hold"
+    min_topic_score: float = Field(default=0.0, ge=0, le=1)
     planned_date: date | None = None
     slot_local: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     ai_mode: Literal["deterministic", "mock", "real"] = "mock"
@@ -359,6 +364,8 @@ class ProductionRunOut(BaseModel):
     brand_id: str
     property_id: str | None
     topic: str
+    requested_topic: str | None = None                             # Mission 43: the theme when knowledge chose the topic
+    topic_source: Literal["requested", "knowledge"] = "requested"
     channel_id: str
     requested_by: str
     waiting_for: dict[str, Any] | None
@@ -483,6 +490,7 @@ def _trim(v: Any, depth: int = 0) -> Any:
 _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_sha256", "w16", "schedule",
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
+               "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
@@ -527,7 +535,9 @@ class ProductionCoordinator:
         return {"run_id": str(row["execution_id"]), "status": row["status"],
                 "run_status": res.get("run_status", "RUNNING"), "pipeline": obj["pipeline"],
                 "workflow_id": SCENARIOS[obj["pipeline"]].workflow_id, "brand_id": row["brand_id"],
-                "property_id": row["property_id"], "topic": obj["topic"],
+                "property_id": row["property_id"],
+                "topic": (res.get("state") or {}).get("selected_topic") or obj["topic"], "requested_topic": obj["topic"],
+                "topic_source": obj.get("topic_source") or "requested",
                 "channel_id": (res.get("state") or {}).get("channel") or "",
                 "requested_by": row["actor_id"], "waiting_for": res.get("waiting_for"), "ai": res.get("ai") or {},
                 "stages": stages, "invariants": res.get("invariants") or {},
@@ -546,7 +556,7 @@ class ProductionCoordinator:
             counts[s["status"]] = counts.get(s["status"], 0) + 1
         return {"run_id": str(row["execution_id"]), "run_status": res.get("run_status", "RUNNING"),
                 "pipeline": row["objective"]["pipeline"], "brand_id": row["brand_id"],
-                "topic": row["objective"]["topic"], "counts": counts,
+                "topic": (res.get("state") or {}).get("selected_topic") or row["objective"]["topic"], "counts": counts,
                 "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
                 "package_complete": ((res.get("state") or {}).get("package") or {}).get("complete"),
                 "created_at": format_utc(row["created_at"]),
@@ -568,8 +578,10 @@ class ProductionCoordinator:
         if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
             raise ProductionError(403, "SCOPE_DENIED", "property outside the caller's scope")
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
-        objective = {"kind": KIND, "version": VERSION,
-                     **body.model_dump(mode="json", exclude=set() if body.automation_id else {"automation_id"})}
+        drop = set() if body.automation_id else {"automation_id"}
+        if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
+            drop |= {"topic_source", "on_no_topic", "min_topic_score"}
+        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop)}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
         try:
             row, created = self.store.create(
@@ -664,6 +676,9 @@ class ProductionCoordinator:
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
         (st["dir"] / "artifacts").mkdir(parents=True, exist_ok=True)
         st.setdefault("channel", f"{row['brand_id']}-{spec.platform}-{spec.channel_no}")
+        if st.get("selected_topic"):
+            req = {**req, "topic": st["selected_topic"]}
+            runner.topic = st["selected_topic"]
         if "spend_baseline" not in st:
             st["spend_baseline"] = runner._real_spend_totals()
         if st.get("run") and "full" not in st:
@@ -1140,14 +1155,50 @@ class _Ctx:
     def s_topic_selection(self, rec: StageRecord) -> dict[str, Any]:
         out, prov = self._task(rec, "topic_selection", {"theme": self.req["topic"], "platform": self.spec.platform,
                                                         "max_items": 3, "knowledge": self._kn()}, "topics")
+        if self.req.get("topic_source") == "knowledge":
+            return self._knowledge_topic(rec, prov, len(out["ideas"]))
         rec.evidence["selected_topic"] = self.req["topic"]
         rec.evidence["selection_rule"] = ("deterministic: the requested calendar topic is used; model ideas are "
                                           "advisory alternatives (topic policy is enforced by the calendar)")
         rec.reason = f"selected '{self.req['topic']}' (deterministic); {len(out['ideas'])} advisory idea(s)"
         return prov
 
+    def _knowledge_topic(self, rec: StageRecord, prov: dict[str, Any], ideas: int) -> dict[str, Any]:
+        """Mission 43: the topic chosen from the brand's approved stored knowledge (deterministic; the model's ideas
+        stay advisory). The choice and its candidates are recorded as knowledge references of this run."""
+        from brain_nexus.agents.central_brain import topic_choice
+
+        svc, tenant, brand = self.co.svc, self.p.scope.tenant_id, self.runner.brand_id
+        theme, run_id = self.req["topic"], self.runner.out_dir.name
+        choice = topic_choice.choose(svc.db, svc.settings, self.p, tenant, brand, theme, self.spec.key,
+                                     memory=svc.brain.memory, run_id=run_id,
+                                     min_score=float(self.req.get("min_topic_score") or 0.0))
+        rec.evidence["topic_choice"] = {k: v for k, v in choice.items() if k != "candidates"}
+        rec.evidence["candidates"] = [{k: c[k] for k in ("topic", "item_ref", "level", "score", "components", "excluded")}
+                                      for c in choice["candidates"][:8]]
+        rec.evidence["references_recorded"] = topic_choice.record_choice(svc.db, tenant, brand, run_id, choice)
+        rec.evidence["selection_rule"] = choice["method"]
+        pick = choice["selected"]
+        if pick is None and self.req.get("on_no_topic") != "use_requested":
+            raise _Held(f"NO_KNOWLEDGE_TOPIC: {choice['reason']}; nothing was planned", rec.evidence)
+        topic = pick["topic"] if pick else theme
+        self.st["selected_topic"] = topic
+        self.st["topic_choice"] = {"item_ref": pick["item_ref"] if pick else None, "level": pick["level"] if pick else None,
+                                   "score": pick["score"] if pick else None, "reason": choice["reason"], "theme": theme}
+        self.req = {**self.req, "topic": topic}
+        self.runner.topic = topic
+        rec.evidence["selected_topic"] = topic
+        rec.reason = f"selected '{topic}': {choice['reason']}"[:600] + f"; {ideas} advisory idea(s)"
+        return prov
+
     # 4 ------------------------------------------------------------------------------------------------------------
+    def _need_topic(self, rec: StageRecord) -> None:
+        """A run whose topic stored knowledge must choose plans nothing without one (later stages hold on it)."""
+        if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic"):
+            raise _Held("NO_KNOWLEDGE_TOPIC: no topic was chosen, so nothing is planned", rec.evidence)
+
     def s_content_strategy(self, rec: StageRecord) -> dict[str, Any]:
+        self._need_topic(rec)
         out, prov = self._task(rec, "content_strategy", {"objective": f"educate beginners: {self.req['topic']}",
                                                          "knowledge": self._kn()}, "strategy")
         rec.reason = f"{len(out['pillars'])} pillar(s); human decision required (advisory)"
@@ -1177,6 +1228,7 @@ class _Ctx:
 
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
+        self._need_topic(rec)
         self._free_calendar_slot(rec)
         self.runner._s3_plan(self.spec, self.st, rec)
         rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
@@ -1392,7 +1444,13 @@ class _Ctx:
         # Mission 39 lane E: configurable narration provider (automation > brand > default); mock runs stay mock
         from brain_nexus.media import provider_pipeline
 
-        sel, sel_problem = provider_pipeline.resolve_safe(self.runner.brand_id, self.req.get("automation_id"))
+        # Mission 43: also by client, language, content type and length, and from the Super Admin's selections
+        sel, sel_problem = provider_pipeline.resolve_safe(
+            self.runner.brand_id, self.req.get("automation_id"), tenant_id=self.p.scope.tenant_id, db=self.co.svc.db,
+            language=self.req.get("narration_language"), content_type=self.spec.key,
+            seconds=sb.get("duration_s"))
+        if real and sel_problem:  # never fall back to another paid provider than the one configured
+            raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
         sel = sel.for_mode("real" if real else "mock")
         self.st["provider_pipeline"] = {**sel.model_dump(mode="json"), "problem": sel_problem,
                                         "lip_sync": sel.lip_sync()}

@@ -1,4 +1,4 @@
-"""Deterministic SVG charts from verified calculations (Mission 41 Lane C, operator-approved beyond RC4; sandbox).
+"""Deterministic SVG charts from verified calculations and supplied, sourced data (Mission 41 Lane C, operator-approved beyond RC4; sandbox).
 
 A chart is drawn only from a ``finance.VerifiedCalculation`` (re-verified by the caller): series values, end labels
 (the calculation's formatted figure, so the label equals the supporting claim) and axis ticks (a "nice" scale over
@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from brain_nexus.media.creative.dataset import Numbers, SourcedDataset, value_text
 from brain_nexus.media.creative.finance import VerifiedCalculation, axis_text
 from brain_nexus.media.creative.palette import Palette
 
@@ -54,7 +55,19 @@ CHART_FOR: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
 }
 
 
-def chart_for(calc: VerifiedCalculation, palette: Palette, w: int, h: int, *, unit_px: float) -> ChartRender:
+# supplied data -> (chart type, series keys): drawn by ``_line`` (own range, never an area), ``_rows`` or ``_board``
+DATASET_CHART: dict[str, tuple[str, tuple[str, ...]]] = {
+    "dataset_trend": ("line", ("supplied",)), "dataset_compare": ("rows", ("supplied",)),
+    "dataset_snapshot": ("board", ("supplied",))}
+
+
+def chart_kind(calc: Numbers) -> tuple[str, tuple[str, ...]]:
+    return DATASET_CHART[calc.kind] if isinstance(calc, SourcedDataset) else CHART_FOR[calc.kind][:2]
+
+
+def chart_for(calc: Numbers, palette: Palette, w: int, h: int, *, unit_px: float) -> ChartRender:
+    if isinstance(calc, SourcedDataset):
+        return {"line": _line, "rows": _rows, "board": _board}[DATASET_CHART[calc.kind][0]](calc, palette, w, h, unit_px)
     kind, keys, fig_keys = CHART_FOR[calc.kind]
     series = [next(s for s in calc.series if s.key == k) for k in keys]
     ends = [calc.figure(k).text for k in fig_keys]
@@ -210,4 +223,143 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
                        calc_id=calc.calc_id)
 
 
-__all__ = ["CHART_FOR", "ChartRender", "chart_for"]
+def _txt(x: float, y: float, s: str, size: float, fill: str, *, anchor: str = "start", weight: int = 500,
+         extra: str = "") -> str:
+    return (f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" style="{E_FONT};font-size:{size:.1f}px;'
+            f'font-weight:{weight};font-variant-numeric:tabular-nums" fill="{fill}" {extra}>{_esc(s)}</text>')
+
+
+def _open(w: int, h: int, defs: str = "") -> str:
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">{defs}'
+
+
+def _line(ds: SourcedDataset, pal: Palette, w: int, h: int, u: float) -> ChartRender:
+    """A supplied series over its own range: a line without a filled area (the scale need not start at zero, so an area
+    would overstate the change); first, last and the extremes are labelled."""
+    pts, unit = ds.series[0].points, ds.request.unit
+    vals = [v for _x, v in pts]
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or max(abs(hi), 1.0) * 0.1
+    raw = span * 1.25 / 4
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    b0, b1 = math.floor((lo - span * 0.08) / step) * step, math.ceil((hi + span * 0.08) / step) * step
+    if lo >= 0:
+        b0 = max(0.0, b0)
+    n = round((b1 - b0) / step)
+    ticks = [round(b0 + step * k, 6) for k in range(n + 1)]
+    labs = [value_text(t, unit) for t in ticks]
+    fs, fe = 22 * u, 30 * u
+    px = max(len(t) for t in labs) * fs * 0.56 + 22 * u
+    pw, py, ph = w - px - 40 * u, 46 * u, h - 46 * u - 56 * u
+    m = len(pts)
+
+    def X(i: int) -> float:
+        return px + 14 * u + (pw - 14 * u) * i / (m - 1)
+
+    def Y(v: float) -> float:
+        return py + ph * (1 - (v - b0) / ((b1 - b0) or 1))
+
+    out = [_open(w, h, f'<defs><clipPath id="rv"><rect data-anim="reveal" data-full="{pw + 40 * u:.1f}" x="{px:.1f}" '
+                       f'y="0" width="{pw + 40 * u:.1f}" height="{h}"/></clipPath></defs>')]
+    for t, lab in zip(ticks, labs, strict=True):
+        out.append(f'<line x1="{px:.1f}" y1="{Y(t):.1f}" x2="{px + pw:.1f}" y2="{Y(t):.1f}" stroke="{pal.rule}" '
+                   f'stroke-width="{1.4 * u:.2f}"/>' + _txt(px - 12 * u, Y(t) + fs * 0.35, lab, fs, pal.ink_muted,
+                                                            anchor="end"))
+    longest = max(len(x) for x, _v in pts)
+    stride = max(1, math.ceil(m * (longest * 13 + 18) / 800))  # by the text, not by the box: the same labels anywhere
+    shown = [i for i in range(m) if i % stride == 0 and m - 1 - i >= stride or i == m - 1 or i == 0]
+    for i in shown:
+        labs.append(pts[i][0])
+        anchor = "start" if i == 0 else "end" if i == m - 1 else "middle"
+        out.append(_txt(X(i) if i else px, py + ph + 40 * u, pts[i][0], fs, pal.ink_muted, anchor=anchor))
+    d = " ".join(f"{'L' if i else 'M'}{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(vals))
+    out.append(f'<g clip-path="url(#rv)"><path d="{d}" fill="none" stroke="{pal.data[0]}" stroke-width="{6 * u:.1f}" '
+               'stroke-linejoin="round" stroke-linecap="round"/></g>')
+    marks = list(dict.fromkeys([m - 1, vals.index(hi), vals.index(lo), 0]))
+    line = [[(X(i), Y(v)) for i, v in enumerate(vals)]]
+    ends, used = [], []
+    for i in marks:
+        t = value_text(vals[i], unit)
+        lw = len(t) * fe * 0.58
+        x0 = min(max(X(i) - lw / 2, px + 4 * u), px + pw + 34 * u - lw)
+        spot = None
+        for ly in ((Y(vals[i]) - 22 * u, Y(vals[i]) + 22 * u + fe * 0.8) if vals[i] >= (lo + hi) / 2
+                   else (Y(vals[i]) + 22 * u + fe * 0.8, Y(vals[i]) - 22 * u)):
+            box = (x0, x0 + lw, ly - fe * 0.8, ly + fe * 0.2)
+            if fe * 0.8 <= ly <= py + ph + 4 * u and not _crosses(line, *box, 2 * u) and not any(
+                    box[0] < b[1] + 10 * u and b[0] < box[1] + 10 * u and box[2] < b[3] and b[2] < box[3] for b in used):
+                spot = (ly, box)
+                break
+        if spot is None and i != m - 1:
+            continue  # no clean place: the value stays readable on the axis, never on top of the line
+        ly = spot[0] if spot else Y(vals[i]) - 22 * u
+        used.append(spot[1] if spot else (x0, x0 + lw, ly - fe * 0.8, ly + fe * 0.2))
+        col = pal.accent if i == m - 1 else pal.data[0]
+        out.append(f'<g data-anim="appear" data-at="{0.98 if i == m - 1 else 0.1 + 0.85 * i / m:.2f}"><circle cx="{X(i):.1f}" '
+                   f'cy="{Y(vals[i]):.1f}" r="{9 * u:.1f}" fill="{pal.background}" stroke="{col}" stroke-width="{5 * u:.1f}"/>'
+                   + _txt(x0, ly, t, fe, pal.display, weight=760) + "</g>")
+    ends = [value_text(vals[-1], unit)]
+    return ChartRender(svg="".join(out) + "</svg>", kind="line", series=["supplied"], axis_labels=labs, end_labels=ends,
+                       calc_id=ds.calc_id)
+
+
+def _rows(ds: SourcedDataset, pal: Palette, w: int, h: int, u: float) -> ChartRender:
+    """One horizontal bar per row from a zero line, each with its name and its value; the highest one is marked."""
+    pts, unit = ds.series[0].points, ds.request.unit
+    m = len(pts)
+    texts = [value_text(v, unit) for _x, v in pts]
+    vmax, vmin = max(0.0, *(v for _x, v in pts)), min(0.0, *(v for _x, v in pts))
+    rh = h / m
+    fs = min(30 * u, rh * 0.3)
+    stacked = rh > 74 * u  # the name above its bar when there is height, else left of it
+    name_w = 0 if stacked else max(len(x) for x, _v in pts) * fs * 0.56 + 18 * u
+    val_w = max(len(t) for t in texts) * fs * 1.1 * 0.6 + 22 * u
+    neg_w = val_w if vmin < 0 else 0
+    x0, x1 = name_w + neg_w, w - val_w
+    zero = x0 + (x1 - x0) * (-vmin / ((vmax - vmin) or 1))
+    bh = min(rh * (0.42 if stacked else 0.62), 64 * u)
+    top_i = max(range(m), key=lambda i: pts[i][1])
+    out = [_open(w, h)]
+    for i, (lab, v) in enumerate(pts):
+        cy = rh * i + rh / 2
+        by = rh * i + rh * 0.92 - bh if stacked else cy - bh / 2
+        bw = (x1 - x0) * abs(v) / ((vmax - vmin) or 1)
+        bx = zero if v >= 0 else zero - bw
+        out.append(_txt(0, by - fs * 0.42, lab, fs, pal.ink, weight=600) if stacked
+                   else _txt(name_w - 18 * u, cy + fs * 0.35, lab, fs, pal.ink, anchor="end", weight=600))
+        out.append(f'<rect data-anim="grow" data-full="{bw:.1f}" data-zero="{zero:.1f}" data-neg="{int(v < 0)}" x="{bx:.1f}" y="{by:.1f}" width="{bw:.1f}" '
+                   f'height="{bh:.1f}" rx="{min(6 * u, bh / 2):.1f}" fill="{pal.accent if i == top_i else pal.data[0]}"/>')
+        out.append(_txt(bx + bw + 14 * u if v >= 0 else bx - 14 * u, by + bh / 2 + fs * 1.1 * 0.35, texts[i], fs * 1.1,
+                        pal.display, anchor="start" if v >= 0 else "end", weight=760))
+    return ChartRender(svg="".join(out) + "</svg>", kind="rows", series=["supplied"], axis_labels=[x for x, _v in pts],
+                       end_labels=texts, calc_id=ds.calc_id)
+
+
+def _board(ds: SourcedDataset, pal: Palette, w: int, h: int, u: float) -> ChartRender:
+    """The rows of a snapshot: name, value, and the change with its sign and an arrow (never by colour alone)."""
+    unit, rows = ds.request.unit, ds.request.rows
+    m = len(rows)
+    rh = h / m
+    fs = min(34 * u, rh * 0.36, w / 27)
+    out, labs, ends = [_open(w, h)], [], []
+    for i, (r, (_l, ch, sign)) in enumerate(zip(rows, ds.changes, strict=True)):
+        cy, t = rh * i + rh / 2, value_text(r.value, unit)
+        if i:
+            out.append(f'<line x1="0" y1="{rh * i:.1f}" x2="{w}" y2="{rh * i:.1f}" stroke="{pal.rule}" '
+                       f'stroke-width="{1.4 * u:.2f}"/>')
+        out.append(_txt(0, cy + fs * 0.35, r.label, fs, pal.ink, weight=600))
+        out.append(_txt(w * 0.7, cy + fs * 0.35, t, fs * 1.08, pal.display, anchor="end", weight=760))
+        s, ax = fs * 0.34, w * 0.76
+        tri = (f"M{ax - s:.1f},{cy + s * 0.8:.1f} L{ax + s:.1f},{cy + s * 0.8:.1f} L{ax:.1f},{cy - s:.1f} Z" if sign > 0
+               else f"M{ax - s:.1f},{cy - s * 0.8:.1f} L{ax + s:.1f},{cy - s * 0.8:.1f} L{ax:.1f},{cy + s:.1f} Z" if sign < 0
+               else f"M{ax - s:.1f},{cy - 2 * u:.1f} h{2 * s:.1f} v{4 * u:.1f} h{-2 * s:.1f} Z")
+        out.append(f'<path d="{tri}" fill="{pal.data[0] if sign > 0 else pal.accent if sign < 0 else pal.ink_muted}"/>')
+        out.append(_txt(w, cy + fs * 0.35, ch, fs, pal.ink, anchor="end", weight=640))
+        labs.append(r.label)
+        ends += [t, ch]
+    return ChartRender(svg="".join(out) + "</svg>", kind="board", series=["supplied"], axis_labels=labs, end_labels=ends,
+                       calc_id=ds.calc_id)
+
+
+__all__ = ["CHART_FOR", "ChartRender", "DATASET_CHART", "chart_for", "chart_kind"]

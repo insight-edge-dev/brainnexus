@@ -216,12 +216,20 @@ class AutomationScheduleWorkflow:
             slot = workflow.now().astimezone(timezone.utc).replace(microsecond=0)
         req = ScheduleFireRequest(tenant_id=inp.tenant_id, schedule_id=inp.schedule_id, slot=slot.isoformat(),
                                   workflow_id=info.workflow_id)
-        return await workflow.execute_activity(
+        out = await workflow.execute_activity(
             FIRE_ACTIVITY, req, result_type=ScheduleFireResult, start_to_close_timeout=timedelta(minutes=30),
             task_queue=scheduler_queue_for(info.task_queue),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
                                      maximum_interval=timedelta(seconds=60), maximum_attempts=FIRE_MAX_ATTEMPTS,
                                      non_retryable_error_types=["INPUT_INVALID"]))
+        # Mission 43: the automation's own failure policy (bounded attempts, durable wait)
+        delay = out.detail.get("retry_in_s")
+        if delay and out.run_id and workflow.patched("m43-failure-policy"):
+            from brain_nexus.workflows.automation.runs import retry_failed
+
+            last = await retry_failed(inp.tenant_id, out.run_id, int(delay), scheduler_queue_for(info.task_queue))
+            out.detail["retried"] = {"run_id": last.run_id, "status": last.status, "attempt": last.attempt}
+        return out
 
 
 # ---- Temporal client side ----------------------------------------------------------------------------------------
@@ -471,7 +479,8 @@ class AutomationSchedulerActivities:
         return ScheduleFireResult(outcome=out["outcome"], slot=out["slot"], reason=out.get("reason"),
                                   run_id=out.get("run_id"), run_status=out.get("run_status"),
                                   escalated=bool(out.get("escalated")), synced=out.get("synced"),
-                                  detail={k: out[k] for k in ("schedule_status", "timing", "attempt", "max_attempts")
+                                  detail={k: out[k] for k in ("schedule_status", "timing", "attempt", "max_attempts",
+                                                              "retry_in_s")
                                           if k in out})
 
 

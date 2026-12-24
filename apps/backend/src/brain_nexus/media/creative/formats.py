@@ -35,6 +35,8 @@ class CreativeFormat(BaseModel):
     layouts: tuple[LayoutFamily, ...]
     presenter: Literal["none", "full", "alternate"] = "none"
     requires_calculation: bool = False
+    requires_dataset: bool = False  # supplied figures with their source (``dataset``)
+    requires_copy: bool = False  # only the client's own approved words
     min_units: int = 1
     max_units: int = 1
     note: str = ""
@@ -56,6 +58,23 @@ FORMATS: dict[str, CreativeFormat] = {f.key: f for f in (
                    base={"youtube": "static_post", "whatsapp": "whatsapp_static"}, aspects=("4:5", "1:1", "9:16"),
                    layouts=("data_hero", "timeline_flow", "comparison_split"), requires_calculation=True,
                    note="numbers only from a verified calculation (media.creative.finance)"),
+    CreativeFormat(key="data_visualization", label="Data visualization", kind="static",
+                   base={"youtube": "static_post", "whatsapp": "whatsapp_static"}, aspects=("4:5", "1:1", "16:9", "9:16"),
+                   layouts=("data_hero", "timeline_flow", "comparison_split"), requires_dataset=True,
+                   note="numbers only from supplied data with its source and date (media.creative.dataset)"),
+    CreativeFormat(key="market_update", label="Financial market update", kind="static",
+                   base={"youtube": "static_post", "whatsapp": "whatsapp_static"}, aspects=("4:5", "1:1", "9:16"),
+                   layouts=("data_hero",), requires_dataset=True,
+                   note="supplied market data only: licensed feed, official publication or client records, days old at "
+                        "most; no cause, outlook or advice"),
+    CreativeFormat(key="concept_explainer", label="Trading concept explainer", kind="static",
+                   base={"youtube": "static_post", "whatsapp": "whatsapp_static"}, aspects=("4:5", "1:1", "9:16", "16:9"),
+                   layouts=("editorial_split", "framework_grid", "typographic_poster"),
+                   note="labelled schematic diagrams, never market data"),
+    CreativeFormat(key="brand_promo", label="Brand promotion", kind="static",
+                   base={"youtube": "static_post", "whatsapp": "whatsapp_static"}, aspects=("1:1", "4:5", "9:16", "16:9"),
+                   layouts=("typographic_poster", "editorial_split", "framework_grid"), requires_copy=True,
+                   note="the client's approved words only; finance content keeps its call-to-action rules"),
     CreativeFormat(key="carousel", label="Multi-slide carousel", kind="carousel",
                    base={"whatsapp": "carousel", "youtube": "youtube_carousel"}, aspects=("1:1", "4:5"), layouts=_ALL,
                    min_units=3, max_units=6),

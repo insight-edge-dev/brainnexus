@@ -500,9 +500,16 @@ export const COLLECTORS = [
   { value: "rss", label: "RSS feed (real collector: disabled)", real: true },
   { value: "website_fetch", label: "Website fetch (real collector: disabled)", real: true },
   { value: "public_api", label: "Public API (real collector: disabled)", real: true },
+  { value: "youtube_channel", label: "YouTube channel feed (real collector: disabled)", real: true },
+  { value: "document_upload", label: "Uploaded documents", real: false },
+  { value: "licensed_import", label: "Licensed data import", real: false },
+  { value: "social_export", label: "Authorized social export", real: false },
+  { value: "client_knowledge", label: "Client knowledge", real: false },
 ] as const;
 export type Collector = (typeof COLLECTORS)[number]["value"];
 export const REAL_COLLECTORS: readonly string[] = COLLECTORS.filter((c) => c.real).map((c) => c.value);
+/** Mission 43: a person supplies the entries or a file (sandbox/knowledge_collectors.py IMPORT_COLLECTORS). */
+export const IMPORT_COLLECTORS: readonly string[] = ["document_upload", "licensed_import", "social_export", "client_knowledge"];
 export const KNOWLEDGE_PERMISSION_BASES = [
   { value: "own_property", label: "Own property" },
   { value: "public_api_terms", label: "Public API terms" },
@@ -522,6 +529,10 @@ export interface SourceForm {
   terms_url: string;
   terms_reviewed: boolean;
   robots_policy: "allowed" | "disallowed" | "not_applicable" | "unknown";
+  /** Licence or authorization reference (required by the licensed and social imports). */
+  compliance_notes?: string;
+  /** Set only for a source that covers a competitor's public content. */
+  competitor_label?: string;
 }
 
 /** sandbox/knowledge_acquisition.py create_source rules, mirrored for early feedback (codes in brackets). */
@@ -535,6 +546,13 @@ export function sourceFormErrors(f: SourceForm): string[] {
   if (f.robots_policy === "disallowed") e.push("The robots policy disallows collection (ROBOTS_DISALLOWED).");
   for (const [label, v] of [["URL", f.url], ["Terms URL", f.terms_url]] as const) {
     if (v && !/^https?:\/\/\S+$/i.test(v)) e.push(`${label}: must start with http:// or https://.`);
+  }
+  if (f.collector === "client_knowledge" && f.level !== "client") e.push("Client knowledge is never a platform source.");
+  if (f.collector === "licensed_import" && (f.permission_basis !== "licensed" || !f.terms_reviewed || !f.compliance_notes?.trim())) {
+    e.push("A licensed import needs the Licensed basis, reviewed terms and the licence reference (COMPLIANCE_REQUIRED).");
+  }
+  if (f.collector === "social_export" && ((f.permission_basis !== "own_property" && f.permission_basis !== "client_supplied") || !f.compliance_notes?.trim())) {
+    e.push("A social export needs the account owner's authorization: Own property or Client supplied, and its reference (COMPLIANCE_REQUIRED).");
   }
   if (REAL_COLLECTORS.includes(f.collector)) {
     if (!f.url || !f.terms_url || !f.terms_reviewed) e.push("A real collector needs a URL, a terms URL and reviewed terms (COMPLIANCE_REQUIRED).");

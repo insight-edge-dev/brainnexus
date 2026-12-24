@@ -11,6 +11,7 @@ import pytest
 from brain_nexus.media.creative import brief as B
 from brain_nexus.media.creative import qc
 from brain_nexus.media.creative import repair as rp
+from brain_nexus.media.creative.layouts import LAYOUT_VERSION
 
 T, BR = "tenant-a", "brand-a1"
 LAYERS = ("background", "artwork", "chart", "surface", "typography")
@@ -26,12 +27,12 @@ def _production(brief, scale: int = 1, tag: str = "0") -> dict:
     pages = [{"page_id": f"{u.unit_id}_{aspect.replace(':', 'x')}", "unit_id": u.unit_id,
               "layers": {name: f"{tag}{i}{name[:2]}".ljust(64, "a") for name in LAYERS}}
              for i, u in enumerate(brief.units)]
-    return {"brief_sha256": brief.brief_sha256, "scale": scale, "aspects": [aspect], "pages": pages,
+    return {"brief_sha256": brief.brief_sha256, "layout_version": LAYOUT_VERSION, "scale": scale, "aspects": [aspect], "pages": pages,
             "manifest_sha256": f"m{tag}".ljust(64, "0"), "primary_sha256": f"p{tag}".ljust(64, "0")}
 
 
 def _video_production(brief, gain: float = -12.0) -> dict:
-    return {"brief_sha256": brief.brief_sha256, "scale": 1, "aspects": list(brief.visual.aspects[:1]),
+    return {"brief_sha256": brief.brief_sha256, "layout_version": LAYOUT_VERSION, "scale": 1, "aspects": list(brief.visual.aspects[:1]),
             "manifest_sha256": "v".ljust(64, "0"), "primary_sha256": "w".ljust(64, "0"),
             "video": {"duration_ms": 30000, "audio": {"music_gain_db": gain},
                       "scenes": [{"scene_id": f"s{i:02d}", "unit_id": u.unit_id} for i, u in enumerate(brief.units)]}}
@@ -62,7 +63,7 @@ def test_a_typography_failure_rerenders_only_that_pages_type_layers():
     assert p is not None and p.strategy == "component" and p.cost_units == 1
     assert [a.component for a in p.actions] == ["typography"] and p.actions[0].targets == (pid,)
     only = p.render["only_layers"]
-    assert only[pid] == ["surface", "typography"]
+    assert only[pid] == ["artwork", "chart", "surface", "typography"]  # the picture band is sized from the type
     assert all(v == [] for k, v in only.items() if k != pid)  # every other page reuses every stored layer
     assert p.render["reuse"] == {pg["page_id"]: pg["layers"] for pg in prod["pages"]}
     unit = pid.split("_")[0]
@@ -191,3 +192,11 @@ def test_only_repair_required_is_ever_repaired(verdict):
     loop = _Loop(br, pass_at=1)
     out = rp.run(br, prod, rep, render=loop.render, evaluate=loop.evaluate)
     assert loop.renders == [] and out.final == rep and out.history == ()
+
+
+def test_a_production_of_an_older_layout_is_rendered_in_full():
+    br = _brief()
+    prod = {**_production(br), "layout_version": "older"}
+    pid = prod["pages"][1]["page_id"]
+    p = rp.plan(br, prod, _report(br, [_check(f"V-FIT:{pid}", target=pid)]), attempt=1, history=[])
+    assert p is not None and p.strategy == "full_regeneration", "layers of two layout versions never mix"

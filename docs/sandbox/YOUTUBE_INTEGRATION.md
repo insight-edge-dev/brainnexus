@@ -60,6 +60,9 @@ currently **not configured**, so readiness reports `NOT_READY` with the reasons 
    - Add the scopes `.../auth/youtube.upload`, `.../auth/youtube.readonly` and `.../auth/yt-analytics.readonly`.
      These are the only scopes the backend requests. `youtube`, `youtubepartner` and the monetary/partner scopes are
      refused by `publishing/platforms/oauth.py`.
+   - Only if caption files are to be uploaded: also add `.../auth/youtube.force-ssl` and reconnect the channel. It is
+     never requested by default. Without it the video is still delivered and the receipt says
+     `captions: NOT_SET:SCOPE_NOT_GRANTED`.
    - While the app is in *Testing*, add every Google account that owns a channel to connect as a **test user**.
 3. **Credentials → Create credentials → OAuth client ID → Web application**:
    - Add the redirect URI(s) from section 2 under *Authorised redirect URIs*.
@@ -117,6 +120,10 @@ exact canary.
   stops with `CREDENTIALS_NOT_IN_WORKER`. A dedicated publisher worker role with vault access is **PROPOSED**.
 - Duplicate protection works in three layers: the engine idempotency key, the billable key (unique per tenant), and
   the gate's sticky ALLOW per gate key. An AMBIGUOUS final chunk is never retried before reconciliation.
+- Mission 43: after delivery the video's visibility is read back. A video that is more visible than approved, before
+  its time, goes to reconciliation (`PRIVACY_MORE_OPEN_THAN_APPROVED`) and is never reported as delivered.
+- Mission 43: thumbnail (50 MB) and caption (100 MB) limits are checked before the video upload starts; a failed
+  thumbnail or caption never causes a second video upload.
 - Disabled platforms (instagram, facebook, telegram, x, website) are denied by the registry and the gate; this is
   tested per platform.
 

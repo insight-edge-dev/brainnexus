@@ -28,7 +28,7 @@ MAX_BATCHES = 10  # transactions per read; what is left is reported and continue
 _REFRESHING = threading.Lock()  # a refresh reads on a second pooled connection: one per process at a time
 
 _RUN = "tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
-_ROOT = "split_part(idempotency_key, ':retry:', 1)"
+_ROOT = "split_part(split_part(idempotency_key, ':retry:', 1), ':auto:', 1)"
 
 
 def _strings(conn: Connection, sql: str, **args: Any) -> set[str]:

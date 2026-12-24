@@ -18,7 +18,8 @@ from zoneinfo import ZoneInfo
 PT = ZoneInfo("America/Los_Angeles")
 YT_DAILY_UNITS = 10_000
 YT_DAILY_UPLOADS = 100
-YT_COST = {"videos.insert": 1, "videos.update": 50, "videos.list": 1, "channels.list": 1, "playlistItems.list": 1}
+YT_COST = {"videos.insert": 1, "videos.update": 50, "videos.list": 1, "thumbnails.set": 50,
+           "captions.insert": 400, "channels.list": 1, "playlistItems.list": 1}
 QUOTA_URL = "https://developers.google.com/youtube/v3/determine_quota_cost"
 
 

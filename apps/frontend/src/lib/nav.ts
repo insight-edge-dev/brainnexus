@@ -58,8 +58,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/clients", label: "Clients", icon: "users" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
+      { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
+      { href: "/executions", label: "Executions", icon: "activity" },
     ],
   },
   // ---- Mission 41 Lane D (operator-approved beyond RC4): category intelligence. Begin. ----

@@ -50,6 +50,7 @@ import { ResourceGate } from "../ui/resource";
 import { LabelLine, LdHeader, LdStatus, LdTabs, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 // Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18): change control (held / recheck / lineage) and self-heal
 import { correctable } from "../../lib/owner-toggles";
+import { LearningMonitor } from "../m43/LearningMonitor";
 import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
 const PROPOSER = { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" } as const;
@@ -142,6 +143,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       onChanged={refresh}
                     />
                     <HealthCheckCard scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }} blocked={proposeBlock} onChanged={refresh} />
+                    {!shared && tenant && brand && !clientViewer ? <LearningMonitor key={`m|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposals={l.proposals} proposeBlock={proposeBlock} approveBlock={approveBlock} /> : null}
                     <div className="grid grid-2 section" style={{ alignItems: "start" }}>
                       <CreateProposal
                         key={`${level}|${tenant}|${brand}`}

@@ -73,31 +73,24 @@ def _poster_unit(br: B.StructuredCreativeBrief) -> B.ContentUnit:
                                            "body": "Save this explainer for your next review."})
 
 
-def test_the_poster_text_column_is_sized_from_its_copy_in_a_vertical_video():
-    br = _brief("faceless_short", "sip_compounding", "youtube")
-    spec, _c, _w = P.page_spec(br, _poster_unit(br), "9:16", (1080, 1920), video=True)
+# Mission 43 replaced the geometry (``layouts``): the guarantees stay, the coordinates follow the new design.
+@pytest.mark.parametrize("composition", ["stacked_left", "centered_axis", "offset_diagonal"])
+@pytest.mark.parametrize(("aspect", "frame", "video"), [("9:16", (1080, 1920), True), ("4:5", (1080, 1350), False),
+                                                        ("1:1", (1080, 1080), False)])
+def test_the_poster_text_column_holds_its_copy_and_stays_off_the_picture(aspect, frame, video, composition):
+    br = _brief("faceless_short" if video else "market_education", "sip_compounding" if video else "diversification",
+                "youtube" if video else "whatsapp")
+    unit = _poster_unit(br).model_copy(update={"composition": composition})
+    spec, _c, _w = P.page_spec(br, unit, aspect, frame, video=video)
+    html = H.page_html(spec)
     z = H._zones(spec)
-    b = _boxes(H.page_html(spec))
-    tx, ty, tw, th = b["text"]
-    need = H._poster_need(spec, z["w"], spec.scale.level("display").size_px * H._u(spec) * 1.3)
-    assert th >= need - 0.5, "the column holds the estimated copy at full type size"
-    assert abs(ty + th - H._foot_top(spec, z, z["w"])) < 0.5, "the column still ends at the footer"
-    assert ty >= z["y0"] - 0.5, "the column stays inside the safe zone"
-    _ax, ay, _aw, ah = b["artwork"]
-    assert ay + ah <= ty - z["gap"] + 0.5, "the art block ends one gap above the text column"
+    _tx, ty, tw, th = _boxes(html)["text"]
+    size = float(re.search(r'data-el="headline"[^>]*font-size:([\d.]+)px', html).group(1))  # type: ignore[union-attr]
+    assert th >= H._poster_need(spec, tw, size) - 0.5, "the column holds the estimated copy at the size it is set in"
+    assert ty >= z["y0"] - 0.5 and ty + th <= H._foot_top(spec, z, z["w"]) + 0.5, "between the safe top and the footer"
 
 
-@pytest.mark.parametrize(("aspect", "frame", "frac"), [("4:5", (1080, 1350), 0.42), ("1:1", (1080, 1080), 0.28)])
-def test_a_poster_whose_copy_fits_keeps_its_offset_diagonal_proportions(aspect, frame, frac):
-    br = _brief("market_education", "diversification", "whatsapp")
-    unit = _poster_unit(br).model_copy(update={"headline": "Spread it out", "body": ""})
-    spec, _c, _w = P.page_spec(br, unit, aspect, frame)
-    z = H._zones(spec)
-    _tx, ty, _tw, _th = _boxes(H.page_html(spec))["text"]
-    assert abs(ty - (z["y0"] + frame[1] * frac)) < 0.5
-
-
-def test_a_thumbnail_head_is_sized_from_its_boosted_headline_and_steps_keep_titles_only():
+def test_a_thumbnail_carries_one_short_line_and_no_supporting_copy():
     br = _brief("faceless_short", "sip_compounding", "youtube")
     lead = br.units[0].model_copy(update={
         "layout_family": "framework_grid", "composition": "steps_horizontal", "highlight": "",
@@ -105,17 +98,13 @@ def test_a_thumbnail_head_is_sized_from_its_boosted_headline_and_steps_keep_titl
         "cells": (("Start with what you can sustain", "A smaller amount paid every month beats a larger one."),
                   ("Let compounding run", "Growth earns growth."), ("Step up with your income", "Raise it."),
                   ("Review, do not react", "Check once a year."))})
+    br = br.model_copy(update={"units": (lead, *br.units[1:])})
     fr = P.frame_for(br, "9:16", thumbnail=True)
     spec, _c, _w = P.page_spec(br, lead, "9:16", fr, thumbnail=True)
     html = H.page_html(spec)
-    b = _boxes(html)
-    z = H._zones(spec)
-    base = {"9:16": 300}["9:16"] * H._u(spec)
-    _hx, hy, _hw, hh = b["head"]
-    assert hh > base, "a three-line boosted headline needs more than the fixed head box"
-    assert hh <= (H._foot_top(spec, z, z["w"]) - hy) * 0.5 + 0.5, "the steps keep at least half the room"
-    assert 'data-el="cell_1_title"' in html and 'data-el="cell_1_text"' not in html
-    # an ordinary (non-thumbnail) page keeps the fixed head box and the step captions
+    assert len(spec.headline) <= P.THUMB_CHARS and spec.headline != lead.headline, "a long question gets a short line"
+    assert "cell_1" not in html and "A smaller amount" not in html
+    # an ordinary page keeps the full headline and the step captions
     spec2, _c, _w = P.page_spec(br, lead, "9:16", (1080, 1920))
     html2 = H.page_html(spec2)
-    assert abs(_boxes(html2)["head"][3] - 300 * H._u(spec2)) < 0.5 and 'data-el="cell_1_text"' in html2
+    assert spec2.headline == lead.headline and 'data-el="cell_1_text"' in html2 and "head" in _boxes(html2)

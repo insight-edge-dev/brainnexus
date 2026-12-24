@@ -4,7 +4,7 @@ beyond RC4).
 A **content item** is one piece of content a client is producing, from research to its publication receipt. It is a
 read model over the authoritative records and never stores a lifecycle of its own:
 
-* identity: ``ar-<automation run id>`` when an automation queued it (retries ``<key>:retry:<n>`` of that run fold into
+* identity: ``ar-<automation run id>`` when an automation queued it (retries ``<key>:retry:<n>``, ``<key>:auto:<n>`` of that run fold into
   the same item as later versions), otherwise ``pr-<production run id>``; a regeneration recorded in
   ``content_revisions`` (migration 0042) adds its new production run to the item as the next version;
 * lifecycle: derived on every read by ``derive`` (a pure function) from the production run (stages, run status,
@@ -43,7 +43,13 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0048_media_library_content"
+SCHEMA_REVISION = "0049_provider_selection"
+
+
+def run_root(key: str) -> str:
+    """The idempotency key of the first run of a chain of retries (by a person ``:retry:``, by itself ``:auto:``)."""
+    return key.split(":retry:")[0].split(":auto:")[0]
+
 
 STATUSES: tuple[str, ...] = ("researching", "planning", "generating", "rendering", "quality_review",
                              "revision_required", "awaiting_approval", "approved", "scheduled", "publishing",
@@ -404,10 +410,10 @@ class ContentCenter:
         prod: dict[str, dict[str, Any]] = {}
         with self.db.scoped(tid) as conn:
             name, brands = self._names(conn, tid, brand)
-            if roots:  # an automation run and its retries (``<key>:retry:<n>``)
+            if roots:  # an automation run and its retries (by a person ``:retry:<n>``, by itself ``:auto:<n>``)
                 for r in conn.execute(text(
-                        _AUTO_SQL + bsql.replace("brand_id", "r.brand_id") + " AND split_part(r.idempotency_key,"
-                        " ':retry:', 1) IN (SELECT o.idempotency_key FROM automation_runs o WHERE o.tenant_id = :t"
+                        _AUTO_SQL + bsql.replace("brand_id", "r.brand_id") + " AND split_part(split_part(r.idempotency_key,"
+                        " ':retry:', 1), ':auto:', 1) IN (SELECT o.idempotency_key FROM automation_runs o WHERE o.tenant_id = :t"
                         " AND o.run_id = ANY(:roots)) ORDER BY r.created_at DESC"), {**args, "roots": roots}).mappings():
                     auto[str(r["run_id"])] = dict(r)
             # the chain's production runs: linked by result.run_id or by the run's idempotency key
@@ -479,7 +485,7 @@ class ContentCenter:
             if k.startswith(AUTOMATION_PREFIX) and k[len(AUTOMATION_PREFIX):] in d.auto:
                 prod_of_auto.setdefault(k[len(AUTOMATION_PREFIX):], eid)
         for rid, a in d.auto.items():
-            root = by_key.get(a["idempotency_key"].split(":retry:")[0], rid)
+            root = by_key.get(run_root(a["idempotency_key"]), rid)
             if root not in d.auto:
                 root = rid
             prun = d.prod.get(prod_of_auto.get(rid, ""))

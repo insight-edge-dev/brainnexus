@@ -196,8 +196,12 @@ enforcement, sends nothing to direct chats, and treats every enforcement signal 
 
 Baileys has none. The vulnerable code paths are mostly browser download and session ZIP backup
 (`RemoteAuth`/archiver), which this code does not use: there is no browser download, it uses `LocalAuth`, and the
-service is loopback only. The findings are still unremediated, and they block any non-sandbox use of Engine B until
-upstream ships fixes. **`npm audit fix --force` was not run** because it would change pinned majors.
+service is loopback only. **`npm audit fix --force` was not run** because it would change pinned majors.
+
+**Mission 43 (2026-12-25):** `unzipper` is overridden to 0.12.5, which has the fix. Four advisories remain, none with a
+reachable code path; each has a written reason and an expiry date in `tools/ci/reviewed_advisories.json`. CI fails on
+any other high or critical finding and when a review expires (`tools/ci/audit_gate.py`). Engine B stays blocked outside
+the sandbox until upstream ships fixes.
 
 ## 5. Capability matrix (nothing is SUPPORTED; generated copy: `.../publishing/whatsapp/capability_matrix.json`)
 
@@ -288,5 +292,5 @@ Procedure:
   tables.
 - Real-transport engine sends are refused until a live, non-synthetic delivery gate exists.
 - `packages/contracts/openapi.json` and the frontend types are not regenerated (central owner). There is no UI.
-- 17 npm audit findings (transitive through whatsapp-web.js) are unremediated.
+- Four reviewed npm advisories (transitive through whatsapp-web.js) have no usable fix yet; see section 4.
 - Channel posting permission (admin or owner) has not been verified for either library.

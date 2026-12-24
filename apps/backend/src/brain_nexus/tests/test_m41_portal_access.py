@@ -44,6 +44,7 @@ VIEWER_PAGES: dict[str, list[str]] = {
     "/workspace": [f"/clients/{T1}", f"/clients/{T1}/usage", f"/clients/{T1}/brands/{BA}", "/accounts",
                    "/automations/runs"],
     "/automations": ["/automations"],
+    "/executions": ["/executions?limit=50"],
     "/cockpit": ["/cockpit/snapshot"],
 }
 # Team pages the read-only portal does not offer (its route guard explains them): their endpoints refuse a client

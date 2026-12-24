@@ -19,6 +19,7 @@ import { FormErrors, useActorRoles } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
 import { LabelLine, LdHeader, LdStatus, LdTabs, SyntheticMark, ToneBadge } from "./common";
 
@@ -192,8 +193,10 @@ function Connected({ mode }: { mode: ApiMode }) {
                 )}
               </div>
             </section>
-            <div className="section">
+            <div className="section stack">
               <KnowledgeSourcesPanel mode={mode} target={{ level: "shared" }} nodes={all} blocked={block} />
+              <QuarantinePanel mode={mode} level="shared" tenantKey="platform" blocked={block} />
+              <SourceHealthPanel mode={mode} level="shared" tenantKey="platform" />
             </div>
             <LabelLine />
             {dialog ? (

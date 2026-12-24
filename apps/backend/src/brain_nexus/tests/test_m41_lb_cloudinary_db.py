@@ -318,7 +318,7 @@ def test_reads_check_db_ownership_and_lifecycle_before_any_cloudinary_request(db
 
 # ---- media worker (no database) + core registration ------------------------------------------------------------------
 def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_them(db, settings, admin_engine, clean,
-                                                                                 brand, tmp_path, monkeypatch):
+                                                                                 brand, tmp_path, monkeypatch, kill_switch):
     s, fake, b = store_settings(), FakeCloudinary(now=time.time), brand("grant")
     activate(db, settings, s, go=3)
     cfg = tmp_path / "cloudinary_store.json"
@@ -346,6 +346,13 @@ def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_the
     assert fake.calls == []  # Mission 43 (D5): storing a job output writes local storage; nothing is uploaded
     worker.promote(TN, b, rec.sha256)  # an explicit upload under the grant's ticket
     assert len(cs.UsageJournal(index_root).lines()) == 1  # usage journaled (the worker has no database)
+    # Mission 43: a kill switch stops the worker that already holds the grant, within one confirmation interval
+    with kill_switch("provider", "cloudinary"):
+        assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": ["KILL_SWITCH"]}
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+            worker.put(TN, b, png("after-the-stop"), SYN, label="job output")
+        assert e.value.codes == ("KILL_SWITCH",)
+    assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": []}  # the used-up GO is its normal state
     core = mj.job_store(env.get, db=db, index_only=True)  # the core worker: index view, no credentials used
     assert type(core.managed) is cs.CloudinaryIndexView
     with pytest.raises(cs.CloudinaryNotConfigured):
@@ -360,6 +367,9 @@ def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_the
     with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # released: the worker is refused again
         mj.job_store(env.get)
     assert e.value.codes == ("GRANT_MISSING",)
+    with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # and so is a worker with the grant still in memory
+        worker.gov.require(TN, "write")
+    assert e.value.codes == ("GRANT_NOT_CONFIRMED",)
     with admin_engine.connect() as c:
         kinds = [r[0] for r in c.execute(text(
             "SELECT kind FROM staging_usage_records WHERE tenant_id=:t AND provider_id='cloudinary' AND request_key"
