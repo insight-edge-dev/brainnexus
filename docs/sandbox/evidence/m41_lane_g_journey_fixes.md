@@ -299,6 +299,9 @@ Other checks:
 | Node-only unit specs, through a git-ignored Playwright config with no web server (`apps/frontend/.run/`) | Before the merge, `m41-lg` + `m41-ld`: **28 passed**. After the merge, `m41-lg` + `m41-ld` + `m41-lh` + `m41-le`: **45 passed** (4 + 24 + 7 + 10) |
 | Browser Playwright specs | **Not run.** They need a production build and two servers. The new card makes no request on load, and the brief card's new line has its own test id |
 | `./dev.sh test security`, with the files staged | `secret scan: ok (0 finding(s))` before each commit |
+| r8 (`test_m41_lg_journey_fixes.py` + `test_m41_e2e_three_client_journey.py`), first run at the 2026-12-24 laptop checkpoint | Stopped after 28 passes (not a result) |
+| r8 rerun after the checkpoint (`.run/m41-lg/r8b_lg_module_journey.log`) | **1 failed, 35 passed**: `test_14b` hit a 500. `from_execution_proposal` passed a plain SQLAlchemy `Row` to `row()`, which needs a mapping (`.mappings()` was missing; introduced in `1ac2d0d`). Fixed in the product code; no test changed |
+| r8 after the fix (`.run/m41-lg/r8c_after_mappings_fix.log`) | **36 passed, 0 failed** (6:30) |
 
 ## Limitations
 

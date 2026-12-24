@@ -772,7 +772,7 @@ class LearningCenter:
                 "SELECT reference_id, execution_id, step_id, usage, level, item_ref, synthetic"
                 " FROM knowledge_references WHERE tenant_id=:t AND brand_id=:b"
                 " AND execution_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at, step_id, item_ref LIMIT 500"),
-                {"t": tenant, "b": brand, "ids": chain})]
+                {"t": tenant, "b": brand, "ids": chain}).mappings()]
         counts: dict[str, int] = {}
         for r in refs:
             counts[r["level"]] = counts.get(r["level"], 0) + 1
