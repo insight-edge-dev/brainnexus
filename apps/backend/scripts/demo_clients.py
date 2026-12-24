@@ -122,7 +122,7 @@ class Api:
 
 
 def grant_people(db, issuer: str, cid: str) -> int:
-    from sqlalchemy import text
+    from dev_identity_seed import has_membership
 
     from brain_nexus.core.identity_store import DbMembershipStore
 
@@ -130,9 +130,7 @@ def grant_people(db, issuer: str, cid: str) -> int:
     for person, spec in DEMO_PEOPLE.items():
         uid, brand = f"{cid}-{person}", None if spec["wide"] else f"{cid}-brand"
         with db.engine.begin() as conn:
-            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": cid})
-            if conn.execute(text("SELECT 1 FROM tenant_memberships WHERE tenant_id=:t AND actor_id=:a AND active"),
-                            {"t": cid, "a": uid}).first():
+            if has_membership(conn, issuer, SYNTHETIC_USERS[uid]["sub"], cid, uid):
                 continue
         store.grant(issuer=issuer, subject=SYNTHETIC_USERS[uid]["sub"], actor_id=uid, tenant_id=cid, brand_id=brand,
                     property_id=None, roles=spec["roles"], kind=spec["kind"], human=True, created_by="demo-clients")
@@ -158,7 +156,7 @@ def knowledge(who: dict[str, Api], admin: Api, cid: str, nodes: dict[str, str]) 
     if nodes[spec["root"]] not in allowed:
         admin.post(f"{P}/clients/{cid}/taxonomy", {"node_id": nodes[spec["root"]], "reason": "synthetic demo"})
     owner.call("PUT", f"{C}/{cid}/brands/{b}/niches", {"node_ids": [node], "primary_node_id": node})
-    if not owner.get(f"{C}/{cid}/brands/{b}/knowledge-grants")["items"]:
+    if not owner.get(f"{C}/{cid}/brands/{b}/knowledge-grants")["grants"]:
         owner.post(f"{C}/{cid}/brands/{b}/knowledge-grants", {"node_id": node, "reason": "our own notes"})
     done = {x["title"] for x in owner.get(f"{C}/{cid}/client-intelligence", limit=200)["items"]}
     for i, (title, content) in enumerate(spec["facts"]):
@@ -178,7 +176,7 @@ def knowledge(who: dict[str, Api], admin: Api, cid: str, nodes: dict[str, str]) 
         for chunk in doc["chunk_ids"]:
             who["reviewer"].post(f"/sandbox/v1/knowledge/chunks/{chunk}/review",
                                  {"brand_id": b, "decision": "APPROVED", "note": "independent review (synthetic demo)"})
-    if spec.get("source") and not owner.get(f"{C}/{cid}/knowledge-sources")["items"]:
+    if spec.get("source") and not owner.get(f"{C}/{cid}/knowledge-sources")["sources"]:
         owner.post(f"{C}/{cid}/knowledge-sources", {
             "node_id": node, "name": "Training notes feed (synthetic fixture)", "collector": "fixture",
             "permission_basis": "own_property", "rate_limit_per_minute": 60, "fetch_interval_minutes": 1440})

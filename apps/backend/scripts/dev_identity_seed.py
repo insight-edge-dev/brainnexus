@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dev_oidc_provider import SYNTHETIC_USERS, RefusedToStart, check_allowed  # noqa: E402
+from dev_oidc_provider import DEFAULT_PORT, SYNTHETIC_USERS, RefusedToStart, check_allowed  # noqa: E402
 
 PLAN = (  # user id, actor id, roles, tenant-wide, human (administration needs a human principal)
     ("dev-admin", "dev-tenant-admin", ("tenant_admin",), True, True),
@@ -91,20 +91,30 @@ def seed(db, settings, *, issuer: str, tenant_id: str, brand_id: str) -> list[st
     return out
 
 
-def seed_operator(db, settings, *, issuer: str) -> None:
-    """Only the Super Admin sign-in (Mission 43: ``demo_clients.py`` needs nobody else)."""
+def has_membership(conn, issuer: str, subject: str, tenant_id: str, actor_id: str) -> bool:
+    """The person of this identity provider (issuer and subject) already has this active membership."""
     from sqlalchemy import text
 
+    p = {"t": tenant_id, "i": issuer, "s": subject, "a": actor_id}
+    conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.oidc_issuer', :i, true),"
+                      " set_config('app.oidc_subject', :s, true)"), p)
+    return conn.execute(text(
+        "SELECT 1 FROM tenant_memberships m JOIN users u ON u.user_id = m.user_id WHERE m.tenant_id=:t"
+        " AND m.actor_id=:a AND m.active AND u.issuer=:i AND u.subject=:s"), p).first() is not None
+
+
+def seed_operator(db, settings, *, issuer: str) -> None:
+    """Only the Super Admin sign-in (Mission 43: ``demo_clients.py`` needs nobody else)."""
     from brain_nexus.core.clients import ClientStore, operator_tenant
     from brain_nexus.core.identity_store import DbMembershipStore
 
     op = operator_tenant()
     ClientStore(db, settings).ensure_operator()
     for uid, actor, roles, _, human in OPERATOR_PLAN:
+        if not issuer.endswith(f":{DEFAULT_PORT}"):  # an actor id belongs to one person: another provider, another id
+            actor = f"{actor}-{issuer.rsplit(':', 1)[1]}"
         with db.engine.begin() as conn:
-            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": op})
-            if conn.execute(text("SELECT 1 FROM tenant_memberships WHERE tenant_id=:t AND actor_id=:a AND active"),
-                            {"t": op, "a": actor}).first():
+            if has_membership(conn, issuer, SYNTHETIC_USERS[uid]["sub"], op, actor):
                 continue
         DbMembershipStore(db).grant(issuer=issuer, subject=SYNTHETIC_USERS[uid]["sub"], actor_id=actor, tenant_id=op,
                                     brand_id=None, property_id=None, roles=roles, human=human,
