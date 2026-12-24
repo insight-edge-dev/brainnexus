@@ -44,6 +44,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc, utc_now_ms
+from brain_nexus.media.creative.dataset import DataRequest
 from brain_nexus.media.creative.qc import CreativeQcReport
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -69,6 +70,8 @@ class CreativeLabCopy(BaseModel):
     myth: str = Field(default="", max_length=160)
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
+    sources: list[str] = Field(default_factory=list, max_length=3,
+                               description="names of the sources the script rests on (shown on the page)")
 
 
 class CreativeLabItem(BaseModel):
@@ -83,6 +86,9 @@ class CreativeLabItem(BaseModel):
     calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
     copy_override: CreativeLabCopy | None = None
     artwork_led: bool = Field(default=False, description="use a layout that shows the picture large")
+    category: Literal["finance", "education", "technology", "healthcare", "real_estate", "general"] = Field(
+        default="finance", description="decides the notice on every page; financial words bring the finance rules back")
+    dataset: DataRequest | None = Field(default=None, description="supplied figures with their source and date")
 
 
 class CreativeLabBatchBody(BaseModel):

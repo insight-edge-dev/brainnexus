@@ -24,12 +24,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.media.creative.brief import StructuredCreativeBrief
+from brain_nexus.media.creative.layouts import LAYOUT_VERSION
 from brain_nexus.media.creative.qc import QcReport, report_digest
 
 MAX_ATTEMPTS = 3
 BUDGET_UNITS = 30  # render units one item's repairs may reserve in total (local renders; no paid call)
 COMPACT = {"bold_display": "technical", "editorial": "technical", "humanist": "technical", "technical": "editorial"}
-_TYPE_LAYERS = ["typography", "surface"]  # surfaces are sized from the type metrics in a few layouts
+# the picture band is sized from the headline, so it is drawn again with the type
+_TYPE_LAYERS = ("typography", "surface", "artwork", "chart")
 Component = Literal["typography", "chart", "artwork", "subtitle", "audio", "full"]
 
 
@@ -91,11 +93,13 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
     if not failing:
         return None
     tried = {cid for h in history for a in h.get("actions", []) for cid in a.get("checks", [])}
+    # layers of an older layout version never mix with new ones
+    stale = brief.format_kind != "text" and production.get("layout_version") != LAYOUT_VERSION
     video, script = brief.format_kind == "video", brief.format_kind == "text"
     groups: dict[str, list[Any]] = {}
     for c in failing:
         comp = c.component
-        if comp in ("render", "layout", "plan") or c.check_id in tried or script:
+        if comp in ("render", "layout", "plan") or c.check_id in tried or script or stale:
             comp = "full"
         elif video and comp in ("typography", "chart", "artwork"):
             comp = "full"  # a scene's type/chart/artwork is baked into its clip: the video is re-rendered

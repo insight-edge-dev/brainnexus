@@ -87,7 +87,7 @@ class Figure(BaseModel):
 
     key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
     value: float
-    unit: Literal["INR", "percent", "years", "months", "ratio"]
+    unit: Literal["INR", "percent", "years", "months", "ratio", "points", "count"]
     text: str = Field(max_length=40)  # formatted exactly as it is drawn
     label: str = Field(max_length=80)
     claim: str = Field(max_length=300)  # the supporting sentence this figure appears in
@@ -98,7 +98,7 @@ class Series(BaseModel):
 
     key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
     label: str = Field(max_length=60)
-    unit: Literal["INR", "percent"]
+    unit: Literal["INR", "percent", "points", "count"]
     points: tuple[tuple[str, float], ...] = Field(min_length=2, max_length=41)  # (x label, value)
 
 

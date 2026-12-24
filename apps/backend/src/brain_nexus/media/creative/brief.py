@@ -8,7 +8,7 @@ inputs and seed: no model call, no network.
 A brief carries every field the operator asked for: target audience, objective, research evidence refs, angle, hook,
 key message; visual concept, art direction, layout family, colour palette, typography hierarchy, artwork requirements;
 brand, platform and financial restrictions, required disclaimers. Numbers come only from a verified calculation
-(``finance``); copy passes the deterministic compliance rules (``central_brain.compliance``) and the claim ledger
+(``finance``) or a supplied table with its source and date (``dataset``); copy passes the deterministic compliance rules (``central_brain.compliance``) and the claim ledger
 before a brief exists. Items in one batch get different layout families, compositions, palettes, type scales and
 artwork styles (``design.plan_variations``), and the batch carries a deterministic near-duplicate report.
 
@@ -27,6 +27,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.creative import LANE
+from brain_nexus.media.creative import dataset as dset
 from brain_nexus.media.creative import finance as fin
 from brain_nexus.media.creative.design import (
     LAYOUTS,
@@ -40,7 +41,7 @@ from brain_nexus.media.creative.design import (
 from brain_nexus.media.creative.formats import FORMATS, FRAMES, THUMB_FRAMES, FormatRefused, resolve, safe_zone
 from brain_nexus.media.creative.palette import Palette, derive_palette, hue_bucket
 from brain_nexus.media.creative.playbook import STATUS as PLAYBOOK_STATUS
-from brain_nexus.media.creative.playbook import TOPICS, Point, Topic, match_topic
+from brain_nexus.media.creative.playbook import SCRIPT_FIRST, TOPICS, Point, Topic, match_topic
 
 SCHEMA_ID = "bn.creative_brief.v2"
 BRIEF_STATUS = "BRIEF_READY_PENDING_HUMAN_REVIEW"
@@ -102,6 +103,10 @@ class CopyOverride(_M):
     myth: str = Field(default="", max_length=160)
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
+    sources: tuple[str, ...] = Field(default=(), max_length=3)  # names of the sources the script rests on (shown)
+
+
+Category = Literal["finance", "education", "technology", "healthcare", "real_estate", "general"]
 
 
 class BriefRequest(_M):
@@ -115,11 +120,47 @@ class BriefRequest(_M):
     calc_inputs: dict[str, float] | None = None
     copy_override: CopyOverride | None = None
     artwork_led: bool = False  # a layout that shows the picture large (worth a paid provider image)
+    category: Category = "finance"  # decides the notice on every page; finance rules apply whenever the words are financial
+    dataset: dset.DataRequest | None = None  # supplied figures with their source (instead of a calculation)
 
     def identity(self) -> str:
-        """The request as hashed into batch and brief ids; ``artwork_led`` counts only when set (ids of older requests
+        """The request as hashed into batch and brief ids; a later field counts only when set (ids of older requests
         stay the same)."""
-        return self.model_dump_json(exclude=None if self.artwork_led else {"artwork_led"})
+        doc = self.model_dump(mode="json")
+        for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None)):
+            if doc[key] == unset:
+                del doc[key]
+        if doc.get("copy_override") and not doc["copy_override"]["sources"]:
+            del doc["copy_override"]["sources"]
+        return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+
+
+# the notice every page of a non-financial item carries (SANDBOX TEXT, pending the compliance owner)
+CATEGORY_NOTICE: dict[str, str] = {
+    "healthcare": "General health information only. Not medical advice. Ask a qualified professional.",
+    "real_estate": "General information only. Not investment, legal or tax advice.",
+    "education": "For general information and education only.",
+    "technology": "For general information and education only.",
+    "general": "For general information and education only."}
+_FINANCIAL = re.compile(
+    r"\b(invest\w*|trad(e|er|ers|ing)\b(?! ?(school|show|mark))|stocks?|shares?\b(?= (price|market|hold))|equit(y|ies)|mutual funds?|sips?|"
+    r"forex|currency pairs?|crypto\w*|bitcoin|portfolio|dividends?|bonds?|nifty|sensex|stop[- ]?loss|leverage|"
+    r"derivatives?|futures and options|returns? on|interest rates?|compound(ing)? (interest|returns?)|brokerage|"
+    r"wealth|retirement (fund|plan|corpus)|emergency fund|inflation|expense ratio)\b", re.I)
+
+
+def is_financial(text: str) -> bool:
+    return bool(_FINANCIAL.search(text))
+
+
+def notice_for(category: str, text: str) -> tuple[str, str]:
+    """``(kind, text)`` of the notice on every page. A category never switches the finance rules off: financial words
+    bring the finance disclaimer back whatever the category says."""
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+
+    if category == "finance" or is_financial(text):
+        return "finance", FINANCE_DISCLAIMER
+    return "category", CATEGORY_NOTICE[category]
 
 
 ARTWORK_LED: tuple[LayoutFamily, ...] = ("editorial_split",)
@@ -265,7 +306,7 @@ class Restrictions(_M):
 
 
 class Disclaimer(_M):
-    kind: Literal["finance", "calculation"]
+    kind: Literal["finance", "category", "calculation", "source"]
     text: str
     placement: str
     status: str
@@ -345,7 +386,7 @@ class StructuredCreativeBrief(_M):
     visual: VisualDirection
     restrictions: Restrictions
     disclaimers: tuple[Disclaimer, ...]
-    calculation: fin.VerifiedCalculation | None
+    calculation: fin.VerifiedCalculation | dset.SourcedDataset | None
     units: tuple[ContentUnit, ...]
     claims: tuple[ClaimRecord, ...]
     policy: tuple[dict[str, str], ...]
@@ -435,8 +476,8 @@ def _allowed_percents(calc: fin.VerifiedCalculation | None) -> set[str]:
     for s in calc.series:
         if s.unit == "percent":
             for _x, v in s.points:
-                out |= set(_NUM.findall(str(v)))
-    for a in (*calc.assumptions, calc.disclosure, calc.method):
+                out |= set(_NUM.findall(str(v))) | set(_NUM.findall(dset.point_text(calc, v)))
+    for a in (*calc.assumptions, calc.disclosure, calc.method, *(c for _l, c, _s in getattr(calc, "changes", ()))):
         out |= set(_PCT.findall(a))
     return out
 
@@ -449,7 +490,9 @@ def _allowed_numbers(calc: fin.VerifiedCalculation | None) -> set[str]:
         out |= set(_NUM.findall(f.text)) | set(_NUM.findall(f.claim)) | set(_NUM.findall(f.label))
     for s in calc.series:  # milestones show verified series points in the same deterministic formatting
         for x, v in s.points:
-            out |= set(_NUM.findall(str(x))) | set(_NUM.findall(fin.inr_short(v) if s.unit == "INR" else str(v)))
+            out |= set(_NUM.findall(str(x))) | set(_NUM.findall(dset.point_text(calc, v)))
+    for _l, ch, _s in getattr(calc, "changes", ()):
+        out |= set(_NUM.findall(ch))
     out |= set(_NUM.findall(calc.disclosure))
     for a in calc.assumptions:
         out |= set(_NUM.findall(a))
@@ -490,8 +533,41 @@ def _topic_from_copy(req: BriefRequest) -> Topic:
                  fact_why="", checklist=tuple(c.points[:6]), takeaway=c.takeaway, cta="Save this for later.")
 
 
+def _topic_from_data(req: BriefRequest) -> Topic:
+    """The words of a chart or market update: what the table says and where it comes from, nothing else (no cause, no
+    outlook: those need a sourced script)."""
+    assert req.dataset is not None
+    d = req.dataset
+    ds = dset.build(d)
+    lead = ds.figures[0].claim
+    pts = [Point(d.title, "", lead)]
+    if d.shape == "trend":
+        hi, lo = ds.figure("highest"), ds.figure("lowest")
+        pts = [Point("Start and end", lead, lead), Point("Highest value", hi.claim, hi.claim),
+               Point("Lowest value", lo.claim, lo.claim)]
+    elif d.shape == "snapshot":
+        pts = [Point(r.label, f.claim, f.claim) for r, f in zip(d.rows, ds.figures, strict=True)]
+    else:
+        ranked = sorted(d.rows, key=lambda r: -r.value)
+        pts = [Point(r.label, f"{d.measure}: {dset.value_text(r.value, d.unit)}.",
+                     f"{r.label}: {dset.value_text(r.value, d.unit)}.") for r in ranked]
+    kick = "Market update" if d.market else "In numbers"
+    return Topic(key="supplied_data", label=req.topic, match=(), kicker=kick, objective="explain_concept",
+                 audience_label="Readers who want the figures with their source",
+                 audience_description="Readers of a factual update; no advice and no outlook.", audience_level="building",
+                 questions=(f"{d.title}: what do the figures show?",), angles=(lead,),
+                 hooks={p: d.title for p in HOOK_PATTERNS}, headline=d.title, highlight="", key_message=lead,
+                 points=tuple(pts), myth="", fact="", fact_why="", checklist=(),
+                 takeaway="Read figures together with their date and source.", cta="Save this for reference.",
+                 concept="figures laid out for comparison")
+
+
 def _resolve_topic(req: BriefRequest) -> Topic:
-    if req.copy_override is not None and req.topic_key is None and match_topic(req.topic) is None:
+    if req.dataset is not None and req.copy_override is None:
+        return _topic_from_data(req)
+    if req.copy_override is not None and req.topic_key is None and (
+            (known := match_topic(req.topic)) is None or known.key in SCRIPT_FIRST or req.category != "finance"
+            or req.dataset):
         return _topic_from_copy(req)
     t = match_topic(req.topic, req.topic_key)
     if t is None:
@@ -507,7 +583,15 @@ def _resolve_topic(req: BriefRequest) -> Topic:
     return t
 
 
-def _calculation(req: BriefRequest, topic: Topic) -> fin.VerifiedCalculation | None:
+def _calculation(req: BriefRequest, topic: Topic) -> dset.Numbers | None:
+    if req.dataset is not None:
+        if req.calc_kind or req.calc_inputs:
+            raise BriefRefused("ONE_SOURCE_OF_NUMBERS", "an item takes its figures from a calculation or a data set, "
+                               "not from both")
+        try:
+            return dset.accept(req.dataset)
+        except fin.CalculationRefused as e:
+            raise BriefRefused(e.code, e.message) from e
     kind, inputs = (req.calc_kind, req.calc_inputs) if req.calc_kind else (topic.calc or (None, None))
     if kind is None:
         return None
@@ -551,6 +635,12 @@ def _comparison_sides(calc: fin.VerifiedCalculation | None, topic: Topic) -> tup
             cap = {a: f"After {calc.figure('years').text}", b: f"After {calc.figure('years').text}"}
         return (SideSpec(label=fa.label, figure=fa.text, caption=cap[a], ratio=round(fa.value / top, 4)),
                 SideSpec(label=fb.label, figure=fb.text, caption=cap[b], ratio=round(fb.value / top, 4)))
+    if isinstance(calc, dset.SourcedDataset) and calc.kind == "dataset_compare" and len(calc.request.rows) == 2:
+        top = max(r.value for r in calc.request.rows) or 1.0
+        if min(r.value for r in calc.request.rows) >= 0:
+            return tuple(SideSpec(label=r.label, figure=dset.value_text(r.value, calc.request.unit),
+                                  caption=calc.request.measure, ratio=round(r.value / top, 4))
+                         for r in calc.request.rows)
     if topic.sides:
         return tuple(SideSpec(label=lab, points=pts) for lab, pts in topic.sides)
     return ()
@@ -559,18 +649,23 @@ def _comparison_sides(calc: fin.VerifiedCalculation | None, topic: Topic) -> tup
 def _milestones(calc: fin.VerifiedCalculation | None) -> tuple[tuple[str, str], ...]:
     if calc is None or not calc.series or len(calc.series[0].points) < 3:
         return ()
+    if isinstance(calc, dset.SourcedDataset):  # every supplied value or none: a skipped one could be the point
+        rows = calc.series[0].points
+        return tuple((x, dset.point_text(calc, v)) for x, v in rows) if (
+            calc.kind == "dataset_trend" and len(rows) <= 6 and min(v for _x, v in rows) >= 0) else ()
     pts = calc.series[0].points
     step = max(1, (len(pts) - 1) // 5)
     idx = list(range(0, len(pts), step))[:5]
     if idx[-1] != len(pts) - 1:
         idx.append(len(pts) - 1)
-    return tuple((str(pts[i][0]), fin.inr_short(pts[i][1]) if calc.series[0].unit == "INR" else str(pts[i][1]))
+    return tuple((str(pts[i][0]), dset.point_text(calc, pts[i][1]))
                  for i in idx)
 
 
 def _available(topic: Topic, calc: fin.VerifiedCalculation | None) -> dict[str, bool]:
     sides = _comparison_sides(calc, topic)
-    return {"figure": calc is not None, "series": bool(calc and calc.series and len(calc.series[0].points) >= 3),
+    return {"figure": calc is not None, "series": bool(calc and calc.series and (len(calc.series[0].points) >= 3 or calc.kind.startswith("dataset_"))),
+            "sequence": bool(_milestones(calc)),
             "comparison": len(sides) == 2, "points": len(topic.points) >= 3, "myth_fact": bool(topic.myth and
                                                                                                topic.fact),
             "checklist": len(topic.checklist) >= 3}
@@ -615,7 +710,7 @@ def _hook_patterns(topic: Topic, calc: fin.VerifiedCalculation | None, lead: Lay
 
 
 def _hook(topic: Topic, pattern: HookPattern, calc: fin.VerifiedCalculation | None, n_check: int) -> str:
-    if pattern == "number_led" and calc is not None and topic.key != "caller_copy":
+    if pattern == "number_led" and calc is not None and topic.key not in ("caller_copy", "supplied_data"):
         return _number_hook(calc)
     h = topic.hooks.get(pattern) or topic.hooks.get("question") or topic.headline
     return h.replace("{n}", COUNT_WORDS.get(n_check, str(n_check)))
@@ -637,7 +732,7 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
         return [first], [False]
     middle: list[Role] = []
     for role, ok in (("figure", avail["figure"]), ("framework", avail["points"]), ("myth_fact", avail["myth_fact"]),
-                     ("comparison", avail["comparison"]), ("timeline", avail["series"]),
+                     ("comparison", avail["comparison"]), ("timeline", avail["sequence"]),
                      ("checklist", avail["checklist"])):
         if ok and role != first:
             middle.append(role)  # type: ignore[arg-type]
@@ -681,7 +776,9 @@ def _low(t: str) -> str:
     return t[:1].lower() + t[1:] if t[1:2].islower() or t[1:2] == " " else t
 
 
-def _milestone_line(calc: fin.VerifiedCalculation, miles: tuple[tuple[str, str], ...]) -> str:
+def _milestone_line(calc: dset.Numbers, miles: tuple[tuple[str, str], ...]) -> str:
+    if isinstance(calc, dset.SourcedDataset):
+        return f"{calc.request.measure}: " + "; ".join(f"{a}, {b}" for a, b in miles) + "."
     """The timeline in words, from the same verified series points the unit shows."""
     def when(x: str) -> str:
         return f"{x[1:]} {'years' if x[0] == 'Y' else 'months'}" if x[:1] in ("Y", "M") and x[1:].isdigit() else x
@@ -727,6 +824,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         hero_key = {"sip_growth": "final_value", "lumpsum_growth": "final_value", "cost_of_delay": "difference",
                     "inflation_erosion": "real_value", "expense_ratio_drag": "difference",
                     "emergency_fund": "target"}.get(calc.kind, calc.figures[0].key)
+    data = calc if isinstance(calc, dset.SourcedDataset) else None
     diff_claim = (calc.figure("difference").claim if calc is not None and calc.kind in (
         "cost_of_delay", "expense_ratio_drag") else "")
     lead_head = hook if len(hook) <= 90 else topic.headline
@@ -756,16 +854,18 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
                             narration=(f"{say} " if i == 0 else "") + topic.key_message)
         elif role == "figure" and calc is not None and hero_key:
             f = calc.figure(hero_key)
-            others = [x for x in calc.figures if x.key != hero_key and x.unit == "INR"][:2]
+            others = [x for x in calc.figures if x.key != hero_key and x.unit == "INR"][:2] if data is None else \
+                [x for x in data.figures if x.key in ("change", "gap")]
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,
                             figure_key=hero_key, figure=f.text,
                             figure_label=(f"{f.label} at the assumptions below" if calc.kind != "emergency_fund"
-                                          else f.label),
+                                          and data is None else f.label),
                             figure_caption="; ".join(f"{x.label}: {x.text}" for x in others), chart=True,
                             narration=(f"{say} " if i == 0 else "") + f.claim)
         elif role == "timeline" and miles:
             shrink = calc is not None and calc.kind == "inflation_erosion"
-            u = ContentUnit(**base, headline=head or ("How buying power shrinks over time" if shrink
+            u = ContentUnit(**base, headline=head or (f"{data.request.measure} over time" if data is not None
+                                                      else "How buying power shrinks over time" if shrink
                                                       else "How the amount builds over time"),
                             milestones=miles, body=topic.key_message,
                             narration=(f"{say} " if i == 0 else "")
@@ -1019,11 +1119,11 @@ def _research(topic: Topic, research: dict[str, Any] | None, tenant_id: str, bra
 
 
 def _claims_and_policy(text: str, topic: Topic, calc: fin.VerifiedCalculation | None, copy_ref: str,
-                       calc_lines: set[str] | None = None
+                       calc_lines: set[str] | None = None, notice: tuple[str, str] = ("finance", "")
                        ) -> tuple[tuple[ClaimRecord, ...], tuple[dict[str, str], ...]]:
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy
 
-    findings = content_policy(text + "\n" + FINANCE_DISCLAIMER, financial=True, max_chars=20000)
+    findings = content_policy(text + "\n" + FINANCE_DISCLAIMER, financial=notice[0] == "finance", max_chars=20000)
     policy = tuple(f.as_dict() for f in findings)
     blocks = [f for f in findings if f.severity in ("BLOCK", "HOLD")]
     if blocks:
@@ -1057,7 +1157,6 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                 topic: Topic, calc: fin.VerifiedCalculation | None, research: dict[str, Any] | None = None,
                 dna_refs: tuple[str, ...] = (), dna_influence: tuple[str, ...] = (), hook_pattern: HookPattern,
                 template_id: str | None = None) -> StructuredCreativeBrief:
-    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative import artwork as art
 
@@ -1077,6 +1176,12 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     avail = _available(topic, calc)
     if fmt.requires_calculation and calc is None:
         raise BriefRefused("CALCULATION_REQUIRED", f"{fmt.key} needs a verified calculation")
+    if fmt.requires_dataset and not isinstance(calc, dset.SourcedDataset):
+        raise BriefRefused("DATASET_REQUIRED", f"{fmt.key} needs supplied data with its source and date")
+    if fmt.key == "market_update" and not calc.market_data:  # type: ignore[union-attr]
+        raise BriefRefused("MARKET_DATA_REQUIRED", "a market update needs data declared as market data")
+    if fmt.requires_copy and req.copy_override is None:
+        raise BriefRefused("COPY_REQUIRED", f"{fmt.key} is made from the client's approved words, never invented")
     angle = topic.angles[slot % len(topic.angles)]
     n_check = min(6, len(topic.checklist))
     hook = _hook(topic, hook_pattern, calc, n_check)
@@ -1095,7 +1200,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
             if req.units or e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or n <= lo:
                 raise
             n -= 1
-    shows_figures = any(u.figure or u.milestones or u.chart or any(sd.figure for sd in u.sides) for u in units)
+    shows_figures = isinstance(calc, dset.SourcedDataset) or any(u.figure or u.milestones or u.chart or any(sd.figure for sd in u.sides) for u in units)
     copy_ref = (f"script:{req.copy_override.script_ref}" if req.copy_override
                 else f"knowledge:sandbox_playbook:{topic.key}")
     research_base, ev, research_syn = _research(topic, research, tenant_id, brand_id, brief_id, fmt.key)
@@ -1103,8 +1208,11 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     evidence = [*ev]
     if calc is not None:
         evidence.append(EvidenceRef(ref_id=f"calculation:{calc.calc_id}", kind="calculation",
-                                    title=f"{calc.kind} ({calc.method})", synthetic=False,
-                                    rights_basis="own deterministic calculation",
+                                    title=f"{calc.kind} ({calc.method})"[:300],
+                                    synthetic=isinstance(calc, dset.SourcedDataset) and calc.sample,
+                                    rights_basis="own deterministic calculation" if not isinstance(
+                                        calc, dset.SourcedDataset) else f"{calc.request.source.basis}: "
+                                    f"{calc.request.source.name} {calc.request.source.reference}".strip()[:300],
                                     used_for="every number on screen" if shows_figures
                                     else "available; no figure shown in this format"))
     evidence.append(EvidenceRef(ref_id=copy_ref, kind="knowledge", title=f"copy: {topic.label}", synthetic=True,
@@ -1130,7 +1238,8 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
         *(f"{sd.label}: {sd.figure}. {sd.caption}" for sd in u.sides if sd.figure))} if calc else set()
     if calc is not None and hook_pattern == "number_led":
         calc_lines.add(hook)
-    claims, policy = _claims_and_policy(text, topic, calc, copy_ref, {x for x in calc_lines if x})
+    notice = notice_for(req.category, f"{req.topic}\n{text}")
+    claims, policy = _claims_and_policy(text, topic, calc, copy_ref, {x for x in calc_lines if x}, notice)
     subject = topic.concept or f"the idea of {topic.label.lower()}"
     mood = SCHEME_MOOD[design.palette_scheme]
     prompt = art.image_prompt(subject, design.artwork_style, mood, palette.artwork)
@@ -1143,9 +1252,9 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                                  prompt=prompt, screening_hits=hits, prohibited_imagery=tuple(IMAGERY_PROHIBITED))
     chart = None
     if calc is not None and any(u.chart or u.role in ("timeline", "comparison") for u in units):
-        from brain_nexus.media.creative.charts import CHART_FOR
+        from brain_nexus.media.creative.charts import chart_kind
 
-        ck = CHART_FOR[calc.kind]
+        ck = chart_kind(calc)
         chart = ChartPlan(calc_id=calc.calc_id, calc_kind=calc.kind, chart_kind=ck[0], series=tuple(ck[1]),
                           unit=calc.series[0].unit if calc.series else "INR")
     lay = LAYOUTS[design.layout_family]
@@ -1157,11 +1266,16 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
         design=design, layout_label=lay.label, hero=lay.hero, density=lay.density, reading_path=lay.reading_path,
         palette=palette, typography=_typography(design, brand_id, template_id), artwork=artwork, chart=chart,
         primary_aspect=aspects[0], aspects=aspects, dna_influence=dna_influence)
-    disclaimers = [Disclaimer(kind="finance", text=FINANCE_DISCLAIMER, placement="footer of every unit; caption "
+    disclaimers = [Disclaimer(kind=notice[0], text=notice[1], placement="footer of every unit; caption "  # type: ignore[arg-type]
                               "text of every post", status="SANDBOX_TEXT_PENDING_OWNER_COMPLIANCE_REVIEW")]
     if calc is not None and shows_figures:
         disclaimers.append(Disclaimer(kind="calculation", text=calc.disclosure, placement="footer of every unit "
                                       "that shows a figure", status=calc.disclosure_status))
+    named = req.copy_override.sources if req.copy_override else ()
+    if named:
+        disclaimers.append(Disclaimer(kind="source", text=("Source: " if len(named) == 1 else "Sources: ")
+                                      + "; ".join(named) + ".", placement="footer of every unit without a figure note",
+                                      status="NAMED_BY_THE_SCRIPT_PENDING_HUMAN_REVIEW"))
     messaging = Messaging(objective=topic.objective, angle=angle, hook=hook, hook_pattern=hook_pattern,
                           key_message=topic.key_message, supporting_points=tuple(p.text for p in topic.points[:4]),
                           myth=topic.myth, fact=topic.fact, takeaway=topic.takeaway, cta=topic.cta,
