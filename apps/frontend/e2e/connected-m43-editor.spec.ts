@@ -65,6 +65,14 @@ test("palette: search, drag onto the canvas, connect by dragging, and a refusal 
   await page.getByTestId("cfg-automation_id").selectOption({ label: "Follow-up post (Active)" });
 
   const drag = async (from: string, to: string) => {
+    // choosing a step opens its settings beside the canvas, which then fits the graph again: aim when it stands still
+    let before = "";
+    await expect.poll(async () => {
+      const now = JSON.stringify([await node(page, from).boundingBox(), await node(page, to).boundingBox()]);
+      const still = now === before;
+      before = now;
+      return still;
+    }, { intervals: [150] }).toBe(true);
     const a = (await node(page, from).locator(".react-flow__handle-right").boundingBox())!;
     const b = (await node(page, to).locator(".react-flow__handle-left").boundingBox())!;
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
