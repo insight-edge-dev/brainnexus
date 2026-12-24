@@ -44,6 +44,7 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         except ProductionError as e:
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
+                "topic": view.get("topic"),
                 "waiting_for": view.get("waiting_for"), "published": False}
     return run
 

@@ -177,6 +177,7 @@ class AutomationVersionIn(_In):
 class DefinitionCheck(_In):
     brand_id: str = Field(min_length=1, max_length=128)
     definition: dict[str, Any]
+    automation_id: str | None = Field(default=None, max_length=64)  # Mission 43: finds a sub-workflow loop
 
 
 class ApproveIn(_In):
@@ -773,7 +774,8 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @au.post("/validate", response_model=ValidationOut)
     def validate_draft(body: DefinitionCheck, tenant_id: str | None = None,
                        authorization: str | None = Header(default=None)):
-        return call(autos.validate_draft, svc.principal(authorization), tenant_id, body.brand_id, body.definition)
+        return call(autos.validate_draft, svc.principal(authorization), tenant_id, body.brand_id, body.definition,
+                    body.automation_id)
 
     @au.get("", response_model=AutomationList)
     def list_automations(tenant_id: str | None = None, brand_id: str | None = None, status: str | None = None,

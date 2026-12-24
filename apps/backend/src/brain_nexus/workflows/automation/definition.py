@@ -100,6 +100,22 @@ class PublicationCfg(_Cfg):
     account_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
+# ---- Mission 43: nodes that compile to a real behaviour of the run (never decoration) -------------------------------
+class BranchCfg(_Cfg):
+    """The routing rules of the automation (``workflows.automation.routing``): first match wins, once per run."""
+    rules: list[RoutingRule] = Field(min_length=1, max_length=10)
+
+
+class ErrorCfg(_Cfg, FailurePolicy):
+    """The failure policy of the automation: the only bounded loop (at most 3 attempts)."""
+    max_attempts: int = Field(default=2, ge=1, le=3)
+
+
+class SubWorkflowCfg(_Cfg):
+    automation_id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+    topic: Literal["same", "own"] = "same"  # same: this run's topic; own: the other automation chooses
+
+
 class NodeSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
     type: str
@@ -109,11 +125,12 @@ class NodeSpec(BaseModel):
     operation: str | None = None  # provider operation for routing / authorization
     accepts: frozenset[str] = frozenset()  # predecessor node types allowed
     calls_provider: bool = False
+    max_count: int | None = None
 
 
-def _n(t, cat, label, cfg=NoConfig, op=None, accepts=(), provider=False) -> NodeSpec:
+def _n(t, cat, label, cfg=NoConfig, op=None, accepts=(), provider=False, most=None) -> NodeSpec:
     return NodeSpec(type=t, category=cat, label=label, config=cfg, operation=op, accepts=frozenset(accepts),
-                    calls_provider=provider)
+                    calls_provider=provider, max_count=most)
 
 
 TRIGGERS = ("schedule_trigger", "manual_trigger", "event_trigger")
@@ -122,10 +139,11 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
     _n("schedule_trigger", "trigger", "Schedule trigger", ScheduleTriggerCfg),
     _n("manual_trigger", "trigger", "Manual trigger"),
     _n("event_trigger", "trigger", "Approved event trigger", EventTriggerCfg),
-    _n("research", "research", "Research (approved sources)", ResearchCfg, accepts=TRIGGERS),
+    _n("conditional_branch", "intelligence", "Conditional branch", BranchCfg, accepts=TRIGGERS, most=1),
+    _n("research", "research", "Research (approved sources)", ResearchCfg, accepts=TRIGGERS + ("conditional_branch",)),
     _n("opportunity_scoring", "intelligence", "Opportunity scoring", ScoringCfg, accepts=("research",)),
     _n("central_brain", "intelligence", "Central Brain planning", ProviderCfg, op="text",
-       accepts=("research", "opportunity_scoring") + TRIGGERS, provider=True),
+       accepts=("research", "opportunity_scoring", "conditional_branch") + TRIGGERS, provider=True),
     _n("script_generation", "generation", "Script generation", ScriptCfg, op="text",
        accepts=("central_brain", "opportunity_scoring"), provider=True),
     _n("image_generation", "generation", "Image generation", ProviderCfg, op="image",
@@ -151,6 +169,10 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
     _n("analytics", "analytics", "Analytics (recorded imports)", accepts=("authorized_publication",
                                                                            "scheduling_preparation")),
     _n("optimization_proposals", "analytics", "Optimization proposals (need approval)", accepts=("analytics",)),
+    _n("error_handling", "control", "Error handling (bounded retries)", ErrorCfg,
+       accepts=("central_brain", "script_generation", "media_rendering", "quality_assurance"), most=1),
+    _n("brand_memory_storage", "delivery", "Store in brand memory", accepts=("quality_assurance",), most=1),
+    _n("sub_workflow", "delivery", "Start another automation", SubWorkflowCfg, accepts=("quality_assurance",), most=3),
 )}
 MANDATORY = ("financial_claim_validation", "quality_assurance", "human_approval")
 DELIVERY = ("scheduling_preparation", "authorized_publication")
@@ -162,6 +184,7 @@ class Node(BaseModel):
     type: str = Field(max_length=64)
     config: dict[str, Any] = Field(default_factory=dict)
     position: dict[str, float] | None = None  # editor layout only; never affects execution
+    group: str | None = Field(default=None, max_length=60)  # editor grouping only; never affects execution
 
 
 class Edge(BaseModel):
@@ -323,7 +346,11 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
                 order.append(s)
         k += 1
     if len(order) != len(nodes):
-        issues.append(_issue("CYCLE", "workflows must be acyclic (bounded loops are not supported)"))
+        issues.append(_issue("CYCLE", "workflows must be acyclic; repeat failed work with the error-handling node (at"
+                                      " most 3 attempts)"))
+    for t, spec in CATALOG.items():
+        extra = [i for i, n in nodes.items() if n.type == t][spec.max_count or len(nodes):]
+        issues += [_issue("NODE_LIMIT", f"at most {spec.max_count} {t} node(s)", i) for i in extra]
     triggers = [i for i, n in nodes.items() if n.type in TRIGGERS]
     if len(triggers) != 1:
         issues.append(_issue("TRIGGER_COUNT", "exactly one trigger node is required"))
@@ -369,6 +396,7 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
         if unknown:
             issues.append(_issue("ACCOUNT_NOT_ELIGIBLE", f"accounts not eligible for this brand: {sorted(unknown)}"))
     issues += _settings_issues(d, allowed, present)
+    issues += _node_policy_issues(d, configs, present)
     est = estimate(d, configs)
     if est["ceiling_microcredits"] > d.settings.budget_microcredits:
         issues.append(_issue("BUDGET_BELOW_CEILING", "node ceilings exceed the automation budget"))
@@ -445,6 +473,32 @@ def _settings_issues(d: Definition, allowed: set[str], present: set[str]) -> lis
     if st.monthly_budget_microcredits is not None and st.monthly_budget_microcredits < st.budget_microcredits:
         out.append(_issue("BUDGET_LIMITS_INCONSISTENT", "the monthly limit is below the per-run budget"))
     return out
+
+
+def _node_policy_issues(d: Definition, configs: dict[str, _Cfg], present: set[str]) -> list[dict[str, Any]]:
+    """Mission 43: a rule or a failure policy has one home: its node or the settings, never both."""
+    out: list[dict[str, Any]] = []
+    targets = []
+    for n in d.nodes:
+        cfg = configs.get(n.id)
+        if isinstance(cfg, BranchCfg):
+            if d.settings.routing_rules:
+                out.append(_issue("DEFINED_TWICE", "routing rules are set in the node and in the settings", n.id))
+            out += [_issue(c, m, n.id)
+                    for c, m in rule_issues(cfg.rules, d.settings.content_format, FORMAT_PIPELINE, present)]
+        elif isinstance(cfg, ErrorCfg) and d.settings.failure_policy != FailurePolicy():
+            out.append(_issue("DEFINED_TWICE", "the failure policy is set in the node and in the settings", n.id))
+        elif isinstance(cfg, SubWorkflowCfg):
+            if cfg.automation_id in targets:
+                out.append(_issue("SUB_WORKFLOW_REPEATED", "the same automation is started twice", n.id))
+            targets.append(cfg.automation_id)
+    return out
+
+
+def sub_workflows(raw: dict[str, Any]) -> list[tuple[str, str]]:
+    """``(node id, automation id)`` of every sub-workflow node of a stored definition."""
+    return [(str(n.get("id")), str((n.get("config") or {}).get("automation_id")))
+            for n in raw.get("nodes") or [] if isinstance(n, dict) and n.get("type") == "sub_workflow"]
 
 
 _VOICE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -544,6 +598,16 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
         m43["routing_rules"] = [r.model_dump(mode="json") for r in st.routing_rules]
     if st.failure_policy != FailurePolicy():
         m43["failure_policy"] = st.failure_policy.model_dump()
+    by_type = {n.type: n for n in d.nodes}  # the node forms of the same two policies
+    if (n := by_type.get("conditional_branch")) is not None:
+        m43["routing_rules"] = [r.model_dump(mode="json") for r in BranchCfg.model_validate(n.config).rules]
+    if (n := by_type.get("error_handling")) is not None:
+        m43["failure_policy"] = ErrorCfg.model_validate(n.config).model_dump()
+    after = [{"node": i, "type": nodes[i].type, **(SubWorkflowCfg.model_validate(nodes[i].config).model_dump()
+                                                 if nodes[i].type == "sub_workflow" else {})}
+             for i in validation["order"] if nodes[i].type in AFTER_RUN]
+    if after:
+        m43["after_run"] = after
     event = next((n.config.get("event") for n in d.nodes if n.type == "event_trigger"), None)
     if event:
         m43["event"] = event
@@ -584,7 +648,88 @@ def _binding(t: str) -> str:
         "quality_assurance": "production.stage.qa", "human_approval": "approvals (independent human)",
         "scheduling_preparation": "calendar.schedule_intent", "authorized_publication": "platform.work_order (HELD)",
         "analytics": "analytics.recorded_imports", "optimization_proposals": "analytics.proposals (approval)",
+        "conditional_branch": "automation.routing (once, when the run is created)",
+        "error_handling": "automation.failure_policy (Temporal timers)",
+        "brand_memory_storage": "memory.content_history (quarantined, pending approval)",
+        "sub_workflow": "automation.child_run (Temporal)",
     }[t]
+
+
+AFTER_RUN = ("brand_memory_storage", "sub_workflow")
+# What each node really does, in words a person reads in the editor. "when": create = as the run is created; run =
+# a stage of the production run; after = after the run ended without a failure; approved = only after a person
+# approved the content, outside the run; later = nothing during the run.
+EXECUTES: dict[str, tuple[str, str]] = {
+    "schedule_trigger": ("create", "Starts a run at each slot of the automation's schedules."),
+    "manual_trigger": ("create", "A person starts each run."),
+    "event_trigger": ("create", "New research or an accepted content request starts a run."),
+    "conditional_branch": ("create", "The first matching rule sets the format, sets where the topic comes from, or holds"
+                                     " the run for a person. The decision is recorded with the run."),
+    "research": ("run", "The production run's research stage, on approved stored sources."),
+    "opportunity_scoring": ("run", "Ranks topic candidates. Its minimum score applies when the topic comes from stored"
+                                   " knowledge."),
+    "central_brain": ("run", "Chooses the topic and plans the run."),
+    "script_generation": ("run", "Writes the script or copy. Mock provider in this sandbox."),
+    "image_generation": ("run", "Creates the images. Mock provider in this sandbox."),
+    "voice_generation": ("run", "Creates the narration. Mock provider in this sandbox."),
+    "presenter_generation": ("run", "Creates the presenter video. Mock provider in this sandbox."),
+    "media_rendering": ("run", "Renders the media file on the media worker."),
+    "subtitle_generation": ("run", "Creates the subtitles with the media."),
+    "financial_claim_validation": ("run", "Checks every claim. Always runs."),
+    "quality_assurance": ("run", "Checks quality. Always runs."),
+    "human_approval": ("run", "The run stops here until an independent person decides."),
+    "scheduling_preparation": ("approved", "Prepares a calendar slot for the approved content."),
+    "authorized_publication": ("approved", "Prepares the publication and holds it. Nothing is sent: live publishing is"
+                                           " off."),
+    "analytics": ("later", "Nothing during the run. Imported results are linked to the content later."),
+    "optimization_proposals": ("later", "Nothing during the run. Results lead to proposals that a person decides on."),
+    "error_handling": ("after", "After a failed scheduled or event run: waits, then tries again, at most 3 attempts in"
+                                " total. A held run is never repeated."),
+    "brand_memory_storage": ("after", "Adds the run's topic to the brand's content history, marked as pending approval."
+                                      " It never becomes knowledge by itself."),
+    "sub_workflow": ("after", "Starts one run of another active, approved automation of this brand. That run has its own"
+                              " checks, budget and approval."),
+}
+
+
+# ---- version comparison ---------------------------------------------------------------------------------------------
+def _flat(v: Any, at: str = "") -> dict[str, Any]:
+    if isinstance(v, dict):  # an empty block says nothing
+        out: dict[str, Any] = {}
+        for k in v:
+            out |= _flat(v[k], f"{at}.{k}" if at else str(k))
+        return out
+    return {at: v}
+
+
+def _changes(a: dict[str, Any], b: dict[str, Any]) -> list[dict[str, Any]]:
+    x, y = (_flat(v) if v else {} for v in (a, b))
+    return [{"field": k, "kind": "added" if k not in x else "removed" if k not in y else "changed",
+             "from": x.get(k), "to": y.get(k)} for k in sorted(set(x) | set(y))
+            if (k in x) != (k in y) or x.get(k) != y.get(k)]
+
+
+def diff(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """What changes from definition ``a`` to ``b``. Layout and grouping are reported apart: they change nothing a run does."""
+    na, nb = ({n["id"]: n for n in d.get("nodes") or []} for d in (a, b))
+    ea, eb = ({(e["from"], e["to"]) for e in d.get("edges") or []} for d in (a, b))
+    both = [i for i in na if i in nb]
+    changed = []
+    for i in both:
+        c = _changes({"type": na[i]["type"], "config": na[i].get("config") or {}},
+                     {"type": nb[i]["type"], "config": nb[i].get("config") or {}})
+        if c:
+            changed.append({"id": i, "type": nb[i]["type"], "changes": c})
+    def node(n):
+        return {"id": n["id"], "type": n["type"], "config": n.get("config") or {}}
+    out = {"nodes": {"added": [node(nb[i]) for i in nb if i not in na], "removed": [node(na[i]) for i in na if i not in nb],
+                     "changed": changed},
+           "edges": {"added": [{"from": s, "to": t} for s, t in sorted(eb - ea)],
+                     "removed": [{"from": s, "to": t} for s, t in sorted(ea - eb)]},
+           "settings": _changes(a.get("settings") or {}, b.get("settings") or {}),
+           "layout_changed": [i for i in both if any(na[i].get(k) != nb[i].get(k) for k in ("position", "group"))]}
+    out["identical"] = not (out["nodes"]["added"] or out["nodes"]["removed"] or changed or ea ^ eb or out["settings"])
+    return out
 
 
 # ---- templates ----------------------------------------------------------------------------------------------------
@@ -613,6 +758,12 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                                                      ("subtitle_generation", {}), ("quality_assurance", {}),
                                                      ("human_approval", {}), ("scheduling_preparation", {}),
                                                      ("authorized_publication", {})]},
+    "youtube_short_resilient": {"label": "YouTube Short with retries and brand memory", "format": "youtube_short",
+                                "chain": _CORE + [("voice_generation", {}),
+                                                  ("media_rendering", {"profile": "shorts_1080x1920"}),
+                                                  ("subtitle_generation", {})] + _TAIL,
+                                "side": [("quality_assurance", "error_handling", {"max_attempts": 3}),
+                                         ("quality_assurance", "brand_memory_storage", {})]},
     "static_graphic": {"label": "Static graphic", "format": "static_graphic",
                        "chain": _CORE + [("image_generation", {}), ("media_rendering", {"profile": "static_1080x1080"})]
                        + _TAIL},
@@ -628,6 +779,11 @@ def template_definition(template_id: str, *, trigger: str = "schedule_trigger", 
         raise KeyError(template_id)
     chain = [(trigger, {})] + t["chain"]
     nodes, edges = _linear(chain)
+    for k, (after, kind, cfg) in enumerate(t.get("side", ())):  # nodes beside the main line
+        src = next(n for n in nodes if n["type"] == after)
+        nodes.append({"id": kind, "type": kind, "config": cfg,
+                      "position": {"x": src["position"]["x"], "y": 280.0 + 140 * k}})
+        edges.append({"from": src["id"], "to": kind})
     budget = sum(int(CATALOG[n["type"]].config.model_validate(n["config"]).max_microcredits)  # type: ignore[attr-defined]
                  for n in nodes if CATALOG[n["type"]].calls_provider)
     return {"schema_version": SCHEMA_VERSION, "nodes": nodes, "edges": edges,
@@ -637,4 +793,6 @@ def template_definition(template_id: str, *, trigger: str = "schedule_trigger", 
 def catalog_view() -> list[dict[str, Any]]:
     return [{"type": s.type, "category": s.category, "label": s.label, "operation": s.operation,
              "accepts": sorted(s.accepts), "calls_provider": s.calls_provider, "mandatory": s.type in MANDATORY,
-             "config_schema": s.config.model_json_schema()} for s in CATALOG.values()]
+             "config_schema": s.config.model_json_schema(), "execution": _binding(s.type),
+             "executes": EXECUTES[s.type][1], "when": EXECUTES[s.type][0], "max_count": s.max_count,
+             "feeds": sorted(t.type for t in CATALOG.values() if s.type in t.accepts)} for s in CATALOG.values()]

@@ -184,6 +184,10 @@ class AutomationRunActivities:
             if r is None:
                 raise ApplicationError("run not found", type="INPUT_INVALID", non_retryable=True)
             out = dict(r)
+            if r["status"] != "queued":  # an earlier attempt of this activity ended the run: finish what follows it
+                from brain_nexus.workflows.automation.after_run import finish
+
+                finish(store, req.tenant_id, rid)
             if r["status"] == "queued":
                 p = runner_principal(req.tenant_id, r["brand_id"], f"run:{rid}")
                 with runner_executor(h.svc, h.app, p, f"run-{rid[:8]}") as executor:

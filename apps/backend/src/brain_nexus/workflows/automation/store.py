@@ -307,13 +307,42 @@ class AutomationStore:
         return dict(r) if r else {"max_automations": 20, "max_concurrent_runs": 2, "spend_limit_microcredits": 0,
                                   "overrides": {}}
 
-    def _validate(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any]) -> dict[str, Any]:
+    def _sub_workflow_issues(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any],
+                             own: str | None) -> list[dict[str, Any]]:
+        """Mission 43: a sub-workflow node names another automation of this brand, and following the approved versions
+        never comes back to this automation nor goes deeper than ``after_run.MAX_CHAIN``."""
+        from brain_nexus.workflows.automation.after_run import MAX_CHAIN
+
+        def walk(aid: str, depth: int) -> tuple[str, str] | None:
+            if aid == own:
+                return "SUB_WORKFLOW_CYCLE", "this automation would start itself again"
+            if depth > MAX_CHAIN:
+                return "SUB_WORKFLOW_DEPTH", f"at most {MAX_CHAIN} automations in a row"
+            try:
+                a = self._automation(conn, tenant, aid)
+            except ClientError:
+                a = None
+            if a is None or a["brand_id"] != brand or a["status"] == "archived":
+                return ("SUB_WORKFLOW_UNKNOWN", "the automation to start is not in this brand, or is archived")
+            if not a["approved_version"]:
+                return None
+            nxt = D.sub_workflows(self._version(conn, aid, a["approved_version"])["definition"])
+            return next((x for _, t in nxt if (x := walk(t, depth + 1))), None)
+
+        found = [(node, walk(target, 2)) for node, target in D.sub_workflows(defn)]
+        return [{"code": x[0], "message": x[1], "node": node} for node, x in found if x]
+
+    def _validate(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any],
+                  automation_id: str | None = None) -> dict[str, Any]:
         lim = self._limits(conn, tenant)
         allowed = set((lim.get("overrides") or {}).get("allowed_providers") or D.PROVIDERS)
         accounts = self._accounts(conn, tenant, brand)
         eligible = {k for k, v in accounts.items() if v["status"] not in INELIGIBLE_STATUSES}
         ceiling = lim["spend_limit_microcredits"] or None
         res = D.validate(defn, ceiling_microcredits=ceiling, allowed_providers=allowed, known_accounts=eligible)
+        subs = self._sub_workflow_issues(conn, tenant, brand, defn, automation_id)
+        if subs:
+            res["issues"], res["valid"] = [*res["issues"], *subs], False
         warnings = []
         prefs_real = []
         if res["valid"] or res["estimate"]:
@@ -456,13 +485,65 @@ class AutomationStore:
                         {"version": v, "definition_sha256": D.sha256(body["definition"])})
         return self.get(p, tid, aid)
 
-    def validate_draft(self, p: Principal, tenant_id: str | None, brand_id: str, defn: dict[str, Any]
-                       ) -> dict[str, Any]:
+    def validate_draft(self, p: Principal, tenant_id: str | None, brand_id: str, defn: dict[str, Any],
+                       automation_id: str | None = None) -> dict[str, Any]:
         """Validate without saving (editor live validation)."""
         tid = target_tenant(p, tenant_id)
         self._author(p, tid, brand_id)
         with self.db.scoped(tid, brand_id) as conn:
-            return self._validate(conn, tid, brand_id, defn)
+            return self._validate(conn, tid, brand_id, defn, automation_id)
+
+    # ---- Mission 43: compare, restore and test one version ----------------------------------------------------
+    def compare_versions(self, p: Principal, tenant_id: str | None, aid: str, base: int, other: int) -> dict[str, Any]:
+        """What changes from version ``base`` to ``other``: nodes, connections and settings; layout apart."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._scoped_check(p, a)
+            x, y = self._version(conn, aid, base), self._version(conn, aid, other)
+        return {"automation_id": aid, "from_version": base, "to_version": other, "from_state": x["state"],
+                "to_state": y["state"], **D.diff(x["definition"], y["definition"])}
+
+    def restore_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, expected_latest: int
+                        ) -> dict[str, Any]:
+        """An old version becomes a **new draft** at the end of the history. The approved version keeps running, and the
+        draft needs validation and an independent approval like any other."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._author(p, tid, a["brand_id"])
+            if version == a["latest_version"]:
+                raise ClientError(409, "ALREADY_LATEST", "this version is the latest one already")
+            defn = self._version(conn, aid, version)["definition"]
+        out = self.save_version(p, tid, aid, {"definition": defn, "expected_latest_version": expected_latest})
+        with self.db.scoped(tid) as conn:
+            self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.version_restored", aid,
+                        {"restored_from": version, "version": out["latest_version"]})
+        return out
+
+    def test_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, idem: str,
+                     executor: Executor | None) -> tuple[dict[str, Any], bool]:
+        """A sandbox test run of exactly this version, a draft included: mock providers, no publication, no follow-up
+        automation, and it approves nothing. The version is validated first and refused with its issues."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._author(p, tid, a["brand_id"])
+            self._require_brand_principal(p, executor)
+            state = self._version(conn, aid, version)["state"]
+        if state == "DRAFT":
+            res = self.validate_version(p, tid, aid, version)
+            if not res["valid"]:
+                raise ClientError(409, "VALIDATION_FAILED", "the draft has problems to fix first",
+                                  {"issues": res["issues"]})
+        elif state not in ("VALIDATED", "APPROVED"):
+            raise ClientError(409, "NOT_TESTABLE", f"version {version} is {state}: restore it as a draft first")
+        with self.db.scoped(tid) as conn:
+            run, created = self._guard_and_queue(conn, p, tid, self._automation(conn, tid, aid), trigger="test",
+                                                 idem=f"api:test:{version}:{idem}", account_id=None, version=version)
+        if created and executor is not None:
+            run = self.execute(p, tid, run["run_id"], executor)
+        return run, created
 
     def validate_version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -470,7 +551,7 @@ class AutomationStore:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
             v = self._version(conn, aid, version)
-            res = self._validate(conn, tid, a["brand_id"], v["definition"])
+            res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
             if v["state"] in ("DRAFT", "VALIDATED"):
                 conn.execute(text("UPDATE automation_versions SET state=:s, validation=CAST(:val AS jsonb),"
                                   " estimated_cost_microcredits=:e WHERE automation_id=:a AND version=:v"),
@@ -505,7 +586,7 @@ class AutomationStore:
                 raise ClientError(e.status, e.code, e.message) from None
             if AD.human_key(conn, tid, v["created_by"]) == AD.human_key(conn, tid, p.actor_id, p.user_id):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
-            res = self._validate(conn, tid, a["brand_id"], v["definition"])  # re-validate at approval time
+            res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])  # re-validate at approval time
             if not res["valid"]:
                 raise ClientError(409, "VALIDATION_FAILED", "the version no longer validates",
                                   {"issues": res["issues"]})
@@ -995,9 +1076,11 @@ class AutomationStore:
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
                          scheduled_for: datetime | None = None, attempt: int = 1, topic: str | None = None,
-                         event: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
+                         event: dict[str, Any] | None = None, version: int | None = None
+                         ) -> tuple[dict[str, Any], bool]:
         """Every execution guard, under the per-client row lock. Returns (run, created). Mission 43: ``topic`` fixes
-        the run's topic (a content request, or a retry of the same topic); ``event`` records what started it."""
+        the run's topic (a content request, or a retry of the same topic); ``event`` records what started it;
+        ``version`` picks the version of a **test** run (any other run takes the approved one)."""
         lim = self._limits(conn, tid, lock=True)  # serializes concurrent run creation per client
         dup = conn.execute(text("SELECT * FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
                            {"t": tid, "k": idem}).mappings().first()
@@ -1014,7 +1097,10 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
-        if test:
+        if test and version is not None:
+            if self._version(conn, a["automation_id"], version)["state"] not in ("VALIDATED", "APPROVED"):
+                raise ClientError(409, "NOT_VALIDATED", "a test run needs a validated version")
+        elif test:
             version = conn.execute(text("SELECT max(version) FROM automation_versions WHERE automation_id=:a AND"
                                         " state IN ('VALIDATED','APPROVED')"),
                                    {"a": uuid.UUID(a["automation_id"])}).scalar()
@@ -1029,7 +1115,7 @@ class AutomationStore:
         v = self._version(conn, a["automation_id"], version)
         self._account_scope(p, self._defn_accounts(v["definition"]) | {account_id} if account_id else
                             self._defn_accounts(v["definition"]))  # Mission 39 lane H
-        res = self._validate(conn, tid, a["brand_id"], v["definition"])
+        res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
         if not res["valid"]:
             raise ClientError(409, "VALIDATION_FAILED", "the definition no longer validates", {"issues": res["issues"]})
         ceiling = res["estimate"]["ceiling_microcredits"]
@@ -1257,6 +1343,12 @@ class AutomationStore:
         if escalation:
             out["escalation"] = escalation
             self._sync(tid, [str(run["schedule_id"])])
+        if (run["detail"].get("plan") or {}).get("after_run"):  # Mission 43: brand memory and the next automation
+            from brain_nexus.workflows.automation.after_run import finish
+
+            followed = finish(self, tid, run_id)
+            if followed:
+                out["detail"] = {**out["detail"], "after_run": followed}
         return out
 
     def _failure_bookkeeping(self, conn: Connection, tid: str, run: dict[str, Any], status: str, err: str | None,

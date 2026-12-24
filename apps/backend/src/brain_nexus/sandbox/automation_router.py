@@ -6,6 +6,9 @@ Mounted next to ``multiclient_router`` under the same prefix ``/sandbox/v1/autom
 |---|---|---|
 | ``GET /{automation_id}/versions/{version}`` | one version row + full ``definition`` (Studio version diff) | brand scope |
 | ``GET /{automation_id}/budget`` | budget preflight: every limit one more run must fit (Mission 40 PB) | brand scope |
+| ``GET /{automation_id}/compare?base=&other=`` | nodes, connections and settings that differ (Mission 43) | brand scope |
+| ``POST /{automation_id}/versions/{version}/restore`` | an old version as a new draft; history is kept | human author |
+| ``POST /{automation_id}/versions/{version}/test-run`` | sandbox test of exactly this version, drafts included (mock) | human author, brand-scoped |
 | ``GET /runs/{run_id}`` | run + stage-level production progress, failure explanation, retry/cancel controls | brand scope (client viewers: stage status only) |
 | ``GET /schedules/{schedule_id}`` | DB state + Temporal state (present/paused/absent, next action times, recent actions) + recent fires | brand scope |
 | ``PATCH /schedules/{schedule_id}`` | versioned update (``expected_version``), re-synced to Temporal | human author |
@@ -112,6 +115,29 @@ class ReconcileOut(_Out):
     items: list[dict[str, Any]]
 
 
+class NodeChange(BaseModel):
+    field: str
+    kind: Literal["added", "removed", "changed"]
+    model_config = ConfigDict(extra="allow")  # "from" / "to": the two values
+
+
+class VersionCompareOut(_Out):
+    automation_id: str
+    from_version: int
+    to_version: int
+    from_state: str
+    to_state: str
+    identical: bool
+    nodes: dict[str, list[dict[str, Any]]]
+    edges: dict[str, list[dict[str, str]]]
+    settings: list[NodeChange]
+    layout_changed: list[str]
+
+
+class RestoreIn(_In):
+    expected_latest_version: int = Field(ge=1)
+
+
 class TakeoverIn(BaseModel):
     model_config = {"extra": "forbid"}
     reason: str = Field(min_length=1, max_length=500)
@@ -173,6 +199,35 @@ def build_automation_router(svc: Any) -> APIRouter:
     def get_version(automation_id: str, version: int, tenant_id: str | None = None,
                     authorization: str | None = Header(default=None)):
         return call(autos.version, svc.principal(authorization, client_ok=True), tenant_id, automation_id, version)
+
+    # ---- Mission 43: compare, restore, test ----
+    @r.get("/{automation_id}/compare", response_model=VersionCompareOut)
+    def compare_versions(automation_id: str, base: int, other: int, tenant_id: str | None = None,
+                         authorization: str | None = Header(default=None)):
+        return call(autos.compare_versions, svc.principal(authorization, client_ok=True), tenant_id, automation_id, base,
+                    other)
+
+    @r.post("/{automation_id}/versions/{version}/restore", status_code=201)
+    def restore_version(automation_id: str, version: int, body: RestoreIn, tenant_id: str | None = None,
+                        authorization: str | None = Header(default=None)):
+        from brain_nexus.sandbox.multiclient_router import AutomationOut
+
+        out = call(autos.restore_version, svc.principal(authorization), tenant_id, automation_id, version,
+                   body.expected_latest_version)
+        return JSONResponse(status_code=201, content=AutomationOut.model_validate(out).model_dump(mode="json"))
+
+    @r.post("/{automation_id}/versions/{version}/test-run", status_code=202)
+    def test_version(automation_id: str, version: int, request: Request, tenant_id: str | None = None,
+                     authorization: str | None = Header(default=None)):
+        key = request.headers.get("Idempotency-Key")
+        if not key or not key.strip() or len(key) > 150:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        run, created = call(autos.test_version, svc.principal(authorization), tenant_id, automation_id, version,
+                            key.strip(), executor_for(request))
+        from brain_nexus.sandbox.multiclient_router import RunOut
+
+        return JSONResponse(status_code=202 if created else 200,
+                            content=RunOut.model_validate(run).model_dump(mode="json"))
 
     @r.get("/schedules/{schedule_id}", response_model=ScheduleStateOut)
     def schedule_state(schedule_id: str, tenant_id: str | None = None,
