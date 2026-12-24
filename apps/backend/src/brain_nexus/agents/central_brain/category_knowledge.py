@@ -9,7 +9,7 @@ as the B7-F / B8-B wrappers there:
   and grants gets ``None``: its context stays byte-identical.
 * ``prepare``: once the run is PLANNED, every knowledge item assembled into its context is recorded in
   ``knowledge_references`` (step ``context``, usage ``context``, purpose ``planning_context``).
-* ``build_inputs``: for W12 / W09 / W08 (the workflows whose steps take ``topic_knowledge``) the human-approved
+* ``build_inputs``: for W12 / W09 / W08 / W06 / W10 (the workflows whose steps take ``topic_knowledge``) the human-approved
   (claim-support) category items join ``topic_knowledge`` after the existing items; the ids found in the step's
   inputs are remembered for the step.
 * ``execute_step``: after the step returns, those references are recorded with usage ``cited`` (the id appears in the
@@ -34,7 +34,7 @@ from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
 from brain_nexus.memory.category_knowledge import COMPOSER_VERSION, CategoryKnowledgeAdapter
 from brain_nexus.memory.embeddings import normalize
 
-REFERENCE_WORKFLOWS = frozenset({"W12", "W09", "W08"})
+REFERENCE_WORKFLOWS = frozenset({"W12", "W09", "W08", "W06", "W10"})  # W06 / W10: Mission 43
 MIN_RELEVANCE_TO_GROUND = 0.10  # same sandbox floor as memory.retrieval.MIN_RELEVANCE (data, not owner policy)
 PURPOSE = {"C018": "topic_selection", "C096": "drafting", "C036": "editorial_review", "C034": "claim_review",
            "C057": "claim_review", "C058": "claim_review", "C021": "scripting"}
@@ -229,7 +229,9 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
     brand_principal(p, tenant_id, brand_id)
     eid = uuid_or_422(execution_id, "execution_id")
     with db.scoped(tenant_id, brand_id) as conn:
-        ex = conn.execute(text("SELECT execution_id, status, spec_workflow_id, normalized, steps, created_at"
+        ex = conn.execute(text("SELECT execution_id, status, spec_workflow_id, normalized, steps, created_at,"
+                               " result->'state'->>'selected_topic' AS selected_topic,"
+                               " result->'state'->'topic_choice'->>'reason' AS choice_reason"
                                " FROM brain_executions WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"),
                           {"e": eid, "t": tenant_id, "b": brand_id}).mappings().first()
         if ex is None:
@@ -239,6 +241,7 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             " ORDER BY created_at, step_id, level, item_ref"), {"e": eid, "t": tenant_id, "b": brand_id}).mappings()]
     normalized = ex["normalized"] or {}
     topic = ((normalized.get("intent") or {}).get("topic")) if isinstance(normalized, dict) else None
+    topic = topic or ex["selected_topic"]  # Mission 43: a production run whose topic stored knowledge chose
     brief = next((s.get("output") for s in (ex["steps"] or []) if s.get("capability_id") == "C018"
                   and isinstance(s.get("output"), dict)), None)
     selected = None
@@ -255,6 +258,8 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
     parts = [f"The objective's topic is '{topic}'." if topic else "The objective's topic was not recorded."]
     if selected and selected.get("title"):
         parts.append(f"The editorial brief selected '{selected['title']}': {selected.get('selection_reason')}.")
+    elif ex["choice_reason"]:
+        parts.append(f"Chosen from stored knowledge: {ex['choice_reason']}.")
     elif brief is None:
         parts.append("No editorial brief step ran for this execution (no selection to explain).")
     if used:

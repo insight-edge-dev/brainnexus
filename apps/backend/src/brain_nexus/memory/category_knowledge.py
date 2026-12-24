@@ -774,9 +774,10 @@ class KnowledgeComposer:
                                "expires_at": prov.get("expires_at"), "review_state": prov.get("approval_state"),
                                "synthetic": bool(b.get("synthetic"))},
                 "synthetic": bool(b.get("synthetic"))})
-        from brain_nexus.memory.learning_center import active_weights
+        from brain_nexus.memory.learning_guard import serving_weights
 
-        weights, weights_source = active_weights(self.db, tenant_id, brand_id)
+        # Mission 43: the live version, or the candidate for the share of queries a human-started canary covers
+        weights, weights_source = serving_weights(self.db, tenant_id, brand_id, query)
         ranked = rank(items, weights, k)
         for it in ranked:
             it["usage"] = "claim_support" if it["claim_support"] else "context_only"
