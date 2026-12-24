@@ -20,7 +20,7 @@ from brain_nexus.infra import bootstrap
 from brain_nexus.tests.conftest import B1, T1, T2
 
 PREV, HEAD = "0039_competitor_sources_rls", "0040_intelligence_collection"
-TIP = "0041_cloudinary_media_store"  # Mission 41 lane B: the chain continues past 0040; the suite runs at the tip
+TIP = "0043_creative_production"  # Mission 41 lanes B, C: the chain continues past 0040; the suite runs at the tip
 BR, BR_OTHER = "m40r-0040-brand", "m40r-0040-other"
 
 

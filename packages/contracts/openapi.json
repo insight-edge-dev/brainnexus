@@ -11686,6 +11686,1175 @@
         "title": "CreativeFormat",
         "type": "object"
       },
+      "CreativeLabBatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabItem"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "seed": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Seed",
+            "type": "string"
+          },
+          "use_dna": {
+            "default": true,
+            "title": "Use Dna",
+            "type": "boolean"
+          },
+          "use_research": {
+            "default": true,
+            "title": "Use Research",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seed",
+          "items"
+        ],
+        "title": "CreativeLabBatchBody",
+        "type": "object"
+      },
+      "CreativeLabBatchOut": {
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "briefs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Briefs",
+            "type": "array"
+          },
+          "copy_duplicates": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Copy Duplicates",
+            "type": "array"
+          },
+          "design_duplicates": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Design Duplicates",
+            "type": "array"
+          },
+          "dna": {
+            "additionalProperties": true,
+            "title": "Dna",
+            "type": "object"
+          },
+          "existing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Existing",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "research": {
+            "additionalProperties": true,
+            "title": "Research",
+            "type": "object"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "string"
+          },
+          "status": {
+            "const": "BRIEF_READY_PENDING_HUMAN_REVIEW",
+            "default": "BRIEF_READY_PENDING_HUMAN_REVIEW",
+            "title": "Status",
+            "type": "string"
+          },
+          "stored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stored",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          },
+          "variation": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Variation",
+            "type": "object"
+          }
+        },
+        "required": [
+          "label",
+          "batch_id",
+          "seed",
+          "briefs",
+          "stored",
+          "existing",
+          "design_duplicates",
+          "copy_duplicates",
+          "variation",
+          "threshold",
+          "research",
+          "dna"
+        ],
+        "title": "CreativeLabBatchOut",
+        "type": "object"
+      },
+      "CreativeLabBriefList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabBriefSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "items"
+        ],
+        "title": "CreativeLabBriefList",
+        "type": "object"
+      },
+      "CreativeLabBriefOut": {
+        "properties": {
+          "brief": {
+            "additionalProperties": true,
+            "title": "Brief",
+            "type": "object"
+          },
+          "integrity": {
+            "const": "VERIFIED",
+            "default": "VERIFIED",
+            "title": "Integrity",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabQcSummary"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CreativeLabBriefSummary"
+          }
+        },
+        "required": [
+          "label",
+          "summary",
+          "brief",
+          "reports"
+        ],
+        "title": "CreativeLabBriefOut",
+        "type": "object"
+      },
+      "CreativeLabBriefSummary": {
+        "properties": {
+          "approval_effect": {
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "brief_id": {
+            "title": "Brief Id",
+            "type": "string"
+          },
+          "brief_sha256": {
+            "title": "Brief Sha256",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "format_key": {
+            "title": "Format Key",
+            "type": "string"
+          },
+          "latest_report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Id"
+          },
+          "latest_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Score"
+          },
+          "latest_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Verdict"
+          },
+          "layout_family": {
+            "title": "Layout Family",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "topic_key": {
+            "title": "Topic Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brief_id",
+          "batch_id",
+          "slot",
+          "format_key",
+          "platform",
+          "topic_key",
+          "layout_family",
+          "brief_sha256",
+          "status",
+          "approval_effect",
+          "synthetic",
+          "created_by",
+          "created_at"
+        ],
+        "title": "CreativeLabBriefSummary",
+        "type": "object"
+      },
+      "CreativeLabCopy": {
+        "additionalProperties": false,
+        "description": "Caller copy (an approved script); checked by the same compliance rules and claim ledger as the playbook.",
+        "properties": {
+          "fact": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Fact",
+            "type": "string"
+          },
+          "headline": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Headline",
+            "type": "string"
+          },
+          "highlight": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Highlight",
+            "type": "string"
+          },
+          "hook": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Hook",
+            "type": "string"
+          },
+          "key_message": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Key Message",
+            "type": "string"
+          },
+          "myth": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Myth",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Points",
+            "type": "array"
+          },
+          "script_ref": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Script Ref",
+            "type": "string"
+          },
+          "takeaway": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Takeaway",
+            "type": "string"
+          }
+        },
+        "required": [
+          "script_ref"
+        ],
+        "title": "CreativeLabCopy",
+        "type": "object"
+      },
+      "CreativeLabDnaAnalyzeOut": {
+        "properties": {
+          "analyzer": {
+            "title": "Analyzer",
+            "type": "string"
+          },
+          "existing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Existing",
+            "type": "array"
+          },
+          "fetch": {
+            "title": "Fetch",
+            "type": "string"
+          },
+          "ineligible": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Ineligible",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "references": {
+            "title": "References",
+            "type": "integer"
+          },
+          "stored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stored",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "analyzer",
+          "references",
+          "stored",
+          "existing",
+          "ineligible",
+          "fetch"
+        ],
+        "title": "CreativeLabDnaAnalyzeOut",
+        "type": "object"
+      },
+      "CreativeLabDnaBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "limit": {
+            "default": 40,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "CreativeLabDnaBody",
+        "type": "object"
+      },
+      "CreativeLabDnaLibrary": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "analyzer": {
+            "title": "Analyzer",
+            "type": "string"
+          },
+          "dimensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dimensions",
+            "type": "array"
+          },
+          "fetch": {
+            "default": "none (stored metadata only)",
+            "title": "Fetch",
+            "type": "string"
+          },
+          "hints": {
+            "additionalProperties": true,
+            "title": "Hints",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "analyzer",
+          "dimensions",
+          "profiles",
+          "active",
+          "hints"
+        ],
+        "title": "CreativeLabDnaLibrary",
+        "type": "object"
+      },
+      "CreativeLabFormatsOut": {
+        "properties": {
+          "calculations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Calculations",
+            "type": "array"
+          },
+          "formats": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mandatory_overrides": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mandatory Overrides",
+            "type": "array"
+          },
+          "pass_score": {
+            "title": "Pass Score",
+            "type": "number"
+          },
+          "refused": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "repair_limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Repair Limits",
+            "type": "object"
+          },
+          "rubric": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rubric",
+            "type": "array"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "topics": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "formats",
+          "refused",
+          "topics",
+          "calculations",
+          "rubric",
+          "mandatory_overrides",
+          "pass_score",
+          "repair_limits"
+        ],
+        "title": "CreativeLabFormatsOut",
+        "type": "object"
+      },
+      "CreativeLabItem": {
+        "additionalProperties": false,
+        "properties": {
+          "aspect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1:1",
+                  "4:5",
+                  "9:16",
+                  "16:9"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect"
+          },
+          "calc_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Inputs"
+          },
+          "calc_kind": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Kind"
+          },
+          "copy_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeLabCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format_key": {
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Format Key",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "whatsapp"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "topic": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Topic",
+            "type": "string"
+          },
+          "topic_key": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Key"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "topic",
+          "format_key",
+          "platform"
+        ],
+        "title": "CreativeLabItem",
+        "type": "object"
+      },
+      "CreativeLabProductionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_advisory": {
+            "default": true,
+            "title": "Ai Advisory",
+            "type": "boolean"
+          },
+          "aspects": {
+            "items": {
+              "enum": [
+                "1:1",
+                "4:5",
+                "9:16",
+                "16:9"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Aspects",
+            "type": "array"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "brief_id": {
+            "pattern": "^bf-[0-9a-f]{16}$",
+            "title": "Brief Id",
+            "type": "string"
+          },
+          "burn_in": {
+            "default": true,
+            "title": "Burn In",
+            "type": "boolean"
+          },
+          "request_artwork": {
+            "default": true,
+            "title": "Request Artwork",
+            "type": "boolean"
+          },
+          "scale": {
+            "default": 1,
+            "description": "1 = platform size; 2..4 = preview at 1/scale (QC holds a preview as not deliverable)",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Scale",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brief_id"
+        ],
+        "title": "CreativeLabProductionBody",
+        "type": "object"
+      },
+      "CreativeLabProductionOut": {
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabQcSummary"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "integrity": {
+            "const": "VERIFIED",
+            "default": "VERIFIED",
+            "title": "Integrity",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latest_for_brief": {
+            "title": "Latest For Brief",
+            "type": "boolean"
+          },
+          "production": {
+            "additionalProperties": true,
+            "title": "Production",
+            "type": "object"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "qc": {
+            "$ref": "#/components/schemas/CreativeQcReport"
+          },
+          "registered_assets": {
+            "title": "Registered Assets",
+            "type": "integer"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CreativeLabQcSummary"
+          }
+        },
+        "required": [
+          "label",
+          "summary",
+          "qc",
+          "production",
+          "latest_for_brief",
+          "history",
+          "registered_assets"
+        ],
+        "title": "CreativeLabProductionOut",
+        "type": "object"
+      },
+      "CreativeLabQcList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabQcSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "items"
+        ],
+        "title": "CreativeLabQcList",
+        "type": "object"
+      },
+      "CreativeLabQcOut": {
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabQcSummary"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "integrity": {
+            "const": "VERIFIED",
+            "default": "VERIFIED",
+            "title": "Integrity",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latest_for_brief": {
+            "title": "Latest For Brief",
+            "type": "boolean"
+          },
+          "production": {
+            "additionalProperties": true,
+            "title": "Production",
+            "type": "object"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "qc": {
+            "$ref": "#/components/schemas/CreativeQcReport"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CreativeLabQcSummary"
+          }
+        },
+        "required": [
+          "label",
+          "summary",
+          "qc",
+          "production",
+          "latest_for_brief",
+          "history"
+        ],
+        "title": "CreativeLabQcOut",
+        "type": "object"
+      },
+      "CreativeLabQcSummary": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "brief_id": {
+            "title": "Brief Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "human_acceptance": {
+            "const": "NOT_ACCEPTED",
+            "default": "NOT_ACCEPTED",
+            "title": "Human Acceptance",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "repair_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Kind"
+          },
+          "repair_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Of"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "brief_id",
+          "verdict",
+          "attempts",
+          "synthetic",
+          "created_by",
+          "created_at"
+        ],
+        "title": "CreativeLabQcSummary",
+        "type": "object"
+      },
+      "CreativeLabRepairBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_advisory": {
+            "default": true,
+            "title": "Ai Advisory",
+            "type": "boolean"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          }
+        },
+        "title": "CreativeLabRepairBody",
+        "type": "object"
+      },
+      "CreativeLabRepairOut": {
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabQcSummary"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "attempts_used": {
+            "title": "Attempts Used",
+            "type": "integer"
+          },
+          "budget_units": {
+            "title": "Budget Units",
+            "type": "integer"
+          },
+          "final": {
+            "$ref": "#/components/schemas/CreativeLabQcOut"
+          },
+          "history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "prior_units": {
+            "title": "Prior Units",
+            "type": "integer"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "registered_assets": {
+            "title": "Registered Assets",
+            "type": "integer"
+          },
+          "reserved_units": {
+            "title": "Reserved Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "final",
+          "attempts",
+          "history",
+          "reserved_units",
+          "prior_units",
+          "budget_units",
+          "attempts_used",
+          "max_attempts",
+          "registered_assets"
+        ],
+        "title": "CreativeLabRepairOut",
+        "type": "object"
+      },
       "CreativeProfilesResponse": {
         "additionalProperties": false,
         "properties": {
@@ -11717,6 +12886,353 @@
           "synthetic"
         ],
         "title": "CreativeProfilesResponse",
+        "type": "object"
+      },
+      "CreativeQcAdvisory": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "default": "AI-assisted evaluation: ADVISORY only (weight 0); it never changes a score, an override or the verdict",
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "reservation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation"
+          },
+          "scores": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Scores",
+            "type": "array"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "provider_id",
+          "synthetic"
+        ],
+        "title": "CreativeQcAdvisory",
+        "type": "object"
+      },
+      "CreativeQcCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "component": {
+            "enum": [
+              "typography",
+              "chart",
+              "artwork",
+              "layout",
+              "subtitle",
+              "audio",
+              "render",
+              "copy",
+              "calculation",
+              "rights",
+              "compliance",
+              "authorization",
+              "presenter",
+              "narration",
+              "plan",
+              "none"
+            ],
+            "title": "Component",
+            "type": "string"
+          },
+          "criterion": {
+            "title": "Criterion",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "method": {
+            "const": "deterministic",
+            "default": "deterministic",
+            "title": "Method",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "repairable": {
+            "default": false,
+            "title": "Repairable",
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "major",
+              "minor",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "criterion",
+          "passed",
+          "severity",
+          "component",
+          "detail"
+        ],
+        "title": "CreativeQcCheck",
+        "type": "object"
+      },
+      "CreativeQcCriterion": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "weight",
+          "score",
+          "points",
+          "checks",
+          "failed"
+        ],
+        "title": "CreativeQcCriterion",
+        "type": "object"
+      },
+      "CreativeQcReport": {
+        "additionalProperties": false,
+        "properties": {
+          "advisory": {
+            "$ref": "#/components/schemas/CreativeQcAdvisory"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brief_id": {
+            "title": "Brief Id",
+            "type": "string"
+          },
+          "brief_sha256": {
+            "title": "Brief Sha256",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeQcCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "commercial_acceptance": {
+            "default": "NOT DECIDED BY CODE: independent human acceptance is a separate step",
+            "title": "Commercial Acceptance",
+            "type": "string"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeQcCriterion"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "format_key": {
+            "title": "Format Key",
+            "type": "string"
+          },
+          "human_acceptance": {
+            "const": "NOT_ACCEPTED",
+            "default": "NOT_ACCEPTED",
+            "title": "Human Acceptance",
+            "type": "string"
+          },
+          "label": {
+            "default": "Mission 41 Lane C (operator-approved beyond RC4)",
+            "title": "Label",
+            "type": "string"
+          },
+          "mandatory_holds": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Mandatory Holds",
+            "type": "array"
+          },
+          "output_origin": {
+            "const": "synthetic_sandbox",
+            "default": "synthetic_sandbox",
+            "title": "Output Origin",
+            "type": "string"
+          },
+          "pass_score": {
+            "default": 85.0,
+            "title": "Pass Score",
+            "type": "number"
+          },
+          "primary_sha256": {
+            "title": "Primary Sha256",
+            "type": "string"
+          },
+          "production_manifest_sha256": {
+            "title": "Production Manifest Sha256",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "repairable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Repairable",
+            "type": "array"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "report_sha256": {
+            "default": "",
+            "title": "Report Sha256",
+            "type": "string"
+          },
+          "rubric_version": {
+            "default": "op16.v1",
+            "title": "Rubric Version",
+            "type": "string"
+          },
+          "schema_id": {
+            "const": "bn.creative_qc.v1",
+            "default": "bn.creative_qc.v1",
+            "title": "Schema Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "QC_PASSED_PENDING_HUMAN_REVIEW",
+              "REPAIR_REQUIRED",
+              "HELD"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "tenant_id",
+          "brand_id",
+          "brief_id",
+          "brief_sha256",
+          "batch_id",
+          "format_key",
+          "production_manifest_sha256",
+          "primary_sha256",
+          "attempt",
+          "criteria",
+          "checks",
+          "score",
+          "mandatory_holds",
+          "verdict",
+          "reasons",
+          "repairable",
+          "advisory"
+        ],
+        "title": "CreativeQcReport",
         "type": "object"
       },
       "CreativeReferenceReport": {
@@ -60306,6 +61822,698 @@
           }
         },
         "summary": "Image Generate"
+      }
+    },
+    "/sandbox/v1/creative/lab/briefs": {
+      "get": {
+        "operationId": "list_briefs_sandbox_v1_creative_lab_briefs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^bt-[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabBriefList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Briefs"
+      },
+      "post": {
+        "operationId": "create_briefs_sandbox_v1_creative_lab_briefs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeLabBatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabBatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Briefs"
+      }
+    },
+    "/sandbox/v1/creative/lab/briefs/{brief_id}": {
+      "get": {
+        "operationId": "get_brief_sandbox_v1_creative_lab_briefs__brief_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brief_id",
+            "required": true,
+            "schema": {
+              "pattern": "^bf-[0-9a-f]{16}$",
+              "title": "Brief Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabBriefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Brief"
+      }
+    },
+    "/sandbox/v1/creative/lab/dna": {
+      "get": {
+        "operationId": "dna_library_sandbox_v1_creative_lab_dna_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabDnaLibrary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dna Library"
+      }
+    },
+    "/sandbox/v1/creative/lab/dna/analyze": {
+      "post": {
+        "operationId": "dna_analyze_sandbox_v1_creative_lab_dna_analyze_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeLabDnaBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabDnaAnalyzeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dna Analyze"
+      }
+    },
+    "/sandbox/v1/creative/lab/formats": {
+      "get": {
+        "operationId": "formats_sandbox_v1_creative_lab_formats_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabFormatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Formats"
+      }
+    },
+    "/sandbox/v1/creative/lab/productions": {
+      "post": {
+        "operationId": "produce_sandbox_v1_creative_lab_productions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeLabProductionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabProductionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Produce"
+      }
+    },
+    "/sandbox/v1/creative/lab/qc": {
+      "get": {
+        "operationId": "list_qc_sandbox_v1_creative_lab_qc_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brief_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^bf-[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brief Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "QC_PASSED_PENDING_HUMAN_REVIEW",
+                    "REPAIR_REQUIRED",
+                    "HELD"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verdict"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabQcList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Qc"
+      }
+    },
+    "/sandbox/v1/creative/lab/qc/{report_id}": {
+      "get": {
+        "operationId": "get_qc_sandbox_v1_creative_lab_qc__report_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "pattern": "^qc-[0-9a-f]{16}$",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabQcOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Qc"
+      }
+    },
+    "/sandbox/v1/creative/lab/qc/{report_id}/repair": {
+      "post": {
+        "operationId": "repair_item_sandbox_v1_creative_lab_qc__report_id__repair_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "pattern": "^qc-[0-9a-f]{16}$",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeLabRepairBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabRepairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Item"
       }
     },
     "/sandbox/v1/creative/lifecycle": {

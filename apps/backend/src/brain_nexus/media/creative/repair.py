@@ -1,0 +1,247 @@
+"""Bounded, component-first repair (Mission 41 Lane C, operator-approved beyond RC4, OP-16; sandbox, pre-T00).
+
+``plan`` turns the failing, repairable checks of a QC report into ONE repair attempt:
+
+* component first: the failed typography layer (another, more compact type scale for that unit; the type and the
+  surfaces holding it are re-rendered, background, artwork and chart layers are reused from the store), the chart
+  layer, a single artwork layer (another seed), the caption timing or the audio level of a video (the joined scenes
+  and storyboard are reused: no scene is re-rendered);
+* full regeneration only when the failure is not component-level (wrong frame, preview scale, layer mismatch, a video
+  scene's typography) or when the same check still fails after its component was repaired.
+
+``run`` drives the attempts with deterministic limits: at most ``MAX_ATTEMPTS`` attempts and ``BUDGET_UNITS`` render
+units reserved per item (each attempt reserves its estimated cost BEFORE it runs; an attempt that would exceed the cap
+is refused). When the quality stays unacceptable the item is HELD with the reason. A repair never approves, accepts or
+publishes anything; mandatory holds (financial accuracy, rights, compliance, authorization) are never "repaired".
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from brain_nexus.media.creative.brief import StructuredCreativeBrief
+from brain_nexus.media.creative.qc import QcReport, report_digest
+
+MAX_ATTEMPTS = 3
+BUDGET_UNITS = 30  # render units one item's repairs may reserve in total (local renders; no paid call)
+COMPACT = {"bold_display": "technical", "editorial": "technical", "humanist": "technical", "technical": "editorial"}
+_TYPE_LAYERS = ["typography", "surface"]  # surfaces are sized from the type metrics in a few layouts
+Component = Literal["typography", "chart", "artwork", "subtitle", "audio", "full"]
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class RepairAction(_M):
+    component: Component
+    targets: tuple[str, ...]
+    checks: tuple[str, ...]
+    detail: str
+    cost_units: int
+
+
+class RepairPlan(_M):
+    attempt: int
+    strategy: Literal["component", "full_regeneration"]
+    actions: tuple[RepairAction, ...]
+    render: dict[str, Any]  # keyword arguments of produce.dispatch / produce_brief
+    cost_units: int
+
+
+class RepairOutcome(_M):
+    final: QcReport
+    production: dict[str, Any]
+    history: tuple[dict[str, Any], ...]
+    reserved_units: int  # reserved by this run
+    prior_units: int = 0  # reserved by earlier repair runs of the same item
+    budget_units: int = BUDGET_UNITS
+    attempts_used: int = 0  # attempts of the item so far (earlier runs included)
+    max_attempts: int = MAX_ATTEMPTS
+    reports: tuple[QcReport, ...] = ()
+
+
+def _unit_of(target: str, production: dict[str, Any]) -> str | None:
+    """u01_4x5 -> u01; thumbnail_u01_9x16 -> u01; s03-presenter -> the scene's unit."""
+    t = target.removeprefix("thumbnail_")
+    if t.startswith("u") and "_" in t:
+        return t.split("_")[0]
+    for sc in (production.get("video") or {}).get("scenes") or []:
+        if sc.get("scene_id") == target:
+            return sc.get("unit_id")
+    return None
+
+
+def _page_layers(production: dict[str, Any]) -> dict[str, dict[str, str]]:
+    return {pg["page_id"]: dict(pg.get("layers") or {}) for pg in production.get("pages") or []}
+
+
+def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcReport, *, attempt: int,
+         history: list[dict[str, Any]], overrides: dict[str, dict[str, Any]] | None = None) -> RepairPlan | None:
+    failing = [c for c in report.checks if not c.passed and c.repairable]
+    serious = [c for c in failing if c.severity in ("major", "blocker")]
+    if serious:  # the strategy follows the serious failures; minor ones ride along on the same components
+        comps = {c.component for c in serious}
+        failing = serious + [c for c in failing if c.severity == "minor" and c.component in comps
+                             and c.component not in ("render", "layout", "plan")]
+    if not failing:
+        return None
+    tried = {cid for h in history for a in h.get("actions", []) for cid in a.get("checks", [])}
+    video, script = brief.format_kind == "video", brief.format_kind == "text"
+    groups: dict[str, list[Any]] = {}
+    for c in failing:
+        comp = c.component
+        if comp in ("render", "layout", "plan") or c.check_id in tried or script:
+            comp = "full"
+        elif video and comp in ("typography", "chart", "artwork"):
+            comp = "full"  # a scene's type/chart/artwork is baked into its clip: the video is re-rendered
+        groups.setdefault(comp, []).append(c)
+    ov: dict[str, dict[str, Any]] = {k: dict(v) for k, v in (overrides or {}).items()}
+    type_scale = brief.visual.design.type_scale
+
+    def compact(unit: str) -> None:
+        cur = ov.get(unit, {}).get("type_scale") or type_scale
+        ov.setdefault(unit, {})["type_scale"] = COMPACT.get(cur, "technical")
+
+    scale = int(production.get("scale") or 1)
+    aspects = list(production.get("aspects") or [])
+    if "full" in groups:
+        checks = [c for cs in groups.values() for c in cs]
+        if any(c.check_id == "T-SCALE" for c in checks):
+            scale = 1
+        for c in checks:
+            u = _unit_of(c.target, production) if c.target else None
+            if c.component == "typography" and u:
+                compact(u)
+            if c.component == "artwork":
+                for unit in brief.units:
+                    ov.setdefault(unit.unit_id, {})["art_seed"] = attempt
+        n = len(production.get("pages") or []) or len(brief.units)
+        cost = (2 * n + int((production.get("video") or {}).get("duration_ms", 0) / 15000)) if video else n + 1
+        act = RepairAction(component="full", targets=(), checks=tuple(c.check_id for c in checks),
+                           detail=f"full regeneration at 1/{scale} scale" + (
+                               "; compact type for " + ", ".join(sorted(k for k, v in ov.items() if "type_scale" in v))
+                               if any("type_scale" in v for v in ov.values()) else "") + (
+                               f"; artwork seed {attempt}" if any(c.component == "artwork" for c in checks) else ""),
+                           cost_units=cost)
+        return RepairPlan(attempt=attempt, strategy="full_regeneration", actions=(act,), cost_units=cost,
+                          render={"aspects": aspects, "scale": scale, "overrides": ov})
+    actions: list[RepairAction] = []
+    render: dict[str, Any] = {"aspects": aspects, "scale": scale}
+    if video:  # audio level and/or caption timing over the stored joined scenes
+        comps, gain, cue = [], None, None
+        prior_gain = float(((production.get("video") or {}).get("audio") or {}).get("music_gain_db") or -12.0)
+        if "audio" in groups:
+            comps.append("audio")
+            gain = max(-30.0, prior_gain - 3.0 * attempt)
+            actions.append(RepairAction(component="audio", targets=(), checks=tuple(c.check_id for c in groups["audio"]),
+                                        detail=f"re-mix: music bed {prior_gain:g} -> {gain:g} dB, loudness "
+                                               "normalised again", cost_units=2))
+        if "subtitle" in groups:
+            comps.append("subtitle")
+            cue = 1000 + 200 * attempt
+            actions.append(RepairAction(component="subtitle", targets=(),
+                                        checks=tuple(c.check_id for c in groups["subtitle"]),
+                                        detail=f"caption timing: every cue at least {cue} ms", cost_units=2))
+        render["video_repair"] = {"components": comps, "prior_manifest_sha256": production.get("manifest_sha256"),
+                                  "music_gain_db": gain, "min_cue_ms": cue}
+        return RepairPlan(attempt=attempt, strategy="component", actions=tuple(actions),
+                          cost_units=sum(a.cost_units for a in actions), render=render)
+    pages = _page_layers(production)
+    only: dict[str, list[str]] = {pid: [] for pid in pages}  # every page reuses all stored layers ...
+    for comp in ("typography", "chart", "artwork"):
+        cs = groups.get(comp) or []
+        if not cs:
+            continue
+        targets = sorted({c.target for c in cs if c.target in pages}) or (
+            sorted(pages) if comp == "artwork" else [])
+        for pid in targets:  # ... except the failed layers of the failed pages
+            u = pid.split("_")[0]
+            if comp == "typography":
+                compact(u)
+                only[pid] = sorted(set(only[pid]) | set(_TYPE_LAYERS))
+            elif comp == "chart":
+                only[pid] = sorted(set(only[pid]) | {"chart"})
+            else:
+                ov.setdefault(u, {})["art_seed"] = attempt
+                only[pid] = sorted(set(only[pid]) | {"artwork"})
+        if targets:
+            actions.append(RepairAction(component=comp, targets=tuple(targets), checks=tuple(c.check_id for c in cs),
+                                        detail={"typography": "re-render the type layer (and the surfaces sized "
+                                                              "from it) with a more compact type scale",
+                                                 "chart": "re-render the chart layer from the verified calculation",
+                                                 "artwork": f"re-render the artwork layer with seed {attempt}"}[comp],
+                                        cost_units=len(targets)))
+    if not actions:
+        return None
+    render.update({"overrides": ov, "reuse": pages, "only_layers": only})
+    return RepairPlan(attempt=attempt, strategy="component", actions=tuple(actions),
+                      cost_units=sum(a.cost_units for a in actions), render=render)
+
+
+def held(rep: QcReport, reason: str, attempt: int) -> QcReport:
+    """The report HELD with ``reason`` appended (new report id: the original stays in the append-only history)."""
+    rid = "qc-" + hashlib.sha256(f"{rep.report_id}|held|{attempt}|{reason}".encode()).hexdigest()[:16]
+    r = rep.model_copy(update={"report_id": rid, "verdict": "HELD", "reasons": (*rep.reasons, reason),
+                               "report_sha256": ""})
+    return r.model_copy(update={"report_sha256": report_digest(r)})
+
+
+def run(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcReport, *,
+        render: Callable[[dict[str, Any], int], dict[str, Any]],
+        evaluate: Callable[[dict[str, Any], int], QcReport],
+        max_attempts: int = MAX_ATTEMPTS, budget_units: int = BUDGET_UNITS, prior_attempts: int = 0,
+        prior_units: int = 0, prior_history: tuple[dict[str, Any], ...] = (),
+        on_attempt: Callable[[dict[str, Any], dict[str, Any], QcReport], None] | None = None) -> RepairOutcome:
+    """Attempts until the item passes QC, is HELD, runs out of attempts or would exceed its budget.
+
+    The limits are per ITEM: ``prior_attempts`` / ``prior_units`` / ``prior_history`` carry what earlier repair runs
+    of the same brief already used, so a new production of it never resets them. ``on_attempt(entry, production,
+    report)`` runs after every attempt (the caller records it before the next one starts)."""
+    history: list[dict[str, Any]] = []
+    reports: list[QcReport] = []
+    cur_p, cur_r = production, report
+    reserved = 0
+    ov: dict[str, dict[str, Any]] = {}
+    n = prior_attempts
+    while cur_r.verdict == "REPAIR_REQUIRED":
+        if n >= max_attempts:
+            cur_r = held(cur_r, f"REPAIR_ATTEMPTS_EXHAUSTED: quality still unacceptable after {n} attempt(s) "
+                                f"(at most {max_attempts} per item)", n)
+            break
+        attempt = n + 1
+        p = plan(brief, cur_p, cur_r, attempt=attempt, history=[*prior_history, *history], overrides=ov)
+        if p is None:
+            cur_r = held(cur_r, "NOTHING_REPAIRABLE: no component or regeneration addresses the failing checks",
+                         attempt)
+            break
+        if prior_units + reserved + p.cost_units > budget_units:
+            history.append({"attempt": attempt, "refused": "REPAIR_BUDGET_EXHAUSTED", "cost_units": p.cost_units,
+                            "reserved_units": prior_units + reserved, "budget_units": budget_units})
+            cur_r = held(cur_r, f"REPAIR_BUDGET_EXHAUSTED: attempt {attempt} needs {p.cost_units} unit(s); "
+                                f"{prior_units + reserved}/{budget_units} reserved for this item", attempt)
+            break
+        reserved += p.cost_units  # reserved before the render runs (deterministic)
+        ov = dict(p.render.get("overrides") or ov)
+        new_p = render(p.render, attempt)
+        new_r = evaluate(new_p, attempt)
+        reports.append(new_r)
+        entry = {"attempt": attempt, "strategy": p.strategy, "cost_units": p.cost_units,
+                 "reserved_units": prior_units + reserved, "budget_units": budget_units,
+                 "actions": [a.model_dump(mode="json") for a in p.actions], "report_id": new_r.report_id,
+                 "verdict": new_r.verdict, "score": new_r.score, "primary_sha256": new_p.get("primary_sha256")}
+        history.append(entry)
+        if on_attempt is not None:
+            on_attempt(entry, new_p, new_r)
+        cur_p, cur_r = new_p, new_r
+        n = attempt
+    return RepairOutcome(final=cur_r, production=cur_p, history=tuple(history), reserved_units=reserved,
+                         prior_units=prior_units, budget_units=budget_units, attempts_used=n,
+                         max_attempts=max_attempts, reports=tuple(reports))
+
+
+__all__ = ["BUDGET_UNITS", "MAX_ATTEMPTS", "RepairAction", "RepairOutcome", "RepairPlan", "held", "plan", "run"]
