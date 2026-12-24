@@ -9,11 +9,12 @@
  */
 import { useId, useState } from "react";
 import type { AnalyticsOptimizationCreate, AnalyticsRunResult } from "../../contracts/generated";
-import { analyticsApi, optimizationErrors, parseSourceIds } from "../../lib/analytics-client";
+import { W18_VARIANTS, analyticsApi, optimizationErrors, parseSourceIds } from "../../lib/analytics-client";
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
 import { KindBadge } from "../ui/workflow";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
 
 type Trigger = NonNullable<AnalyticsOptimizationCreate["trigger"]>;
@@ -22,11 +23,13 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
   const id = useId();
   const [sources, setSources] = useState("");
   const [trigger, setTrigger] = useState<Trigger>("completed_content_cycle");
+  const variant = useVariant(W18_VARIANTS);
   const [metric, setMetric] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyticsRunResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const ids = parseSourceIds(sources);
   const errors = optimizationErrors(brandId, ids, metric.trim(), note);
   const ready = !offline && errors.length === 0;
@@ -38,11 +41,13 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
       const body: AnalyticsOptimizationCreate = {
         brand_id: brandId,
         trigger,
+        ...(variant.value ? { variant: variant.value as AnalyticsOptimizationCreate["variant"] } : {}),
         source_execution_ids: ids,
         objective_metric: metric.trim() || null,
         note: note.trim() || null,
       };
       setResult(await analyticsApi.submitOptimization(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -80,6 +85,7 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
               ))}
             </select>
           </div>
+          <VariantField id={`${id}-variant`} options={W18_VARIANTS} choice={variant} testId="w18-variant" disabled={dis} />
           <div className="field">
             <label htmlFor={`${id}-metric`}>Objective metric (optional)</label>
             <input id={`${id}-metric`} className="input" maxLength={48} value={metric} disabled={dis} onChange={(e) => setMetric(e.target.value)} />
@@ -102,6 +108,7 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
             <p className="muted">
               Proposal {result.proposal_id ?? "not created"} · data status {humanize(result.data_status) || "not diagnosed"}.
             </p>
+            <VariantOutcome variant={asked} executionId={result.execution_id} />
           </SubmissionOutcome>
         )}
       </div>

@@ -32,6 +32,7 @@ import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
 import { KindBadge } from "../ui/workflow";
 import { RowEditor, type Row } from "../forms/RowEditor";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
 
 interface FormProps {
@@ -41,7 +42,7 @@ interface FormProps {
   onDone: () => void;
 }
 
-function Outcome({ result, testId }: { result: ResearchRunResult; testId: string }) {
+function Outcome({ result, testId, variant }: { result: ResearchRunResult; testId: string; variant: string | null }) {
   return (
     <SubmissionOutcome run={{ ...result, approval_id: result.approval_id ?? null }} actorId={null} testId={testId} what="whether this research run is accepted (nothing is fetched or published)">
       <p className="muted" data-testid={`${testId}-detail`} data-failure-code={result.failure_code ?? ""}>
@@ -49,20 +50,23 @@ function Outcome({ result, testId }: { result: ResearchRunResult; testId: string
         Evidence {result.evidence_status ? humanize(result.evidence_status) : "not assessed"}
         {typeof result.queued === "number" ? ` · ${result.queued} queued` : ""}.
       </p>
+      <VariantOutcome variant={variant} executionId={result.execution_id} />
     </SubmissionOutcome>
   );
 }
 
-function useSubmit<B>(call: (body: B, key: string) => Promise<ResearchRunResult>, onDone: () => void) {
+function useSubmit<B extends { variant?: string | null }>(call: (body: B, key: string) => Promise<ResearchRunResult>, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ResearchRunResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null); // the variant of the recorded run, not of the form
   async function submit(body: B) {
     setBusy(true);
     setError(null);
     setResult(null);
     try {
       setResult(await call(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -70,7 +74,7 @@ function useSubmit<B>(call: (body: B, key: string) => Promise<ResearchRunResult>
       setBusy(false);
     }
   }
-  return { busy, error, result, submit };
+  return { busy, error, result, asked, submit };
 }
 
 function TextField({ id, label, value, onChange, testId, maxLength = 24 }: { id: string; label: string; value: string; onChange: (v: string) => void; testId?: string; maxLength?: number }) {
@@ -82,26 +86,10 @@ function TextField({ id, label, value, onChange, testId, maxLength = 24 }: { id:
   );
 }
 
-function VariantField({ id, options, value, onChange, testId }: { id: string; options: readonly string[]; value: string; onChange: (v: string) => void; testId: string }) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>Result</label>
-      <select id={id} className="select" value={value} onChange={(e) => onChange(e.target.value)} data-testid={testId}>
-        <option value="">Standard</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {humanize(o)}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("missing_coverage");
-  const [variant, setVariant] = useState("");
+  const variant = useVariant(W02_VARIANTS);
   const [demandStart, setDemandStart] = useState("2025-12-01T00:00:00.000Z");
   const [demandEnd, setDemandEnd] = useState("2026-12-01T00:00:00.000Z");
   const [contentStart, setContentStart] = useState("");
@@ -110,7 +98,7 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
   const [records, setRecords] = useState<Row[]>([{ ...recordRow(0), value: "42" }]);
   const [note, setNote] = useState("");
   const s = useSubmit(researchApi.submitBackfill, onDone);
-  const draft = { brandId, trigger, variant, demandStart, demandEnd, contentStart, contentEnd, sources, records, note };
+  const draft = { brandId, trigger, variant: variant.value, demandStart, demandEnd, contentStart, contentEnd, sources, records, note };
   const errors = backfillErrors(draft);
   return (
     <section className="card" data-testid="w02-form">
@@ -134,7 +122,7 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
               ))}
             </select>
           </div>
-          <VariantField id={`${id}-variant`} options={W02_VARIANTS} value={variant} onChange={setVariant} testId="w02-variant" />
+          <VariantField id={`${id}-variant`} options={W02_VARIANTS} choice={variant} testId="w02-variant" />
           <TextField id={`${id}-ds`} label="Demand window start (UTC)" value={demandStart} onChange={setDemandStart} testId="w02-demand-start" />
           <TextField id={`${id}-de`} label="Demand window end (UTC)" value={demandEnd} onChange={setDemandEnd} testId="w02-demand-end" />
           <TextField id={`${id}-cs`} label="Content window start (UTC, optional)" value={contentStart} onChange={setContentStart} />
@@ -151,7 +139,7 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
-        {s.result && <Outcome result={s.result} testId="w02-result" />}
+        {s.result && <Outcome result={s.result} testId="w02-result" variant={s.asked} />}
       </div>
     </section>
   );
@@ -160,12 +148,12 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
 export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("manual_observation");
-  const [variant, setVariant] = useState("");
+  const variant = useVariant(W03_VARIANTS);
   const [sources, setSources] = useState<Row[]>([sourceRow(0)]);
   const [signals, setSignals] = useState<Row[]>([{ ...signalRow(0), topic: "synthetic sample topic", claim: "synthetic sample claim" }]);
   const [note, setNote] = useState("");
   const s = useSubmit(researchApi.submitSignals, onDone);
-  const draft = { brandId, trigger, variant, sources, signals, note };
+  const draft = { brandId, trigger, variant: variant.value, sources, signals, note };
   const errors = signalsErrors(draft);
   return (
     <section className="card" data-testid="w03-form">
@@ -192,7 +180,7 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
               ))}
             </select>
           </div>
-          <VariantField id={`${id}-variant`} options={W03_VARIANTS} value={variant} onChange={setVariant} testId="w03-variant" />
+          <VariantField id={`${id}-variant`} options={W03_VARIANTS} choice={variant} testId="w03-variant" />
         </div>
         <RowEditor title="Sources (manual export or synthetic fixture only)" noun="Signal source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w03-sources" />
         <RowEditor title="Candidate signals (one evidence item each in this editor)" noun="Signal" fields={SIGNAL_FIELDS} rows={signals} onChange={setSignals} makeRow={signalRow} max={50} testId="w03-signals" />
@@ -205,7 +193,7 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
-        {s.result && <Outcome result={s.result} testId="w03-result" />}
+        {s.result && <Outcome result={s.result} testId="w03-result" variant={s.asked} />}
       </div>
     </section>
   );

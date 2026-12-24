@@ -62,6 +62,10 @@ import type { Row } from "../components/forms/RowEditor";
 import { ANALYTICS_ID, LINK_TAG, RowCheck, noteErrors, numOrNull, str, windowErrors } from "./validators";
 
 export const W16_TRIGGERS = ["manual_import", "scheduled_cadence", "first_party_event"] as const;
+/** Mission 43: specific results a W16, W17 or W18 request can ask for (its `variant`); none means the standard one. */
+export const W16_VARIANTS = ["first_party_interaction_facts"] as const;
+export const W17_VARIANTS = ["link_tag_validation", "funnel_metric_definitions"] as const;
+export const W18_VARIANTS = ["first_party_interaction_signal"] as const;
 export const W17_TRIGGERS = ["verified_outcome", "authorized_click", "journey_event", "qualified_visit"] as const;
 export const OBS_PLATFORMS = ["whatsapp", "youtube", "website", "instagram", "facebook", "x", "linkedin", "telegram", "tiktok"] as const;
 export const OBS_UNITS = ["count", "percent", "ratio", "seconds", "minutes"] as const;
@@ -159,6 +163,7 @@ function obsErrors(rows: Row[]): string[] {
 export interface MetricsDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   start: string;
   end: string;
   observations: Row[];
@@ -199,6 +204,7 @@ export function metricsBody(d: MetricsDraft): AnalyticsMetricsCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as AnalyticsMetricsCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as AnalyticsMetricsCreate["variant"] } : {}),
     window_start_at: d.start.trim(),
     window_end_at: d.end.trim(),
     observations: d.observations.map(obsBody),
@@ -209,6 +215,7 @@ export function metricsBody(d: MetricsDraft): AnalyticsMetricsCreate {
 export interface AttributionDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   start: string;
   end: string;
   compStart: string;
@@ -246,6 +253,7 @@ export function attributionBody(d: AttributionDraft): AnalyticsAttributionCreate
   return {
     brand_id: d.brandId,
     trigger: d.trigger as AnalyticsAttributionCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as AnalyticsAttributionCreate["variant"] } : {}),
     window_start_at: d.start.trim(),
     window_end_at: d.end.trim(),
     comparison_window_start_at: d.compStart.trim() || null,

@@ -21,6 +21,7 @@ import { formatInt, formatUtc, humanize, platformLabel, shortId } from "../../li
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { VariantField, VariantOutcome, useLinkedVariant, useVariant } from "../forms/VariantField";
 import { NOT_REPORTED, countText, percentText, sumReportedLengths } from "../../lib/reported";
 
 type EvidencePlatform = "whatsapp" | "youtube";
@@ -33,6 +34,13 @@ export function evidenceCountsSummary(counts: Record<string, number> | null | un
     `${countText(counts.stale)} stale, ${countText(counts.rejected)} rejected, ${countText(counts.conflict)} in conflict`
   );
 }
+/** Mission 43: the specific result a filing can ask for (its `variant`); the backend holds it on any other platform. */
+const W04_VARIANTS: Record<EvidencePlatform, readonly NonNullable<ManualEvidenceCreate["variant"]>[]> = {
+  whatsapp: ["whatsapp_channel_performance"],
+  youtube: ["youtube_search_diagnostics"],
+};
+const ALL_W04_VARIANTS = Object.values(W04_VARIANTS).flat();
+
 type AccessReason = ManualEvidenceCreate["access_reason"];
 type Method = ManualEvidenceCreate["method"];
 type Collector = ManualEvidenceCreate["collector_role"];
@@ -317,7 +325,8 @@ function EvidenceForm({
   offline: boolean;
   onDone: () => void;
 }) {
-  const ids = { reason: useId(), method: useId(), collector: useId(), source: useId(), start: useId(), end: useId(), restricted: useId() };
+  const ids = { variant: useId(), reason: useId(), method: useId(), collector: useId(), source: useId(), start: useId(), end: useId(), restricted: useId() };
+  const variant = useVariant(W04_VARIANTS[channel.platform]);
   const [reason, setReason] = useState<AccessReason>("connector_missing");
   const [method, setMethod] = useState<Method>((defs.permitted_methods[0]?.method as Method | undefined) ?? "native_ui_reading");
   const [collector, setCollector] = useState<Collector>("account_owner");
@@ -331,6 +340,7 @@ function EvidenceForm({
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [result, setResult] = useState<ManualEvidenceResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const [offlineDone, setOfflineDone] = useState(false);
   const permitted = new Set(defs.permitted_methods.map((m) => m.method));
   const valuesOk = rows.every((r) => parseValue(r.value) !== "invalid");
@@ -376,6 +386,7 @@ function EvidenceForm({
           note: r.note.trim(),
         };
       }),
+      ...(variant.value ? { variant: variant.value as ManualEvidenceCreate["variant"] } : {}),
     };
     setDialogError(null);
     setReview({ key: newKey(), body }); // one Idempotency-Key per reviewed intent: a double confirm cannot file twice
@@ -394,6 +405,7 @@ function EvidenceForm({
     try {
       const out = await sandboxApi.fileManualEvidence(review.body, review.key);
       setResult(out);
+      setAsked(review.body.variant ?? null);
       setOfflineDone(false);
       setReview(null);
       if (out.status === "AWAITING_APPROVAL") setRows(rowsFor(defs, start, end));
@@ -420,6 +432,7 @@ function EvidenceForm({
       </div>
       <div className="card-body stack">
         <div className="grid grid-3">
+          <VariantField id={ids.variant} options={W04_VARIANTS[channel.platform]} choice={variant} testId="w04-variant" disabled={busy} />
           <div className="field">
             <label htmlFor={ids.reason}>Why the connector cannot supply it</label>
             <select id={ids.reason} className="select" value={reason} disabled={busy} onChange={(e) => setReason(e.target.value as AccessReason)} data-testid="evidence-reason">
@@ -515,6 +528,7 @@ function EvidenceForm({
           </div>
         )}
         {result && <Outcome result={result} defs={defs} />}
+        {result && <VariantOutcome variant={asked} executionId={result.execution_id} />}
       </div>
       {review && (
         <ConfirmDialog
@@ -529,6 +543,12 @@ function EvidenceForm({
             <dd>
               {channel.label} ({platformLabel(channel.platform)}) · <code>{channel.channel_id}</code>
             </dd>
+            {review.body.variant ? (
+              <>
+                <dt>Result</dt>
+                <dd>{humanize(review.body.variant)}</dd>
+              </>
+            ) : null}
             <dt>Window</dt>
             <dd>
               {review.body.window_start} to {review.body.window_end}
@@ -669,7 +689,8 @@ function ConnectedEvidence() {
   const channels: ChannelOption[] = (channelsState.state.data?.items ?? [])
     .filter((c) => c.brand_id === brand && c.planning_scope && (c.platform === "whatsapp" || c.platform === "youtube"))
     .map((c) => ({ channel_id: c.channel_id, label: c.label, platform: c.platform as EvidencePlatform }));
-  const channel = channels.find((c) => c.channel_id === channelId) ?? channels[0] ?? null;
+  const linked = useLinkedVariant(ALL_W04_VARIANTS);
+  const channel = channels.find((c) => c.channel_id === channelId) ?? channels.find((c) => W04_VARIANTS[c.platform].some((v) => v === linked)) ?? channels[0] ?? null;
   const platform = channel?.platform ?? null;
   const loadDefs = useCallback(() => (platform ? sandboxApi.evidenceDefinitions(platform) : Promise.resolve(null)), [platform]);
   const defs = useSandbox<EvidenceDefinitionsOut | null>("connected-sandbox", loadDefs);

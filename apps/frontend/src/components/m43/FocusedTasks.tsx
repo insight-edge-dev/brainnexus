@@ -71,7 +71,7 @@ export function FocusedTasks({ mode, brand, canStart, onOpen }: { mode: ApiMode;
                               </td>
                               <td>
                                 {t.start === "page" ? (
-                                  <Link className="btn btn-sm" href={t.page!} title="This task needs more input than a topic; its form is on that page">
+                                  <Link className="btn btn-sm" href={`${t.page}?${new URLSearchParams({ variant: t.format })}`} title="This task needs more input than a topic; its form on that page opens with this result chosen">
                                     Open {humanize(t.page!.slice(1))}
                                   </Link>
                                 ) : (

@@ -136,7 +136,7 @@ test("a focused task is started from a topic and opens as an execution; the long
   const box = page.getByTestId("focused-tasks");
   await box.locator("> summary").click();
   await expect(box.getByTestId("focused-task")).toHaveCount(3);
-  await expect(box.getByRole("link", { name: "Open Research" })).toHaveAttribute("href", "/research");
+  await expect(box.getByRole("link", { name: "Open Research" })).toHaveAttribute("href", "/research?variant=weekly_trend_synthesis");
   await box.locator('[data-format="cta_copy_placement"]').getByRole("button", { name: "Start" }).click();
   await page.getByTestId("focused-intent").selectOption("commercial");
   await page.getByTestId("focused-start").click();
