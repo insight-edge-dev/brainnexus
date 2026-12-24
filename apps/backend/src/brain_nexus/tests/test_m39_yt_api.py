@@ -27,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
+from brain_nexus.publishing.engine.contracts import DeliveryResult
 from brain_nexus.publishing.engine.factory import build_services
 from brain_nexus.publishing.youtube.config import CHUNK_QUANTUM, load_youtube_config
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport, mock_channel_id
@@ -343,6 +344,59 @@ def test_publish_end_to_end_through_the_gate_with_verified_synthetic_receipt(env
                                {"j": job["job_id"]}).scalars().all()
     assert pr == ("ALLOW", "SANDBOX_DELIVERED", True, "sandbox") and real == 0
     assert "videos.insert" in quota_rows and "thumbnails.set" in quota_rows
+
+
+def _no_record(admin_engine, job_id: str):
+    with admin_engine.connect() as a:
+        return a.execute(text("SELECT decision, delivery_ref, synthetic FROM publish_records WHERE idempotency_key=:k"),
+                         {"k": f"pub:{job_id}:1"}).one()
+
+
+def test_a_non_synthetic_transport_is_refused_before_a_single_request(env, admin_engine, monkeypatch):
+    """Mission 42: the gate delivers in sandbox mode only, so a real transport must be refused BEFORE the upload."""
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m42yt-real")
+    assert _connect(c, mock, aid)[1].status_code == 200
+    job = _submit(c, aid).json()
+    # an expired access token would normally trigger a refresh call: that must not happen either
+    with admin_engine.begin() as a:
+        a.execute(text("UPDATE youtube_connections SET access_expires_at = now() - interval '1 hour'"
+                       " WHERE account_id=:a"), {"a": aid})
+    calls: list[str] = []
+    monkeypatch.setattr(mock, "synthetic", False)
+    monkeypatch.setattr(mock, "request", lambda method, url, **kw: calls.append(url))
+    monkeypatch.setattr(env["assets"], "get", lambda *a: calls.append("asset read"))
+    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H)
+    assert r.status_code == 200, r.text
+    assert calls == []
+    assert (r.json()["state"], r.json()["platform_ref"]) == ("FAILED_TERMINAL", None)
+    ev = c.get(f"/sandbox/v1/publishing/jobs/{job['job_id']}/history", headers=H).json()["items"][-1]
+    assert ev["detail"]["adapter_code"] == "REAL_SEND_REQUIRES_LIVE_GATE"
+    assert _no_record(admin_engine, job["job_id"]).delivery_ref is None
+    with admin_engine.connect() as a:
+        assert a.execute(text("SELECT count(*) FROM youtube_quota_ledger WHERE job_id=:j"), {"j": job["job_id"]}
+                         ).scalar() == 0
+
+
+@pytest.mark.parametrize("flag", [False, None])
+def test_a_delivery_that_is_not_synthetic_is_never_published_or_closed_as_unsent(env, admin_engine, monkeypatch, flag):
+    """Second line of defence: an adapter that delivered for real without refusing. The gate denies its receipt and the
+    job keeps the platform reference for a human, instead of being closed as if nothing had been sent."""
+    c, mock, ad = env["client"], env["mock"], env["services"].youtube_adapter
+    aid = _account(admin_engine, f"m42yt-late-{flag}".lower())
+    assert _connect(c, mock, aid)[1].status_code == 200
+    job = _submit(c, aid).json()
+    receipt = {"delivery_ref": "youtube:vid-real-1", "video_id": "vid-real-1"}
+    if flag is not None:
+        receipt["synthetic"] = flag
+    sent = []
+    monkeypatch.setattr(ad, "deliver", lambda ctx: sent.append(1) or DeliveryResult("SUCCEEDED", "OK", "vid-real-1",
+                                                                                    receipt))
+    j = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()
+    assert j["state"] == "RECONCILE_REQUIRED" and j["platform_ref"] == "vid-real-1"
+    assert _no_record(admin_engine, job["job_id"]).decision == "DENY"
+    # never a blind second attempt
+    assert c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).status_code == 409 and sent == [1]
 
 
 def test_ambiguous_final_chunk_is_reconciled_not_reuploaded(env, admin_engine):

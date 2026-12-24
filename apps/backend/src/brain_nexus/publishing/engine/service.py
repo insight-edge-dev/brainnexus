@@ -104,10 +104,13 @@ def job_view(r: Any) -> dict[str, Any]:
 
 
 class _GateDelivery:
-    """The adapter wrapped as the gate's per-call sandbox delivery. Captures the adapter result for the engine."""
+    """The adapter wrapped as the gate's per-call sandbox delivery. Captures the adapter result for the engine.
 
-    def __init__(self, adapter: PlatformAdapter, ctx: DeliveryContext, synthetic: bool):
-        self.adapter, self.ctx, self.synthetic = adapter, ctx, synthetic
+    Mission 42: ``synthetic`` in the gate receipt is what the adapter's own receipt says, never an assumption. A
+    success without ``synthetic: true`` is therefore denied by the gate and settled as RECONCILE_REQUIRED."""
+
+    def __init__(self, adapter: PlatformAdapter, ctx: DeliveryContext):
+        self.adapter, self.ctx = adapter, ctx
         self.result: DeliveryResult | None = None
 
     def deliver(self, req: PublishRequest) -> dict:
@@ -119,9 +122,10 @@ class _GateDelivery:
             except Exception as e:  # noqa: BLE001 - an adapter bug must never look like "nothing happened"
                 self.result = DeliveryResult("AMBIGUOUS", f"ADAPTER_ERROR_{type(e).__name__}"[:64])
         r = self.result
+        synthetic = r.outcome != "SUCCEEDED" or (r.receipt or {}).get("synthetic") is True
         return {"delivery_ref": (r.receipt or {}).get("delivery_ref") if r.outcome == "SUCCEEDED" else None,
-                "platform": req.route.platform, "asset_sha256": req.asset_sha256, "synthetic": self.synthetic,
-                "source": "SYNTHETIC", "gate_reason": {"SUCCEEDED": "SANDBOX_DELIVERED",
+                "platform": req.route.platform, "asset_sha256": req.asset_sha256, "synthetic": synthetic,
+                "source": "SYNTHETIC" if synthetic else "PROVIDER", "gate_reason": {"SUCCEEDED": "SANDBOX_DELIVERED",
                                                        "AMBIGUOUS": "SANDBOX_DELIVERY_AMBIGUOUS"}.get(
                     r.outcome, "SANDBOX_DELIVERY_FAILED")}
 
@@ -435,7 +439,7 @@ class PublishingEngine:
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
             job = self._set(conn, job, p.actor_id, "DELIVERING", None, "attempt_started", attempts=attempt,
                             gate_key=gate_key, detail={"attempt": attempt})
-        delivery = _GateDelivery(ad, ctx, synthetic=True)
+        delivery = _GateDelivery(ad, ctx)
         req = PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
                                          format=job["format"]),
                              asset_sha256=job["asset_sha256"], idempotency_key=gate_key, config_generation=1,
@@ -448,7 +452,12 @@ class PublishingEngine:
                 res: DeliveryResult | None) -> dict[str, Any]:
         tenant = job["tenant_id"]
         extra: dict[str, Any] = {}
-        if outcome.decision is not Decision.ALLOW:
+        if outcome.decision is not Decision.ALLOW and res is not None and res.outcome == "SUCCEEDED":
+            # The adapter reports a delivery the gate did not accept: something may exist on the platform. Keep the
+            # reference for a human and never close the job as if nothing had been sent, nor retry it.
+            state, code, event = "RECONCILE_REQUIRED", outcome.reason, "receipt_refused"
+            extra = {"platform_ref": res.platform_ref, "receipt": res.receipt}
+        elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
             state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF)

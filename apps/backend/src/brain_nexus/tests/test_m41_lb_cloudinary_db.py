@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -149,6 +150,53 @@ def usage(db, tenant: str, b: str) -> dict:
 
 def drop_cache(root: Path, tenant: str, b: str) -> None:
     shutil.rmtree(root / tenant / b / "cache", ignore_errors=True)
+
+
+# ---- emergency switches (Mission 42) -------------------------------------------------------------------------------
+@pytest.mark.parametrize("level,key", [("global", "*"), ("tenant", TN), ("provider", "cloudinary")])
+def test_kill_switches_stop_cloudinary_reads_and_writes(db, settings, clean, brand, tmp_path, kill_switch, level, key):
+    s, fake, b = store_settings(), FakeCloudinary(now=time.time), brand(f"kill-{level}")
+    activate(db, settings, s)
+    st = make_store(db, tmp_path / "idx", s, fake)
+    a = st.put(TN, b, png(f"kill-{level}"), SYN)
+    drop_cache(tmp_path / "idx", TN, b)
+    n = len(fake.calls)
+    with kill_switch(level, key):
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+            st.put(TN, b, png(f"kill-{level}-2"), SYN)
+        assert "KILL_SWITCH" in e.value.codes
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+            st.get(TN, b, a.sha256)
+        assert "KILL_SWITCH" in e.value.codes and len(fake.calls) == n
+    assert st.get(TN, b, a.sha256) == png(f"kill-{level}")  # lifted: works again
+
+
+@pytest.mark.parametrize("flag,bn_env", [(None, "dev"), ("0", "dev"), ("1", "test")])
+def test_the_master_switch_stops_the_real_cloudinary_connection(db, settings, clean, brand, tmp_path, monkeypatch,
+                                                               flag, bn_env):
+    """Every activation record is present, but BN_PROVIDER_REAL_ENABLED is off (or this is a test process)."""
+    class Spy(httpx.HTTPTransport):  # the real transport type; it must never be asked to send
+        sent = 0
+
+        def handle_request(self, request):
+            Spy.sent += 1
+            raise AssertionError("a request left the process")
+
+    s = store_settings()
+    activate(db, settings, s)
+    monkeypatch.setenv("BN_ENV", bn_env)
+    monkeypatch.delenv("BN_PROVIDER_REAL_ENABLED", raising=False)
+    if flag is not None:
+        monkeypatch.setenv("BN_PROVIDER_REAL_ENABLED", flag)
+    spy = Spy()
+    st = cs.CloudinaryAssetStore(cs.CloudinaryCredentials.from_env(ENV), s, co.DbGovernor(db, s),
+                                 index_root=tmp_path / "idx", transport=spy)
+    for call in (lambda: st.put(TN, brand("master"), png("master"), SYN), lambda: st.list_remote(TN),
+                 lambda: st._send("GET", "ping"), lambda: cs.admin_ping(st._creds, transport=spy)):
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+            call()
+        assert e.value.codes == ("REAL_EXECUTION_DISABLED",)
+    assert Spy.sent == 0 and st.network_calls == 0
 
 
 # ---- activation gates ------------------------------------------------------------------------------------------------

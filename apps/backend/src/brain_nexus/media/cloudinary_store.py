@@ -82,6 +82,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
+from brain_nexus.connectors.gateway_policy import real_execution_enabled
 from brain_nexus.connectors.provider_types import MediaAssetRef, MediaKind
 from brain_nexus.media.inspect import MediaInfo, inspect_bytes
 from brain_nexus.media.rights import Provenance
@@ -732,6 +733,13 @@ def _shared_transport() -> httpx.BaseTransport:  # pragma: no cover - the real t
         return _TRANSPORT
 
 
+def require_real_execution(transport: httpx.BaseTransport) -> None:
+    """Mission 42: the environment emergency switch covers Cloudinary like every other provider. Over the real HTTP
+    transport nothing is sent (and no signed URL is issued) unless ``BN_PROVIDER_REAL_ENABLED=1`` outside tests."""
+    if isinstance(transport, httpx.HTTPTransport) and not real_execution_enabled():
+        raise CloudinaryNotAuthorized(("REAL_EXECUTION_DISABLED",))
+
+
 class CloudinaryAssetStore(CloudinaryIndexView):
     """``LocalAssetStore`` interface over Cloudinary. Construction refuses without credentials (NOT_CONFIGURED) or a
     governor whose live authorization covers this config and at least one allow-listed tenant (NOT_AUTHORIZED)."""
@@ -769,6 +777,7 @@ class CloudinaryAssetStore(CloudinaryIndexView):
     def _require(self, tenant_id: str, op: Op) -> None:
         if tenant_id not in self.settings.allowed_tenants:
             raise CloudinaryNotAuthorized(("TENANT_NOT_ALLOWLISTED",), "tenant is not in the verified allow-list")
+        require_real_execution(self._transport)
         self.gov.require(tenant_id, op)
 
     def _record(self, tenant_id: str, brand_id: str, key: str, kind: Any, meter: Any, **kw: Any) -> None:
@@ -784,6 +793,7 @@ class CloudinaryAssetStore(CloudinaryIndexView):
     def _send(self, method: str, path: str, *, params: Mapping[str, str] | None = None,
               data: Mapping[str, Any] | None = None, files: Mapping[str, Any] | None = None,
               headers: Mapping[str, str] | None = None, basic: bool = False, url: str | None = None) -> httpx.Response:
+        require_real_execution(self._transport)  # also between the requests of one operation
         h = {"User-Agent": "brain-nexus-media-store/1", "Accept": "application/json", **(headers or {})}
         if basic:
             h["Authorization"] = self._creds._basic()
@@ -1250,6 +1260,7 @@ def admin_ping(creds: CloudinaryCredentials, *, transport: httpx.BaseTransport |
     interactive human ``./dev.sh cloudinary check`` calls it (never a test with a real transport, never an agent).
     Returns the status and the documented rate-limit headers; never a credential or a URL."""
     t = transport if transport is not None else _shared_transport()
+    require_real_execution(t)
     req = httpx.Request("GET", f"{API_BASE}/{creds._cloud_name()}/ping",
                         headers={"Authorization": creds._basic(), "Accept": "application/json",
                                  "User-Agent": "brain-nexus-media-store/1"},

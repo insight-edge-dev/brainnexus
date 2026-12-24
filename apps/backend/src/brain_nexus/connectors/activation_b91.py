@@ -44,6 +44,7 @@ BILLING_ROLES = frozenset({"billing_approver"})
 GO_ROLES = frozenset({"account_owner"})             # PROPOSED
 MAX_EXPIRY = timedelta(days=7)
 GO_MAX_EXPIRY = timedelta(hours=24)
+CLOCK_SKEW = timedelta(seconds=5)  # tolerated difference between the caller's clock and the database's
 GO_MAX_REQUESTS = 10
 
 
@@ -249,16 +250,21 @@ def _check_human(p: Any, h: Human, roles: frozenset[str]) -> None:
         raise ActivationError("ACTOR_MISMATCH", "the actor id must be the principal's own id")
 
 
-def _expiry(now: datetime, expires_at: datetime, ceiling: timedelta) -> datetime:
+def _expiry(db: Any, p: Any, expires_at: datetime, ceiling: timedelta) -> datetime:
+    """The table's CHECK measures the ceiling with the DATABASE clock, so the exact limit is decided with it. A caller
+    whose clock runs slightly ahead asks for a hair more than the ceiling: shortened to the ceiling, never extended.
+    What no such difference can explain is refused first, without a database."""
     if expires_at.tzinfo is None:
         raise ActivationError("EXPIRY_INVALID", "expires_at must carry a timezone")
-    if expires_at <= now or expires_at - now > ceiling:
-        raise ActivationError("EXPIRY_INVALID", f"expires_at must be in the future and within {ceiling}")
-    return expires_at
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    refused = ActivationError("EXPIRY_INVALID", f"expires_at must be in the future and within {ceiling}")
+    local = datetime.now(timezone.utc)
+    if expires_at <= local - CLOCK_SKEW or expires_at - local > ceiling + 2 * CLOCK_SKEW:
+        raise refused
+    with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+        now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    if expires_at <= now or expires_at - now > ceiling + CLOCK_SKEW:
+        raise refused
+    return min(expires_at, now + ceiling)
 
 
 def owner_verify(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, config_sha256: str,
@@ -272,7 +278,7 @@ def owner_verify(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, 
             "human_role": h.role, "human": True, "attestation": h.attestation, "config_sha256": config_sha256,
             "allowed_models": sorted(set(models)), "scope": "owner verification of model ids and prices (staging)",
             "evidence_ref": _clean(evidence_ref, "evidence reference"),
-            "expires_at": _expiry(_now(), expires_at, MAX_EXPIRY)})
+            "expires_at": _expiry(db, p, expires_at, MAX_EXPIRY)})
 
 
 def provider_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, allowed_models: list[str],
@@ -284,7 +290,7 @@ def provider_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: s
         raise ActivationError("MODEL_NOT_ALLOWLISTED", "at least one model id is required")
     if provider_id not in su.ALLOWED_PROVIDERS:
         raise ActivationError("PROVIDER_NOT_ALLOWLISTED", "provider is not a staging-evaluation provider")
-    exp = _expiry(_now(), expires_at, MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, MAX_EXPIRY)
     ref = _clean(evidence_ref, "evidence reference")
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         seq = _insert(conn, settings, p, {
@@ -319,7 +325,7 @@ def billing_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: st
         raise ActivationError("LIMIT_INVALID", "require per_request <= per_run <= total and daily <= total")
     if same_person(h.actor_id, h.full_name, operator_actor_id, operator_name):
         raise ActivationError("SELF_APPROVAL", "the billing approver cannot be the operator (requester)")
-    exp = _expiry(_now(), expires_at, MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, MAX_EXPIRY)
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         pa = latest(conn, p.scope.tenant_id, provider_id, "PROVIDER_APPROVE")
         if pa is None:
@@ -345,7 +351,7 @@ def go(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, operator_a
     _check_human(p, h, GO_ROLES)
     if not isinstance(max_requests, int) or not 1 <= max_requests <= GO_MAX_REQUESTS:
         raise ActivationError("GO_INVALID", f"max_requests must be 1..{GO_MAX_REQUESTS}")
-    exp = _expiry(_now(), expires_at, GO_MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, GO_MAX_EXPIRY)
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         bl = billing_limit(conn, p.scope.tenant_id, provider_id)
         if bl is None:

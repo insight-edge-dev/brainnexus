@@ -35,8 +35,8 @@ from pydantic import ValidationError
 from sqlalchemy import Connection, text
 
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing.engine.contracts import (AccountCheck, Capabilities, DeliveryContext, DeliveryResult,
-                                                     Issue, ReconcileResult)
+from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, AccountCheck, Capabilities, DeliveryContext,
+                                                     DeliveryResult, Issue, ReconcileResult)
 from brain_nexus.publishing.platforms import adapters, formats
 from brain_nexus.publishing.whatsapp.store import WhatsAppError, WhatsAppGatewayStore
 from brain_nexus.publishing.whatsapp.transport import GatewayCallError, GatewayUnavailable
@@ -166,8 +166,8 @@ class WhatsAppAdapter:
         st = self.store
         if not st.transport.synthetic:
             with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
-                self._ledger(conn, ctx, path="manual", state="REFUSED", code="REAL_SEND_REQUIRES_LIVE_GATE")
-            return DeliveryResult("FAILED_TERMINAL", "REAL_SEND_REQUIRES_LIVE_GATE")
+                self._ledger(conn, ctx, path="manual", state="REFUSED", code=REAL_SEND_REFUSED)
+            return DeliveryResult("FAILED_TERMINAL", REAL_SEND_REFUSED)
         key = f"wa:{ctx.job_id}:{ctx.attempt}"
         body: dict[str, Any] = {"tenant_id": ctx.tenant_id, "account_id": ctx.account_id}
         if u.media_type in ("none",):

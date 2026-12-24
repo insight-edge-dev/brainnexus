@@ -70,7 +70,7 @@ Human sequence (provider `cloudinary`, capability `cloudinary-media-store`; the 
 4. `./dev.sh cloudinary authorize --tenant <tenant> --models cloudinary-media-store --name ... --actor-id ... --evidence-ref ...`
 5. `./dev.sh cloudinary billing-approve --tenant <tenant> ...` (independent approver), then `./dev.sh cloudinary go --tenant <tenant> --max-requests N ...`
    (one upload = one GO request; at most 10 per GO, 24 h).
-6. `./dev.sh cloudinary check --name "<full name>"` (HUMAN ONLY: one free read-only Admin API ping).
+6. `BN_PROVIDER_REAL_ENABLED=1 ./dev.sh cloudinary check --name "<full name>"` (HUMAN ONLY: one free read-only Admin API ping). Since Mission 42 the emergency switch covers Cloudinary too: without it every real request is refused (`REAL_EXECUTION_DISABLED`), and a global, client or `provider:cloudinary` kill switch stops reads and uploads (`KILL_SWITCH`). While Cloudinary is the media store, either one also stops media that is not in the local read cache.
 7. `BN_MEDIA_STORE_BACKEND=cloudinary` in the API environment (root `.env`); the default in-process dispatch needs
    nothing else. `./dev.sh workers start` does not wire queue-mode workers for it (the shell never forwards a secret):
    after `./dev.sh cloudinary grant --tenant <tenant> --write-tickets N`, start the media worker by hand as in

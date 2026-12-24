@@ -18,6 +18,9 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 Outcome = Literal["SUCCEEDED", "FAILED_RETRYABLE", "FAILED_TERMINAL", "AMBIGUOUS"]
+# The gate delivers in sandbox mode only. An adapter whose transport is not synthetic refuses with this code before
+# anything leaves the process (Mission 42); a real send needs the live gate (T19 -> T47 -> T50 named human GO -> T51).
+REAL_SEND_REFUSED = "REAL_SEND_REQUIRES_LIVE_GATE"
 
 
 class Capabilities(BaseModel):

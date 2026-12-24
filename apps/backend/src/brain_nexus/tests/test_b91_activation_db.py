@@ -75,6 +75,19 @@ def test_activation_records_gate_the_real_path_and_the_go_is_bounded(db, setting
         == "OWNER_VERIFICATION_STALE"
 
 
+def test_a_caller_clock_ahead_of_the_database_never_extends_or_breaks_an_approval(db, settings, admin_engine, clean):
+    """Regression 2026-12-24: the PC clock ran ahead of the database container, so "7 days" broke the table's CHECK."""
+    kw = dict(provider_id="openai", config_sha256=SHA, models=["test-model"], evidence_ref="decision:test")
+    seq = act.owner_verify(db, settings, OWNER, H_OWNER, expires_at=_in(days=7) + timedelta(seconds=3), **kw)
+    with admin_engine.connect() as c:
+        left = c.execute(text("SELECT expires_at - created_at FROM provider_activation_records WHERE seq=:s"),
+                         {"s": seq}).scalar_one()
+    assert timedelta(days=7) - timedelta(seconds=5) < left <= timedelta(days=7)
+    with pytest.raises(act.ActivationError) as e:  # a real request for more than the ceiling is still refused
+        act.owner_verify(db, settings, OWNER, H_OWNER, expires_at=_in(days=7) + timedelta(minutes=1), **kw)
+    assert e.value.code == "EXPIRY_INVALID"
+
+
 def test_revoking_the_go_or_the_approval_stops_immediately(db, settings, clean):
     activate(db, settings, go_requests=5)
     fake = FakeReal()

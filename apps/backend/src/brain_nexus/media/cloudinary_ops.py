@@ -4,7 +4,8 @@
   (``provider_activation_records`` for provider ``cloudinary``, capability ``cloudinary-media-store``):
 
   - **read** (provider reads, client URLs, listings): live OWNER_VERIFY of the current store config hash, live
-    PROVIDER_APPROVE naming the capability, live independent BILLING_APPROVE, no staging shutdown;
+    PROVIDER_APPROVE naming the capability, live independent BILLING_APPROVE, no staging shutdown, no kill switch
+    (global, client or provider ``cloudinary``);
   - **write** (uploads): all of the above AND a live GO with requests left. Each upload reserves one RESERVED row
     under a per-tenant advisory lock, so concurrent uploads can never exceed the GO's ``max_requests``;
   - usage lines go to ``staging_usage_records`` (NON_BILLABLE; model id ``cloudinary:<meter>``; cost UNKNOWN until a
@@ -70,6 +71,10 @@ class DbGovernor:
         # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client (or of this brand) or of the Cloudinary route
         if OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
             codes.add(OT.OFF_CODE)
+        if conn.execute(text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*') OR"
+                             " (level='tenant' AND key=:t) OR (level='provider' AND key=:p))"),
+                        {"t": tenant_id, "p": cs.PROVIDER_ID}).first() is not None:
+            codes.add("KILL_SWITCH")  # Mission 42: the same switches the provider gateway obeys, reads included
         if su.shutdown_active(conn, tenant_id, self.environ):
             codes.add("STAGING_SHUTDOWN")
         if tenant_id not in self.settings.allowed_tenants:

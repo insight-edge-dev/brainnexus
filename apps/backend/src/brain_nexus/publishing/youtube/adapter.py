@@ -7,8 +7,9 @@ Reporting APIs. There is no documented ``videos.insert`` field that marks a vide
 the validation rules (duration <= 180 s).
 
 Every delivery is reached only through ``publishing.gate.PublishGate.publish`` (sandbox mode; the engine passes this
-adapter as the per-call delivery). With the mock transport every receipt is ``synthetic: true``; the real transport
-ships disabled and live publishing is refused by the gate in any case.
+adapter as the per-call delivery). With the mock transport every receipt is ``synthetic: true``. The gate has no live
+mode, so a delivery over any other transport is refused here (``REAL_SEND_REQUIRES_LIVE_GATE``, Mission 42) before the
+asset is read, a token is refreshed or a single request is made: checking the receipt afterwards would be too late.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing.engine.contracts import (AccountCheck, Capabilities, DeliveryContext, DeliveryResult,
-                                                     Issue, ReconcileResult)
+from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, AccountCheck, Capabilities, DeliveryContext,
+                                                     DeliveryResult, Issue, ReconcileResult)
 from brain_nexus.publishing.platforms import formats
 from brain_nexus.publishing.platforms.limits import PT, quota_day
 from brain_nexus.publishing.youtube import quota
@@ -229,6 +230,8 @@ class YouTubeAdapter:
             return DeliveryResult("FAILED_TERMINAL" if terminal else "FAILED_RETRYABLE", e.code)
 
     def _deliver(self, ctx: DeliveryContext) -> DeliveryResult:
+        if self.connections.transport.synthetic is not True:  # before any side effect: an upload cannot be undone
+            return DeliveryResult("FAILED_TERMINAL", REAL_SEND_REFUSED)
         m = self._meta(ctx.content)
         try:
             data = self.assets.get(ctx.tenant_id, ctx.brand_id, ctx.asset_sha256)
