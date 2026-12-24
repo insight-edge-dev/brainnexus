@@ -39,7 +39,7 @@ def test_app_role_reads_only_the_revision_string(db):
     with db.scoped(T1) as conn:
         rev = conn.execute(text("SELECT bn_schema_revision()")).scalar_one()
     # Mission 39: ... 0033 -> 0035 -> 0037 -> 0036 (0034 unused); Mission 40: -> 0038 -> 0039 -> 0040;
-    # Mission 41: -> 0041 (Cloudinary store) -> 0042 (content items) -> 0043 (category intelligence); the tip is one
+    # Mission 41: -> 0041 (Cloudinary store) -> 0042 (content items) -> 0043 (category intelligence) -> 0044 (creative production); the tip is one
     # constant (core.content_items.SCHEMA_REVISION), updated centrally
     assert len(heads) == 1 and rev == heads[0] == SCHEMA_REVISION
     with pytest.raises(DBAPIError):

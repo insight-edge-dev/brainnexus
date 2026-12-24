@@ -41,6 +41,8 @@ const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planne
 const SUPER_ADMIN: Layout = [
   { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/workspace"] },
   { label: "Content operations", items: ["/content", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media"] },
+  // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
+  { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
   { label: "Intelligence & automation", items: ["/intelligence", "/research", "/automations", "/workflows", "/memory", "/articles"] },
   // Mission 41 central merge: Lane D category intelligence pages (platform taxonomy and shared-knowledge review first)
   { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },

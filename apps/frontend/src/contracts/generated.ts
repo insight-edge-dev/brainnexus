@@ -2378,11 +2378,276 @@ export interface CreativeFormat {
   "synthetic": boolean;
 }
 
+export interface CreativeLabBatchBody {
+  "brand_id"?: string | null;
+  "items": CreativeLabItem[];
+  "seed": string;
+  "use_dna"?: boolean;
+  "use_research"?: boolean;
+}
+
+export interface CreativeLabBatchOut {
+  "approval_effect"?: "NONE";
+  "batch_id": string;
+  "briefs": (Record<string, unknown>)[];
+  "copy_duplicates": (Record<string, string>)[];
+  "design_duplicates": (Record<string, unknown>)[];
+  "dna": Record<string, unknown>;
+  "existing": string[];
+  "label": string;
+  "research": Record<string, unknown>;
+  "seed": string;
+  "status"?: "BRIEF_READY_PENDING_HUMAN_REVIEW";
+  "stored": string[];
+  "synthetic"?: boolean;
+  "threshold": number;
+  "variation": Record<string, number>;
+}
+
+export interface CreativeLabBriefList {
+  "items": CreativeLabBriefSummary[];
+  "label": string;
+  "synthetic"?: boolean;
+}
+
+export interface CreativeLabBriefOut {
+  "brief": Record<string, unknown>;
+  "integrity"?: "VERIFIED";
+  "label": string;
+  "reports": CreativeLabQcSummary[];
+  "summary": CreativeLabBriefSummary;
+}
+
+export interface CreativeLabBriefSummary {
+  "approval_effect": string;
+  "batch_id": string;
+  "brief_id": string;
+  "brief_sha256": string;
+  "created_at": string;
+  "created_by": string;
+  "format_key": string;
+  "latest_report_id"?: string | null;
+  "latest_score"?: number | null;
+  "latest_verdict"?: string | null;
+  "layout_family": string;
+  "platform": string;
+  "slot": number;
+  "status": string;
+  "synthetic": boolean;
+  "topic_key": string;
+}
+
+export interface CreativeLabCopy {
+  "fact"?: string;
+  "headline"?: string;
+  "highlight"?: string;
+  "hook"?: string;
+  "key_message"?: string;
+  "myth"?: string;
+  "points"?: string[];
+  "script_ref": string;
+  "takeaway"?: string;
+}
+
+export interface CreativeLabDnaAnalyzeOut {
+  "analyzer": string;
+  "existing": string[];
+  "fetch": string;
+  "ineligible": (Record<string, unknown>)[];
+  "label": string;
+  "references": number;
+  "stored": string[];
+  "synthetic"?: boolean;
+}
+
+export interface CreativeLabDnaBody {
+  "brand_id"?: string | null;
+  "limit"?: number;
+}
+
+export interface CreativeLabDnaLibrary {
+  "active": number;
+  "analyzer": string;
+  "dimensions": string[];
+  "fetch"?: string;
+  "hints": Record<string, unknown>;
+  "label": string;
+  "profiles": (Record<string, unknown>)[];
+  "synthetic"?: boolean;
+}
+
+export interface CreativeLabFormatsOut {
+  "calculations": string[];
+  "formats": (Record<string, unknown>)[];
+  "label": string;
+  "mandatory_overrides": string[];
+  "pass_score": number;
+  "refused": (Record<string, string>)[];
+  "repair_limits": Record<string, number>;
+  "rubric": (Record<string, unknown>)[];
+  "synthetic"?: boolean;
+  "topics": (Record<string, unknown>)[];
+}
+
+export interface CreativeLabItem {
+  "aspect"?: "1:1" | "4:5" | "9:16" | "16:9" | null;
+  "calc_inputs"?: Record<string, number> | null;
+  "calc_kind"?: string | null;
+  "copy_override"?: CreativeLabCopy | null;
+  "format_key": string;
+  "platform": "youtube" | "whatsapp";
+  "topic": string;
+  "topic_key"?: string | null;
+  "units"?: number | null;
+}
+
+export interface CreativeLabProductionBody {
+  "ai_advisory"?: boolean;
+  "aspects"?: ("1:1" | "4:5" | "9:16" | "16:9")[];
+  "brand_id"?: string | null;
+  "brief_id": string;
+  "burn_in"?: boolean;
+  "request_artwork"?: boolean;
+  /** 1 = platform size; 2..4 = preview at 1/scale (QC holds a preview as not deliverable) */
+  "scale"?: number;
+}
+
+export interface CreativeLabProductionOut {
+  "approval_effect"?: "NONE";
+  "history": CreativeLabQcSummary[];
+  "integrity"?: "VERIFIED";
+  "label": string;
+  "latest_for_brief": boolean;
+  "production": Record<string, unknown>;
+  "publish"?: "BLOCKED";
+  "qc": CreativeQcReport;
+  "registered_assets": number;
+  "repair"?: Record<string, unknown> | null;
+  "summary": CreativeLabQcSummary;
+}
+
+export interface CreativeLabQcList {
+  "items": CreativeLabQcSummary[];
+  "label": string;
+  "synthetic"?: boolean;
+}
+
+export interface CreativeLabQcOut {
+  "approval_effect"?: "NONE";
+  "history": CreativeLabQcSummary[];
+  "integrity"?: "VERIFIED";
+  "label": string;
+  "latest_for_brief": boolean;
+  "production": Record<string, unknown>;
+  "publish"?: "BLOCKED";
+  "qc": CreativeQcReport;
+  "repair"?: Record<string, unknown> | null;
+  "summary": CreativeLabQcSummary;
+}
+
+export interface CreativeLabQcSummary {
+  "attempts": number;
+  "brief_id": string;
+  "created_at": string;
+  "created_by": string;
+  "human_acceptance"?: "NOT_ACCEPTED";
+  "job_id"?: string | null;
+  "repair_kind"?: string | null;
+  "repair_of"?: string | null;
+  "report_id": string;
+  "score"?: number | null;
+  "strategy"?: string | null;
+  "synthetic": boolean;
+  "verdict": string;
+}
+
+export interface CreativeLabRepairBody {
+  "ai_advisory"?: boolean;
+  "brand_id"?: string | null;
+}
+
+export interface CreativeLabRepairOut {
+  "approval_effect"?: "NONE";
+  "attempts": CreativeLabQcSummary[];
+  "attempts_used": number;
+  "budget_units": number;
+  "final": CreativeLabQcOut;
+  "history": (Record<string, unknown>)[];
+  "label": string;
+  "max_attempts": number;
+  "prior_units": number;
+  "publish"?: "BLOCKED";
+  "registered_assets": number;
+  "reserved_units": number;
+}
+
 export interface CreativeProfilesResponse {
   "approved_count": number;
   "items": ProposedYouTubeCreativeProfile[];
   "status": "PROPOSED";
   "synthetic": boolean;
+}
+
+export interface CreativeQcAdvisory {
+  "kind": string;
+  "label"?: string;
+  "note"?: string;
+  "provider_id": string;
+  "reservation"?: Record<string, unknown> | null;
+  "scores"?: (Record<string, unknown>)[];
+  "synthetic": boolean;
+}
+
+export interface CreativeQcCheck {
+  "check_id": string;
+  "component": "typography" | "chart" | "artwork" | "layout" | "subtitle" | "audio" | "render" | "copy" | "calculation" | "rights" | "compliance" | "authorization" | "presenter" | "narration" | "plan" | "none";
+  "criterion": string;
+  "detail": string;
+  "method"?: "deterministic";
+  "passed": boolean;
+  "repairable"?: boolean;
+  "severity": "blocker" | "major" | "minor" | "info";
+  "target"?: string;
+}
+
+export interface CreativeQcCriterion {
+  "checks": number;
+  "failed": number;
+  "key": string;
+  "label": string;
+  "points": number;
+  "score": number;
+  "weight": number;
+}
+
+export interface CreativeQcReport {
+  "advisory": CreativeQcAdvisory;
+  "attempt": number;
+  "batch_id": string;
+  "brand_id": string;
+  "brief_id": string;
+  "brief_sha256": string;
+  "checks": CreativeQcCheck[];
+  "commercial_acceptance"?: string;
+  "criteria": CreativeQcCriterion[];
+  "format_key": string;
+  "human_acceptance"?: "NOT_ACCEPTED";
+  "label"?: string;
+  "mandatory_holds": (Record<string, string>)[];
+  "output_origin"?: "synthetic_sandbox";
+  "pass_score"?: number;
+  "primary_sha256": string;
+  "production_manifest_sha256": string;
+  "reasons": string[];
+  "repairable": string[];
+  "report_id": string;
+  "report_sha256"?: string;
+  "rubric_version"?: string;
+  "schema_id"?: "bn.creative_qc.v1";
+  "score": number;
+  "synthetic"?: boolean;
+  "tenant_id": string;
+  "verdict": "QC_PASSED_PENDING_HUMAN_REVIEW" | "REPAIR_REQUIRED" | "HELD";
 }
 
 export interface CreativeReferenceReport {

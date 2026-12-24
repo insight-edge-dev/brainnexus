@@ -42,7 +42,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0043_category_intelligence"
+SCHEMA_REVISION = "0044_creative_production"
 
 STATUSES: tuple[str, ...] = ("researching", "planning", "generating", "rendering", "quality_review",
                              "revision_required", "awaiting_approval", "approved", "scheduled", "publishing",

@@ -31,6 +31,16 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/demo", label: "Demo Runs", icon: "activity" },
     ],
   },
+  // ---- Mission 41 Lane C (operator-approved beyond RC4): creative production lab ----
+  {
+    label: "Creative Production",
+    items: [
+      { href: "/creative/briefs", label: "Creative Briefs", icon: "file" },
+      { href: "/creative/qc", label: "Creative QC & Output", icon: "check" },
+      { href: "/creative/dna", label: "Creative DNA", icon: "layers" },
+    ],
+  },
+  // ---- end Mission 41 Lane C ----
   {
     // Mission 37 (PROPOSED beyond RC4): multi-client SaaS foundations, synthetic sandbox only.
     label: "Clients & Automation",

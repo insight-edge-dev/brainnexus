@@ -32,18 +32,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 JOB_TYPES: tuple[str, ...] = ("video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
                               "presenter_timeline", "presenter_clip", "media_validation", "content_package",
                               # Mission 39 lane F (migration 0037_media_artifacts widens the CHECK)
-                              "production_render", "voiced_video", "delivery_transcode")
+                              "production_render", "voiced_video", "delivery_transcode",
+                              # Mission 41 Lane C, operator-approved beyond RC4 (0044_creative_production widens it)
+                              "creative_render")
 STATES = ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED")
 TERMINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED"})
 TRANSITIONS: dict[str, frozenset[str]] = {
@@ -62,7 +65,8 @@ NON_RETRYABLE = ("INPUT_INVALID", "CANCELLED", "TIMELINE_REFUSED", "INPUT_ASSET_
 DEFAULT_TIMEOUT_S: dict[str, int] = {"video_render": 900, "audio_voiceover": 300, "subtitles": 60, "image_static": 120,
                                      "carousel": 300, "presenter_timeline": 900, "presenter_clip": 300,
                                      "media_validation": 300, "content_package": 60,
-                                     "production_render": 1800, "voiced_video": 900, "delivery_transcode": 600}
+                                     "production_render": 1800, "voiced_video": 900, "delivery_transcode": 600,
+                                     "creative_render": 1800}
 
 
 class MediaJobError(Exception):
@@ -237,6 +241,67 @@ class DeliveryTranscodeParams(_P):
     profile_id: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,40}$")
 
 
+_LAYER = Literal["background", "artwork", "surface", "chart", "typography"]
+_PAGE = r"^u[0-9]{2}_[0-9]{1,2}x[0-9]{1,2}$"
+
+
+class CreativeUnitOverride(_P):
+    """A bounded repair adjustment of one unit (``media.creative.repair``): another type scale, another artwork seed,
+    tighter line limits. Nothing else about a stored brief can be changed by a render."""
+    type_scale: Literal["editorial", "bold_display", "technical", "humanist"] | None = None
+    art_seed: int = Field(default=0, ge=0, le=999)
+    max_lines: dict[Literal["headline", "body", "figure"], int] = Field(default_factory=dict, max_length=3)
+
+    @field_validator("max_lines")
+    @classmethod
+    def _lines(cls, v: dict[str, int]) -> dict[str, int]:
+        if any(not 1 <= int(n) <= 6 for n in v.values()):
+            raise ValueError("max_lines values must be 1..6")
+        return v
+
+
+class CreativeVideoRepair(_P):
+    """Component repair of a rendered creative video: the stored joined scenes and storyboard of the prior production
+    (read from its manifest) are reused; only the audio level and/or the caption timing change."""
+    components: list[Literal["audio", "subtitle"]] = Field(min_length=1, max_length=2)
+    prior_manifest_sha256: str = Field(pattern=_SHA)
+    music_gain_db: float | None = Field(default=None, ge=-30.0, le=0.0)
+    min_cue_ms: int | None = Field(default=None, ge=800, le=3000)
+
+
+class CreativeRenderParams(_P):
+    """Mission 41 Lane C (operator-approved beyond RC4): ``media.creative.produce.produce_brief`` of one STORED
+    structured creative brief. The API loads the brief from ``creative_briefs`` (it is never client-supplied: this
+    job type is submitted only by ``/sandbox/v1/creative/lab``); the worker re-validates it and its digest. ``reuse``
+    / ``only_layers`` / ``overrides`` drive a component repair (one layer re-rendered, the others reused)."""
+    brief: dict[str, Any]
+    aspects: list[Literal["1:1", "4:5", "9:16", "16:9"]] = Field(default_factory=list, max_length=4)
+    scale: int = Field(default=1, ge=1, le=4)
+    burn_in: bool = True
+    overrides: dict[str, CreativeUnitOverride] = Field(default_factory=dict, max_length=24)
+    reuse: dict[str, dict[_LAYER, str]] = Field(default_factory=dict, max_length=96)
+    only_layers: dict[str, list[_LAYER]] = Field(default_factory=dict, max_length=96)
+    repair_of: str | None = Field(default=None, pattern=r"^qc-[0-9a-f]{16}$")
+    video_repair: CreativeVideoRepair | None = None
+
+    @field_validator("overrides")
+    @classmethod
+    def _units(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if any(not re.fullmatch(r"u[0-9]{2}", k) for k in v):
+            raise ValueError("override keys are unit ids (u01..)")
+        return v
+
+    @field_validator("reuse", "only_layers")
+    @classmethod
+    def _pages(cls, v: dict[str, Any]) -> dict[str, Any]:
+        for k, layers in v.items():
+            if not re.fullmatch(_PAGE, k):
+                raise ValueError("keys are page ids (u01_4x5)")
+            if isinstance(layers, dict) and any(not re.fullmatch(_SHA, sha) for sha in layers.values()):
+                raise ValueError("reused layers are sha256 hex digests")
+        return v
+
+
 def _production_model() -> type[BaseModel]:
     from brain_nexus.media.composer.request import ProductionRequest  # light module (pydantic only)
 
@@ -249,7 +314,7 @@ PARAM_MODELS: dict[str, type[BaseModel]] = {
     "presenter_clip": PresenterClipParams, "media_validation": MediaValidationParams,
     "content_package": ContentPackageParams,
     "production_render": _production_model(), "voiced_video": VoicedVideoParams,
-    "delivery_transcode": DeliveryTranscodeParams}
+    "delivery_transcode": DeliveryTranscodeParams, "creative_render": CreativeRenderParams}
 
 
 def validate_params(job_type: str, params: Mapping[str, Any]) -> dict[str, Any]:

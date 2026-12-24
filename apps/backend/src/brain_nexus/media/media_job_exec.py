@@ -419,11 +419,54 @@ def _delivery(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[di
     return out, out["asset"]["asset_sha256"]
 
 
+_CREATIVE_CODES = {"INPUT_ASSET_NOT_FOUND", "INPUT_ASSET_CORRUPTED", "RENDERER_UNAVAILABLE"}
+
+
+def _creative(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Mission 41 Lane C (operator-approved beyond RC4): layered composition of one stored structured creative brief
+    (``media/creative/produce.py``). The brief is re-validated, its digest and scope re-checked; reused layers are
+    read hash-verified from this brand's store first. The artwork gateway answer (mock) was obtained by the API through
+    the sole gateway and is only replayed from ``internal``: no provider is called here."""
+    from pydantic import ValidationError
+
+    from brain_nexus.media.creative import finance as fin
+    from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
+    from brain_nexus.media.creative.produce import CreativeProductionError, produce_brief
+
+    try:
+        brief = StructuredCreativeBrief.model_validate(p["brief"])
+    except ValidationError as e:
+        raise JobFailure("INPUT_INVALID", f"BRIEF_INVALID: {e.error_count()} validation error(s)") from None
+    if not brief.brief_sha256 or brief_digest(brief) != brief.brief_sha256:
+        raise JobFailure("INPUT_INVALID", "BRIEF_DIGEST_MISMATCH: the brief differs from the stored one")
+    if (brief.tenant_id, brief.brand_id) != (ctx.tenant_id, ctx.brand_id):
+        raise JobFailure("INPUT_INVALID", "BRIEF_SCOPE_MISMATCH: the brief belongs to another tenant or brand")
+    for layers in (p.get("reuse") or {}).values():
+        for sha in layers.values():
+            _read(ctx, sha)  # scope + integrity of every reused layer first (explicit codes)
+    if p.get("video_repair"):
+        _read(ctx, p["video_repair"]["prior_manifest_sha256"])  # the prior production of THIS brand, hash-verified
+    try:
+        out = produce_brief(ctx, brief, aspects=tuple(p.get("aspects") or ()) or None, scale=int(p.get("scale") or 1),
+                            artwork_results=internal.get("artwork"), burn_in=bool(p.get("burn_in", True)),
+                            overrides=p.get("overrides") or None, reuse=p.get("reuse") or None,
+                            only_layers=p.get("only_layers") or None, video_repair=p.get("video_repair"))
+    except CreativeProductionError as e:
+        code = e.code if e.code in _CREATIVE_CODES else "INPUT_INVALID"
+        raise JobFailure(code, f"{e.code}: {e.message}", details={"code": e.code, **e.details}) from None
+    except fin.CalculationRefused as e:
+        raise JobFailure("INPUT_INVALID", f"{e.code}: {e.message}", details={"code": e.code}) from None
+    if p.get("repair_of"):
+        out["repair_of"] = p["repair_of"]
+    return out, out["primary_sha256"]
+
+
 HANDLERS: dict[str, Callable[[Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
     "video_render": _video, "audio_voiceover": _voiceover, "subtitles": _subtitles, "image_static": _image,
     "carousel": _carousel, "presenter_timeline": _timeline, "presenter_clip": _presenter_clip,
     "media_validation": _validation, "content_package": _package,
-    "production_render": _production, "voiced_video": _voiced, "delivery_transcode": _delivery}
+    "production_render": _production, "voiced_video": _voiced, "delivery_transcode": _delivery,
+    "creative_render": _creative}
 
 
 def run_handler(job_type: str, params: dict[str, Any], internal: dict[str, Any], ctx: Any,
