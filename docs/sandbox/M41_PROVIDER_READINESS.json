@@ -64,26 +64,23 @@
   "counts": {
     "HELD": 6,
     "IMPLEMENTED": 24,
-    "MISSING": 14,
+    "MISSING": 8,
     "NOT_APPLICABLE": 12,
-    "PENDING_OWNER": 19,
-    "READY": 0
+    "PENDING_OWNER": 18,
+    "READY": 7
   },
   "definition": {
     "definition_sha256": "58ea55bd2690c9ee4494f3c198fd854381bf219c3e94de51fe82c778b7d3b247",
     "version": "2026-12-24.2"
   },
   "first_stage_blocking": [
-    "openai:credential_presence",
     "openai:endpoints",
     "openai:models",
-    "openai:current_pricing",
     "openai:account_limits",
     "openai:permissions",
     "openai:avatar_voice_consent",
     "openai:budget_configuration",
     "openai:maximum_possible_charge",
-    "elevenlabs:credential_presence",
     "elevenlabs:endpoints",
     "elevenlabs:models",
     "elevenlabs:current_pricing",
@@ -93,8 +90,6 @@
     "elevenlabs:external_audio_compatibility",
     "elevenlabs:budget_configuration",
     "elevenlabs:maximum_possible_charge",
-    "heygen:credential_presence",
-    "heygen:endpoints",
     "heygen:models",
     "heygen:current_pricing",
     "heygen:account_limits",
@@ -103,7 +98,6 @@
     "heygen:external_audio_compatibility",
     "heygen:budget_configuration",
     "heygen:maximum_possible_charge",
-    "cloudinary:credential_presence",
     "cloudinary:current_pricing",
     "cloudinary:account_limits",
     "cloudinary:permissions",
@@ -190,7 +184,6 @@
   "note": "plan, not an authorization: every cell is a tool output (codes only), a code path, or PENDING_OWNER / HELD; AI-read prices are ESTIMATED and never admissible",
   "pending_owner": [
     "openai:models",
-    "openai:current_pricing",
     "openai:account_limits",
     "openai:avatar_voice_consent",
     "openai:maximum_possible_charge",
@@ -330,9 +323,6 @@
       "cells": [
         {
           "check": "credential_presence",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
           "detail": "OPENAI_API_KEY presence (boolean)",
           "label": "Credential presence (names only)",
           "recorded_presence": {
@@ -344,13 +334,13 @@
             "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
           },
           "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
-          "status": "MISSING",
+          "status": "READY",
           "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
         },
         {
           "check": "endpoints",
           "codes": [
-            "PROVIDER_CONFIG_MISSING"
+            "ADAPTER_DISABLED"
           ],
           "detail": "SDK default endpoint: Responses, Images, audio speech / Realtime (base_url only when configured)",
           "label": "Endpoints",
@@ -361,8 +351,7 @@
         {
           "check": "models",
           "codes": [
-            "PROVIDER_CONFIG_MISSING",
-            "ROUTE_PENDING_OWNER"
+            "OWNER_VERIFICATION_PENDING"
           ],
           "detail": "every route is PENDING_OWNER until owner-verify (AI_DOCS_READ model ids are never routable)",
           "label": "Models / engines",
@@ -372,13 +361,10 @@
         },
         {
           "check": "current_pricing",
-          "codes": [
-            "PROVIDER_CONFIG_MISSING"
-          ],
           "detail": "per-image ceilings need OWNER_VERIFIED (size, quality) rates; docs-read prices are DOCS_READ_UNVERIFIED (ESTIMATED, never admissible)",
           "label": "Current pricing (AI-read = ESTIMATED)",
           "source": "apps/backend/scripts/prepare_provider_config.py",
-          "status": "PENDING_OWNER",
+          "status": "READY",
           "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
         },
         {
@@ -482,9 +468,6 @@
       "cells": [
         {
           "check": "credential_presence",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
           "detail": "ELEVENLABS_API_KEY presence (boolean)",
           "label": "Credential presence (names only)",
           "recorded_presence": {
@@ -499,7 +482,7 @@
             "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
           },
           "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
-          "status": "MISSING",
+          "status": "READY",
           "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
         },
         {
@@ -641,9 +624,6 @@
       "cells": [
         {
           "check": "credential_presence",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
           "detail": "HEYGEN_API_KEY presence (boolean); HEYGEN_WEBHOOK_SECRET absent in the names-only record (status is polled)",
           "label": "Credential presence (names only)",
           "recorded_presence": {
@@ -657,18 +637,15 @@
             "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
           },
           "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
-          "status": "MISSING",
+          "status": "READY",
           "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
         },
         {
           "check": "endpoints",
-          "codes": [
-            "PROVIDER_CONFIG_MISSING"
-          ],
           "detail": "POST /v3/videos (Idempotency-Key), GET /v3/videos/{id}, POST /v3/assets on https://api.heygen.com",
           "label": "Endpoints",
           "source": "apps/backend/src/brain_nexus/connectors/adapters/heygen_adapter.py",
-          "status": "MISSING",
+          "status": "READY",
           "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
         },
         {
@@ -693,9 +670,6 @@
         },
         {
           "check": "account_limits",
-          "codes": [
-            "PURCHASE_PENDING"
-          ],
           "detail": "prepaid wallet balance and plan limits (wallet check is HUMAN ONLY: ./dev.sh heygen catalog wallet)",
           "label": "Account limits",
           "status": "PENDING_OWNER"
@@ -801,11 +775,6 @@
       "cells": [
         {
           "check": "credential_presence",
-          "codes": [
-            "CLOUDINARY_API_KEY_ABSENT",
-            "CLOUDINARY_API_SECRET_ABSENT",
-            "CLOUDINARY_CLOUD_NAME_ABSENT"
-          ],
           "detail": "CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET presence (names only; not listed in the Mission 40 names-only record)",
           "label": "Credential presence (names only)",
           "recorded_presence": {
@@ -815,7 +784,7 @@
             "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
             "status": "NOT_RECORDED"
           },
-          "status": "MISSING",
+          "status": "READY",
           "tool": "./dev.sh cloudinary readiness (apps/backend/scripts/cloudinary_tool.py readiness)"
         },
         {
@@ -857,7 +826,6 @@
             "ACTIVATION_NOT_CHECKED",
             "BACKEND_NOT_SELECTED",
             "CONFIG_MISSING",
-            "CREDENTIALS_MISSING",
             "HUMAN_GO_MISSING",
             "INDEX_ROOT_NOT_CONFIGURED",
             "OWNER_VERIFICATION_PENDING"
@@ -953,14 +921,6 @@
       "cells": [
         {
           "check": "credential_presence",
-          "codes": [
-            "BN_YOUTUBE_TOKEN_KEY_ABSENT",
-            "GOOGLE_CLIENT_ID_ABSENT",
-            "GOOGLE_CLIENT_SECRET_ABSENT",
-            "GOOGLE_PROJECT_ID_ABSENT",
-            "GOOGLE_REDIRECT_URI_ABSENT",
-            "YOUTUBE_API_KEY_ABSENT"
-          ],
           "detail": "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, YOUTUBE_API_KEY, BN_YOUTUBE_TOKEN_KEY presence; the names-only record lists no refresh token (no channel connected)",
           "label": "Credential presence (names only)",
           "recorded_presence": {
@@ -979,7 +939,7 @@
             "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
           },
           "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
-          "status": "MISSING",
+          "status": "READY",
           "tool": "publishing.youtube.config.load_youtube_config().readiness() (presence-only)"
         },
         {
@@ -1078,7 +1038,7 @@
       "provider_id": "youtube",
       "tool": "publishing.youtube.config.load_youtube_config().readiness() (presence-only)",
       "tool_network_calls": 0,
-      "tool_ready": false
+      "tool_ready": true
     }
   ],
   "schema_id": "bn.benchmark.m41.provider_readiness.v1",
@@ -1097,13 +1057,12 @@
         "ACTIVATION_NOT_CHECKED",
         "BACKEND_NOT_SELECTED",
         "CONFIG_MISSING",
-        "CREDENTIALS_MISSING",
         "INDEX_ROOT_NOT_CONFIGURED"
       ],
       "credentials": {
-        "CLOUDINARY_API_KEY": false,
-        "CLOUDINARY_API_SECRET": false,
-        "CLOUDINARY_CLOUD_NAME": false
+        "CLOUDINARY_API_KEY": true,
+        "CLOUDINARY_API_SECRET": true,
+        "CLOUDINARY_CLOUD_NAME": true
       },
       "network_calls": 0,
       "ready": false
@@ -1119,10 +1078,8 @@
         },
         {
           "check": "api_key",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "route",
@@ -1175,11 +1132,9 @@
         }
       ],
       "missing": [
-        "CREDENTIAL_ABSENT",
         "DB_NOT_CHECKED",
         "OWNER_VERIFICATION_PENDING",
         "PROVIDER_CONFIG_MISSING",
-        "PURCHASE_PENDING",
         "RATE_PENDING_OWNER",
         "REAL_EXECUTION_DISABLED",
         "ROUTE_PENDING_OWNER",
@@ -1193,17 +1148,13 @@
       "checks": [
         {
           "check": "provider_config",
-          "codes": [
-            "PROVIDER_CONFIG_MISSING"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "api_key",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "engine",
@@ -1250,12 +1201,9 @@
       ],
       "missing": [
         "CONSENT_MISSING",
-        "CREDENTIAL_ABSENT",
         "DB_NOT_CHECKED",
         "ENGINE_PENDING_OWNER",
         "OWNER_VERIFICATION_PENDING",
-        "PROVIDER_CONFIG_MISSING",
-        "PURCHASE_PENDING",
         "RATE_PENDING_OWNER",
         "REAL_EXECUTION_DISABLED"
       ],
@@ -1271,38 +1219,30 @@
         },
         {
           "check": "api_key",
-          "codes": [
-            "CREDENTIAL_ABSENT"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "provider_config",
           "codes": [
-            "PROVIDER_CONFIG_MISSING"
+            "ADAPTER_DISABLED"
           ],
           "status": "FAIL"
         },
         {
           "check": "model_config",
-          "codes": [
-            "PROVIDER_CONFIG_MISSING",
-            "ROUTE_PENDING_OWNER",
-            "ROUTE_PENDING_OWNER"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "pricing",
-          "codes": [
-            "PROVIDER_CONFIG_MISSING"
-          ],
-          "status": "FAIL"
+          "codes": [],
+          "status": "PASS"
         },
         {
           "check": "owner_verification",
           "codes": [
-            "PROVIDER_CONFIG_MISSING"
+            "OWNER_VERIFICATION_PENDING"
           ],
           "status": "FAIL"
         },
@@ -1357,41 +1297,24 @@
         }
       ],
       "missing": [
-        "CREDENTIAL_ABSENT",
+        "ADAPTER_DISABLED",
         "DB_GATES_NOT_CHECKED",
-        "PROVIDER_CONFIG_MISSING",
-        "REAL_EXECUTION_DISABLED",
-        "ROUTE_PENDING_OWNER"
+        "OWNER_VERIFICATION_PENDING",
+        "REAL_EXECUTION_DISABLED"
       ],
       "network_calls": 0,
       "ready": false
     },
     "youtube": {
       "credentials": {
-        "BN_YOUTUBE_TOKEN_KEY": "absent",
-        "GOOGLE_CLIENT_ID": "absent",
-        "GOOGLE_CLIENT_SECRET": "absent",
-        "YOUTUBE_API_KEY": "absent"
+        "BN_YOUTUBE_TOKEN_KEY": "present",
+        "GOOGLE_CLIENT_ID": "present",
+        "GOOGLE_CLIENT_SECRET": "present",
+        "YOUTUBE_API_KEY": "present"
       },
       "network_calls": 0,
-      "ready": false,
-      "reasons": [
-        {
-          "code": "GOOGLE_CLIENT_ID_ABSENT"
-        },
-        {
-          "code": "GOOGLE_CLIENT_SECRET_ABSENT"
-        },
-        {
-          "code": "GOOGLE_REDIRECT_URI_ABSENT"
-        },
-        {
-          "code": "BN_YOUTUBE_TOKEN_KEY_ABSENT"
-        },
-        {
-          "code": "GOOGLE_PROJECT_ID_ABSENT"
-        }
-      ]
+      "ready": true,
+      "reasons": []
     }
   }
 }
