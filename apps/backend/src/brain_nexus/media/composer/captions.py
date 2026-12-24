@@ -1,0 +1,209 @@
+"""Burned-in captions with their own reserved band (Mission 42, operator OP-11, beyond RC4; sandbox, pre-T00).
+
+Captions used to be drawn at the platform-safe bottom, on top of the page's last items, footer and disclaimer. Now:
+
+* ``band`` gives the strip that the layout must keep free (the renderers raise their
+  bottom margin by ``reserve_px``, so every text in the strip is an ``outside_safe`` finding);
+* ``split`` cuts each spoken passage into parts of at most ``lines`` lines measured with the real font, ending at a
+  sentence or clause where possible. Words, order and the passage's window never change; the SRT / WebVTT files keep
+  their own cues;
+* ``ass`` draws them on one rounded panel per part. Nothing here needs a host font.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
+
+MIN_PART_MS = 1000
+PANEL, INK = "0B1B2B", "FFFFFF"  # contrast 17:1, independent of the picture or the brand palette behind it
+
+
+@dataclass(frozen=True)
+class CaptionFont:
+    family: str
+    data: bytes
+    file: str
+    source: str
+
+
+@dataclass(frozen=True)
+class Band:
+    x: int
+    y: int
+    w: int
+    h: int
+    font_px: int
+    lines: int
+    reserve_px: int  # what the layout adds to its bottom margin
+
+    def record(self) -> dict[str, int]:
+        return {k: getattr(self, k) for k in ("x", "y", "w", "h", "font_px", "lines", "reserve_px")}
+
+
+def band(frame: tuple[int, int], safe: dict[str, Any]) -> Band:
+    """The caption strip of a frame: two lines in a vertical or square frame, one long line in a wide one.
+
+    A vertical player covers the platform's bottom margin all the time, so the strip lies above it. A wide player covers
+    it only while its controls show: there the strip uses that margin down to the 5 % title-safe line, and the layout
+    gives up only what does not fit."""
+    w, h = frame
+    u = min(w, h) / 1080.0
+    wide = w > h
+    px, lines = max(8, round((40 if wide else 46) * u)), (1 if wide else 2)
+    inner = round(px * 1.3) * lines + 2 * round(16 * u)
+    left, right, margin = int(safe["left_px"]), int(safe["right_px"]), int(safe["bottom_px"])
+    bottom = min(margin, round(h * 0.05)) if wide else margin
+    return Band(x=left, y=h - bottom - inner, w=w - left - right, h=inner, font_px=px, lines=lines,
+                reserve_px=max(0, bottom + inner + round(20 * u) - margin))
+
+
+@lru_cache(maxsize=8)
+def font_for(brand_id: str | None = None) -> CaptionFont:
+    """The brand's verified font, else the pinned Geist, else the bundled font (the order the page layouts use)."""
+    from brain_nexus.media.creative import fonts as fnt
+    from brain_nexus.media.render import engine
+
+    fs = fnt.resolve(brand_id or "sandbox")
+    if fs.source == "brand_font":
+        return CaptionFont(_family(fs.faces[0].data), fs.faces[0].data, "caption.ttf", fs.source)
+    if fs.source == "geist_toolchain":  # ``resolve`` accepted this file by its pinned sha256
+        data = (fnt._NEXT / fnt.GEIST_LICENCE_EVIDENCE[0]).read_bytes()
+        return CaptionFont(_family(data), data, "caption.ttf", fs.source)
+    return CaptionFont(engine.FONT_NAME, engine.font_bytes(), engine.FONT_FILE, fs.source)
+
+
+def _family(data: bytes) -> str:
+    from PIL import ImageFont
+
+    return str(ImageFont.truetype(io.BytesIO(data), 16).getname()[0])
+
+
+def _wrap(words: list[str], f: Any, width: float) -> list[str]:
+    lines: list[str] = []
+    for word in words:
+        if lines and f.getlength(f"{lines[-1]} {word}") <= width:
+            lines[-1] = f"{lines[-1]} {word}"
+        else:
+            lines.append(word)
+    return lines
+
+
+def _even_lines(words: list[str], f: Any, width: float) -> list[str]:
+    """The same number of lines as a greedy wrap, with the longest line as short as possible (no lone last word)."""
+    best = _wrap(words, f, width)
+    if len(best) != 2:
+        return best
+    opts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    fit = [o for o in opts if max(f.getlength(o[0]), f.getlength(o[1])) <= width]
+    return list(min(fit, key=lambda o: max(f.getlength(o[0]), f.getlength(o[1])))) if fit else best
+
+
+@dataclass(frozen=True)
+class Part:
+    start_ms: int
+    end_ms: int
+    lines: tuple[str, ...]
+    width_px: int
+
+
+def _runs(cues: list[Any]) -> list[tuple[int, int, list[str]]]:
+    """Cues that follow each other without a gap are one spoken passage; a pause starts a new one."""
+    runs: list[tuple[int, int, list[str]]] = []
+    for c in cues:
+        words = " ".join(c.lines).split()
+        if words and runs and runs[-1][1] == c.start_ms:
+            runs[-1] = (runs[-1][0], c.end_ms, runs[-1][2] + words)
+        elif words:
+            runs.append((c.start_ms, c.end_ms, words))
+    return runs
+
+
+def _break_cost(word: str, last: bool) -> float:
+    if last or word.endswith((".", "?", "!")):
+        return 0.0
+    return 0.4 if word.endswith((",", ";", ":")) else 1.0
+
+
+def split(cues: list[Any], b: Band, font: CaptionFont) -> list[Part]:
+    """Parts of at most ``b.lines`` lines that end at a sentence or clause where possible. Time inside a passage is
+    shared by text length, as in ``subtitles.cues_from_script``."""
+    from PIL import ImageFont
+
+    f = ImageFont.truetype(io.BytesIO(font.data), b.font_px)
+    width = b.w - 2 * round(b.font_px * 0.7)
+    out: list[Part] = []
+    for start, end, words in _runs(cues):
+        chars = [0]
+        for w in words:
+            chars.append(chars[-1] + len(w) + 1)
+        span, n = end - start, len(words)
+        best: list[tuple[float, int, list[str]]] = [(0.0, 0, [])]  # per prefix: cost, start of its last part, lines
+        for i in range(1, n + 1):
+            opts = []
+            for k in range(i - 1, -1, -1):
+                ls = _even_lines(words[k:i], f, width)
+                if len(ls) > b.lines and k < i - 1:  # one word always stands alone rather than being dropped
+                    break
+                short = span * (chars[i] - chars[k]) / chars[n] < MIN_PART_MS and (k, i) != (0, n)
+                opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n) + (2.0 if short else 0.0), k, ls))
+            best.append(min(opts, key=lambda o: o[0]))
+        cuts, i = [], n
+        while i:
+            cuts.append((best[i][1], i, best[i][2]))
+            i = best[i][1]
+        for k, i, ls in reversed(cuts):
+            a, z = (start + round(span * chars[x] / chars[n]) for x in (k, i))
+            out.append(Part(a, z, tuple(ls), round(max(f.getlength(x) for x in ls))))
+    return out
+
+
+def _ts(ms: int) -> str:
+    cs = ms // 10
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def _text(s: str) -> str:
+    return s.replace("\\", "\u2216").replace("{", "(").replace("}", ")")  # no override tag can come from a script
+
+
+def _panel(w: int, h: int, r: int) -> str:
+    k = round(r * 0.45)
+    return (f"m {r} 0 l {w - r} 0 b {w - k} 0 {w} {k} {w} {r} l {w} {h - r} b {w} {h - k} {w - k} {h} {w - r} {h} "
+            f"l {r} {h} b {k} {h} 0 {h - k} 0 {h - r} l 0 {r} b 0 {k} {k} 0 {r} 0")
+
+
+def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -> str:
+    """An ASS document at frame resolution (libass sizes a font by ascent + descent, Pillow by the em)."""
+    from PIL import ImageFont
+
+    asc, desc = ImageFont.truetype(io.BytesIO(font.data), 1000).getmetrics()
+    size = round(b.font_px * (asc + desc) / 1000, 1)
+    pad_x, pad_y = round(b.font_px * 0.6), round(b.font_px * 0.28)
+    cx, cy = b.x + b.w // 2, b.y + b.h // 2
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
+            f"PlayResX: {frame[0]}\nPlayResY: {frame[1]}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+            "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+            "MarginL, MarginR, MarginV, Encoding\n"
+            f"Style: T,{font.family},{size},{_colour(INK)},{_colour(INK)},{_colour(PANEL)},{_colour(PANEL)},"
+            "0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]\n"
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    rows = []
+    for p in parts:
+        t = f"{_ts(p.start_ms)},{_ts(p.end_ms)},T,,0,0,0,,"
+        w = min(b.w, p.width_px + 2 * pad_x)
+        h = min(b.h, round(size * len(p.lines)) + 2 * pad_y)
+        rows.append(f"Dialogue: 0,{t}{{\\an7\\pos({cx - w // 2},{cy - h // 2})\\1c{_colour(PANEL)}\\1a&H14&\\p1}}"
+                    + _panel(w, h, round(b.font_px * 0.3)))
+        rows.append(f"Dialogue: 1,{t}{{\\an5\\pos({cx},{cy})}}" + "\\N".join(_text(x) for x in p.lines))
+    return head + "\n".join(rows) + "\n"
+
+
+def _colour(rgb: str) -> str:
+    return f"&H00{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}&" if len(rgb) == 6 else rgb
+
+
+__all__ = ["Band", "CaptionFont", "Part", "ass", "band", "font_for", "split"]

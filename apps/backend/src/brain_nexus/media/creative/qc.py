@@ -420,6 +420,14 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         if video.get("cues"):
             add("S-CAPTIONS", "readability_storytelling", not warn, "major", "subtitle",
                 "caption cues readable" if not warn else f"caption readability: {warn[:3]}", repairable=True)
+        if video.get("burned_in_captions"):
+            b = video.get("caption_band")
+            hit = [f"{s['scene_id']}:{t['id']}" for s in video.get("scenes", []) for t in s["metrics"].get("texts", [])
+                   if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2]
+            add("S-CAPTION-COVER", "readability_storytelling", bool(b) and not hit, "major", "layout",
+                "captions have their own strip; no text under them" if b and not hit else
+                "captions were drawn over the design (no reserved strip)" if not b else
+                f"text under the captions: {hit[:4]}", repairable=True)
         cap = SCENE_CAP_MS.get(brief.format_key)
         slow = [s["scene_id"] for s in video.get("scenes", []) if cap and s.get("duration_ms", 0) > cap + 2000]
         add("S-PACING", "readability_storytelling", not slow, "minor", "plan",

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from brain_nexus.media import subtitles
+from brain_nexus.media.composer import captions
 from brain_nexus.media.composer.storyboard import ProductionStoryboard
 from brain_nexus.media.render import engine
 
@@ -151,24 +152,27 @@ def narration_cues(sb: ProductionStoryboard) -> tuple[list[subtitles.Cue], list[
     return (subtitles.cues_from_script(segs) if segs else []), windows
 
 
-def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path, *, srt: str | None,
-                 burn_in: bool, margin_bottom_px: int, timeout_s: int = 900) -> tuple[Path, bool]:
-    from brain_nexus.media.render.engine import FONT_NAME, write_font_dir
+def caption_band(frame: tuple[int, int], safe: dict[str, int], *, burn_in: bool) -> captions.Band | None:
+    """The strip a layout keeps free, or None when this production burns no captions in."""
+    return captions.band(frame, safe) if burn_in and engine.capabilities().subtitle_burn_in else None
+
+
+def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path, *, cues: list[subtitles.Cue],
+                 band: captions.Band | None, brand_id: str | None = None, timeout_s: int = 900) -> tuple[Path, bool]:
+    """``band``: where the captions are burned in (``caption_band``, kept free by the layout); None burns none."""
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
     w, h = sb.frame
     enc = engine.h264_encoder()
-    burn = bool(srt and burn_in and engine.capabilities().subtitle_burn_in)
+    burn = bool(cues and band is not None and engine.capabilities().subtitle_burn_in)
     vf = "format=yuv420p"
-    if burn:
-        (work / "subs.srt").write_text(srt or "", encoding="utf-8")
-        write_font_dir(work / "fonts")
-        px = max(16, h // 24)
-        size = max(6, round(px * 288 / h))
-        margin = round((margin_bottom_px or h // 12) * 288 / h)
-        style = (f"FontName={FONT_NAME},FontSize={size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                 f"BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV={margin}")
-        vf = f"subtitles=subs.srt:fontsdir=fonts:force_style='{style}',format=yuv420p"
+    if burn and band is not None:
+        font = captions.font_for(brand_id)
+        (work / "fonts").mkdir(parents=True, exist_ok=True)
+        (work / "fonts" / font.file).write_bytes(font.data)
+        (work / "subs.ass").write_text(captions.ass(captions.split(cues, band, font), band, (w, h), font),
+                                       encoding="utf-8")
+        vf = "subtitles=subs.ass:fontsdir=fonts,format=yuv420p"
     dur = f"{sb.duration_ms / 1000:.3f}"
     frames = round(sb.duration_ms * sb.fps / 1000)
     if video.parent != work:
@@ -198,5 +202,5 @@ def extract_audio(clip: Path, work: Path, name: str) -> Path:
     return work / f"{name}.wav"
 
 
-__all__ = ["AudioPlacement", "ComposeResult", "LOUDNORM", "clip_frames", "extract_audio", "final_encode",
+__all__ = ["AudioPlacement", "ComposeResult", "LOUDNORM", "caption_band", "clip_frames", "extract_audio", "final_encode",
            "join_clips", "mix_audio", "narration_cues"]

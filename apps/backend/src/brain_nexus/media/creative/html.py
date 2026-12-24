@@ -489,6 +489,8 @@ def _framework(s: PageSpec, z: dict[str, float]) -> str:
         comp = "steps_vertical" if asp != "1:1" else "grid_2x2"
     if comp == "grid_2x2" and (n == 3 or asp == "9:16"):
         comp = "steps_vertical"
+    if comp == "steps_vertical" and asp == "16:9" and n > 2:  # a wide frame is too low for three or four stacked rows
+        comp = "grid_2x2" if n == 4 else "steps_horizontal"
     if comp == "grid_2x2":
         cols, rows = 2, (n + 1) // 2
     elif comp == "steps_horizontal":

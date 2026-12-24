@@ -101,17 +101,18 @@ def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) 
     # a vertical frame: the presenter is the subject (head and shoulders, name tag below the face). The window may start
     # above the platform's text-safe top: it holds a picture, and its name tag sits at its lower edge
     pw = int(w * 0.86)
-    return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.365)}
+    return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.325)}
 
 
 def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, frame: tuple[int, int], *,
               video: bool = False, thumbnail: bool = False, counter: str = "", overrides: dict[str, Any] | None = None,
-              media: PM.ProviderMedia | None = None) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
+              media: PM.ProviderMedia | None = None, reserve_bottom_px: int = 0) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
     """The page of one unit at one frame (``overrides``: repair adjustments, e.g. ``type_scale``, ``art_seed``,
-    ``max_lines``)."""
+    ``max_lines``; ``reserve_bottom_px``: the caption strip a video page keeps free)."""
     ov = overrides or {}
     w, h = frame
     safe = _safe(brief, aspect, (w, h), thumbnail=thumbnail)
+    safe["bottom_px"] += reserve_bottom_px
     window = None
     if video and unit.presenter:
         window = presenter_window(aspect, (w, h), safe)
@@ -137,7 +138,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     finance_d = next(d.text for d in brief.disclaimers if d.kind == "finance")
     thin = thumbnail  # a thumbnail carries one message: kicker, headline, the hero figure and step titles only
     # a presenter scene in a vertical frame: the presenter speaks the explanation, so the card below the window keeps
-    # the headline and ONE supporting element (no body copy, three items, four milestones, cell titles)
+    # the headline and ONE supporting element (no kicker or body copy, three items, four milestones, cell titles)
     points, cells, miles = list(unit.points), [H.Cell(a, b) for a, b in unit.cells], list(unit.milestones)
     sides = [H.Side(sd.label, sd.figure, sd.caption, list(sd.points), sd.ratio) for sd in unit.sides]
     body = "" if thin else unit.body
@@ -153,7 +154,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     spec = H.PageSpec(
         unit_id=unit.unit_id, width=w, height=h, safe=safe, palette=pal, scale=scale,
         fonts=fnt.resolve(brief.brand_id), family=unit.layout_family, composition=unit.composition,
-        kicker=unit.kicker, headline=unit.headline, highlight=unit.highlight, body=body,
+        kicker="" if pres_v else unit.kicker, headline=unit.headline, highlight=unit.highlight, body=body,
         points=[] if thin else points, cells=cells,
         figure=unit.figure, figure_label=unit.figure_label,
         figure_caption="" if (thin or pres_v) else unit.figure_caption, sides=sides,
@@ -569,10 +570,14 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                                       "(never truncated)", {"duration_ms": sb.duration_ms, "max_ms": max_ms})
     sb_asset = out.put("storyboard", json.dumps(sb.model_dump(mode="json"), sort_keys=True).encode(),
                        label=f"{brief.brief_id} storyboard {sb.storyboard_sha256[:12]}", kind="json")
+    platform_safe = _safe(brief, aspect, fr, thumbnail=False)
+    band = compose.caption_band(fr, platform_safe, burn_in=burn_in and VIDEO_KINDS[brief.format_key]["captions"])
+    reserve = band.reserve_px if band is not None else 0
+    page_safe = {**platform_safe, "bottom_px": platform_safe["bottom_px"] + reserve}
     # layers per unit: plate (background + artwork), surface, typography, chart progress frames
     pages, meta = [], {}
     for unit in brief.units:
-        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media)
+        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media, reserve_bottom_px=reserve)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"]),
                  R.Shot(id="surface", layers=["surface"], transparent=True),
                  R.Shot(id="typography", layers=["typography", "furniture"], transparent=True)]
@@ -581,7 +586,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                              progress=round(k / (CHART_FRAMES - 1), 4)) for k in range(CHART_FRAMES)]
         pid = f"{unit.unit_id}_{aspect.replace(':', 'x')}"
         pages.append(R.Page(id=pid, html=H.page_html(spec_p), width=fr[0], height=fr[1], shots=shots))
-        meta[unit.unit_id] = (pid, chart, window, _safe(brief, aspect, fr, thumbnail=False))
+        meta[unit.unit_id] = (pid, chart, window, page_safe)
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
@@ -591,7 +596,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             next(iter(real_clips))].provider_id})
     if any(u.presenter and u.unit_id not in real_clips for u in brief.units):
         route = presenter_route_for({"presenter_audio": "assembly", "presenter": "mock"})
-        pw = presenter_window(aspect, fr, _safe(brief, aspect, fr, thumbnail=False))
+        pw = presenter_window(aspect, fr, page_safe)
         clip = presenter_video.synthetic_clip(ctx, _even(pw["w"] / 2), _even(pw["h"] / 2), 4)
         presenter_clip = work / "presenter_mock.mp4"
         presenter_clip.write_bytes(clip)
@@ -638,7 +643,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     joined_asset = out.put("video_joined", joined.read_bytes(), label=f"{brief.brief_id} joined scenes (no audio)",
                            kind="mp4", derived=(sb_asset["asset_sha256"],))
     res = _finish_video(ctx, out, brief, sb, joined, joined_asset["asset_sha256"], aspect=aspect, fr=fr, fps=fps,
-                        work=work, burn_in=burn_in, voice=voice_record(out, sb, voice, work))
+                        work=work, band=band, voice=voice_record(out, sb, voice, work))
     return {**res, "storyboard_asset_sha256": sb_asset["asset_sha256"], "scenes": units_out,
             "transitions": transitions,
             "presenter": _presenter_record(route, media, None if presenter_clip is None else p_asset["asset_sha256"])}
@@ -674,7 +679,7 @@ def voice_record(out: Any, sb: Any, voice: dict[int, Voice], work: Path) -> dict
 
 
 def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, joined: Path, joined_sha: str, *,
-                  aspect: str, fr: tuple[int, int], fps: int, work: Path, burn_in: bool,
+                  aspect: str, fr: tuple[int, int], fps: int, work: Path, band: Any,
                   music_gain_db: float | None = None, min_cue_ms: int | None = None,
                   voice: dict[str, Any] | None = None) -> dict[str, Any]:
     """Audio (SYNTHETIC narration guide + SYNTHETIC music bed, ducked, loudness normalised), captions, final encode,
@@ -715,9 +720,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     cues = balance_cues(cues, min_cue_ms)
     srt = subtitles.render_srt(cues) if cues else ""
     vtt = subtitles.render_vtt(cues, language="en") if cues else ""
-    safe_main = _safe(brief, aspect, fr, thumbnail=False)
-    final, burned = compose.final_encode(sb, joined, mix.path, work, srt=srt or None, burn_in=burn_in and bool(srt),
-                                         margin_bottom_px=safe_main["bottom_px"])
+    final, burned = compose.final_encode(sb, joined, mix.path, work, cues=cues, band=band, brand_id=brief.brand_id)
     val = checks.validate_video(final, frame=fr, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=max_ms, srt=srt or None,
                                 windows=windows or None)
@@ -742,6 +745,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     return {"primary_sha256": vid["asset_sha256"], "frame": list(fr), "fps": fps, "aspect": aspect,
             "duration_ms": sb.duration_ms, "storyboard_sha256": sb.storyboard_sha256, "joined_sha256": joined_sha,
             "audio_sha256": audio_a["asset_sha256"], "validation": val, "burned_in_captions": burned,
+            "caption_band": band.record() if burned else None,
             "cues": len(cues), "srt": srt, "windows": [list(w) for w in windows],
             "audio": {"voice": "provider speech" if voice else
                       "SYNTHETIC narration guide (timing guide, not speech)" if voice_in else None,
@@ -758,6 +762,7 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
                 burn_in: bool = True) -> dict[str, Any]:
     """Component repair of a rendered video: the stored joined scenes and storyboard are reused (no scene is
     re-rendered); only the audio level and/or the caption timing change before the final encode."""
+    from brain_nexus.media.composer import compose
     from brain_nexus.media.composer.storyboard import ProductionStoryboard
     from brain_nexus.media.render import engine
 
@@ -771,8 +776,11 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
     joined = work / "joined_in.mp4"
     joined.write_bytes(ctx.store.get(t, b, prior["joined_sha256"]))
     fr = (int(prior["frame"][0]), int(prior["frame"][1]))
+    # only scenes that kept the caption strip free get captions again; an older render needs a full regeneration
+    band = compose.caption_band(fr, _safe(brief, prior["aspect"], fr, thumbnail=False),
+                                burn_in=burn_in and bool(prior.get("caption_band")))
     res = _finish_video(ctx, out, brief, sb, joined, prior["joined_sha256"], aspect=prior["aspect"], fr=fr,
-                        fps=int(prior["fps"]), work=work, burn_in=burn_in, music_gain_db=music_gain_db,
+                        fps=int(prior["fps"]), work=work, band=band, music_gain_db=music_gain_db,
                         min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"))
     keep = {k: prior[k] for k in ("storyboard_asset_sha256", "scenes", "transitions", "presenter") if k in prior}
     return {**res, **keep, "repaired_components": list(components)}

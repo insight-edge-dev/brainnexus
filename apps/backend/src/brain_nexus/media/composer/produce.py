@@ -424,6 +424,9 @@ def _produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: Bran
     frame = (_even(int(spec.width or 0) // r.scale), _even(int(spec.height or 0) // r.scale))
     fps = int(r.fps or spec.fps or 30)
     safe = _safe(safe_areas, spec.safe_area_key, frame)
+    band = compose.caption_band(frame, safe, burn_in=r.burn_in)
+    if band is not None:  # the scenes keep the caption strip free
+        safe = {**safe, "bottom_px": safe["bottom_px"] + band.reserve_px}
     work = ctx.scratch(f"prod-{spec.key}")
     # measured durations (FFmpeg probe of the actual stored bytes) drive the scene budgets
     narration_ms: dict[int, int] = {}
@@ -486,8 +489,7 @@ def _produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: Bran
 
     srt = subtitles.render_srt(cues) if cues else ""
     vtt = subtitles.render_vtt(cues, language=r.script.language) if cues else ""
-    final, burned = compose.final_encode(sb, joined, mix, work, srt=srt or None, burn_in=r.burn_in,
-                                         margin_bottom_px=safe.get("bottom_px", 0))
+    final, burned = compose.final_encode(sb, joined, mix, work, cues=cues, band=band, brand_id=ctx.brand_id)
     val = checks.validate_video(final, frame=frame, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=spec.max_duration_ms, srt=srt or None,
                                 windows=windows)
