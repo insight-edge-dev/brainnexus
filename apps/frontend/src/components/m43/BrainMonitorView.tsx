@@ -433,7 +433,7 @@ function Lineage({ l }: { l: MonitorLineage }) {
         </div>
       </div>
       <div className="card-body">
-        <FlowCanvas label="Lineage from source to learning" nodes={g.nodes} edges={g.edges} selected={sel} onSelect={(s) => s && setSel(s)} height={520} />
+        <FlowCanvas label="Lineage from source to learning" nodes={g.nodes} edges={g.edges} selected={sel} onSelect={(s) => s && setSel(s)} height={520} minimap={false} />
         {n ? (
           <div className="stack" style={{ marginTop: 16 }} data-testid="lineage-panel" data-stage={n.id}>
             <h3 style={{ margin: 0 }}>{n.label}</h3>

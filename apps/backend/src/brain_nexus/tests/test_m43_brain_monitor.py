@@ -155,7 +155,7 @@ def test_everybody_sees_only_their_own_work(c, db):
         err(c.get(BASE + path, headers=W.h(f"{B}:admin1")), 404, "NOT_FOUND")
         err(c.get(BASE + path, headers=W.h(f"{B}:admin1"), params={"tenant_id": A}), 403, "SCOPE_DENIED")
         err(c.get(BASE + path, headers=W.h(f"{A}-two:editor")), 404, "NOT_FOUND")  # another brand of the same client
-        err(c.get(BASE + path, headers=W.h("padmin1")), 422, "VALIDATION_FAILED")  # an administrator names the client
+        err(c.get(BASE + path, headers=W.h("padmin1")), 422, "CLIENT_REQUIRED")  # an administrator names the client
         assert c.get(BASE + path).status_code == 401
     assert get(c, "/executions", f"{B}:admin1")["items"] == []
     assert {e["tenant_id"] for e in get(c, "/executions", f"{A}:admin1")["items"]} == {A}
