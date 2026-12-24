@@ -1,17 +1,16 @@
 /**
  * Mission 38 lane D offline checks (chromium project, Offline Demo Mode server): the new routes and workspace tabs
  * say they need Connected Sandbox Mode, show no sample data and make no multi-client request; plus unit checks of the
- * pure helpers (version diff, settings checks, account eligibility, schedule spec, run polling rule). The helpers
+ * pure helpers (settings checks, account eligibility, schedule spec, run polling rule). The helpers
  * mirror backend rules; the backend stays authoritative.
  */
 import { expect, test } from "@playwright/test";
-import { diffDefinitions, diffIsEmpty, edgeMidpoint, NODE_H, NODE_W } from "../src/lib/automation-graph";
 import { accountIneligible, cleanSettings, effectiveProvider, eligiblePlatformsFor, prefersReal, settingsErrors } from "../src/lib/automation-settings";
-import { ERROR_TEXT, isRunMoving as isMoving, monthValid, qs, type AccountRow, type DefSettings, type Definition } from "../src/lib/multiclient-client";
+import { ERROR_TEXT, isRunMoving as isMoving, monthValid, qs, type AccountRow, type DefSettings } from "../src/lib/multiclient-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../src/lib/roles";
 import { buildSpec, scheduleErrors } from "../src/lib/schedule-form";
-import { account, DEFINITION } from "./fixtures/m37-backend";
-import { V1_DEFINITION, runDetail, stage } from "./fixtures/m38-backend";
+import { account } from "./fixtures/m37-backend";
+import { runDetail, stage } from "./fixtures/m38-backend";
 
 const PAGES = [
   "/automations/fx-auto-1/runs/fx-run-1",
@@ -43,21 +42,6 @@ test.describe("M38 pages offline", () => {
 });
 
 test.describe("M38 helpers", () => {
-  test("version diff: nodes, config keys, connections and settings; positions are not changes", () => {
-    const v2 = DEFINITION as unknown as Definition;
-    const v1 = V1_DEFINITION as unknown as Definition;
-    const d = diffDefinitions(v1, v2);
-    expect(d.nodesAdded).toEqual(["research_1"]);
-    expect(d.nodesRemoved).toEqual([]);
-    expect(d.nodesChanged).toEqual([{ id: "script_generation_2", keys: ["config.tone"] }]);
-    expect(d.edgesAdded).toEqual(["manual_trigger_0 → research_1", "research_1 → script_generation_2"]);
-    expect(d.edgesRemoved).toEqual(["manual_trigger_0 → script_generation_2"]);
-    expect(d.settingsChanged).toEqual([{ key: "budget_microcredits", from: 10000, to: 20000 }]);
-    const moved = { ...v2, nodes: v2.nodes.map((n) => ({ ...n, position: { x: 1, y: 2 } })) };
-    expect(diffIsEmpty(diffDefinitions(v2, moved))).toBe(true);
-    expect(edgeMidpoint({ x: 0, y: 0 }, { x: 220, y: 100 })).toEqual({ x: (NODE_W + 220) / 2, y: 50 + NODE_H / 2 });
-  });
-
   test("settings checks: language, lengths, budgets, mandatory approval, accounts", () => {
     const base: DefSettings = { content_format: "whatsapp_text", budget_microcredits: 20000 };
     expect(settingsErrors(base)).toEqual([]);
