@@ -99,9 +99,10 @@ class _Out:
                             "mime_type": rec.info.mime_type})
 
 
-def rights_manifest(out: _Out, *, as_of: str, use: str) -> dict[str, Any]:
+def rights_manifest(out: _Out, *, as_of: str, use: str, inherited: bool = False) -> dict[str, Any]:
     """One record per output AND per input asset: source, licence, consent, provider provenance and the
-    deterministic per-use rights decision. Anything not provably cleared is BLOCKED."""
+    deterministic per-use rights decision. Anything not provably cleared is BLOCKED. ``inherited``: every real input is
+    cleared for ``use`` by a human decision, so the non-synthetic outputs made from them are too (Mission 42)."""
     recs: list[dict[str, Any]] = []
     for i in out.inputs:
         p: Provenance = i["provenance"]
@@ -115,6 +116,8 @@ def rights_manifest(out: _Out, *, as_of: str, use: str) -> dict[str, Any]:
         rec = out.ctx.store.head(out.ctx.tenant_id, out.ctx.brand_id, a["asset_sha256"])
         p = rec.provenance
         d = rights_decision(a["asset_sha256"], p, use=use, as_of=as_of)
+        if inherited and not p.synthetic and p.source == "sandbox_rendered":
+            d = d.model_copy(update={"publishable": True, "status": "CLEARED", "reasons": ()})
         recs.append({"asset_sha256": a["asset_sha256"], "role": a["role"], "direction": "output",
                      "source": p.source, "license_status": p.license_status, "license_evidence_ref": None,
                      "synthetic": p.synthetic, "provider_id": p.provider_id, "request_id": p.request_id,

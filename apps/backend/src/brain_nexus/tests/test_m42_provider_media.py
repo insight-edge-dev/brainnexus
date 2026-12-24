@@ -222,18 +222,20 @@ def test_the_api_uses_only_media_with_a_recorded_provider_request(db, settings, 
     from brain_nexus.core.authz import DevTokenAuthenticator
     from brain_nexus.media.store import LocalAssetStore
     from brain_nexus.tests.test_m41_lc_0044_migration import drop_creative_rows
+    from brain_nexus.tests.test_m42_0046_media_rights import drop_rights_rows
 
     tn, b = scope("m42")
     other_t, other_b = scope("m42o")
     monkeypatch.setenv("BN_MEDIA_STORE_DIR", str(tmp_path / "store"))
     monkeypatch.setenv("BN_MEDIA_SCRATCH_DIR", str(tmp_path / "scratch"))
-    ed, view, out, bot = (secrets.token_urlsafe(32) for _ in range(4))
+    ed, view, out, bot, appr = (secrets.token_urlsafe(32) for _ in range(5))
     api = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator({
         **TOKEN_TABLE, ed: {"actor_id": "m42-ed", "roles": ["brand_editor"], "tenant_id": tn, "brand_id": b, "human": True},
         bot: {"actor_id": "m42-bot", "roles": ["brand_editor"], "tenant_id": tn, "brand_id": b},
+        appr: {"actor_id": "m42-approver", "roles": ["sandbox_approver"], "tenant_id": tn, "brand_id": b, "human": True},
         view: {"actor_id": "m42-view", "roles": ["sandbox_approver"], "tenant_id": tn, "brand_id": b},
         out: {"actor_id": "m42-out", "roles": ["brand_editor"], "tenant_id": other_t, "brand_id": other_b}})))
-    h = {k: {"Authorization": f"Bearer {v}"} for k, v in {"ed": ed, "view": view, "out": out, "bot": bot}.items()}
+    h = {k: {"Authorization": f"Bearer {v}"} for k, v in {"ed": ed, "view": view, "out": out, "bot": bot, "appr": appr}.items()}
     store = LocalAssetStore(tmp_path / "store")
     try:
         # the image comes from the guarded gateway path (activation records, reservation, receipt) over a fake transport
@@ -304,6 +306,30 @@ def test_the_api_uses_only_media_with_a_recorded_provider_request(db, settings, 
             tenant_id=tn, brand_id=b, job_id=str(uuid.uuid4()), attempt=1, state="SUCCEEDED", actor_id="m42-ed",
             outputs=[loose.asset_sha256, mock.sha256]))
         assert done["registered_assets"] == 1  # the placeholder only
+        # rights: only an independent human approver decides; then the same design passes the rights gate and is repaired
+        # to platform size, with the image used again and no provider asked
+        rights = f"/sandbox/v1/creative/assets/{art}/rights"
+        clear = {"decision": "CLEARED", "uses": ["whatsapp"], "evidence_ref": "licence:openai-terms", "reason": "reviewed"}
+        assert api.post(rights, headers=h["ed"], json=clear).status_code == 403  # an editor is no approver
+        assert api.post(rights, headers=h["view"], json=clear).status_code == 403  # not signed in as a person
+        assert api.post(rights, headers=h["out"], json=clear).status_code in (403, 404)
+        done = api.post(rights, headers=h["appr"], json=clear)
+        assert done.status_code == 200 and done.json()["effective"]["uses"] == ["whatsapp"], done.text
+        item = next(x for x in api.get(f"{L}/provider-media", headers=h["ed"]).json()["items"] if x["role"] == "artwork")
+        assert (item["rights"], item["rights_uses"], item["license_status"]) == ("CLEARED", ["whatsapp"], "UNKNOWN")
+        again = produce(artwork_sha256=art).json()
+        assert again["qc"]["verdict"] == "REPAIR_REQUIRED" and again["qc"]["mandatory_holds"] == []  # a 1/4 preview
+        fixed = api.post(f"{L}/qc/{again['qc']['report_id']}/repair", headers=h["ed"], json={"ai_advisory": False})
+        assert fixed.status_code == 200, fixed.text
+        final = fixed.json()["final"]
+        assert final["qc"]["verdict"] == "QC_PASSED_PENDING_HUMAN_REVIEW" and final["qc"]["synthetic"] is False
+        assert final["production"]["artwork"]["used_in_render"] is True
+        life = f"/sandbox/v1/creative/assets/{final['production']['primary_sha256']}/lifecycle"
+        assert api.get(life, headers=h["ed"]).json()["publish"]["status"] == "NEEDS_HUMAN_APPROVAL"
+        gone = {**clear, "decision": "REVOKED", "uses": []}
+        assert api.post(rights, headers=h["appr"], json=gone).status_code == 200
+        assert api.get(life, headers=h["ed"]).json()["publish"]["status"] == "BLOCKED"  # finished work is blocked at once
         assert LV.calls(fakes) == dict.fromkeys(LV.PROVIDERS, 1)  # producing asked no provider for anything
     finally:
+        drop_rights_rows(admin_engine, [tn])
         drop_creative_rows(admin_engine, [tn, other_t])

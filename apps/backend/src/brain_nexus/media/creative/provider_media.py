@@ -11,8 +11,8 @@ stored by ``media.provider_assets`` after a request through the sole provider ga
   whose recorded answer carries this asset (looked up by the API, in the database; never supplied by a client).
 
 A mock answer therefore never becomes "provider media", and real media without a receipt is refused, not relabelled.
-Rights are not decided here: a provider licence is UNKNOWN until a human decision, so QC holds the result (RIGHTS) and
-publishing stays BLOCKED.
+Rights are not decided here: a provider licence is UNKNOWN until a human decision (``media.rights_records``), so QC
+holds the result (RIGHTS) until every input is cleared for the platform. Publishing stays BLOCKED either way.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.rights import rights_decision
+from brain_nexus.media.rights_records import Clearance, latest
 
 Role = Literal["artwork", "narration", "presenter"]
 MIME: dict[str, tuple[str, ...]] = {"artwork": ("image/png", "image/jpeg"), "narration": ("audio/",),
@@ -55,6 +56,7 @@ class ProviderInput(BaseModel):
     model_id: str | None = Field(default=None, max_length=120)
     provider_request_id: str = Field(min_length=1, max_length=200)
     receipt: str = Field(min_length=1, max_length=64)  # provider_requests.request_id
+    clearance: Clearance | None = None  # the latest human rights decision when the job was authorized
 
 
 def _stored(store: Any, tenant: str, brand: str, sha: str) -> Any:
@@ -110,12 +112,14 @@ def authorize(db: Any, store: Any, tenant: str, brand: str, wanted: Iterable[tup
         check_provenance(rec, role)
         with db.scoped(tenant, brand) as conn:
             got = find_receipt(conn, tenant, brand, rec)
+            clear = latest(conn, tenant, brand, [sha]).get(sha)
         if got is None:
             raise ProviderMediaRefused("PROVIDER_RECEIPT_MISSING", f"no successful provider request is recorded for "
                                        f"asset {sha[:12]}")
         out.append(ProviderInput(role=role, unit_id=unit, asset_sha256=sha,  # type: ignore[arg-type]
                                  provider_id=rec.provenance.provider_id, model_id=got.get("model_id"),
-                                 provider_request_id=rec.provenance.request_id, receipt=got["receipt"]))
+                                 provider_request_id=rec.provenance.request_id, receipt=got["receipt"],
+                                 clearance=clear))
     return out
 
 
@@ -142,7 +146,10 @@ def available(db: Any, store: Any, tenant: str, brand: str, *, limit: int = 60) 
             continue
         out.append({**{k: r[k] for k in ("mime_type", "width", "height", "duration_ms", "label", "license_status",
                                          "created_at")}, "role": role, "asset_sha256": r["sha256"],
-                    "provider_id": got.provider_id, "model_id": got.model_id, "receipt": got.receipt})
+                    "provider_id": got.provider_id, "model_id": got.model_id, "receipt": got.receipt,
+                    "rights": got.clearance.decision if got.clearance else "UNDECIDED",
+                    "rights_uses": list(got.clearance.uses) if got.clearance else [],
+                    "rights_expires_at": got.clearance.expires_at if got.clearance else None})
     return out
 
 
@@ -210,6 +217,10 @@ class ProviderMedia:
         p.write_bytes(self.data[inp.asset_sha256])
         return p
 
+    def cleared(self, *, use: str, as_of: str) -> bool:
+        """Every provider input is cleared for this use (a render inherits its inputs' rights)."""
+        return bool(self.inputs) and all(r["cleared"] for r in self.rights(use=use, as_of=as_of))
+
     def rights(self, *, use: str, as_of: str) -> list[dict[str, Any]]:
         out = []
         for i in self.inputs:
@@ -246,7 +257,8 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
         if (rec.provenance.provider_id, rec.provenance.request_id) != (i.provider_id, i.provider_request_id):
             raise ProviderMediaRefused("PROVIDER_RECEIPT_MISMATCH", f"the stored provenance of {i.asset_sha256[:12]} is "
                                        "not the one that was authorized")
-        pm.records[i.asset_sha256] = rec
+        pm.records[i.asset_sha256] = rec if i.clearance is None else rec.model_copy(
+            update={"provenance": i.clearance.apply(rec.provenance)})
         pm.data[i.asset_sha256] = ctx.store.get(ctx.tenant_id, ctx.brand_id, i.asset_sha256)  # hash-verified
     art = pm.of("artwork").get(None)
     if art is not None:

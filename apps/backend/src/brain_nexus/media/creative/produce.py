@@ -903,10 +903,11 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     else:
         result["script"] = render_script(out, brief)
         result["primary_sha256"] = result["script"]["primary_sha256"]
-    manifest = rights_manifest(out, as_of=ctx.as_of, use=brief.platform)
+    manifest = rights_manifest(out, as_of=ctx.as_of, use=brief.platform,
+                               inherited=media.cleared(use=brief.platform, as_of=ctx.as_of))
     result["rights"] = {"publishable": manifest["publishable"], "records": len(manifest["records"]),
                         "not_cleared": [r["asset_sha256"] for r in manifest["records"]
-                                        if r["license_status"] not in ("SYNTHETIC", "CLEARED")],
+                                        if not r["synthetic"] and not r["decision"]["publishable"]],
                         "inputs": media.rights(use=brief.platform, as_of=ctx.as_of)}
     man = out.put("manifest", json.dumps({"production": {k: v for k, v in result.items() if k != "pages"},
                                           "rights_manifest": manifest}, sort_keys=True, default=str).encode(),

@@ -24,6 +24,7 @@ import {
   mediaPickProblem,
   msText,
   providerMediaBody,
+  rightsView,
   scoreText,
   type Aspect,
   type BatchRow,
@@ -45,6 +46,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { MediaRightsPanel } from "./MediaRightsPanel";
 import { Card, Field, LabHeader, LaneNotice, OfflineLab, TextList, VerdictBadge, useBrands } from "./shared";
 
 const EMPTY: CreativeLabBriefList = { label: "", items: [], synthetic: true };
@@ -143,6 +145,7 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
                   </div>
                   <BriefList items={list.state.data?.items ?? []} current={current} onSelect={setSelected} />
                 </div>
+                <MediaRightsPanel key={brand} brand={brand} onChanged={detail.refresh} />
               </>
             )}
           </div>
@@ -807,7 +810,7 @@ function MediaPicker({ brand, units, pick, onPick }: { brand: string; units: Rec
   if (!state.data) return <span className="small muted">Loading stored AI media…</span>;
   const of = (role: string) => (state.data?.items ?? []).filter((a) => a.role === role);
   const name = (a: CreativeLabProviderAsset) =>
-    `${a.provider_id} · ${a.width && a.height ? `${a.width}×${a.height}` : msText(a.duration_ms)} · ${formatUtc(a.created_at)} · ${shortId(a.asset_sha256, 8)}`;
+    `${a.provider_id} · ${a.width && a.height ? `${a.width}×${a.height}` : msText(a.duration_ms)} · ${formatUtc(a.created_at)} · ${shortId(a.asset_sha256, 8)} · ${rightsView(a).label}`;
   if (!of("artwork").length && !(units.length && (of("narration").length || of("presenter").length)))
     return (
       <span className="small muted" data-testid="creative-media-none">

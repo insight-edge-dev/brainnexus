@@ -2742,6 +2742,9 @@ export interface CreativeLabProviderAsset {
   "model_id"?: string | null;
   "provider_id": string;
   "receipt": string;
+  "rights": "UNDECIDED" | "CLEARED" | "RESTRICTED" | "REVOKED";
+  "rights_expires_at"?: string | null;
+  "rights_uses": string[];
   "role": "artwork" | "narration" | "presenter";
   "width"?: number | null;
 }
@@ -3219,6 +3222,14 @@ export interface DrillIn {
   "real_side_effect"?: boolean;
   "ref"?: string | null;
   "result": "PASS" | "FAIL" | "NOT_RUN";
+}
+
+export interface EffectiveRights {
+  "expires_at": string | null;
+  "reasons": string[];
+  "sources": RightsSource[];
+  "status": "CLEARED" | "BLOCKED";
+  "uses": string[];
 }
 
 export interface ElevenLabsNextAction {
@@ -4643,6 +4654,28 @@ export interface MediaMetadata {
   "storage_key": string;
   "synthetic"?: true;
   "tenant_id": string;
+}
+
+export interface MediaRightsBody {
+  "brand_id"?: string | null;
+  "decision": "CLEARED" | "RESTRICTED" | "REVOKED";
+  /** reference to the licence record; never the document or a secret */
+  "evidence_ref"?: string | null;
+  "expires_at"?: UtcTimestamp | null;
+  "licensor"?: string | null;
+  "reason": string;
+  "uses"?: ("youtube" | "whatsapp")[];
+}
+
+export interface MediaRightsResponse {
+  "approval_effect"?: "NONE";
+  "asset_sha256": string;
+  "decidable": boolean;
+  "effective": EffectiveRights;
+  "history": RightsDecisionRecord[];
+  "registered_by": string;
+  "source": string;
+  "synthetic": boolean;
 }
 
 export interface MediaStorageObject {
@@ -7330,9 +7363,30 @@ export interface RightsDecision {
   "status": "CLEARED" | "BLOCKED";
 }
 
+export interface RightsDecisionRecord {
+  "created_at": string;
+  "decided_by": string;
+  "decision": "CLEARED" | "RESTRICTED" | "REVOKED";
+  "decision_id": string;
+  "evidence_ref": string | null;
+  "expires_at": string | null;
+  "licensor": string | null;
+  "reason": string;
+  "uses": string[];
+}
+
 export interface RightsItem {
   "asset_sha256": string;
   "provenance"?: brain_nexus__media__rights__Provenance | null;
+}
+
+export interface RightsSource {
+  "decision": "CLEARED" | "RESTRICTED" | "REVOKED" | null;
+  "decision_id": string | null;
+  "expires_at": string | null;
+  "sha256": string;
+  "source": string;
+  "uses": string[];
 }
 
 export interface RoleProposalCreate {

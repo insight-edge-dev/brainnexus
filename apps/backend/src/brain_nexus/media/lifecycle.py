@@ -221,13 +221,18 @@ class MediaAssetRegistry:
         return n
 
 
-def publish_eligibility(asset: dict[str, Any] | None) -> dict[str, Any]:
-    """BLOCKED unless rights are cleared (still pending a human), the asset is ACTIVE and inside its retention."""
+def publish_eligibility(asset: dict[str, Any] | None, *, rights: dict[str, Any] | None = None) -> dict[str, Any]:
+    """BLOCKED unless rights are cleared (still pending a human), the asset is ACTIVE and inside its retention.
+    ``rights``: the effective rights from the human decisions (``rights_records.effective``); they replace the
+    registration snapshot, in both directions."""
     reasons: list[str] = []
     if asset is None:
         return {"eligible": False, "status": "BLOCKED", "reasons": ["asset not registered (rights unknown)"],
                 "approval_effect": "NONE"}
-    if asset["rights_status"] != "CLEARED_PENDING_HUMAN":
+    if rights is not None:
+        if rights["status"] != "CLEARED":
+            reasons += [f"rights: {r}" for r in rights["reasons"]] or ["rights not cleared"]
+    elif asset["rights_status"] != "CLEARED_PENDING_HUMAN":
         reasons.append(f"rights {asset['rights_status']} (licence {asset['license_status']})")
     if asset["synthetic"]:
         reasons.append("synthetic sandbox asset: never publishable")

@@ -32,7 +32,7 @@ import os
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
@@ -46,6 +46,7 @@ from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
+from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
 from brain_nexus.media import artifacts as media_artifacts  # Mission 41 lane B: authorized reads
 from brain_nexus.media.store import MediaStoreError  # Mission 41 lane B
@@ -206,6 +207,16 @@ class PresenterEstimateBody(_Body):  # home lane B: cost before submission (mult
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     speed: float = Field(default=1.0, ge=0.5, le=1.5)
     max_clips: int = Field(default=3, ge=1, le=8)
+
+
+class MediaRightsBody(_Body):
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"]
+    uses: list[Literal["youtube", "whatsapp"]] = Field(default_factory=list, max_length=2)
+    evidence_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$",
+                                     description="reference to the licence record; never the document or a secret")
+    licensor: str | None = Field(default=None, min_length=1, max_length=200)
+    expires_at: AwareDatetime | None = None
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class LifecycleBody(_Body):
@@ -855,8 +866,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         a = registry().get(p.scope.tenant_id, b, sha)
         if a is None:
             raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 42: the human rights decisions as they stand now
+            eff = rights_records.effective(conn, p.scope.tenant_id, b, sha)
         return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
-                "publish": media_lifecycle.publish_eligibility(a),
+                "publish": media_lifecycle.publish_eligibility(a, rights=eff),
                 "physical_purge": "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING",
                 "synthetic": True}
 
@@ -889,6 +902,27 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         except media_lifecycle.LifecycleError as e:
             raise SandboxError(e.status, e.code, e.message) from e
         return _lifecycle_view(p, b, sha)
+
+    # ---- Mission 42: human rights decisions on real source media (append-only; approves and publishes nothing) ---
+    @r.get("/assets/{sha}/rights", response_model=M.MediaRightsResponse)
+    def asset_rights(sha: str, brand_id: str | None = Query(default=None),
+                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        try:
+            return rights_records.view(svc.db, p.scope.tenant_id, b, sha)
+        except rights_records.RightsRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
+    @r.post("/assets/{sha}/rights", response_model=M.MediaRightsResponse)
+    def decide_asset_rights(sha: str, body: MediaRightsBody, authorization: str | None = Header(default=None)
+                            ) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id)  # the role check is the approver rule, not the media-write role
+        try:
+            return rights_records.decide(svc.db, p, b, sha, decision=body.decision, uses=body.uses,
+                                         evidence_ref=body.evidence_ref, licensor=body.licensor,
+                                         expires_at=body.expires_at, reason=body.reason)
+        except rights_records.RightsRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
 
     @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
     def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:

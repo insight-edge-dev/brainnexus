@@ -133,7 +133,10 @@ class CreativeLabProviderAsset(BaseModel):
     provider_id: str
     model_id: str | None = None
     receipt: str  # the recorded successful provider request
-    license_status: str
+    license_status: str  # as stored: a provider licence is UNKNOWN; the human decision is ``rights``
+    rights: Literal["UNDECIDED", "CLEARED", "RESTRICTED", "REVOKED"]
+    rights_uses: list[str]
+    rights_expires_at: str | None = None
     created_at: str
 
 

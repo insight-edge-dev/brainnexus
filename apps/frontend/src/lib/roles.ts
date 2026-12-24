@@ -33,6 +33,8 @@ export const ROLE_REQUIREMENTS = {
   knowledgeEditor: { anyOf: ["brand_editor"], what: "Adding trusted knowledge or reviewing a knowledge chunk" },
   /** Mission 38 lane E (assumed): client team management is a human tenant_admin action (platform_admin also allowed). */
   teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
+  /** media/rights_records.py decide (human approver, never the person who registered the asset). */
+  mediaRights: { anyOf: ["sandbox_approver"], what: "Deciding media rights" },
 } as const;
 
 export type RoleRequirement = { anyOf: readonly string[]; what: string };

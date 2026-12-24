@@ -28,6 +28,8 @@ import type {
   CreativeLabRepairOut,
   CreativeQcCheck,
   CreativeQcReport,
+  MediaRightsBody,
+  MediaRightsResponse,
 } from "../contracts/generated";
 import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES } from "./creative-client";
 import { NOT_REPORTED } from "./reported";
@@ -44,6 +46,7 @@ export type {
   CreativeLabItem,
   CreativeLabProductionOut,
   CreativeLabProviderAsset,
+  CreativeLabProviderMediaList,
   CreativeLabQcList,
   CreativeLabQcOut,
   CreativeLabQcSummary,
@@ -73,6 +76,9 @@ export const creativeLabApi = {
   createBatch: (body: CreativeLabBatchBody, key: string, f: typeof fetch = fetch) => sandboxPost<CreativeLabBatchOut>(`${LAB}/briefs`, body, key, f),
   /** Stored provider media of the brand that a production may use (nothing is generated or paid for). */
   providerMedia: (brandId: string, f: typeof fetch = fetch) => sandboxGet<CreativeLabProviderMediaList>(`${LAB}/provider-media?${q(brandId)}`, f),
+  /** A human approver's rights decision on one stored provider asset (append-only; the backend decides who may). */
+  decideRights: (sha: string, body: MediaRightsBody, key: string, f: typeof fetch = fetch) =>
+    SHA.test(sha) ? sandboxPost<MediaRightsResponse>(`creative/assets/${sha}/rights`, body, key, f) : invalid("asset hash"),
   produce: (body: CreativeLabProductionBody, key: string, f: typeof fetch = fetch) =>
     BRIEF_ID.test(body.brief_id) ? sandboxPost<CreativeLabProductionOut>(`${LAB}/productions`, body, key, f) : invalid("brief id"),
   qcList: (brandId: string, opts: { briefId?: string; verdict?: Verdict } = {}, f: typeof fetch = fetch) => {
@@ -468,6 +474,20 @@ export function batchBody(brandId: string, seed: string, rows: readonly BatchRow
     ...(r.artworkLed ? { artwork_led: true } : {}),
   }));
   return { brand_id: brandId, seed: seed.trim(), items, use_research: useResearch, use_dna: useDna };
+}
+
+export type RightsDecision = MediaRightsBody["decision"];
+
+/** The recorded rights of a stored provider asset, as the backend reports them; an elapsed licence is no clearance. */
+export function rightsView(a: Pick<CreativeLabProviderAsset, "rights" | "rights_uses" | "rights_expires_at">, now: number = Date.now()): { label: string; badge: string } {
+  if (a.rights === "CLEARED") {
+    const end = a.rights_expires_at ? Date.parse(a.rights_expires_at) : null;
+    if (end !== null && !(end > now)) return { label: "Licence ended", badge: "badge-bad" };
+    return { label: `Cleared: ${a.rights_uses.map((u) => (u === "youtube" ? "YouTube" : u === "whatsapp" ? "WhatsApp" : u)).join(", ")}`, badge: "badge-ok" };
+  }
+  if (a.rights === "RESTRICTED") return { label: "Restricted", badge: "badge-bad" };
+  if (a.rights === "REVOKED") return { label: "Withdrawn", badge: "badge-bad" };
+  return { label: "Rights not decided", badge: "badge-warn" };
 }
 
 /** One choice per spoken unit: `narration:<sha>` or `presenter:<sha>` (a clip carries its own voice). */
