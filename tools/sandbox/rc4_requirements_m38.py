@@ -412,9 +412,16 @@ QL: dict[str, tuple] = {
 TASKS: dict[str, tuple] = {
     "T00": (GB, ["tools/h0/build_h0_intake.py", "docs/h0/intake"], [], "-", "named humans, accounts, servers",
             "owner + L00 (B-01..B-04)", "", ""),
-    "T01": (PA, ["apps/backend/uv.lock", "apps/frontend/package-lock.json", ".github/workflows/ci.yml", "tools/ci/image_scan.sh"],
-            [], "no SBOM is generated and no licence-review record exists (pip-audit/npm audit/Trivy run in CI)",
-            "-", "", "H", ""),
+    # Mission 41 central: stale text corrected. M39 lane I added the CycloneDX SBOM + licence inventory and policy
+    # (tools/ci/sbom.py, ./dev.sh sbom, docs/operations/SBOM_SUMMARY.md; tested by test_m39i_supply_chain.py). The
+    # review file accepts nothing by itself: the licence-review record needs a named human, so governance-blocked.
+    "T01": (GB, ["apps/backend/uv.lock", "apps/frontend/package-lock.json", ".github/workflows/ci.yml", "tools/ci/image_scan.sh",
+                 "tools/ci/sbom.py", "tools/ci/license_policy.json", "tools/ci/license_review.json",
+                 "docs/operations/SBOM_SUMMARY.md"],
+            [T + "test_m39i_supply_chain.py"],
+            "named human licence review of the REVIEW packages (tools/ci/license_review.json); SBOM stored per release "
+            "once a release process exists (T19)",
+            "-", "named licence reviewer + L00", "H", ""),
     "T02": (GB, ["dev.sh", ".github/workflows/ci.yml", "apps/backend/src/brain_nexus"], [],
             "branch protection / required checks need a remote", "repository public by owner choice (B-02)",
             "owner/L00; push only with human approval", "", ""),
@@ -648,12 +655,14 @@ TECH_GAPS = [
     ("Automation Studio frontend + operational dashboards", "T15 T44 T45 K14", "apps/frontend",
      "editor/run views on validated backend paths only", "DONE M38 lane D (against fixtures; live wiring checked by integration)"),
     ("SBOM and licence-review artefact (T01 deliverable)", "T01 QA501-Q10-02", "tools/ci + .github",
-     "generate CycloneDX/SPDX for backend lockfile, frontend lockfile and images; store per release", "NOT DONE in M38 (lane H did infra/devex; no SBOM generated)"),
-    ("34 partial capabilities (M37: 46; its 12 partial google_seo ones are now disabled by scope): mapped "
-     "workflows without an RC4 placement or runtime entry point",
+     "generate CycloneDX/SPDX for backend lockfile, frontend lockfile and images; store per release", "DONE M39 lane I (AI-run: tools/ci/sbom.py, ./dev.sh sbom, SBOM_SUMMARY.md, test_m39i_supply_chain.py); named human licence review pending"),
+    ("23 partial capabilities (M41 regeneration; M38: 34; M37: 46, its 12 partial google_seo ones now disabled by "
+     "scope): mapped workflows without an RC4 placement or runtime entry point",
      "see csv rows with status 'partial' (registry.capability)", "agents/central_brain (planner, runtime_paths)",
      "add opt-in PROPOSED routing entry points (as fm-1 did) so L00 can accept or reject per triple; "
-     "activation stays an owner/L00 decision", "unassigned"),
+     "activation stays an owner/L00 decision", "PARTIAL M41 (S6A/S6B/S7 placed 27 triples; 46 blocking triples remain: "
+     "29 unplaced, 23 of them with owner/L00 decision records in docs/sandbox/RC4_PLACEMENT_DECISIONS.json; 17 wait "
+     "on the publication gate)"),
     ("Adversarial poison and injection matrices as AI-run tests", "QA501-Q07-04 QA501-Q08-04 T070",
      "tests + agents/central_brain/skills_security", "matrix over upload/tool output/document/shared memory/RAG; "
      "independent results still need L06", "unassigned"),
@@ -953,8 +962,13 @@ def main() -> int:
         "W25": (GB, "go/no-go request only; canary blocked", PUBLISH_AUTH, ""),
         "W31": (GB, "plans/caps/payment gateway/invoice policy PENDING_OWNER", COMMERCIAL_AUTH, ""),
         "W34": (GB, "T19/T47/T50/T51/T48 pending: checklists only", "T19 -> T47 -> T50 -> T51 (T48 later)", ""),
-        "W08": (PA, "steps execute but render pipelines run in-process (I-3); presenter path mock-only", BASE_AUTH, "B/F"),
-        "W09": (PA, "steps execute but render pipelines run in-process (I-3); presenter path mock-only", BASE_AUTH, "B/F"),
+        # Mission 41 central: the I-3 text was stale. In queue mode every W08/W09 production render runs as a media job
+        # (M38 lane B: video cut + thumbnail from cover; M39 lane F: voiced render; docs/sandbox/M38_MEDIA_WORKERS.md).
+        # What remains is the real presenter provider (HeyGen) behind its activation records: not live-validated.
+        "W08": (NLV, "presenter path runs on the mock provider only (HeyGen owner verification, avatar consent, billing "
+                "approval and GO records needed); renders run on media workers in queue mode", BASE_AUTH, "B/F"),
+        "W09": (NLV, "presenter path runs on the mock provider only (HeyGen owner verification, avatar consent, billing "
+                "approval and GO records needed); renders run on media workers in queue mode", BASE_AUTH, "B/F"),
     }
     for w in sorted(mx_wf):
         r = mx_wf[w]
@@ -1298,8 +1312,8 @@ def main() -> int:
            "test to O64; M38 uses requirementTestIndex (TR01–TR13) and the subject role (TA##).",
            "5. **Executable but without a live input** (matrix: Implemented and tested): " +
            ", ".join(f"{c} ({v[1]})" for c, v in sorted(LIVE_INPUT_ABSENT.items())) + ".",
-           "6. **W08/W09 'Implemented and tested'** in the matrix although render pipelines still run in-process "
-           "(I-3 partial, M37 A2) and the presenter path ran on the mock provider only.",
+           "6. **W08/W09 'Implemented and tested'** in the matrix although the presenter path runs on the mock provider "
+           "only. (The I-3 render move landed in M38 lane B and M39 lane F; M41 classes W08/W09 not live-validated.)",
            "7. **'Implemented and tested' workflows are not automatically scheduled**: the automation tick is "
            "API-triggered; no Temporal Schedule exists (`create_schedule`/`ScheduleSpec` absent from the repo).",
            "8. **A29 / C040 / C041 'Implemented and tested'** cover prepare-only publishing; the adapter is never "
@@ -1314,7 +1328,7 @@ def main() -> int:
            "Suggested `tools/h0/build_traceability.py` changes (not applied; the matrix is generated and owned "
            "centrally): (a) classify Google/Search as *Disabled by scope*, not *Pending formal acceptance*; (b) add "
            "a LIVE_INPUT_ABSENT set → *Implemented but not live-validated*; (c) add WORKFLOW_HOLDS entries for "
-           "W08/W09 (I-3) until lane B lands, and a note that no workflow is Temporal-scheduled until lane A lands; "
+           "W08/W09 (I-3) until lane B lands (landed: M38 lane B, M39 lane F), and a note that no workflow is Temporal-scheduled until lane A lands; "
            "(d) compute requirement rows from ticket↔test links and requirementTestIndex instead of the "
            "first-50 placeholder; (e) emit contract rows K01–K24; (f) M38 central work (0029 platform directory, "
            "plan catalogue, K-S1/K-S5) is not capability-scoped and needs no matrix change; the new lanes' "
