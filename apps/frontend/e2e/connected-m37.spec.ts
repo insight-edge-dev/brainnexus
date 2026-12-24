@@ -432,6 +432,25 @@ test.describe("workflow editor", () => {
     expect(posts(log.calls, "automations/validate")[0].body).toMatchObject({ brand_id: "fx-brand-a" });
   });
 
+  test("the save confirmation stays after the editor reloads onto the saved version", async ({ page }) => {
+    let latest = 2; // like the backend: the read after a save reports the new version, which remounts the editor
+    await installM37(page, m37Gets(CTX_EDITOR), (c) => {
+      if (c.path === "automations/validate") return { body: VALID };
+      if (c.method === "POST" && c.path === "automations/fx-auto-1/versions") {
+        latest = 3;
+        return { status: 201, body: automation({ latest_version: latest }) };
+      }
+      if (c.method === "GET" && c.path === "automations/fx-auto-1") return { body: automation({ latest_version: latest }) };
+      return undefined;
+    });
+    await page.goto("/automations/fx-auto-1/editor");
+    await page.getByTestId("set-budget").fill("30000");
+    await page.getByTestId("editor-save").click();
+    await expect(page.getByTestId("editor-bar")).toContainText("Editing from v3"); // the reload has happened
+    await expect(page.getByTestId("editor-dirty")).toHaveCount(0);
+    await expect(page.getByTestId("editor-save-done")).toContainText("draft v3");
+  });
+
   test("a backend MANDATORY_CONTROL_MISSING / VERSION_CONFLICT on save is shown, nothing assumed saved", async ({ page }) => {
     await installM37(page, m37Gets(CTX_EDITOR), (c) => {
       if (c.path === "automations/validate") return { body: VALID };

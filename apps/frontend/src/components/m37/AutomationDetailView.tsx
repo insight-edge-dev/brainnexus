@@ -86,7 +86,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
   return (
     <ResourceGate resources={[scope.ctx, auto]} header={<Header />} loadingLabel="Loading the automation…" rows={2}>
-      {() => <Body mode={mode} scope={scope} a={auto.state.data as AutomationDetail} refresh={auto.refresh} />}
+      {() => <Body key={automationId} mode={mode} scope={scope} a={auto.state.data as AutomationDetail} refresh={auto.refresh} />}
     </ResourceGate>
   );
 }
@@ -98,6 +98,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
   const [confirm, setConfirm] = useState<"active" | "paused" | "archived" | null>(null);
   const [cloning, setCloning] = useState(false);
   const st = useAction();
+  const settingsSave = useAction();
   const router = useRouter();
   const runsLoad = useCallback(() => automationsApi.runs(tp, { brand_id: a.brand_id, automation_id: a.automation_id, limit: 100 }), [tp, a.brand_id, a.automation_id]);
   const runs = useSandbox(mode, runsLoad);
@@ -208,7 +209,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         </ReasonDialog>
       ) : null}
       <Versions scope={scope} a={a} onChanged={refresh} />
-      <SettingsCard key={`settings-${a.latest_version}`} mode={mode} scope={scope} a={a} onSaved={refresh} />
+      <SettingsCard key={`settings-${a.latest_version}`} mode={mode} scope={scope} a={a} act={settingsSave} onSaved={refresh} />
       <div className="grid grid-2 mt-2">
         <Schedules mode={mode} scope={scope} a={a} accounts={eligible} onChanged={refresh} />
         <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />

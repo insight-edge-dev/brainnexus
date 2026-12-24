@@ -28,8 +28,10 @@ from sqlalchemy import text
 
 from brain_nexus.media.benchmark import NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import costs as C
+from brain_nexus.media.benchmark import readiness as rd
 from brain_nexus.media.benchmark.definition import definition
 from brain_nexus.media.creative import render as R
+from brain_nexus.sandbox import benchmark_router
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import TOKEN_TABLE
 from brain_nexus.tests.test_m41_lc_0044_migration import drop_creative_rows
@@ -296,7 +298,7 @@ def admin_count(engine, table: str, tenant: str) -> int:
         return int(c.execute(text(f"SELECT count(*) FROM {table} WHERE tenant_id=:t"), {"t": tenant}).scalar_one())
 
 
-def test_roles_scope_and_isolation(api, db):
+def test_roles_scope_and_isolation(api, db, monkeypatch, tmp_path):
     # a run created without rendering (no samples, one static deliverable) for the isolation checks
     v = _run(api, ED, BR, "full", f"m41le-iso-{uuid.uuid4().hex[:8]}", samples=False, deliverables=["D02"], scale=4,
              repair=False, key="isolation")
@@ -335,6 +337,32 @@ def test_roles_scope_and_isolation(api, db):
     assert set(rec) == {"openai", "elevenlabs", "heygen", "cloudinary"}
     assert rec["heygen"] == {"provider_id": "heygen", "owner_verify": False, "provider_approve": False,
                              "billing_approve": False, "go": False}
-    assert {c["status"]: c["count"] for c in body["counts"]}["READY"] == 0
+    # the committed matrix records the machine that generated it, so only machine-independent facts are pinned on it
+    cells = [(x["provider_id"], c["check"], c["status"]) for x in body["rows"] for c in x["cells"]]
+    assert {c["status"]: c["count"] for c in body["counts"]} == \
+        {s: sum(1 for c in cells if c[2] == s) for s in rd.STATUSES}
+    assert {p: s for p, k, s in cells if k == "permissions" and p in rd.FIRST_STAGE_PROVIDERS} == \
+        {p: "MISSING" for p in rd.FIRST_STAGE_PROVIDERS}  # this client has no activation record
     assert all(set(x) == {"provider_id", "owner_verify", "provider_approve", "billing_approve", "go"} and
                all(isinstance(x[k], bool) for k in x if k != "provider_id") for x in body["activation_records"])
+    # exact counts on matrices this test controls: no credential -> nothing READY; credentials alone authorize nothing
+    saved = tmp_path / "readiness.json"
+    monkeypatch.setattr(benchmark_router, "READINESS_FILE", (str(saved),))
+
+    def ready(raw: dict) -> set[tuple[str, str]]:
+        saved.write_text(json.dumps({"tools_reduced": {p: rd.reduce_tool(p, raw.get(p, {})) for p in rd.PROVIDERS}}),
+                         encoding="utf-8")
+        m = _ok(api.get(f"{B}/readiness", headers=_h(VIEW)))
+        assert m["available"] is True and m["ready_for_live_first_stage"] is False and m["network_calls"] == 0
+        found = {(x["provider_id"], c["check"]) for x in m["rows"] for c in x["cells"] if c["status"] == "READY"}
+        assert {c["status"]: c["count"] for c in m["counts"]}["READY"] == len(found)
+        return found
+
+    assert ready({}) == set()
+    key = {"checks": [{"check": "api_key", "status": "PASS"}]}
+    names = {"cloudinary": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
+             "youtube": ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YOUTUBE_API_KEY", "BN_YOUTUBE_TOKEN_KEY")}
+    assert ready({"openai": key, "elevenlabs": key, "heygen": key,
+                  "cloudinary": {"credentials": {n: {"present": True} for n in names["cloudinary"]}},
+                  "youtube": {"credentials": {n: "present" for n in names["youtube"]}}}) == \
+        {(p, "credential_presence") for p in rd.PROVIDERS}

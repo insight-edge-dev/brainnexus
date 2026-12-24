@@ -4,8 +4,9 @@
  * Mission 41 lane A (operator-approved, beyond RC4: OP-02): the route guard of the two portals. UX only: the backend
  * authorizes every request from the principal.
  *
- * - A client's team on a Super Admin page: an explanation above the page, and the page itself still renders, so it
- *   shows the backend's own refusal (403 PLATFORM_ADMIN_REQUIRED, "not permitted") rather than a frontend claim.
+ * - Any client principal on a Super Admin page: an explanation above the page, and the page itself still renders, so
+ *   it shows the backend's own refusal (403: PLATFORM_ADMIN_REQUIRED for the team, FORBIDDEN for a read-only account)
+ *   rather than a frontend claim.
  * - A read-only client account on a team page: the page is replaced by the explanation (its endpoints refuse a
  *   client principal outright, so rendering its controls would offer actions that cannot work).
  *
@@ -14,7 +15,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { PORTAL_LABEL, portalKind, routeBlock } from "../../lib/portal";
+import { PORTAL_LABEL, isPlatformRoute, portalKind, routeBlock } from "../../lib/portal";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
 
@@ -23,7 +24,7 @@ export function PortalGuard({ children }: { children: ReactNode }) {
   const { portal } = useShellStatus();
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const reason = routeBlock(kind, pathname);
-  if (!reason || !kind || kind !== "client_viewer") {
+  if (!reason || !kind || kind !== "client_viewer" || isPlatformRoute(pathname)) {
     // One tree shape whether or not the explanation shows, so the page is never remounted when the portal loads.
     const banner =
       reason && kind ? (

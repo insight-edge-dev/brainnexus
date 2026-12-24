@@ -84,7 +84,7 @@ function build(layout: Layout, cat: Map<string, NavEntry>): NavGroup[] {
     .filter((g) => g.items.length > 0);
 }
 
-const isPlatformRoute = (href: string) => href === "/platform" || href.startsWith("/platform/");
+export const isPlatformRoute = (href: string) => href === "/platform" || href.startsWith("/platform/");
 
 /** The navigation for a portal. A client team (not read-only) also keeps the console's other team tools. */
 export function portalNav(kind: PortalKind | null): NavGroup[] {

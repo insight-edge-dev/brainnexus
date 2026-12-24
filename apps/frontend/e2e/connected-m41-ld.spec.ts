@@ -186,8 +186,8 @@ function backend(ctx: { roles: string[] }) {
   };
 }
 
-async function open(page: Page, path: string, ctx: { roles: string[] } & Record<string, unknown> = CTX_EDITOR) {
-  const log = await installM37(page, gets(ctx), backend(ctx));
+async function open(page: Page, path: string, ctx: { roles: string[] } & Record<string, unknown> = CTX_EDITOR, over: Record<string, unknown> = {}) {
+  const log = await installM37(page, { ...gets(ctx), ...over }, backend(ctx));
   await page.goto(path);
   return log;
 }
@@ -341,8 +341,20 @@ test.describe("Lane D · Learning Center", () => {
     expect(posts(log.calls, "learning/proposals")[0].body).toEqual({
       scope_level: "brand", tenant_id: TEN, brand_id: BR, kind: "retrieval_weighting", target_key: "composer.weights",
       payload: { weights: { relevance: 0.8, freshness: 0.3, level_brand: 0.25, level_client: 0.2, level_shared: 0.05 } }, rationale: "more weight on relevance",
+      corrects_proposal_id: null, // Lane H change control: an ordinary proposal corrects no HELD proposal
     });
+    await expect(page.getByTestId("learning-corrects")).toHaveCount(0); // nothing is HELD
     expect(log.external).toEqual([]);
+  });
+
+  test("a proposal that corrects a HELD one carries that proposal's id", async ({ page }) => {
+    const held = proposal("fx-lp-held", "HELD", { version: 4, change_control: { hold_codes: ["METRIC_REGRESSION"] } });
+    const log = await open(page, "/learning", CTX_APPROVER, { "learning/proposals": { ...PROPOSALS, proposals: [...PROPOSALS.proposals, held] } });
+    await page.getByTestId("learning-corrects").selectOption("fx-lp-held");
+    await page.getByTestId("learning-rationale").fill("repairs the regression");
+    await page.getByTestId("learning-create-submit").click();
+    await expect.poll(() => posts(log.calls, "learning/proposals").length).toBe(1);
+    expect(posts(log.calls, "learning/proposals")[0].body).toMatchObject({ kind: "retrieval_weighting", target_key: "composer.weights", corrects_proposal_id: "fx-lp-held" });
   });
 
   test("a client viewer is told the Learning Center is internal", async ({ page }) => {

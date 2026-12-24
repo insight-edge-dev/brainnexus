@@ -626,6 +626,35 @@ test.describe("Brand settings and Studio additions", () => {
     expect(posts(log.calls, "clients/fx-client-a/brands/fx-brand-a", "PATCH")[0].body).toEqual({ expected_version: 2, settings: { brand_voice: "calm, plain-spoken", approval_policy: "dual_independent" } });
   });
 
+  test("brand and automation settings confirmations stay after the reload onto the saved version", async ({ page }) => {
+    let brandVersion = 2;
+    let latest = 2;
+    await installM37(page, m39Gets(CTX_EDITOR), (c) => {
+      const brand = { brand_id: "fx-brand-a", name: "Fixture Brand A", status: "active", settings: {} };
+      if (c.path === "clients/fx-client-a/brands/fx-brand-a") {
+        if (c.method === "PATCH") brandVersion = 3;
+        return { body: { ...brand, version: brandVersion } };
+      }
+      if (c.method === "POST" && c.path === "automations/fx-auto-1/versions") {
+        latest = 3;
+        return { status: 201, body: automation({ latest_version: latest }) };
+      }
+      if (c.method === "GET" && c.path === "automations/fx-auto-1") return { body: automation({ latest_version: latest }) };
+      return undefined;
+    });
+    await page.goto("/workspace?tab=brand");
+    await page.getByTestId("brand-setting-brand_voice").fill("calm, plain-spoken");
+    await page.getByTestId("brand-save").click();
+    await expect(page.getByTestId("brand-settings")).toContainText("version 3");
+    await expect(page.getByTestId("brand-done")).toContainText("version 3");
+    await page.goto("/automations/fx-auto-1");
+    await page.getByTestId("settings-edit").click();
+    await page.getByTestId("settings-topics").fill("Emergency funds\nSIP basics");
+    await page.getByTestId("settings-save").click();
+    await expect(page.getByTestId("auto-settings")).toContainText("Settings (v3)");
+    await expect(page.getByTestId("settings-done")).toContainText("draft v3");
+  });
+
   test("Studio: topic rotation, runs per day and dual approval reach the new version; mandatory content stage stays locked", async ({ page }) => {
     const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => (c.method === "POST" && c.path === "automations/fx-auto-1/versions" ? { status: 201, body: automation({ latest_version: 3 }) } : undefined));
     await page.goto("/automations/fx-auto-1");

@@ -49,7 +49,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsFields, useBrandAccounts } from "../m38/AutomationSettings";
-import { ActionError, ActionStatus, ConnectedOnly, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
+import { ActionError, ActionStatus, ConnectedOnly, RoleNote, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
   return (
@@ -76,7 +76,7 @@ export function WorkflowEditorView({ mode, automationId }: { mode: ApiMode; auto
         <ConnectedOnly what="The workflow editor" />
       </>
     );
-  return <Connected mode={mode} automationId={automationId} />;
+  return <Connected key={automationId} mode={mode} automationId={automationId} />;
 }
 
 function Connected({ mode, automationId }: { mode: ApiMode; automationId: string }) {
@@ -86,6 +86,8 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
   const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
   const catalog = useSandbox<Catalog>(mode, automationsApi.catalog);
+  // Held here, not in Editor: a save changes latest_version, which remounts Editor and would discard its confirmation.
+  const save = useAction();
   return (
     <ResourceGate resources={[scope.ctx, auto, catalog]} header={<Header />} loadingLabel="Loading the editor…" rows={2}>
       {() => {
@@ -94,7 +96,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
           <>
             <Header a={a} />
             {a.latest_definition ? (
-              <Editor key={`${a.automation_id}-${a.latest_version}`} mode={mode} scope={scope} a={a} catalog={catalog.state.data as Catalog} onSaved={auto.refresh} />
+              <Editor key={`${a.automation_id}-${a.latest_version}`} mode={mode} scope={scope} a={a} catalog={catalog.state.data as Catalog} save={save} onSaved={auto.refresh} />
             ) : (
               <Notice tone="warn">The backend did not report the latest definition of this automation; nothing can be edited.</Notice>
             )}
@@ -107,7 +109,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
 
 type Validation = { state: "idle" | "checking" | "ok" | "error"; result: ValidationOut | null; error: unknown };
 
-function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; catalog: Catalog; onSaved: () => void }) {
+function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; catalog: Catalog; save: Action; onSaved: () => void }) {
   const tp = scope.tenantParam;
   const [d, setD] = useState<Definition>(() => layout(a.latest_definition as Definition));
   const [selected, setSelected] = useState<string | null>(null);
@@ -117,7 +119,6 @@ function Editor({ mode, scope, a, catalog, onSaved }: { mode: ApiMode; scope: Wo
   // Mission 40 PB: a removed connection reports what the backend's validation says about exactly that new draft.
   const afterEdit = useRef<{ text: string; of: Definition } | null>(null);
   const [dirty, setDirty] = useState(false);
-  const save = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const readOnly = a.status === "archived";
   const accounts = useBrandAccounts(mode, tp, a.brand_id);

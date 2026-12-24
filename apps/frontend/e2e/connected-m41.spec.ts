@@ -75,6 +75,17 @@ test.describe("Two portals (Mission 41 LA)", () => {
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
+  test("read-only client account on a Super Admin page: the explanation and the backend's own refusal both stay", async ({ page }) => {
+    await installM37(page, m41Gets("viewer"), (c) =>
+      c.path.startsWith("platform/") ? err(403, "FORBIDDEN", "client principals are refused") : undefined,
+    );
+    await page.goto("/platform/clients");
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "explain"); // the portal has loaded
+    await expect(page.getByTestId("access-denied")).toHaveAttribute("data-state", "FORBIDDEN");
+    await expect(page.getByTestId("onboard-open")).toHaveCount(0);
+    await expect(page.getByTestId("clients-table")).toHaveCount(0);
+  });
+
   test("Super Admin: platform navigation, every client's content with a client column, client filter and per-client counts", async ({ page }) => {
     const items = [
       summary({ client_name: "Fixture Client A" }),

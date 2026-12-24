@@ -273,6 +273,22 @@ def test_matrix_is_five_by_fifteen_and_every_cell_is_backed():
     assert live["ready_for_live_first_stage"] is False  # consents, rates, budget conflict: still blocking
 
 
+def test_a_ready_cell_needs_every_named_check_to_pass():
+    def pricing(*checks: dict) -> dict:
+        m = rd.matrix({"openai": {"checks": list(checks)}})
+        return next(c for r in m["rows"] if r["provider_id"] == "openai" for c in r["cells"]
+                    if c["check"] == "current_pricing")
+
+    ok = {"check": "pricing", "status": "PASS", "codes": []}
+    # docs-read prices: the tool's pricing check passes while the owner has verified no rate -> never READY
+    held = pricing(ok, {"check": "owner_verification", "status": "FAIL", "codes": ["OWNER_VERIFICATION_PENDING"]})
+    assert held["status"] == "PENDING_OWNER" and held["codes"] == ["OWNER_VERIFICATION_PENDING"]
+    # a check that did not pass blocks the cell even when the tool gives no code
+    assert pricing(ok, {"check": "owner_verification", "status": "NOT_CHECKED", "codes": []})["status"] == \
+        "PENDING_OWNER"
+    assert pricing(ok, {"check": "owner_verification", "status": "PASS", "codes": []})["status"] == "READY"
+
+
 def test_committed_matrix_is_consistent_and_names_only():
     path = REPO / "docs" / "sandbox" / "M41_PROVIDER_READINESS.json"
     saved = json.loads(path.read_text(encoding="utf-8"))

@@ -92,13 +92,13 @@ def _cell(status: str, detail: str, *, source: str | None = None, codes: list[st
 
 def _from_tool(t: dict[str, Any], prov: str, check_names: tuple[str, ...], ok: str, detail: str, *,
                source: str | None = None, missing_status: str = "MISSING") -> dict[str, Any]:
-    """A cell from the named checks of the tool output (all PASS = ``ok`` status)."""
+    """A cell from the named checks of the tool output (``ok`` only when every one of them is PASS)."""
     found = [c for c in t.get("checks") or [] if c.get("check") in check_names]
-    codes = [x for c in found for x in (c.get("codes") or ([c["code"]] if c.get("code") else []))
-             if c.get("status") != "PASS"]
+    failed = [c for c in found if c.get("status") != "PASS"]
+    codes = [x for c in failed for x in (c.get("codes") or ([c["code"]] if c.get("code") else []))]
     if not found:
         return _cell("PENDING_OWNER", f"{detail} (the tool reports no such check)", source=source, tool=TOOLS[prov])
-    if not codes:
+    if not failed:
         return _cell(ok, detail, source=source, tool=TOOLS[prov])
     return _cell(missing_status, detail, source=source, tool=TOOLS[prov], codes=codes)
 
@@ -141,8 +141,9 @@ def _openai(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
         "models": _from_tool(t, "openai", ("model_config", "owner_verification"), "READY", "every route is "
                              "PENDING_OWNER until owner-verify (AI_DOCS_READ model ids are never routable)",
                              source="apps/backend/config/openai_models.example.json", missing_status="PENDING_OWNER"),
-        "current_pricing": _from_tool(t, "openai", ("pricing",), "READY", "per-image ceilings need OWNER_VERIFIED "
-                                      "(size, quality) rates; docs-read prices are DOCS_READ_UNVERIFIED (ESTIMATED, "
+        "current_pricing": _from_tool(t, "openai", ("pricing", "owner_verification"), "READY", "per-image ceilings "
+                                      "need OWNER_VERIFIED (size, quality) rates; docs-read prices are "
+                                      "DOCS_READ_UNVERIFIED (ESTIMATED, "
                                       "never admissible)", missing_status="PENDING_OWNER",
                                       source="apps/backend/scripts/prepare_provider_config.py"),
         "account_limits": _cell("PENDING_OWNER", "project rate limits / usage tier are not read (no network); the "

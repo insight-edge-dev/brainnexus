@@ -66,8 +66,8 @@
     "IMPLEMENTED": 24,
     "MISSING": 8,
     "NOT_APPLICABLE": 12,
-    "PENDING_OWNER": 18,
-    "READY": 7
+    "PENDING_OWNER": 19,
+    "READY": 6
   },
   "definition": {
     "definition_sha256": "58ea55bd2690c9ee4494f3c198fd854381bf219c3e94de51fe82c778b7d3b247",
@@ -76,6 +76,7 @@
   "first_stage_blocking": [
     "openai:endpoints",
     "openai:models",
+    "openai:current_pricing",
     "openai:account_limits",
     "openai:permissions",
     "openai:avatar_voice_consent",
@@ -184,6 +185,7 @@
   "note": "plan, not an authorization: every cell is a tool output (codes only), a code path, or PENDING_OWNER / HELD; AI-read prices are ESTIMATED and never admissible",
   "pending_owner": [
     "openai:models",
+    "openai:current_pricing",
     "openai:account_limits",
     "openai:avatar_voice_consent",
     "openai:maximum_possible_charge",
@@ -361,10 +363,13 @@
         },
         {
           "check": "current_pricing",
+          "codes": [
+            "OWNER_VERIFICATION_PENDING"
+          ],
           "detail": "per-image ceilings need OWNER_VERIFIED (size, quality) rates; docs-read prices are DOCS_READ_UNVERIFIED (ESTIMATED, never admissible)",
           "label": "Current pricing (AI-read = ESTIMATED)",
           "source": "apps/backend/scripts/prepare_provider_config.py",
-          "status": "READY",
+          "status": "PENDING_OWNER",
           "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
         },
         {

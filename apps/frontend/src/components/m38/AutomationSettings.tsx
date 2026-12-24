@@ -29,7 +29,7 @@ import { humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
 
 /** The brand's accounts for the picker (GET /accounts?brand_id); eligibility is decided per row. */
 export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string) {
@@ -348,14 +348,16 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
   );
 }
 
-/** Detail page card: view the settings, edit them and save them as a new draft version. */
-export function SettingsCard({ mode, scope, a, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; onSaved: () => void }) {
+/**
+ * Detail page card: view the settings, edit them and save them as a new draft version. The page owns the save action:
+ * a save changes the version this card is keyed by, and the confirmation must survive that remount.
+ */
+export function SettingsCard({ mode, scope, a, act, onSaved }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; act: Action; onSaved: () => void }) {
   const tp = scope.tenantParam;
   const def = a.latest_definition as Definition | undefined;
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(a.name);
   const [s, setS] = useState<DefSettings | null>(def?.settings ?? null);
-  const act = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id);
   const errs = s ? settingsErrors(s, { spendLimit: scope.client.state.data?.entitlements?.spend_limit_microcredits ?? null }) : [];

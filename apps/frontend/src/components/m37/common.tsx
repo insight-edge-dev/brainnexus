@@ -71,6 +71,8 @@ export function useAction() {
   return { busy, done, error, run, reset };
 }
 
+export type Action = ReturnType<typeof useAction>;
+
 export function ActionStatus({ a, testId = "action" }: { a: { done: string | null; error: unknown }; testId?: string }) {
   return (
     <>

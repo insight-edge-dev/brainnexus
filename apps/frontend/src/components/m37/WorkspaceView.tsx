@@ -51,7 +51,7 @@ import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadC
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
-import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
+import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 function Header() {
   return (
@@ -148,7 +148,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             </div>
             <div role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} className="mt-2">
               {tab === "overview" && <Overview c={c} />}
-              {tab === "brand" && (scope.brandId ? <BrandSettings mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
@@ -235,21 +235,21 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
   const tid = scope.tenantId as string;
   const load = useCallback(() => clientsApi.brand(tid, brandId), [tid, brandId]);
   const b = useSandbox<BrandOut>(mode, load);
+  const saveAction = useAction(); // survives the BrandForm remount that a saved version causes
   return (
     <ResourceGate resources={[b]} header={null} loadingLabel="Loading brand settings…" rows={1}>
-      {() => <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} onSaved={b.refresh} />}
+      {() => <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />}
     </ResourceGate>
   );
 }
 
-function BrandForm({ tid, b, roles, onSaved }: { tid: string; b: BrandOut; roles: string[] | null; onSaved: () => void }) {
+function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; roles: string[] | null; a: Action; onSaved: () => void }) {
   const id = useId();
   const [name, setName] = useState(b.name);
   const [status, setStatus] = useState(b.status);
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(SETTING_KEYS.map((k) => [k, typeof b.settings[k] === "string" ? (b.settings[k] as string) : ""])));
   const [budget, setBudget] = useState(() => budgetText(b.settings.monthly_budget_microcredits));
   const [confirmArchive, setConfirmArchive] = useState(false);
-  const a = useAction();
   const block = roleBlock(roles, ROLE_REQUIREMENTS.clientAdmin);
   const budgetErr = brandBudgetError(budget);
   const save = () =>
