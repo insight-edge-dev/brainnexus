@@ -211,7 +211,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             providers = {s.role: s.live_provider for s in d.samples if s.live_provider}
             backend = "cloudinary"
         else:
-            pipe, _prob = pp.resolve_safe(b or "")
+            pipe, _prob = pp.resolve_safe(b or "", tenant_id=p.scope.tenant_id, db=svc.db)
             providers = {k: v for k, v in L.providers_for(pipe, "mock").items() if k != "presenter_audio"}
             backend = "local"
         res = costs.stage_plan(stage, providers, backend=backend, live_scope=mode == "live")

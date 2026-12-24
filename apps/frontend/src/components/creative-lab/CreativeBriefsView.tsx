@@ -10,7 +10,7 @@
  * claims, timing) and can be rendered: the backend renders it, registers every output, runs QC and stores the report.
  * Briefs are BRIEF_READY_PENDING_HUMAN_REVIEW and approve nothing; outputs are SYNTHETIC and never published.
  */
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import {
   ASPECTS,
@@ -19,6 +19,8 @@ import {
   batchErrors,
   batches,
   creativeLabApi,
+  emptyCopy,
+  emptyData,
   formatsFor,
   maybe,
   mediaPickProblem,
@@ -46,6 +48,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { ItemContent } from "./ItemContent";
 import { MediaRightsPanel } from "./MediaRightsPanel";
 import { Card, Field, LabHeader, LaneNotice, OfflineLab, TextList, VerdictBadge, useBrands } from "./shared";
 
@@ -167,7 +170,14 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
   const [key, setKey] = useState(newKey);
   const topics = formats.topics.map((t) => ({ key: txt(t.key), label: txt(t.label), calc: typeof t.calculation === "string" ? t.calculation : null }));
   const errors = batchErrors(seed, rows);
+  const [open, setOpen] = useState<number | null>(null);
   const update = (i: number, patch: Partial<BatchRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  /** A format that only works with supplied figures or words opens their form at once. */
+  const setFormat = (i: number, row: BatchRow, patch: Partial<BatchRow> & { formatKey: string }) => {
+    const f = formatsFor(formats, patch.platform ?? row.platform).find((x) => x.key === patch.formatKey);
+    update(i, { ...patch, ...(f?.needsData && !row.data ? { data: emptyData() } : {}), ...(f?.needsCopy && !row.copy ? { copy: emptyCopy() } : {}) });
+    if (f?.needsData || f?.needsCopy) setOpen(i);
+  };
   async function submit() {
     setBusy(true);
     setError(null);
@@ -186,7 +196,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
   return (
     <Card
       title="Plan a brief batch"
-      sub="The same seed and items give the same briefs (idempotent). Topics come from the sandbox playbook (copy PENDING compliance review); numbers only from a verified calculation."
+      sub="The same seed and items give the same briefs (idempotent). Topics come from the sandbox playbook (copy PENDING compliance review), or bring your own words and figures. Numbers only come from a verified calculation or from figures you supply with their source."
       testId="creative-batch-form"
     >
       <div className="grid grid-3">
@@ -219,7 +229,8 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
               const fmts = formatsFor(formats, r.platform);
               const fmt = fmts.find((f) => f.key === r.formatKey);
               return (
-                <tr key={i} data-testid="creative-batch-row">
+                <Fragment key={i}>
+                <tr data-testid="creative-batch-row">
                   <td>{i + 1}</td>
                   <td>
                     <select
@@ -231,7 +242,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                         update(i, { topicKey: e.target.value, topic: t ? t.label : "" });
                       }}
                     >
-                      <option value="">Choose a playbook topic…</option>
+                      <option value="">{r.topic && !r.topicKey ? `Own topic: ${r.topic}` : "Choose a playbook topic…"}</option>
                       {topics.map((t) => (
                         <option key={t.key} value={t.key}>
                           {t.label}
@@ -248,7 +259,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                       onChange={(e) => {
                         const p = e.target.value as BatchRow["platform"];
                         const keep = formatsFor(formats, p).some((f) => f.key === r.formatKey);
-                        update(i, { platform: p, formatKey: keep ? r.formatKey : (formatsFor(formats, p)[0]?.key ?? ""), aspect: "", artworkLed: false });
+                        setFormat(i, r, { platform: p, formatKey: keep ? r.formatKey : (formatsFor(formats, p)[0]?.key ?? ""), aspect: "", artworkLed: false });
                       }}
                     >
                       <option value="whatsapp">WhatsApp</option>
@@ -256,7 +267,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                     </select>
                   </td>
                   <td>
-                    <select className="select" aria-label={`Item ${i + 1} format`} value={r.formatKey} onChange={(e) => update(i, { formatKey: e.target.value, aspect: "", artworkLed: false })}>
+                    <select className="select" aria-label={`Item ${i + 1} format`} value={r.formatKey} onChange={(e) => setFormat(i, r, { formatKey: e.target.value, aspect: "", artworkLed: false })}>
                       {fmts.map((f) => (
                         <option key={f.key} value={f.key}>
                           {f.label}
@@ -285,11 +296,22 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                     />
                   </td>
                   <td>
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={rows.length === 1} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove item ${i + 1}`}>
+                    <button type="button" className="btn btn-sm" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)} data-testid="creative-item-open">
+                      Words and figures
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={rows.length === 1} onClick={() => { setOpen(null); setRows((rs) => rs.filter((_, j) => j !== i)); }} aria-label={`Remove item ${i + 1}`}>
                       <Icon name="x" size={14} />
                     </button>
                   </td>
                 </tr>
+                {open === i ? (
+                  <tr>
+                    <td colSpan={7}>
+                      <ItemContent index={i} row={r} needsData={fmt?.needsData === true} needsCopy={fmt?.needsCopy === true} onChange={(p) => update(i, p)} />
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
               );
             })}
           </tbody>

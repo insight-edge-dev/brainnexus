@@ -418,7 +418,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     # ---- Batch 7 lane C: rendering + download ------------------------------------------------------------
     def _ctx(p: Principal, b: str, request: Request) -> render.RenderContext:
         return render.RenderContext(store=store(), tenant_id=p.scope.tenant_id, brand_id=b,
-                                    as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id,
+                                    as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id, db=svc.db,
                                     correlation_id=getattr(request.state, "correlation_id", "missing-correlation-id"))
 
     @r.get("/renderer", response_model=M.RendererStatusResponse)

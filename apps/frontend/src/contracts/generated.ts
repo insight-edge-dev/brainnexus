@@ -2651,6 +2651,8 @@ export interface CreativeLabCopy {
   "myth"?: string;
   "points"?: string[];
   "script_ref": string;
+  /** names of the sources the script rests on (shown on the page) */
+  "sources"?: string[];
   "takeaway"?: string;
 }
 
@@ -2700,7 +2702,11 @@ export interface CreativeLabItem {
   "aspect"?: "1:1" | "4:5" | "9:16" | "16:9" | null;
   "calc_inputs"?: Record<string, number> | null;
   "calc_kind"?: string | null;
+  /** decides the notice on every page; financial words bring the finance rules back */
+  "category"?: "finance" | "education" | "technology" | "healthcare" | "real_estate" | "general";
   "copy_override"?: CreativeLabCopy | null;
+  /** supplied figures with their source and date */
+  "dataset"?: DataRequest | null;
   "format_key": string;
   "platform": "youtube" | "whatsapp";
   "topic": string;
@@ -3148,6 +3154,31 @@ export interface Cue_Output {
   "index": number;
   "lines": string[];
   "start_ms": number;
+}
+
+export interface DataRequest {
+  "compared_with"?: string;
+  "market"?: boolean;
+  "measure": string;
+  "rows": DataRow[];
+  "shape": "trend" | "compare" | "snapshot";
+  "source": DataSource;
+  "title": string;
+  "unit": "INR" | "percent" | "points" | "count";
+}
+
+export interface DataRow {
+  "label": string;
+  "previous"?: number | null;
+  "value": number;
+}
+
+export interface DataSource {
+  "as_of": string;
+  "as_of_time"?: string;
+  "basis": "licensed_feed" | "official_publication" | "client_records" | "sample";
+  "name": string;
+  "reference"?: string;
 }
 
 export interface DataUseIn {
@@ -6571,6 +6602,14 @@ export interface Provenance_Output {
   "uses"?: string[];
 }
 
+export interface ProviderChoice {
+  "narration"?: "elevenlabs" | "openai" | "mock" | "none" | null;
+  "presenter"?: "heygen" | "mock" | "none" | null;
+  "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
+  "text"?: "openai" | "mock" | null;
+  "voices"?: Record<string, string>;
+}
+
 export interface ProviderCounts {
   "mock": number | null;
   "real": number | null;
@@ -6600,6 +6639,79 @@ export interface ProviderHealthList {
 export interface ProviderRight {
   "asset_id": string;
   "export_allowed": boolean | null;
+}
+
+export interface ProviderSelectionCreate {
+  "automation_id"?: string | null;
+  "brand_id"?: string | null;
+  "content_type"?: string | null;
+  "language"?: string | null;
+  "max_seconds"?: number | null;
+  "min_seconds"?: number | null;
+  "name": string;
+  "reason": string;
+  "selection": ProviderChoice;
+  "tenant_id"?: string | null;
+}
+
+export interface ProviderSelectionHistory {
+  "items": ProviderSelectionVersion[];
+  "rule_id": string;
+}
+
+export interface ProviderSelectionList {
+  "choices": Record<string, string[]>;
+  "items": ProviderSelectionOut[];
+  "levels": ("platform" | "client" | "brand" | "rule" | "automation")[];
+}
+
+export interface ProviderSelectionOut {
+  "automation_id": string | null;
+  "brand_id": string | null;
+  "content_type": string | null;
+  "created_at": UtcTimestamp;
+  "language": string | null;
+  "level": "platform" | "client" | "brand" | "rule" | "automation";
+  "max_seconds": number | null;
+  "min_seconds": number | null;
+  "name": string;
+  "reason": string;
+  "rule_id": string;
+  "selection": ProviderChoice;
+  "status": "active" | "retired";
+  "tenant_id": string | null;
+  "updated_at": UtcTimestamp;
+  "updated_by": string;
+  "version": number;
+}
+
+export interface ProviderSelectionPreview {
+  "decided_by": string[];
+  "narration": string;
+  "note": string;
+  "presenter": string;
+  "presenter_audio": string;
+  "problem": string | null;
+  "text": string;
+  "voices": Record<string, string>;
+}
+
+export interface ProviderSelectionRetire {
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface ProviderSelectionUpdate {
+  "expected_version": number;
+  "name"?: string | null;
+  "reason": string;
+  "selection"?: ProviderChoice | null;
+}
+
+export interface ProviderSelectionVersion {
+  "record": Record<string, unknown>;
+  "recorded_at": UtcTimestamp;
+  "version": number;
 }
 
 export interface PublicationEventList {

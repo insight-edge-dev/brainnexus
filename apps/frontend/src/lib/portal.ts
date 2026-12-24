@@ -39,7 +39,7 @@ function catalog(): Map<string, NavEntry> {
 const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planned: true };
 
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/workspace"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/provider-selection", "/workspace"] },
   { label: "Content operations", items: ["/content", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media"] },
   // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },

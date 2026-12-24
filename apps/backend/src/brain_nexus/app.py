@@ -244,6 +244,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_benchmark_router(sandbox))
     # ---- end Mission 41 Lane E ----
+    from brain_nexus.sandbox.provider_selection_router import build_provider_selection_router  # Mission 43
+
+    app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)

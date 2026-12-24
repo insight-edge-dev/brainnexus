@@ -238,7 +238,7 @@ class BenchmarkRunner:
         from brain_nexus.media import provider_pipeline as pp
 
         d = definition()
-        pipeline, pipe_problem = pp.resolve_safe(b)
+        pipeline, pipe_problem = pp.resolve_safe(b, tenant_id=t, db=self.svc.db)
         providers = L.providers_for(pipeline, body.mode)
         st, backend, store_problem = self._media_store()
         plan = {"providers": providers, "pipeline_source": list(pipeline.source), "pipeline_problem": pipe_problem,

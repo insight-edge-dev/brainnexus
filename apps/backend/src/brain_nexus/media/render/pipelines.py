@@ -73,6 +73,7 @@ class RenderContext:
     # Mission 38 lane B: gateway answers the API already obtained (task_id -> result), replayed on the media worker
     # instead of a request (the media worker never holds a gateway). None = request normally.
     speech_results: dict[str, Any] | None = None
+    db: Any = None  # Mission 43: reads the Super Admin's provider selections (voices); None = the file registry only
     _tmp: list[Path] = field(default_factory=list)
 
     def scratch(self, name: str) -> Path:

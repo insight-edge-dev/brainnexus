@@ -40,6 +40,22 @@ The first-stage picture (sample L1) is used in graphic D01, which now has the la
 is visible in the result. No second image is requested for D01. Narration (L2) and the presenter clip (L3) are used in
 the composed video (L4); their text differs from the D10 creative, so they are not used there.
 
+## Which provider makes what (Mission 43, migration `0049_provider_selection`)
+
+A Super Admin chooses the provider per step (writing and artwork, narration, presenter, presenter's voice) at
+`/platform/provider-selection`, for the platform, a client, a brand or an automation. A choice can apply only to one
+language, content type or length. The page previews the result for a client and brand, and names each rule it came from.
+
+- The narrower choice wins: default, client, brand, rule, automation. A saved choice wins over the local file
+  (`.local/provider_pipelines.json`).
+- Changes keep a version history, and retiring a choice keeps its record.
+- A choice authorizes nothing: activation, budget, consent and the emergency stop still decide in the gateway, and mock
+  runs always use the mock provider. If the choices cannot be read, a real run is held
+  (`PROVIDER_SELECTION_UNREADABLE`).
+
+Tests: `test_m43_provider_selection.py`, `e2e/m43-provider-creative-units.spec.ts`. Downgrading 0049 is refused while
+choices exist.
+
 ## Limits
 
 - Not validated with real provider output: voice quality, lip-sync and picture quality are unknown until an authorized
