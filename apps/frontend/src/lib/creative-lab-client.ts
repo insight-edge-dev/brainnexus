@@ -545,6 +545,7 @@ function dataProblem(d: RowData): string | null {
 }
 
 const copyBody = (c: RowCopy): CreativeLabCopy => ({
+  exact: true, // the words typed here are the piece: no sandbox playbook text is mixed in
   script_ref: c.scriptRef.trim(),
   headline: c.headline.trim(),
   key_message: c.message.trim(),

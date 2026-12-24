@@ -2868,6 +2868,8 @@ export interface CreativeLabBriefSummary {
 }
 
 export interface CreativeLabCopy {
+  /** a finished script: only these words, no sandbox playbook text */
+  "exact"?: boolean;
   "fact"?: string;
   "headline"?: string;
   "highlight"?: string;

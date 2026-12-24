@@ -19046,6 +19046,12 @@
         "additionalProperties": false,
         "description": "Caller copy (an approved script); checked by the same compliance rules and claim ledger as the playbook.",
         "properties": {
+          "exact": {
+            "default": false,
+            "description": "a finished script: only these words, no sandbox playbook text",
+            "title": "Exact",
+            "type": "boolean"
+          },
           "fact": {
             "default": "",
             "maxLength": 200,
