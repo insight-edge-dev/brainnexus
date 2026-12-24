@@ -678,6 +678,8 @@ worker_port() { [ "$1" = core ] && echo "$WORKER_CORE_PORT" || echo "$WORKER_MED
 worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media) echo "$1" ;; *) die "role must be core, media or all" ;; esac; }
 workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$(worker_port "$r")/readyz" || return 1; done; }
 
+# Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
+media_store_backend() { local b="${BN_MEDIA_STORE_BACKEND:-$(root_env_value BN_MEDIA_STORE_BACKEND)}"; b="${b//[[:space:]]/}"; printf '%s' "${b,,}"; }
 # Prints NAME=value lines (one per line) for the role's environment. Values may be secrets: never printed by callers.
 worker_env_lines() { # role
   local role="$1" v k
@@ -697,6 +699,27 @@ worker_env_lines() { # role
   # Mission 41 central fix: the media worker shares the API's local media volume (docs/sandbox/M38_MEDIA_WORKERS.md
   # section 8). Without it every media job failed MEDIA_STORE_NOT_CONFIGURED in queue mode. A path, never a credential.
   if [ "$role" = media ]; then printf 'BN_MEDIA_STORE_DIR=%s\n' "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"; fi
+  # Mission 41 central (item 11): the Cloudinary media store in queue mode (opt-in; docs/sandbox/M38_MEDIA_WORKERS.md
+  # section 8). The selection and the paths are non-secret (the shell, else the root .env). The Cloudinary key pair goes
+  # ONLY to the media worker, ONLY from the developer's shell environment (this shell never reads a secret from the
+  # root .env) and ONLY with BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts (the worker guard's exception). It authorizes
+  # nothing: the media worker also needs the database-issued grant (./dev.sh cloudinary grant) after the live human
+  # activation and refuses without it; the core worker registers outputs from the credential-free index view.
+  if [ "$(media_store_backend)" = cloudinary ]; then
+    printf 'BN_MEDIA_STORE_BACKEND=cloudinary\n'
+    for k in BN_MEDIA_ARTIFACT_STORE_SCOPE BN_MEDIA_CLOUDINARY_CONFIG BN_MEDIA_CLOUDINARY_INDEX_DIR; do
+      v="${!k:-$(root_env_value "$k")}"; [ -z "$v" ] || printf '%s=%s\n' "$k" "$v"
+    done
+    if [ "$role" = media ]; then
+      v="${BN_MEDIA_CLOUDINARY_GRANT_FILE:-$(root_env_value BN_MEDIA_CLOUDINARY_GRANT_FILE)}"
+      [ -z "$v" ] || printf 'BN_MEDIA_CLOUDINARY_GRANT_FILE=%s\n' "$v"
+      if [ "${BN_MEDIA_ARTIFACT_STORE_SCOPE:-$(root_env_value BN_MEDIA_ARTIFACT_STORE_SCOPE)}" = media-artifacts ]; then
+        for k in CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do
+          [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+        done
+      fi
+    fi
+  fi
   if [ "$role" = core ]; then
     load_sandbox_env
     printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
@@ -731,6 +754,12 @@ cmd_workers() {
         port_busy "$port" && die "port $port (worker $r health) is in use by another process (set BN_WORKER_${r^^}_PORT)"
         (cd "$BACKEND" && with_worker_env "$r" "$p" -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null) \
           || die "worker $r refused by its role guard: ./dev.sh workers check $r (names only, never values)"
+        if [ "$r" = media ] && [ "$(media_store_backend)" = cloudinary ]; then  # Mission 41 central (item 11); names only
+          case " $(worker_env_lines media | cut -d= -f1 | tr '\n' ' ') " in
+            *" CLOUDINARY_API_SECRET "*) say "worker media: Cloudinary store selected; scoped key pair from this shell (real calls still need the live activation and a database-issued grant)" ;;
+            *) warn "worker media: BN_MEDIA_STORE_BACKEND=cloudinary without the scoped key pair in this shell (export BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts and CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET): Cloudinary media jobs will be refused (fail closed)" ;;
+          esac
+        fi
         mkdir -p "$RUN_DIR"
         ( cd "$BACKEND" && with_worker_env "$r" nohup "$p" -m brain_nexus.workflows.worker_main run --role "$r" \
             --health-port "$port" --status-file "$RUN_DIR/worker-$r.status.json" >"$RUN_DIR/worker-$r.log" 2>&1 </dev/null &
@@ -851,6 +880,19 @@ cmd_selftest() {
   case " $core " in *" BN_PROTO_APP_PASSWORD "*) ok "core env gets the sandbox app role" ;; *) bad "core env lacks the app role" ;; esac
   case " $media " in *" BN_CONFIG_FILES "*) ok "workers never read the root .env (BN_CONFIG_FILES=0)" ;; *) bad "BN_CONFIG_FILES missing" ;; esac
   case " $media " in *" BN_MEDIA_STORE_DIR "*) ok "media env gets the shared media volume (BN_MEDIA_STORE_DIR)" ;; *) bad "media env lacks BN_MEDIA_STORE_DIR" ;; esac
+  # Mission 41 central (item 11): the Cloudinary key pair is opt-in, scoped, media-only and never read from the root .env
+  local cm cc n miss=0
+  cm="$(CLOUDINARY_CLOUD_NAME=c CLOUDINARY_API_KEY=k CLOUDINARY_API_SECRET=s BN_MEDIA_STORE_BACKEND=local SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
+  case " $cm " in *" CLOUDINARY_"*|*" BN_MEDIA_STORE_BACKEND "*) bad "Cloudinary settings reached the media env without the Cloudinary backend" ;; *) ok "no Cloudinary setting reaches a worker unless the Cloudinary backend is selected" ;; esac
+  cm="$(CLOUDINARY_CLOUD_NAME=c CLOUDINARY_API_KEY=k CLOUDINARY_API_SECRET=s BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=none SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
+  case " $cm " in *" CLOUDINARY_"*) bad "Cloudinary key pair reached the media env without the media-artifacts scope" ;; *" BN_MEDIA_STORE_BACKEND "*) ok "Cloudinary backend without the media-artifacts scope: selection passed, key pair withheld" ;; *) bad "Cloudinary selection not passed to the media worker" ;; esac
+  cm="$(CLOUDINARY_CLOUD_NAME=c CLOUDINARY_API_KEY=k CLOUDINARY_API_SECRET=s BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
+  for n in CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do case " $cm " in *" $n "*) ;; *) miss=1 ;; esac; done
+  [ "$miss" = 0 ] && ok "scoped Cloudinary backend: the media worker gets the key pair from the shell" || bad "scoped Cloudinary backend: media env lacks the key pair"
+  cc="$(CLOUDINARY_CLOUD_NAME=c CLOUDINARY_API_KEY=k CLOUDINARY_API_SECRET=s BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core | cut -d= -f1 | tr '\n' ' ')"
+  case " $cc " in *" CLOUDINARY_"*) bad "Cloudinary key pair reached the core worker" ;; *" BN_MEDIA_STORE_BACKEND "*) ok "core worker: Cloudinary selection only (credential-free index view), never the key pair" ;; *) bad "core worker lacks the Cloudinary selection" ;; esac
+  cm="$(CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET= BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
+  case " $cm " in *" CLOUDINARY_"*) bad "Cloudinary key pair taken from outside the shell environment" ;; *) ok "the Cloudinary key pair is never read from the root .env (shell environment only)" ;; esac
   # 5. port check sees non-HTTP listeners as busy only when something listens: a closed high port is free
   port_busy 1 && bad "port 1 reported busy" || ok "closed port reported free"
   [ "$fails" -eq 0 ] || die "selftest: $fails failure(s)"

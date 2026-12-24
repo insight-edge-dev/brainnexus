@@ -167,6 +167,31 @@ cd apps/backend && PYTHONPATH=src BN_MEDIA_STORE_DIR="$BN_MEDIA_STORE_DIR" .venv
 
 `./dev.sh up` starts no worker and stays `inprocess`, so nothing changes for the development stack.
 
+**Cloudinary store in queue mode (Mission 41 central, operator OP-12, opt-in, development).** `./dev.sh workers start`
+(and `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`) give both workers the Cloudinary selection when
+`BN_MEDIA_STORE_BACKEND=cloudinary` is set in the shell or the root `.env`, together with the non-secret
+`BN_MEDIA_ARTIFACT_STORE_SCOPE`, `BN_MEDIA_CLOUDINARY_CONFIG`, `BN_MEDIA_CLOUDINARY_INDEX_DIR` and (media worker only)
+`BN_MEDIA_CLOUDINARY_GRANT_FILE` when they are set. The key pair (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`,
+`CLOUDINARY_API_SECRET`) reaches **only the media worker**, **only from the shell that runs `./dev.sh`** (dev.sh never
+reads a secret from the root `.env`) and **only with `BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts`** (the worker
+guard's exception). The core worker registers outputs from the credential-free index view. The key pair authorizes
+nothing: the media worker also needs the database-issued grant, which exists only after the live human activation;
+without it every Cloudinary job is refused (fail closed, nothing falls back to another store). `./dev.sh workers start`
+warns when the backend is selected without the scoped key pair. `./dev.sh selftest` checks all of this by name only.
+
+```bash
+# HUMAN ONLY, after OWNER_VERIFY + PROVIDER_APPROVE + independent BILLING_APPROVE + GO for provider cloudinary
+./dev.sh cloudinary readiness --db                                    # offline; names only, no request
+./dev.sh cloudinary grant --tenant <tenant> --write-tickets <N>        # database-issued grant for the media worker
+export BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts
+read -rs CLOUDINARY_CLOUD_NAME; read -rs CLOUDINARY_API_KEY; read -rs CLOUDINARY_API_SECRET   # typed, never echoed
+export CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET
+./dev.sh stop && BN_TEMPORAL_DISPATCH=queue ./dev.sh up
+```
+
+Not live-validated: no Cloudinary activation record exists, so this path was exercised only by the selftest, the worker
+role guard (`./dev.sh workers check all` with placeholder values) and the lane B tests (fake transport).
+
 ## 9. Failure modes
 
 | Situation | Behaviour |
@@ -189,6 +214,7 @@ cd apps/backend && PYTHONPATH=src BN_MEDIA_STORE_DIR="$BN_MEDIA_STORE_DIR" .venv
 - **Re-renders are not byte-identical.** After a crash before commit, the re-render is not guaranteed to reproduce the same bytes, because x264 output depends on the thread count.
 - **Some operations still run in the API process.** They are listed in §1.
 - **S3 backend** for workers is not supported (§6).
+- **Cloudinary in queue mode** (Mission 41): the dev.sh plumbing is done and opt-in (§8). It is not live-validated, because no activation record exists.
 - **Two-host deployment is not exercised.** Only one host was used locally, with the API, core worker and media worker sharing one filesystem.
 - **Container image.** No container image for the media role was built in this lane.
 - **Media pipelines not run end to end in staging or production.** Every validation is AI-run in the sandbox.
