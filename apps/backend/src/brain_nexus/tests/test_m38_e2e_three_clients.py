@@ -341,12 +341,17 @@ def test_three_clients_run_scheduled_automations_on_temporal_and_media_workers(c
             for cid, rows in PLAN.items():
                 for b, *_ in rows:
                     sid = world["schedules"][b]["schedule_id"]
-                    hit = _wait(lambda: executed(cid, b), f"an automatic fire for {b}", 600, dump=lambda: {
+                    # Mission 41 central (recovery defect A): the fires API lists the newest slot first, and the 30 s
+                    # schedules keep firing while the other brands are awaited, so a later fire of this brand can already
+                    # be listed (correctly HELD with TOPIC_ALREADY_PLANNED while the first run's topic awaits approval).
+                    # This step is about the first automatic fire: take the earliest executed one.
+                    hits = _wait(lambda: executed(cid, b), f"an automatic fire for {b}", 600, dump=lambda: {
                         "fires": [(x["slot"], x["outcome"], x["reason"], x["run_status"]) for x in _fires(c, cid, b, sid)[:5]],
                         "failed_runs": [_run_failure(c, cid, b, x["run_id"]) for x in _fires(c, cid, b, sid)[:5]
                                         if x["outcome"] == "failed" and x["run_id"]][:1],
                         "central_brain_workflows": _temporal_brain_state(),
-                        })[0]
+                        })
+                    hit = min(hits, key=lambda x: datetime.fromisoformat(str(x["slot"]).replace("Z", "+00:00")))
                     det = _ok(c.get(f"/sandbox/v1/automations/runs/{hit['run_id']}", headers=H(f"{cid}:author@{b}")))
                     bad = [f"{x['stage']}:{x.get('production_status')}:{(x.get('reason') or '')[:160]}"
                            for x in det["stages"] if x["status"] not in ("succeeded", "skipped")]
@@ -363,16 +368,28 @@ def test_three_clients_run_scheduled_automations_on_temporal_and_media_workers(c
             assert c.get(f"/sandbox/v1/production/runs/{prun}/presenter-pipeline",
                          headers=H("m38x:admin")).status_code == 404
 
-            # 2. renders ran on the media worker process (durable media jobs), per client, never in this process
+            # 2. renders ran on the media worker process (durable media jobs), per client, never in this process.
+            # Mission 41 central (recovery defect A): the schedules keep firing while step 1 waits, so a later fire's
+            # jobs can still be QUEUED/RUNNING here. Freeze the set of jobs created before this point, wait (bounded)
+            # until each of them has finished, and require every one of them to have SUCCEEDED on the media worker.
+            # Jobs created after the cut-off belong to later fires that this step does not assert on.
+            cutoff = datetime.now(UTC)
+
+            def jobs_of(cid, b):
+                with admin_engine.begin() as conn:
+                    return conn.execute(text(
+                        "SELECT tenant_id, brand_id, state, worker_identity, synthetic, publish_status"
+                        " FROM media_jobs WHERE tenant_id=:t AND brand_id=:b AND created_at >= :s AND created_at < :e"),
+                        {"t": cid, "b": b, "s": started, "e": cutoff}).mappings().all()
+
             for cid, rows in PLAN.items():
                 for b, _p, fmt, _t in rows:
-                    with admin_engine.begin() as conn:
-                        jobs = conn.execute(text(
-                            "SELECT tenant_id, brand_id, state, worker_identity, synthetic, publish_status"
-                            " FROM media_jobs WHERE tenant_id=:t AND brand_id=:b AND created_at >= :s"),
-                            {"t": cid, "b": b, "s": started}).mappings().all()
                     if fmt == "whatsapp_text":
                         continue  # a text post has no render stage
+                    _wait(lambda: all(j["state"] in ("SUCCEEDED", "FAILED", "CANCELLED") for j in jobs_of(cid, b)),
+                          f"the media jobs of {b} created before the cut-off to finish", 600,
+                          dump=lambda: [dict(j) for j in jobs_of(cid, b)])
+                    jobs = jobs_of(cid, b)
                     assert jobs, f"no media job for {b}"
                     assert all(j["state"] == "SUCCEEDED" for j in jobs), jobs
                     assert all(str(j["worker_identity"]).startswith(f"media:{media.pid}@") for j in jobs), jobs
