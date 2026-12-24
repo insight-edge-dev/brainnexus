@@ -18,9 +18,11 @@ Findings of ``docs/sandbox/evidence/m41_three_client_journey.md`` fixed here (ea
   without a GO and reports without usable evidence are refused. It stays a proposal (synthetic evaluation, independent
   approval; nothing applies by itself).
 * 10: the research fixture collector and normalizer follow the category on record: a real estate or home workouts
-  brand collects synthetic items in its own vocabulary (no finance topics, tags or disclaimer); a category no
-  synthetic vocabulary covers is refused (``FIXTURE_CATEGORY_UNSUPPORTED``), never guessed; real collectors stay
-  disabled (``COLLECTOR_DISABLED``); personal finance output is unchanged.
+  brand collects synthetic items in its own hand-written vocabulary (no finance topics, tags or disclaimer); a
+  category no hand-written vocabulary covers (sourdough baking) collects synthetic items built from its own taxonomy
+  names and keywords, never finance; several authorized categories that need different vocabularies, with no brand
+  niche, are refused (``FIXTURE_CATEGORY_AMBIGUOUS``), never guessed; real collectors stay disabled
+  (``COLLECTOR_DISABLED``); personal finance output is unchanged.
 * 3: promotion consent / withdraw on another client's (or an unknown) promotion id answers 404 ``NOT_FOUND`` like
   any record outside the caller's scope (no existence oracle); the caller's own closed promotions keep the state
   machine's 409 ``INVALID_STATE``.
@@ -711,11 +713,36 @@ def _research_items(c, b: str, sid: str) -> list[dict]:
                      params={"brand_id": b, "source_id": sid, "limit": 200}))
 
 
+def _node(nid: str, parent: str | None, slug: str, name: str, keywords: list[str]) -> dict:
+    return {"node_id": nid, "parent_id": parent, "slug": slug, "name": name, "keywords": keywords, "status": "active"}
+
+
+# the seed's sourdough lineage (core/data/taxonomy_seed_sandbox.json), as the node index holds it, plus two other roots
+SOURDOUGH_INDEX = {n["node_id"]: n for n in (
+    _node("fb", None, "food-beverage", "Food & Beverage", ["food", "cooking", "recipes"]),
+    _node("hc", "fb", "home-cooking", "Home cooking", ["recipes", "kitchen"]),
+    _node("bk", "hc", "baking", "Baking", ["bread", "oven"]),
+    _node("sd", "bk", "sourdough-baking", "Sourdough baking", ["starter", "hydration", "proofing"]),
+    _node("fi", None, "finance", "Finance", ["money", "investing", "markets"]),
+    _node("tr", "fi", "trading", "Trading", ["trading", "market structure"]),
+    _node("pf", "fi", "personal-finance", "Personal finance", ["budget", "savings"]),
+    _node("ed", None, "education", "Education", ["learning", "teaching", "study"]),
+    _node("xx", None, "unnamed", "—", ["!!!"]),
+)}
+SOURDOUGH_TOPICS = ["kw_sourdough_baking", "kw_starter", "kw_hydration", "kw_proofing", "kw_baking", "kw_bread",
+                    "kw_oven", "kw_home_cooking"]  # nearest node first, at most MAX_TAXONOMY_TOPICS
+
+
 def test_10_each_vocabulary_is_synthetic_and_category_correct_and_finance_is_unchanged():
     from brain_nexus.sandbox import intelligence_collect as C
 
     now = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
     finance = {t.slug for t in C.TOPICS}
+    # a category no hand-written vocabulary covers: its own names and keywords on record, nearest node first
+    tv = C.taxonomy_vocabulary(SOURDOUGH_INDEX, "sd")
+    assert (tv.key, [t.slug for t in tv.topics]) == (C.TAXONOMY_VOCABULARY, SOURDOUGH_TOPICS)
+    assert [C.topic_label(t.slug) for t in tv.topics[:2]] == ["Sourdough baking", "Starter"]
+    assert all("synthetic" in t.fact and "no real fact" in t.fact for t in tv.topics)  # nothing domain-specific claimed
     for st in ("rss_feed", "website", "youtube_channel", "whatsapp_channel", "social_account", "api_endpoint"):
         sid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"m41lg/{st}"))
         base = C.SourceView(source_id=sid, source_type=st, name="LG", url=None, collector="fixture")
@@ -723,32 +750,51 @@ def test_10_each_vocabulary_is_synthetic_and_category_correct_and_finance_is_unc
                                 vocabulary=C.DEFAULT_VOCABULARY)
         got = C.FixtureCollector().fetch(base, {}, now - timedelta(days=30), now)
         assert got == C.FixtureCollector().fetch(explicit, {}, now - timedelta(days=30), now)  # the default
-        for key in ("real_estate", "home_workouts"):
-            v = C.VOCABULARIES[key]
+        for vocab in ("real_estate", "home_workouts", tv):
+            v = C.resolve_vocabulary(vocab)
             own = {t.slug for t in v.topics}
             view = C.SourceView(source_id=sid, source_type=st, name="LG", url=None, collector="fixture",
-                                vocabulary=key)
+                                vocabulary=vocab)
             entries = C.FixtureCollector().fetch(view, {}, now - timedelta(days=30), now)
             assert entries and all(e.synthetic for e in entries)
             assert [e.position for e in entries] == [e.position for e in got]  # same cadence, other content
-            ok = [n for n in (C.normalize(st, e, collected_at=now, vocabulary=key) for e in entries)
+            ok = [n for n in (C.normalize(st, e, collected_at=now, vocabulary=vocab) for e in entries)
                   if isinstance(n, C.Normalized)]
-            assert ok and all(n.extracted["synthetic"] is True and n.extracted["topic_vocabulary"] == key for n in ok)
+            assert ok and all(n.extracted["synthetic"] is True and n.extracted["topic_vocabulary"] == v.key
+                              for n in ok)
             assert all(n.extracted["topics"] and set(n.extracted["topics"]) <= own for n in ok if not n.quarantined)
-            assert not any(set(n.tags) & finance for n in ok), key
-            assert not any(C.DISCLAIMER in n.content for n in ok), key  # no finance disclaimer outside finance
-    # the category on record picks the vocabulary from the niche up; nothing covers running or baking
+            assert not any(set(n.tags) & finance for n in ok), v.key
+            assert not any(C.DISCLAIMER in n.content for n in ok), v.key  # no finance disclaimer outside finance
+    # the category on record picks a hand-written vocabulary from the niche up; none covers running or baking
     assert C.vocabulary_for_path(["home-workouts", "strength-training", "fitness", "health-fitness"]) == "home_workouts"
     assert C.vocabulary_for_path(RE_NICHE.split("/")[::-1]) == "real_estate"
     assert C.vocabulary_for_path(["forex-education-beginners", "forex", "trading", "finance"]) == C.DEFAULT_VOCABULARY
     assert C.vocabulary_for_path(["couch-to-5k", "running", "fitness", "health-fitness"]) is None
     assert C.vocabulary_for_path(S.SOURDOUGH.split("/")[::-1]) is None
+    # the decision (pure): the brand's niche, else the client's single subtree; nothing on record keeps the default
+    vocab, basis = C.choose_vocabulary(SOURDOUGH_INDEX, ["sd"], ["ed"])  # the niche wins over the authorizations
+    assert (vocab.key, [t.slug for t in vocab.topics]) == (C.TAXONOMY_VOCABULARY, SOURDOUGH_TOPICS)
+    assert basis == {"key": C.TAXONOMY_VOCABULARY, "basis": "brand_niche", "node_id": "sd", "path": S.SOURDOUGH}
+    vocab, basis = C.choose_vocabulary(SOURDOUGH_INDEX, [], ["bk"])
+    assert [t.slug for t in vocab.topics][:3] == ["kw_baking", "kw_bread", "kw_oven"]
+    assert (basis["key"], basis["basis"], basis["node_id"], basis["path"]) == (
+        C.TAXONOMY_VOCABULARY, "client_taxonomy", "bk", S.BAKING)
+    assert C.choose_vocabulary(SOURDOUGH_INDEX, [], []) == (C.DEFAULT_VOCABULARY, {
+        "key": C.DEFAULT_VOCABULARY, "basis": "default_no_category_on_record", "node_id": None, "path": None})
+    # two subtrees under one hand-written vocabulary: that one; subtrees that need different ones: refused, no guess
+    assert C.choose_vocabulary(SOURDOUGH_INDEX, [], ["tr", "pf"])[0] == C.DEFAULT_VOCABULARY
+    for roots in (["bk", "tr"], ["bk", "ed"], ["bk", "sd"]):
+        vocab, basis = C.choose_vocabulary(SOURDOUGH_INDEX, [], roots)
+        assert (vocab, basis["code"], basis["key"]) == (None, C.FIXTURE_CATEGORY_AMBIGUOUS, None), roots
+    # a category whose names and keywords give no usable topic: refused (nothing invented)
+    vocab, basis = C.choose_vocabulary(SOURDOUGH_INDEX, ["xx"], [])
+    assert (vocab, basis["code"]) == (None, C.FIXTURE_CATEGORY_UNSUPPORTED) and "manual source" in basis["message"]
     unsupported = C.SourceView(source_id="s", source_type="rss_feed", name="LG", url=None, collector="fixture",
                                vocabulary=None,
-                               vocabulary_basis={"code": C.FIXTURE_CATEGORY_UNSUPPORTED, "message": "m"})
+                               vocabulary_basis={"code": C.FIXTURE_CATEGORY_AMBIGUOUS, "message": "m"})
     with pytest.raises(C.CollectorError) as e:
         C.FixtureCollector().fetch(unsupported, {}, now - timedelta(days=2), now)
-    assert e.value.code == C.FIXTURE_CATEGORY_UNSUPPORTED
+    assert e.value.code == C.FIXTURE_CATEGORY_AMBIGUOUS
 
 
 def test_10_a_non_finance_clients_research_run_collects_category_correct_synthetic_items(c, world, admin_engine):
@@ -786,29 +832,53 @@ def test_10_a_non_finance_clients_research_run_collects_category_correct_synthet
     assert (run["status"], run["error_code"]) == ("failed", "COLLECTOR_DISABLED"), run
 
 
-def test_10_a_category_without_a_vocabulary_is_refused_and_never_guessed(c, world, admin_engine):
-    b = f"{B}-two"
+def test_10_a_category_without_a_hand_written_vocabulary_collects_from_its_own_taxonomy_keywords(c, world,
+                                                                                                 admin_engine):
+    from brain_nexus.sandbox import intelligence_collect as C
+
+    b, niche = f"{B}-two", world["nodes"][S.SOURDOUGH]["node_id"]
     _authorize(c, B, world["nodes"][S.BAKING]["node_id"])
-    _niche(c, B, b, world["nodes"][S.SOURDOUGH]["node_id"])
+    _niche(c, B, b, niche)
     src = _research_source(c, b)
     run = _collect(c, b, src["source_id"])
-    assert (run["status"], run["error_code"], run["new_count"]) == ("failed", "FIXTURE_CATEGORY_UNSUPPORTED", 0), run
-    assert "sourdough-baking" in run["error_detail"] and "manual source" in run["error_detail"], run["error_detail"]
-    assert _research_items(c, b, src["source_id"]) == []
-    with admin_engine.connect() as conn:
-        n = conn.execute(text("SELECT count(*) FROM research_raw_evidence WHERE source_id = :s"),
-                         {"s": uuid.UUID(src["source_id"])}).scalar_one()
-    assert n == 0  # nothing was fetched or stored
-    # research for that category is imported by hand; no topic is invented for it
+    assert (run["status"], run["synthetic"], run["error_code"]) == ("completed", True, None), run
+    assert run["detail"]["topic_vocabulary"] == {"key": C.TAXONOMY_VOCABULARY, "basis": "brand_niche",
+                                                 "node_id": niche, "path": S.SOURDOUGH}, run["detail"]
+    own = set(SOURDOUGH_TOPICS)  # the seed's own names and keywords of the sourdough lineage
+    items = _research_items(c, b, src["source_id"])
+    assert items and len(items) == run["new_count"] + run["quarantined_count"], (len(items), run)
+    live = [i for i in items if i["processing_status"] != "quarantined"]
+    assert live and all(i["synthetic"] is True for i in items)
+    assert all(i["extracted_data"]["topic_vocabulary"] == C.TAXONOMY_VOCABULARY for i in items)
+    assert all(i["extracted_data"]["topics"] and set(i["extracted_data"]["topics"]) <= own for i in live)
+    assert not any(set(i["tags"] or []) & {t.slug for t in C.TOPICS} for i in items)  # never finance
+    assert not any(C.DISCLAIMER in (i["content"] or "") for i in items)
+    assert all(C.TAXONOMY_DISCLAIMER in (i["content"] or "") for i in live if i["item_type"] not in ("metric",))
+    trends = _ok(c.get(f"{IH}/analysis/trends", headers=h(f"{b}:editor"), params={"brand_id": b, "window_days": 7}))
+    assert trends["topics"] and {t["topic"] for t in trends["topics"]} <= own, trends["topics"]
+    assert all(t["label"] == C.topic_label(t["topic"]) for t in trends["topics"]), trends["topics"]
+    # a manual import in that category is labelled with the same keyword topics; its own tags stay as given
     manual = _research_source(c, b, source_type="manual_entry", permission_basis=None)
     m = _collect(c, b, manual["source_id"], mode="manual", entries=[{
         "title": "Feeding a sourdough starter", "content": "A starter is fed flour and water on a schedule.",
-        "tags": ["sourdough_starter"], "synthetic": True}])
+        "tags": ["levain"], "synthetic": True}])
     assert (m["status"], m["new_count"]) == ("completed", 1), m
-    assert m["detail"]["topic_vocabulary"]["key"] is None
+    assert m["detail"]["topic_vocabulary"]["key"] == C.TAXONOMY_VOCABULARY
     [item] = _research_items(c, b, manual["source_id"])
-    assert item["extracted_data"]["topics"] == [] and item["extracted_data"]["topic_vocabulary"] is None
-    assert item["tags"] == ["sourdough_starter"], item["tags"]
+    assert (item["extracted_data"]["topics"], item["extracted_data"]["topic_vocabulary"]) == (
+        ["kw_starter"], C.TAXONOMY_VOCABULARY), item["extracted_data"]
+    assert item["tags"] == ["levain", "kw_starter"], item["tags"]
+    # several authorized categories that need different vocabularies, and no niche on the brand: refused, no guess
+    _authorize(c, B, world["nodes"]["education"]["node_id"])
+    amb = _research_source(c, f"{B}-one")
+    r = _collect(c, f"{B}-one", amb["source_id"])
+    assert (r["status"], r["error_code"], r["new_count"]) == ("failed", C.FIXTURE_CATEGORY_AMBIGUOUS, 0), r
+    assert "niche" in r["error_detail"], r["error_detail"]
+    assert _research_items(c, f"{B}-one", amb["source_id"]) == []
+    with admin_engine.connect() as conn:
+        n = conn.execute(text("SELECT count(*) FROM research_raw_evidence WHERE source_id = :s"),
+                         {"s": uuid.UUID(amb["source_id"])}).scalar_one()
+    assert n == 0  # nothing was fetched or stored
 
 
 # ---- finding 3: promotion consent / withdraw on another client's id is absent (404); own ids keep the state machine --
