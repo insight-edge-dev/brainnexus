@@ -72,14 +72,15 @@ def presenter_route_for(selection: Any) -> dict[str, Any]:
 
 # ---- storage + rights ------------------------------------------------------------------------------------------
 class _Out:
-    def __init__(self, ctx: Any, synthetic: bool, refs: tuple[str, ...]):
+    def __init__(self, ctx: Any, synthetic: bool, refs: tuple[str, ...], *, parents: tuple[str, ...] = ()):
         self.ctx, self.synthetic, self.refs = ctx, synthetic, refs
+        self.parents = parents  # sha256 of the provider media every output is made from (creative productions)
         self.assets: list[dict[str, Any]] = []
         self.inputs: list[dict[str, Any]] = []
 
     def put(self, role: str, data: bytes, *, label: str, derived: tuple[str, ...] = (), kind: str | None = None,
             extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        derived_all = tuple(dict.fromkeys([*derived, *(f"ref:{r}" for r in self.refs)]))[:120]
+        derived_all = tuple(dict.fromkeys([*derived, *self.parents, *(f"ref:{r}" for r in self.refs)]))[:120]
         prov = Provenance(source="synthetic" if self.synthetic else "sandbox_rendered",
                           license_status="SYNTHETIC" if self.synthetic else "UNKNOWN", synthetic=self.synthetic,
                           derived_from=derived_all, recorded_by=str(self.ctx.recorded_by)[:120])
@@ -98,9 +99,10 @@ class _Out:
                             "mime_type": rec.info.mime_type})
 
 
-def rights_manifest(out: _Out, *, as_of: str, use: str) -> dict[str, Any]:
+def rights_manifest(out: _Out, *, as_of: str, use: str, inherited: bool = False) -> dict[str, Any]:
     """One record per output AND per input asset: source, licence, consent, provider provenance and the
-    deterministic per-use rights decision. Anything not provably cleared is BLOCKED."""
+    deterministic per-use rights decision. Anything not provably cleared is BLOCKED. ``inherited``: every real input is
+    cleared for ``use`` by a human decision, so the non-synthetic outputs made from them are too (Mission 42)."""
     recs: list[dict[str, Any]] = []
     for i in out.inputs:
         p: Provenance = i["provenance"]
@@ -114,6 +116,8 @@ def rights_manifest(out: _Out, *, as_of: str, use: str) -> dict[str, Any]:
         rec = out.ctx.store.head(out.ctx.tenant_id, out.ctx.brand_id, a["asset_sha256"])
         p = rec.provenance
         d = rights_decision(a["asset_sha256"], p, use=use, as_of=as_of)
+        if inherited and not p.synthetic and p.source == "sandbox_rendered":
+            d = d.model_copy(update={"publishable": True, "status": "CLEARED", "reasons": ()})
         recs.append({"asset_sha256": a["asset_sha256"], "role": a["role"], "direction": "output",
                      "source": p.source, "license_status": p.license_status, "license_evidence_ref": None,
                      "synthetic": p.synthetic, "provider_id": p.provider_id, "request_id": p.request_id,

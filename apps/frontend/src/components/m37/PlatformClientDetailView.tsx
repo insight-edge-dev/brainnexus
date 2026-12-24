@@ -17,7 +17,9 @@ import { flagText, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ActionStatus, ConnectedOnly, ReasonDialog, useAction } from "./common";
+import { useActorRoles } from "../forms/shared";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, rememberScope, useAction } from "./common";
 import { PlatformTabs } from "./PlatformOverviewView";
 
 function Header({ title }: { title?: string }) {
@@ -51,6 +53,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
   const life = useSandbox<LifecycleList>(mode, loadLife);
   const [target, setTarget] = useState<"active" | "suspended" | "archived" | null>(null);
   const a = useAction();
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.platformAdmin);
   const refresh = () => {
     client.refresh();
     life.refresh();
@@ -73,7 +76,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                 </h2>
                 <div className="btn-row" data-testid="lifecycle-actions">
                   {allowed.map((s) => (
-                    <button key={s} type="button" className={`btn btn-sm btn-${TONE[s]}`} data-testid={`lifecycle-${s}`} onClick={() => setTarget(s)} disabled={a.busy}>
+                    <button key={s} type="button" className={`btn btn-sm btn-${TONE[s]}`} data-testid={`lifecycle-${s}`} onClick={() => setTarget(s)} disabled={a.busy || !!block}>
                       {s === "active" ? "Activate" : s === "suspended" ? "Suspend" : "Archive"}
                     </button>
                   ))}
@@ -93,6 +96,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                   <dt>Record version</dt>
                   <dd>{c.version}</dd>
                 </dl>
+                <RoleNote reason={block} />
                 <ActionStatus a={a} testId="lifecycle" />
               </div>
             </section>
@@ -125,10 +129,10 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                 </p>
               </ReasonDialog>
             ) : null}
-            <ProfileEditor mode={mode} c={c} onSaved={refresh} />
+            <ProfileEditor mode={mode} c={c} block={block} onSaved={refresh} />
             <div className="grid grid-2 mt-2">
-              <LimitsEditor c={c} onSaved={refresh} />
-              <BrandsPanel c={c} onSaved={refresh} />
+              <LimitsEditor c={c} block={block} onSaved={refresh} />
+              <BrandsPanel c={c} block={block} onSaved={refresh} />
             </div>
             <section className="card mt-2" aria-labelledby="life-h">
               <div className="card-head">
@@ -186,7 +190,7 @@ const LIMIT_FIELDS = [
 ] as const;
 type LimitKey = (typeof LIMIT_FIELDS)[number][0];
 
-function LimitsEditor({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
+function LimitsEditor({ c, block, onSaved }: { c: ClientOut; block: string | null; onSaved: () => void }) {
   const e = c.entitlements;
   const id = useId();
   const [v, setV] = useState<Record<LimitKey, string>>(() => Object.fromEntries(LIMIT_FIELDS.map(([k]) => [k, e ? String(e[k]) : ""])) as Record<LimitKey, string>);
@@ -224,7 +228,7 @@ function LimitsEditor({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
             {LIMIT_FIELDS.map(([k, label]) => (
               <div className="field" key={k}>
                 <label htmlFor={`${id}-${k}`}>{label}</label>
-                <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`limit-${k}`} value={v[k]} onChange={(ev) => setV({ ...v, [k]: ev.target.value })} />
+                <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`limit-${k}`} value={v[k]} onChange={(ev) => (setV({ ...v, [k]: ev.target.value }), a.done && a.reset())} />
                 <span className="field-hint">Current: {k.endsWith("microcredits") ? microcredits(e[k]) : e[k]}</span>
               </div>
             ))}
@@ -237,7 +241,7 @@ function LimitsEditor({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
             </ul>
           ) : null}
           <div>
-            <button type="submit" className="btn btn-primary" disabled={a.busy || errs.length > 0} data-testid="limits-save">
+            <button type="submit" className="btn btn-primary" disabled={a.busy || !!block || errs.length > 0} data-testid="limits-save">
               {a.busy ? "Saving…" : "Save limits"}
             </button>
           </div>
@@ -248,7 +252,7 @@ function LimitsEditor({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
   );
 }
 
-function BrandsPanel({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
+function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null; onSaved: () => void }) {
   const id = useId();
   const [bid, setBid] = useState("");
   const [name, setName] = useState("");
@@ -293,7 +297,7 @@ function BrandsPanel({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
         >
           <div className="field">
             <label htmlFor={`${id}-b`}>New brand id</label>
-            <input id={`${id}-b`} className="input" data-testid="brand-add-id" value={bid} maxLength={63} onChange={(e) => setBid(e.target.value.toLowerCase())} />
+            <input id={`${id}-b`} className="input" data-testid="brand-add-id" value={bid} maxLength={63} onChange={(e) => (setBid(e.target.value.toLowerCase()), a.done && a.reset())} />
           </div>
           <div className="field">
             <label htmlFor={`${id}-n`}>Brand name</label>
@@ -301,21 +305,23 @@ function BrandsPanel({ c, onSaved }: { c: ClientOut; onSaved: () => void }) {
           </div>
           {err ? <p className="small muted span-2">{err}</p> : null}
           <div className="span-2">
-            <button type="submit" className="btn" disabled={a.busy || !!err || !bid || !name.trim()} data-testid="brand-add-submit">
+            <button type="submit" className="btn" disabled={a.busy || !!block || !!err || !bid || !name.trim()} data-testid="brand-add-submit">
               Add brand
             </button>
           </div>
         </form>
         <ActionStatus a={a} testId="brand-add" />
         <p className="small muted">
-          <Link href="/workspace">Open the client workspace</Link> to manage accounts, knowledge and activity.
+          <Link href="/workspace" data-testid="client-open-workspace" onClick={() => rememberScope(c.tenant_id)}>
+            Open the client workspace
+          </Link> to manage accounts, knowledge and activity.
         </p>
       </div>
     </section>
   );
 }
 
-function ProfileEditor({ mode, c, onSaved }: { mode: ApiMode; c: ClientOut; onSaved: () => void }) {
+function ProfileEditor({ mode, c, block, onSaved }: { mode: ApiMode; c: ClientOut; block: string | null; onSaved: () => void }) {
   const id = useId();
   const plans = useSandbox<PlanList>(mode, platformApi.plans);
   const [name, setName] = useState(c.display_name ?? "");
@@ -349,11 +355,11 @@ function ProfileEditor({ mode, c, onSaved }: { mode: ApiMode; c: ClientOut; onSa
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-n`}>Display name</label>
-          <input id={`${id}-n`} className="input" data-testid="profile-name" value={name} maxLength={200} disabled={archived} onChange={(e) => setName(e.target.value)} />
+          <input id={`${id}-n`} className="input" data-testid="profile-name" value={name} maxLength={200} disabled={archived} onChange={(e) => (setName(e.target.value), a.done && a.reset())} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-p`}>Plan (price pending owner)</label>
-          <select id={`${id}-p`} className="select" data-testid="profile-plan" value={plan} disabled={archived || plans.state.status !== "ok"} onChange={(e) => setPlan(e.target.value)}>
+          <select id={`${id}-p`} className="select" data-testid="profile-plan" value={plan} disabled={archived || plans.state.status !== "ok"} onChange={(e) => (setPlan(e.target.value), a.done && a.reset())}>
             <option value="">No plan</option>
             {c.plan_id && !options.some((p) => p.plan_id === c.plan_id) ? <option value={c.plan_id}>{c.plan_id}</option> : null}
             {options.map((p) => (
@@ -373,7 +379,7 @@ function ProfileEditor({ mode, c, onSaved }: { mode: ApiMode; c: ClientOut; onSa
         </ul>
       ) : null}
       <div>
-        <button type="submit" className="btn btn-primary" data-testid="profile-save" disabled={a.busy || archived || !changed || errs.length > 0}>
+        <button type="submit" className="btn btn-primary" data-testid="profile-save" disabled={a.busy || archived || !!block || !changed || errs.length > 0}>
           Save profile
         </button>
       </div>

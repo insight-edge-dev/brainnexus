@@ -73,7 +73,7 @@ export function LaneNotice() {
     <div className="notice info" data-testid="creative-lab-scope">
       <Icon name="shield" size={16} />
       <div>
-        {LANE_C_LABEL}: every output is <strong>SYNTHETIC</strong> (mock provider through the provider gateway and the local renderer). Nothing is published (publish BLOCKED),
+        {LANE_C_LABEL}: outputs are labelled <strong>SYNTHETIC</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
         approved (approval effect NONE) or accepted: a QC pass reads &quot;pending human review&quot; and human acceptance is a separate, independent step.
       </div>
     </div>
@@ -124,14 +124,15 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
   const poster = posterSha ? assetPreviewUrl(brand, posterSha) : null;
   const dl = assetDownloadUrl(brand, asset.sha);
   const label = `${asset.role}${asset.aspect ? ` ${asset.aspect}` : ""}${asset.unitId ? ` · ${asset.unitId}` : ""}`;
+  const what = (n: string) => (asset.synthetic ? `(SYNTHETIC ${n})` : `(includes AI-generated media)`);
   let media: ReactNode;
   if (!src) media = <span className="muted small">no preview (invalid asset hash)</span>;
   else if (asset.kind === "image")
     // eslint-disable-next-line @next/next/no-img-element -- authorized same-origin preview bytes, not a static asset
-    media = <img src={src} alt={`${label} (SYNTHETIC render)`} style={{ maxWidth: "100%", maxHeight, objectFit: "contain", display: "block", borderRadius: 6 }} />;
+    media = <img src={src} alt={`${label} ${what("render")}`} style={{ maxWidth: "100%", maxHeight, objectFit: "contain", display: "block", borderRadius: 6 }} />;
   else if (asset.kind === "video")
-    media = <video controls preload="metadata" src={src} poster={poster ?? undefined} style={{ maxWidth: "100%", maxHeight, display: "block", borderRadius: 6 }} aria-label={`${label} (SYNTHETIC render)`} />;
-  else if (asset.kind === "audio") media = <audio controls preload="none" src={src} aria-label={`${label} (SYNTHETIC audio)`} style={{ width: "100%" }} />;
+    media = <video controls preload="metadata" src={src} poster={poster ?? undefined} style={{ maxWidth: "100%", maxHeight, display: "block", borderRadius: 6 }} aria-label={`${label} ${what("render")}`} />;
+  else if (asset.kind === "audio") media = <audio controls preload="none" src={src} aria-label={`${label} ${what("audio")}`} style={{ width: "100%" }} />;
   else
     media = dl ? (
       <a className="btn btn-sm" href={dl} download>
@@ -145,7 +146,7 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
       <div style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.5rem", minHeight: 80 }}>{media}</div>
       <figcaption className="media-meta">
         <span>
-          <strong>{label}</strong> <SyntheticLabel />
+          <strong>{label}</strong> {asset.synthetic ? <SyntheticLabel /> : <span className="badge badge-accent">AI provider media</span>}
           {asset.reused ? <span className="badge badge-neutral" style={{ marginLeft: 4 }}>reused</span> : null}
         </span>
         <span className="muted">
@@ -177,6 +178,7 @@ export function assetFor(assets: readonly OutputAsset[], sha: string | null | un
       height: null,
       durationMs: null,
       reused: false,
+      synthetic: true,
     }
   );
 }

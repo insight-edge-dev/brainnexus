@@ -114,6 +114,15 @@ class BriefRequest(_M):
     calc_kind: str | None = Field(default=None, max_length=40)
     calc_inputs: dict[str, float] | None = None
     copy_override: CopyOverride | None = None
+    artwork_led: bool = False  # a layout that shows the picture large (worth a paid provider image)
+
+    def identity(self) -> str:
+        """The request as hashed into batch and brief ids; ``artwork_led`` counts only when set (ids of older requests
+        stay the same)."""
+        return self.model_dump_json(exclude=None if self.artwork_led else {"artwork_led"})
+
+
+ARTWORK_LED: tuple[LayoutFamily, ...] = ("editorial_split",)
 
 
 # ---- brief sections ---------------------------------------------------------------------------------------------
@@ -939,7 +948,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     from brain_nexus.media.creative import artwork as art
 
     fmt, spec = resolve(req.format_key, req.platform)
-    brief_id = "bf-" + _h(tenant_id, brand_id, batch_id, slot, req.model_dump_json())
+    brief_id = "bf-" + _h(tenant_id, brand_id, batch_id, slot, req.identity())
     style = resolve_style(brand_id, template_id)
     palette = derive_palette(style.palette, design.palette_scheme)
     aspects = ((req.aspect,) + tuple(a for a in fmt.aspects if a != req.aspect)) if req.aspect in fmt.aspects \
@@ -1067,7 +1076,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
     """``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library."""
     if not 1 <= len(requests) <= MAX_BATCH:
         raise BriefRefused("BATCH_SIZE_OUT_OF_RANGE", f"a batch holds 1..{MAX_BATCH} items")
-    batch_id = "bt-" + _h(tenant_id, brand_id, seed, *[r.model_dump_json() for r in requests])
+    batch_id = "bt-" + _h(tenant_id, brand_id, seed, *[r.identity() for r in requests])
     topics, calcs, eligible = [], [], []
     for r in requests:
         try:
@@ -1079,6 +1088,11 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         topics.append(t)
         calcs.append(c)
         elig = eligible_families(fmt.layouts, _available(t, c))
+        if r.artwork_led:
+            elig = [f for f in elig if f in ARTWORK_LED and f in fmt.layouts]
+            if not elig:
+                raise BriefRefused("ARTWORK_LED_NOT_AVAILABLE", f"{fmt.key} has no artwork-led layout (its data or "
+                                   "checklist carries the design)")
         eligible.append(elig)
     infl: list[tuple[str, ...]] = [()] * len(requests)
     pref = list((dna_hints or {}).get("preferred_families") or [])

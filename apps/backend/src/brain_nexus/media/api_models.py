@@ -272,6 +272,48 @@ class AssetLifecycleResponse(_Out):
     synthetic: Literal[True] = True
 
 
+class RightsSource(_Out):
+    sha256: str
+    source: str
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"] | None
+    decision_id: str | None
+    uses: list[str]
+    expires_at: str | None
+
+
+class EffectiveRights(_Out):
+    status: Literal["CLEARED", "BLOCKED"]
+    uses: list[str]  # the platforms every real source is cleared for
+    expires_at: str | None
+    reasons: list[str]
+    sources: list[RightsSource]
+
+
+class RightsDecisionRecord(_Out):
+    decision_id: str
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"]
+    uses: list[str]
+    evidence_ref: str | None
+    licensor: str | None
+    expires_at: str | None
+    reason: str
+    decided_by: str
+    created_at: str
+
+
+class MediaRightsResponse(_Out):
+    """Human rights decisions on one asset (append-only) and what they allow now. Approves and publishes nothing."""
+
+    asset_sha256: str
+    source: str
+    synthetic: bool
+    registered_by: str
+    decidable: bool  # real source media only: a render inherits, a synthetic asset has no rights
+    effective: EffectiveRights
+    history: list[RightsDecisionRecord]
+    approval_effect: Literal["NONE"] = "NONE"
+
+
 class LifecycleListResponse(_Out):
     items: list[MediaAssetRecord]
     store_backend: Literal["local", "s3", "cloudinary"]

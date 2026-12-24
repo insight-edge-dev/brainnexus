@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import finance as fin
 from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreativeBrief, numbers_outside
+from brain_nexus.media.creative.provider_media import WPS_RANGE
 
 SCHEMA_ID = "bn.creative_qc.v1"
 RUBRIC: tuple[tuple[str, str, int], ...] = (
@@ -117,7 +118,7 @@ class CreativeQcReport(_M):
     reasons: tuple[str, ...]
     repairable: tuple[str, ...]  # failing check ids a component repair addresses
     advisory: CreativeQcAdvisory
-    output_origin: Literal["synthetic_sandbox"] = "synthetic_sandbox"
+    output_origin: Literal["synthetic_sandbox", "provider_composed"] = "synthetic_sandbox"
     synthetic: bool = True
     human_acceptance: Literal["NOT_ACCEPTED"] = "NOT_ACCEPTED"
     commercial_acceptance: str = "NOT DECIDED BY CODE: independent human acceptance is a separate step"
@@ -327,10 +328,13 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         f"font {fonts.get('family')} licence {fonts.get('licence')}: {str(fonts.get('licence_evidence'))[:160]}")
     art = production.get("artwork") or {}
     gw = art.get("gateway") or {}
-    art_ok = not art.get("used_in_render") or bool(gw.get("rights_recorded"))
+    inputs = list(production.get("provider_inputs") or [])
+    art_rights = [r for r in rights.get("inputs") or [] if r.get("role") == "artwork"]
+    art_ok = not art.get("used_in_render") or (bool(art_rights) and all(r.get("cleared") for r in art_rights))
     add("R-ARTWORK", "rights", art_ok, "blocker", "rights",
         "artwork layer: own procedural stand-in (no third-party image used)" if not art.get("used_in_render")
-        else "provider artwork used: rights recorded" if art_ok else "provider artwork used without recorded rights")
+        else "provider artwork used: rights cleared by a human decision" if art_ok
+        else "provider artwork used: its rights need a human decision (licence UNKNOWN)")
     if dna_profiles:
         from brain_nexus.media.creative import dna
 
@@ -348,18 +352,36 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         "publish BLOCKED, approval effect NONE (QC never approves or publishes)")
     assets = production.get("assets") or []
     real = [a.get("asset_sha256") for a in assets if a.get("synthetic") is False]
-    add("A-SYNTHETIC", "authorization", not real, "blocker", "authorization",
-        "every output labelled synthetic (no real provider receipt in this lane)" if not real
+    # real origin is accepted only together with the verified gateway receipt of EVERY provider input (Mission 42)
+    receipts = bool(inputs) and all(i.get("receipt") and i.get("provider_id") not in (None, "mock") for i in inputs)
+    add("A-SYNTHETIC", "authorization", not real or receipts, "blocker", "authorization",
+        "every output labelled synthetic (sandbox placeholders)" if not real
+        else f"made from {len(inputs)} provider asset(s), each with a recorded provider request" if receipts
         else f"outputs claim real origin without a provider receipt: {real[:3]}")
     if gw.get("decision") not in (None, "NOT_SENT") and gw.get("synthetic") is False and not gw.get("receipt"):
         add("A-PROVIDER", "authorization", False, "blocker", "authorization", "a real provider answer without receipt")
     # professional presentation: placeholders a re-render cannot fix
     video = production.get("video") or {}
-    if video.get("presenter"):
+    pres = video.get("presenter") or {}
+    if pres and pres.get("synthetic") is False and pres.get("receipts"):
+        add("P-PRESENTER", "professional_presentation", True, "blocker", "presenter",
+            f"AI presenter by {pres.get('provider_id')} (disclosed on screen)")
+    elif pres:
         add("P-PRESENTER", "professional_presentation", False, "blocker", "presenter",
             "presenter is the mock provider's placeholder (no avatar, no AI video): a real presenter needs the "
             "guarded provider activation")
-    if (video.get("audio") or {}).get("voice"):
+    audio = video.get("audio") or {}
+    spoken = audio.get("provider_voice") or {}
+    if spoken.get("sources") and all(x.get("receipt") for x in spoken["sources"]):
+        add("P-NARRATION", "professional_presentation", True, "blocker", "narration",
+            f"provider speech for {len(spoken['sources'])} scene(s), timed to its measured length")
+        lo, hi = WPS_RANGE
+        odd = [(x.get("unit_id"), x.get("words_per_second")) for x in spoken["sources"]
+               if not lo <= float(x.get("words_per_second") or 0) <= hi]
+        add("P-SPEECH-PACE", "professional_presentation", not odd, "major", "narration",
+            f"spoken pace within {lo}..{hi} words/s (whether the words match the script is for a human)" if not odd
+            else f"speech length does not fit its script: {odd[:4]}")
+    elif audio.get("voice"):
         add("P-NARRATION", "professional_presentation", False, "blocker", "narration",
             "narration is a SYNTHETIC timing guide (no speech): real narration needs the guarded voice provider")
     # originality
@@ -506,7 +528,10 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
     adv = advisory_evaluation(ai, text)
     rid = "qc-" + hashlib.sha256(f"{brief.brief_id}|{production.get('manifest_sha256')}|{attempt}".encode()
                                  ).hexdigest()[:16]
-    rep = QcReport(report_id=rid, tenant_id=tenant_id, brand_id=brand_id, brief_id=brief.brief_id,
+    synthetic = production.get("synthetic") is not False
+    rep = QcReport(report_id=rid, synthetic=synthetic,
+                   output_origin="synthetic_sandbox" if synthetic else "provider_composed", tenant_id=tenant_id,
+                   brand_id=brand_id, brief_id=brief.brief_id,
                    brief_sha256=brief.brief_sha256, batch_id=brief.batch_id, format_key=brief.format_key,
                    production_manifest_sha256=str(production.get("manifest_sha256") or ""),
                    primary_sha256=str(production.get("primary_sha256") or ""), attempt=attempt,

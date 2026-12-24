@@ -467,3 +467,41 @@ test("connected /creative/dna: read-time status, twelve dimensions, unreported d
   await expect(profiles.first().locator('[data-testid="creative-dna-insight"][data-status="not reported"]')).toHaveCount(10);
   await expect(profiles.first()).toContainText("120 salted shingle hashes (never text)");
 });
+
+test("connected /creative/briefs: stored AI media shows its rights; an approver records one decision with evidence", async ({ page }) => {
+  let rights = "UNDECIDED";
+  let roles = ["publisher"];
+  const asset = () => ({ asset_sha256: S("9"), role: "artwork", mime_type: "image/png", width: 1024, height: 1024, duration_ms: null, label: "art", provider_id: "openai", model_id: null, receipt: "fx-receipt", license_status: "UNKNOWN", rights, rights_uses: rights === "CLEARED" ? ["whatsapp"] : [], rights_expires_at: null, created_at: T0 });
+  const log = await lab(page, (m, path) => {
+    if (m === "GET" && path === "context") return { body: { ...(baseFixtures().context as object), roles } };
+    if (m === "GET" && path === "creative/lab/formats") return { body: FORMATS };
+    if (m === "GET" && path === "creative/lab/briefs") return { body: { label: "x", items: [], synthetic: true } };
+    if (m === "GET" && path === "creative/lab/provider-media") return { body: { label: "x", items: [asset()] } };
+    if (m === "POST" && path === `creative/assets/${S("9")}/rights`) {
+      rights = "CLEARED";
+      return { body: { asset_sha256: S("9"), source: "provider_generated", synthetic: false, registered_by: "fx-maker", decidable: true, effective: { status: "CLEARED", uses: ["whatsapp"], expires_at: null, reasons: [], sources: [] }, history: [], approval_effect: "NONE" } };
+    }
+    return null;
+  });
+  await page.goto("/creative/briefs");
+  const item = page.getByTestId("creative-media-rights-item");
+  await expect(item).toContainText("Rights not decided");
+  await expect(item.getByRole("button", { name: "Decide rights" })).toBeDisabled(); // a publisher may not decide
+  await expect(page.getByTestId("creative-media-rights")).toContainText("needs the sandbox_approver role");
+  roles = ["sandbox_approver"];
+  await page.reload();
+  await item.getByRole("button", { name: "Decide rights" }).click();
+  const save = page.getByRole("button", { name: "Record decision" });
+  await expect(save).toBeDisabled(); // no evidence, platform or reason yet
+  await page.getByLabel("Licence record reference").fill("licence:openai-terms");
+  await page.getByLabel("Reason").fill("Terms reviewed");
+  await expect(save).toBeDisabled();
+  await page.getByRole("checkbox", { name: "WhatsApp" }).check();
+  await save.click();
+  await expect(item).toContainText("Cleared: WhatsApp");
+  await expect(page.getByTestId("creative-media-rights")).toContainText("Content approval and publishing are separate steps");
+  expect(log.posts).toHaveLength(1);
+  expect(log.posts[0].body).toEqual({ brand_id: BRAND, decision: "CLEARED", reason: "Terms reviewed", uses: ["whatsapp"], evidence_ref: "licence:openai-terms" });
+  expect(log.posts[0].key).toBeTruthy();
+  expect(log.external).toEqual([]);
+});

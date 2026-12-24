@@ -383,10 +383,10 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
     <Card
       title={
         <>
-          Rendered output <SyntheticLabel />
+          Rendered output {assets.every((a) => a.synthetic) ? <SyntheticLabel /> : null}
         </>
       }
-      sub="Stored outputs of this production, loaded through the authorized preview route. SYNTHETIC renders: not publishable, not real AI output."
+      sub="Stored outputs of this production, loaded through the authorized preview route. Each is labelled with its origin; none is publishable yet."
       testId="creative-qc-output"
     >
       {assets.length === 0 ? <p className="muted small">The production reports no stored output.</p> : null}

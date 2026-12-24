@@ -36,7 +36,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
@@ -283,6 +283,9 @@ class CreativeRenderParams(_P):
     only_layers: dict[str, list[_LAYER]] = Field(default_factory=dict, max_length=96)
     repair_of: str | None = Field(default=None, pattern=r"^qc-[0-9a-f]{16}$")
     video_repair: CreativeVideoRepair | None = None
+    # Mission 42: sha256 of the authorized provider media used (part of the job's identity; the verified records
+    # travel in the server-side ``internal`` inputs and must name exactly these assets)
+    provider_media: list[Annotated[str, Field(pattern=_SHA)]] = Field(default_factory=list, max_length=60)
 
     @field_validator("overrides")
     @classmethod

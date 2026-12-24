@@ -13,7 +13,9 @@ import { SLUG, platformApi } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ActionStatus, ConnectedOnly, useAction } from "./common";
+import { useActorRoles } from "../forms/shared";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { ActionError, ActionStatus, ConnectedOnly, RoleNote, useAction, type Action } from "./common";
 import { PlatformTabs } from "./PlatformOverviewView";
 
 function Header() {
@@ -43,6 +45,13 @@ const LIMIT_KEYS = ["max_brands", "max_accounts", "max_automations", "max_concur
 function Connected({ mode }: { mode: ApiMode }) {
   const plans = useSandbox<PlanList>(mode, platformApi.plans);
   const [editing, setEditing] = useState<PlanOut | "new" | null>(null);
+  // Mission 42: held here, not in PlanForm: a save closes the form, which would discard its confirmation (as cf905a7).
+  const save = useAction();
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.platformAdmin);
+  const edit = (p: PlanOut | "new" | null) => {
+    save.reset();
+    setEditing(p);
+  };
   return (
     <ResourceGate resources={[plans]} header={<Header />} loadingLabel="Loading plans…">
       {() => {
@@ -53,10 +62,16 @@ function Connected({ mode }: { mode: ApiMode }) {
             <section className="card" aria-labelledby="plans-h">
               <div className="card-head">
                 <h2 id="plans-h">Plans</h2>
-                <button type="button" className="btn btn-primary" data-testid="plan-new" onClick={() => setEditing("new")}>
+                <button type="button" className="btn btn-primary" data-testid="plan-new" disabled={!!block || save.busy} onClick={() => edit("new")}>
                   New plan
                 </button>
               </div>
+              {block || save.done ? (
+                <div className="card-body stack">
+                  <RoleNote reason={block} />
+                  <ActionStatus a={{ done: save.done, error: null }} testId="plan" />
+                </div>
+              ) : null}
               {items.length === 0 ? (
                 <EmptyState title="No plans" testId="plans-empty" />
               ) : (
@@ -99,7 +114,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                             <StatusBadge value={p.active ? "active" : "inactive"} />
                           </td>
                           <td>
-                            <button type="button" className="btn btn-sm" data-testid="plan-edit" onClick={() => setEditing(p)}>
+                            <button type="button" className="btn btn-sm" data-testid="plan-edit" disabled={!!block || save.busy} onClick={() => edit(p)}>
                               Edit
                             </button>
                           </td>
@@ -113,11 +128,12 @@ function Connected({ mode }: { mode: ApiMode }) {
                 <PlanForm
                   key={editing === "new" ? "new" : `${editing.plan_id}-${editing.version}`}
                   plan={editing === "new" ? null : editing}
+                  a={save}
                   onDone={() => {
                     setEditing(null);
                     plans.refresh();
                   }}
-                  onCancel={() => setEditing(null)}
+                  onCancel={() => edit(null)}
                 />
               ) : null}
             </section>
@@ -128,7 +144,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
-function PlanForm({ plan, onDone, onCancel }: { plan: PlanOut | null; onDone: () => void; onCancel: () => void }) {
+function PlanForm({ plan, a, onDone, onCancel }: { plan: PlanOut | null; a: Action; onDone: () => void; onCancel: () => void }) {
   const id = useId();
   const [pid, setPid] = useState(plan?.plan_id ?? "");
   const [name, setName] = useState(plan?.name ?? "");
@@ -137,7 +153,6 @@ function PlanForm({ plan, onDone, onCancel }: { plan: PlanOut | null; onDone: ()
   const [limits, setLimits] = useState<Record<string, string>>(() =>
     Object.fromEntries(LIMIT_KEYS.map((k) => [k, plan && typeof plan.limits[k] === "number" ? String(plan.limits[k]) : ""])),
   );
-  const a = useAction();
   const errs: string[] = [];
   if (!SLUG.test(pid)) errs.push("Plan id: lowercase slug (2–63 characters)");
   if (!name.trim() || name.length > 120) errs.push("Name: 1–120 characters");
@@ -209,7 +224,7 @@ function PlanForm({ plan, onDone, onCancel }: { plan: PlanOut | null; onDone: ()
           Save plan
         </button>
       </div>
-      <ActionStatus a={a} testId="plan" />
+      {a.error ? <ActionError error={a.error} testId="plan-error" /> : null}
     </form>
   );
 }

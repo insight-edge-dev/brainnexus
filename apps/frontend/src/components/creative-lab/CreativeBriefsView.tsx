@@ -21,6 +21,10 @@ import {
   creativeLabApi,
   formatsFor,
   maybe,
+  mediaPickProblem,
+  msText,
+  providerMediaBody,
+  rightsView,
   scoreText,
   type Aspect,
   type BatchRow,
@@ -29,7 +33,9 @@ import {
   type CreativeLabBriefOut,
   type CreativeLabFormatsOut,
   type CreativeLabProductionOut,
+  type CreativeLabProviderAsset,
   type Maybe,
+  type MediaPick,
 } from "../../lib/creative-lab-client";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
@@ -40,6 +46,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { MediaRightsPanel } from "./MediaRightsPanel";
 import { Card, Field, LabHeader, LaneNotice, OfflineLab, TextList, VerdictBadge, useBrands } from "./shared";
 
 const EMPTY: CreativeLabBriefList = { label: "", items: [], synthetic: true };
@@ -138,6 +145,7 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
                   </div>
                   <BriefList items={list.state.data?.items ?? []} current={current} onSelect={setSelected} />
                 </div>
+                <MediaRightsPanel key={brand} brand={brand} onChanged={detail.refresh} />
               </>
             )}
           </div>
@@ -202,6 +210,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
               <th>Platform</th>
               <th>Format</th>
               <th>Aspect</th>
+              <th>Large picture</th>
               <th />
             </tr>
           </thead>
@@ -239,7 +248,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                       onChange={(e) => {
                         const p = e.target.value as BatchRow["platform"];
                         const keep = formatsFor(formats, p).some((f) => f.key === r.formatKey);
-                        update(i, { platform: p, formatKey: keep ? r.formatKey : (formatsFor(formats, p)[0]?.key ?? ""), aspect: "" });
+                        update(i, { platform: p, formatKey: keep ? r.formatKey : (formatsFor(formats, p)[0]?.key ?? ""), aspect: "", artworkLed: false });
                       }}
                     >
                       <option value="whatsapp">WhatsApp</option>
@@ -247,7 +256,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                     </select>
                   </td>
                   <td>
-                    <select className="select" aria-label={`Item ${i + 1} format`} value={r.formatKey} onChange={(e) => update(i, { formatKey: e.target.value, aspect: "" })}>
+                    <select className="select" aria-label={`Item ${i + 1} format`} value={r.formatKey} onChange={(e) => update(i, { formatKey: e.target.value, aspect: "", artworkLed: false })}>
                       {fmts.map((f) => (
                         <option key={f.key} value={f.key}>
                           {f.label}
@@ -264,6 +273,16 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Item ${i + 1} large picture`}
+                      title={fmt?.artworkLed ? "Use a layout that shows the picture large" : "This format's design is carried by its data, not a picture"}
+                      disabled={!fmt?.artworkLed}
+                      checked={r.artworkLed === true}
+                      onChange={(e) => update(i, { artworkLed: e.target.checked })}
+                    />
                   </td>
                   <td>
                     <button type="button" className="btn btn-ghost btn-sm" disabled={rows.length === 1} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove item ${i + 1}`}>
@@ -711,13 +730,17 @@ function ProduceForm({ brand, brief, onProduced }: { brand: string; brief: Creat
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CreativeLabProductionOut | null>(null);
   const [key, setKey] = useState(newKey);
+  const [pick, setPick] = useState<MediaPick>({ artwork: "", units: {} });
+  const units = useMemo(() => (video && o(brief.brief.timing).voiced === true ? arr(brief.brief.units).map(o) : []), [video, brief.brief.timing, brief.brief.units]);
+  const media = providerMediaBody(pick);
+  const problem = mediaPickProblem(pick, units.map((u) => txt(u.unit_id)));
   const toggle = (a: Aspect) => setPicked((p) => (video ? [a] : p.includes(a) ? p.filter((x) => x !== a) : [...p, a]));
   async function run() {
     setBusy(true);
     setError(null);
     try {
       const r = await creativeLabApi.produce(
-        { brand_id: brand, brief_id: brief.summary.brief_id, aspects: picked.length ? picked : undefined, scale, burn_in: burnIn, request_artwork: true, ai_advisory: true },
+        { brand_id: brand, brief_id: brief.summary.brief_id, aspects: picked.length ? picked : undefined, scale, burn_in: burnIn, request_artwork: true, ai_advisory: true, ...(media ? { provider_media: media } : {}) },
         key,
       );
       setResult(r);
@@ -755,13 +778,14 @@ function ProduceForm({ brand, brief, onProduced }: { brand: string; brief: Creat
             <input type="checkbox" checked={burnIn} onChange={(e) => setBurnIn(e.target.checked)} /> Burn in captions
           </label>
         ) : null}
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || (aspects.length > 0 && picked.length === 0)} onClick={run} data-testid="creative-produce-run">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || problem !== null || (aspects.length > 0 && picked.length === 0)} onClick={run} data-testid="creative-produce-run">
           <Icon name="zap" size={14} /> {busy ? "Rendering…" : "Render"}
         </button>
       </div>
+      {kind !== "text" ? <MediaPicker brand={brand} units={units} pick={pick} onPick={setPick} /> : null}
+      {problem ? <span className="small" role="status">{problem}</span> : null}
       <span className="small muted">
-        Artwork is requested from the mock provider through the provider gateway (answer recorded; the render uses the procedural stand-in). The AI evaluation is advisory. Video renders can take
-        a minute.
+        Parts without stored provider media use labelled placeholders; rendering never calls a paid provider. The AI evaluation is advisory. Video renders can take a minute.
       </span>
       {error ? <Notice tone="bad">Production refused or failed: {error}</Notice> : null}
       {result ? (
@@ -774,5 +798,69 @@ function ProduceForm({ brand, brief, onProduced }: { brand: string; brief: Creat
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Choose stored provider media (image, voice, presenter clip) for a render. Only media the backend can match to a
+ * recorded provider request is listed; choosing it generates nothing and costs nothing. */
+function MediaPicker({ brand, units, pick, onPick }: { brand: string; units: Record<string, unknown>[]; pick: MediaPick; onPick: (p: MediaPick) => void }) {
+  const load = useCallback(() => creativeLabApi.providerMedia(brand), [brand]);
+  const { state } = useSandbox("connected-sandbox", load);
+  if (state.status === "error") return <Notice tone="warn">Stored AI media could not be loaded: {state.error?.message ?? "unknown error"}. Placeholders are used.</Notice>;
+  if (!state.data) return <span className="small muted">Loading stored AI media…</span>;
+  const of = (role: string) => (state.data?.items ?? []).filter((a) => a.role === role);
+  const name = (a: CreativeLabProviderAsset) =>
+    `${a.provider_id} · ${a.width && a.height ? `${a.width}×${a.height}` : msText(a.duration_ms)} · ${formatUtc(a.created_at)} · ${shortId(a.asset_sha256, 8)} · ${rightsView(a).label}`;
+  if (!of("artwork").length && !(units.length && (of("narration").length || of("presenter").length)))
+    return (
+      <span className="small muted" data-testid="creative-media-none">
+        No AI-generated media is stored for this brand yet, so placeholders are used.
+      </span>
+    );
+  return (
+    <fieldset className="stack" style={{ gap: "0.4rem", border: "1px solid var(--border)", borderRadius: 6, padding: "0.5rem 0.75rem" }} data-testid="creative-media-picker">
+      <legend className="small">Stored AI media</legend>
+      {of("artwork").length ? (
+        <label className="row small">
+          Picture
+          <select className="select" style={{ width: "auto", maxWidth: "100%" }} value={pick.artwork} onChange={(e) => onPick({ ...pick, artwork: e.target.value })}>
+            <option value="">Placeholder artwork</option>
+            {of("artwork").map((a) => (
+              <option key={a.asset_sha256} value={a.asset_sha256}>
+                {name(a)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {units.map((u, i) => {
+        const id = txt(u.unit_id);
+        const clips = u.presenter === true ? of("presenter") : [];
+        if (!clips.length && !of("narration").length) return null;
+        return (
+          <label key={id} className="row small">
+            Scene {i + 1} voice
+            <select
+              className="select"
+              style={{ width: "auto", maxWidth: "100%" }}
+              value={pick.units[id] ?? ""}
+              onChange={(e) => onPick({ ...pick, units: { ...pick.units, [id]: e.target.value } })}
+            >
+              <option value="">Placeholder timing guide</option>
+              {clips.map((a) => (
+                <option key={a.asset_sha256} value={`presenter:${a.asset_sha256}`}>
+                  Presenter clip · {name(a)}
+                </option>
+              ))}
+              {of("narration").map((a) => (
+                <option key={a.asset_sha256} value={`narration:${a.asset_sha256}`}>
+                  Voice · {name(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }

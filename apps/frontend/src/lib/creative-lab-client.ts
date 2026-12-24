@@ -4,7 +4,7 @@
  * contract; nothing here decides a verdict, an approval, a budget or a scope (the backend does).
  *
  * Honest display rules: a field the backend left out reads "not reported"; every output is SYNTHETIC unless the backend
- * itself reports otherwise (this lane has no real provider path, so no output is ever shown as real); a QC pass is
+ * itself reports otherwise (only a production made from recorded provider media can be); a QC pass is
  * "pending human review", never accepted; publishing stays BLOCKED.
  */
 import type {
@@ -19,12 +19,17 @@ import type {
   CreativeLabItem,
   CreativeLabProductionBody,
   CreativeLabProductionOut,
+  CreativeLabProviderAsset,
+  CreativeLabProviderMedia,
+  CreativeLabProviderMediaList,
   CreativeLabQcList,
   CreativeLabQcOut,
   CreativeLabQcSummary,
   CreativeLabRepairOut,
   CreativeQcCheck,
   CreativeQcReport,
+  MediaRightsBody,
+  MediaRightsResponse,
 } from "../contracts/generated";
 import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES } from "./creative-client";
 import { NOT_REPORTED } from "./reported";
@@ -40,6 +45,8 @@ export type {
   CreativeLabFormatsOut,
   CreativeLabItem,
   CreativeLabProductionOut,
+  CreativeLabProviderAsset,
+  CreativeLabProviderMediaList,
   CreativeLabQcList,
   CreativeLabQcOut,
   CreativeLabQcSummary,
@@ -67,6 +74,11 @@ export const creativeLabApi = {
     BRIEF_ID.test(briefId) ? sandboxGet<CreativeLabBriefOut>(`${LAB}/briefs/${briefId}?${q(brandId)}`, f) : invalid("brief id"),
   /** One batch of structured briefs; the Idempotency-Key is one per user intent (a double click cannot repeat it). */
   createBatch: (body: CreativeLabBatchBody, key: string, f: typeof fetch = fetch) => sandboxPost<CreativeLabBatchOut>(`${LAB}/briefs`, body, key, f),
+  /** Stored provider media of the brand that a production may use (nothing is generated or paid for). */
+  providerMedia: (brandId: string, f: typeof fetch = fetch) => sandboxGet<CreativeLabProviderMediaList>(`${LAB}/provider-media?${q(brandId)}`, f),
+  /** A human approver's rights decision on one stored provider asset (append-only; the backend decides who may). */
+  decideRights: (sha: string, body: MediaRightsBody, key: string, f: typeof fetch = fetch) =>
+    SHA.test(sha) ? sandboxPost<MediaRightsResponse>(`creative/assets/${sha}/rights`, body, key, f) : invalid("asset hash"),
   produce: (body: CreativeLabProductionBody, key: string, f: typeof fetch = fetch) =>
     BRIEF_ID.test(body.brief_id) ? sandboxPost<CreativeLabProductionOut>(`${LAB}/productions`, body, key, f) : invalid("brief id"),
   qcList: (brandId: string, opts: { briefId?: string; verdict?: Verdict } = {}, f: typeof fetch = fetch) => {
@@ -155,7 +167,7 @@ export function orderedChecks(checks: readonly CreativeQcCheck[]): CreativeQcChe
 export function originView(qc: Pick<CreativeQcReport, "synthetic" | "output_origin">, production: Record<string, unknown> | null | undefined): { synthetic: boolean; text: string } {
   const prodSynthetic = production ? production.synthetic : undefined;
   if (qc.synthetic === false && prodSynthetic === false && qc.output_origin !== "synthetic_sandbox")
-    return { synthetic: false, text: "Reported as real output: check its provider receipt before relying on it." };
+    return { synthetic: false, text: "Made from recorded AI provider media (each input has a provider request on record). Rights need a human decision before any use." };
   if (qc.synthetic === undefined && prodSynthetic === undefined) return { synthetic: true, text: `Origin ${NOT_REPORTED}: treated as SYNTHETIC (never as real output).` };
   return { synthetic: true, text: "SYNTHETIC sandbox output (mock provider and local renderer); not real AI output and not publishable." };
 }
@@ -178,6 +190,8 @@ export interface OutputAsset {
   height: number | null;
   durationMs: number | null;
   reused: boolean;
+  /** False only when the backend reports it: an output made from recorded provider media. */
+  synthetic: boolean;
 }
 
 export function mediaKind(mime: string | null | undefined): MediaKind {
@@ -211,6 +225,7 @@ export function productionAssets(production: Record<string, unknown> | null | un
       height: num(a.height),
       durationMs: num(a.duration_ms),
       reused: a.reused === true,
+      synthetic: a.synthetic !== false,
     });
   }
   return out;
@@ -371,6 +386,8 @@ export function artworkText(production: Record<string, unknown> | null | undefin
   const decision = str(gw.decision) ?? str(gw.status) ?? NOT_REPORTED;
   const provider = str(gw.provider_id) ?? str(gw.provider) ?? NOT_REPORTED;
   const used = a.used_in_render === true ? "used in the render" : a.used_in_render === false ? "not used in the render" : `use in render ${NOT_REPORTED}`;
+  if (a.used_in_render === true)
+    return `Provider image used in the render (style ${str(a.style) ?? NOT_REPORTED}). Provider ${provider}; request on record: ${str(gw.receipt) ?? NOT_REPORTED}.`;
   return `Stand-in: ${str(a.stand_in) ?? NOT_REPORTED} (style ${str(a.style) ?? NOT_REPORTED}). Provider gateway answer: ${decision}, provider ${provider}, ${used}.`;
 }
 
@@ -430,6 +447,8 @@ export interface BatchRow {
   formatKey: string;
   platform: "youtube" | "whatsapp";
   aspect: Aspect | "";
+  /** Use a layout that shows the picture large (worth a paid provider image). */
+  artworkLed?: boolean;
 }
 
 /** Client-side mirror of the batch body limits (the backend re-validates everything). */
@@ -452,12 +471,48 @@ export function batchBody(brandId: string, seed: string, rows: readonly BatchRow
     platform: r.platform,
     ...(r.topicKey ? { topic_key: r.topicKey } : {}),
     ...(r.aspect ? { aspect: r.aspect } : {}),
+    ...(r.artworkLed ? { artwork_led: true } : {}),
   }));
   return { brand_id: brandId, seed: seed.trim(), items, use_research: useResearch, use_dna: useDna };
 }
 
+export type RightsDecision = MediaRightsBody["decision"];
+
+/** The recorded rights of a stored provider asset, as the backend reports them; an elapsed licence is no clearance. */
+export function rightsView(a: Pick<CreativeLabProviderAsset, "rights" | "rights_uses" | "rights_expires_at">, now: number = Date.now()): { label: string; badge: string } {
+  if (a.rights === "CLEARED") {
+    const end = a.rights_expires_at ? Date.parse(a.rights_expires_at) : null;
+    if (end !== null && !(end > now)) return { label: "Licence ended", badge: "badge-bad" };
+    return { label: `Cleared: ${a.rights_uses.map((u) => (u === "youtube" ? "YouTube" : u === "whatsapp" ? "WhatsApp" : u)).join(", ")}`, badge: "badge-ok" };
+  }
+  if (a.rights === "RESTRICTED") return { label: "Restricted", badge: "badge-bad" };
+  if (a.rights === "REVOKED") return { label: "Withdrawn", badge: "badge-bad" };
+  return { label: "Rights not decided", badge: "badge-warn" };
+}
+
+/** One choice per spoken unit: `narration:<sha>` or `presenter:<sha>` (a clip carries its own voice). */
+export interface MediaPick {
+  artwork: string;
+  units: Record<string, string>;
+}
+
+/** The provider media chosen for a production; undefined when nothing is chosen (sandbox placeholders are used). */
+export function providerMediaBody(p: MediaPick): CreativeLabProviderMedia | undefined {
+  const of = (role: string) => Object.fromEntries(Object.entries(p.units).filter(([, v]) => v.startsWith(`${role}:`)).map(([u, v]) => [u, v.slice(role.length + 1)]));
+  const narration = of("narration");
+  const presenter = of("presenter");
+  if (!p.artwork && !Object.keys(narration).length && !Object.keys(presenter).length) return undefined;
+  return { ...(p.artwork ? { artwork_sha256: p.artwork } : {}), narration, presenter };
+}
+
+/** Why this choice cannot be rendered yet (the backend checks again). Real speech is all spoken units or none. */
+export function mediaPickProblem(p: MediaPick, unitIds: readonly string[]): string | null {
+  const n = unitIds.filter((u) => p.units[u]).length;
+  return n > 0 && n < unitIds.length ? `Choose a voice or presenter clip for every scene (${n} of ${unitIds.length} chosen), or for none.` : null;
+}
+
 /** Formats the backend lists for a platform (a disabled platform is listed under `refused`, never offered). */
-export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: string): { key: string; label: string; kind: string; aspects: string[] }[] {
+export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: string): { key: string; label: string; kind: string; aspects: string[]; artworkLed: boolean }[] {
   return f.formats
     .filter((x) => x.platform === platform && typeof x.key === "string")
     .map((x) => ({
@@ -465,6 +520,7 @@ export function formatsFor(f: Pick<CreativeLabFormatsOut, "formats">, platform: 
       label: typeof x.label === "string" ? x.label : String(x.key),
       kind: typeof x.kind === "string" ? x.kind : NOT_REPORTED,
       aspects: Array.isArray(x.aspects) ? x.aspects.filter((a): a is string => typeof a === "string") : [],
+      artworkLed: Array.isArray(x.layouts) && x.layouts.includes("editorial_split"),
     }));
 }
 

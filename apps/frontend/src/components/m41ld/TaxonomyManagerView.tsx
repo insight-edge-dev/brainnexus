@@ -32,7 +32,7 @@ import { countText } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, useActorRoles } from "../forms/shared";
-import { ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
+import { ConnectedOnly, ReasonDialog, RoleNote, useAction, type Action } from "../m37/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard } from "../ui/primitives";
@@ -75,6 +75,12 @@ function Connected({ mode }: { mode: ApiMode }) {
   const [creating, setCreating] = useState<{ level: TaxonomyLevel; parent: TaxonomyNodeOut | null } | null>(null);
   const [rev, setRev] = useState(0);
   const seed = useAction();
+  // Mission 42: held here, not in CreateNodeForm: creating closes the form, which would discard its confirmation.
+  const create = useAction();
+  const startCreate = (c: { level: TaxonomyLevel; parent: TaxonomyNodeOut | null } | null) => {
+    create.reset();
+    setCreating(c);
+  };
   const ids = { q: useId(), r: useId() };
   const refreshList = list.refresh;
   const changed = useCallback(() => {
@@ -97,6 +103,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               ))}
               <KpiCard icon="box" label="Sandbox seed nodes" value={countText(l.sandbox_seed_nodes)} note="synthetic seed, never client data" />
             </div>
+            <LdStatus a={{ done: create.done, error: null }} testId="taxonomy-create" />
             <div className="grid grid-2 section" style={{ alignItems: "start" }}>
               <section className="card" aria-labelledby="tax-tree-h">
                 <div className="card-head">
@@ -105,7 +112,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                     <p className="small muted">{countText(l.nodes.length)} nodes. Select a node to edit, move, retire or add a child.</p>
                   </div>
                   <div className="btn-row">
-                    <button type="button" className="btn btn-primary btn-sm" disabled={!!block} data-testid="taxonomy-new-industry" onClick={() => setCreating({ level: "industry", parent: null })}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={!!block} data-testid="taxonomy-new-industry" onClick={() => startCreate({ level: "industry", parent: null })}>
                       New industry
                     </button>
                     <button
@@ -196,8 +203,9 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <CreateNodeForm
                     level={creating.level}
                     parent={creating.parent}
+                    a={create}
                     blocked={block}
-                    onCancel={() => setCreating(null)}
+                    onCancel={() => startCreate(null)}
                     onCreated={(n) => {
                       setCreating(null);
                       setSelected(n.node_id);
@@ -216,7 +224,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                     onChanged={changed}
                     onAddChild={(parent) => {
                       const lv = childLevel(parent.level);
-                      if (lv) setCreating({ level: lv, parent });
+                      if (lv) startCreate({ level: lv, parent });
                     }}
                   />
                 ) : creating ? null : (
@@ -236,7 +244,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
-function CreateNodeForm({ level, parent, blocked, onCancel, onCreated }: { level: TaxonomyLevel; parent: TaxonomyNodeOut | null; blocked: string | null; onCancel: () => void; onCreated: (n: TaxonomyNodeOut) => void }) {
+function CreateNodeForm({ level, parent, a, blocked, onCancel, onCreated }: { level: TaxonomyLevel; parent: TaxonomyNodeOut | null; a: Action; blocked: string | null; onCancel: () => void; onCreated: (n: TaxonomyNodeOut) => void }) {
   const id = useId();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -244,7 +252,6 @@ function CreateNodeForm({ level, parent, blocked, onCancel, onCreated }: { level
   const [description, setDescription] = useState("");
   const [keywords, setKeywords] = useState("");
   const [reason, setReason] = useState("");
-  const a = useAction();
   const effSlug = slugTouched ? slug : slugify(name);
   const kw = parseKeywords(keywords);
   const errors = [...nodeFormErrors({ level, parent_id: parent?.node_id ?? null, slug: effSlug, name, description }, parent), ...kw.errors];
@@ -307,7 +314,7 @@ function CreateNodeForm({ level, parent, blocked, onCancel, onCreated }: { level
         </div>
         <FormErrors errors={errors} testId="taxonomy-create-errors" />
         <RoleNote reason={blocked} />
-        <LdStatus a={a} testId="taxonomy-create" />
+        <LdStatus a={{ done: null, error: a.error }} testId="taxonomy-create" />
         <div className="btn-row">
           <button type="submit" className="btn btn-primary" disabled={!!blocked || a.busy || errors.length > 0} data-testid="taxonomy-create-submit">
             {a.busy ? "Creating…" : `Create ${level}`}

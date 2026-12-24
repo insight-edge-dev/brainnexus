@@ -349,3 +349,24 @@ def test_human_guard(env, code):
 
 def test_not_reported_wording():
     assert NOT_REPORTED_MOCK == "not reported (mock provider)" and "operator-approved beyond RC4" in LABEL
+
+
+def test_the_paid_picture_goes_into_its_own_graphic_only_and_a_mock_never_does():
+    from brain_nexus.media.benchmark.runner import _sample_picture
+    from brain_nexus.media.creative.brief import ARTWORK_LED, BriefRequest, build_batch
+
+    d = definition()
+
+    def l1(**kw):
+        a = {"role": "provider_artwork_image", "sha256": "a" * 64, "synthetic": False, **kw}
+        return {"L1": {"status": "SUCCEEDED", "assets": [a]}}
+
+    assert _sample_picture(d, "D01", l1()) == "a" * 64
+    assert _sample_picture(d, "D10", l1()) is None and _sample_picture(d, "D01", {}) is None
+    assert _sample_picture(d, "D01", l1(synthetic=True)) is None
+    assert _sample_picture(d, "D01", {"L1": {**l1()["L1"], "status": "FAILED"}}) is None
+    # the graphic that receives it shows the picture large; every other item keeps its own layout rule
+    assert [x.deliverable_id for x in d.deliverables if x.brief.item().get("artwork_led")] == ["D01"]
+    brief = build_batch(tenant_id="t", brand_id="b", requests=[BriefRequest(**d.deliverable("D01").brief.item())],
+                        seed="s").briefs[0]
+    assert brief.visual.design.layout_family in ARTWORK_LED

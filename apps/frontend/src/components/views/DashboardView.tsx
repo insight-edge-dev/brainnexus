@@ -18,6 +18,7 @@ import type {
 import { ScopeSwitcher } from "../ScopeSwitcher";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
+import { isPlatformAdmin } from "../m37/common";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { validateScope } from "../../contracts/validate";
@@ -164,6 +165,8 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
       <>
         <Hero />
         <ConnectionError error={failed.state.error} onRetry={retryAll} />
+        {/* Mission 42: the content overview has its own source and error state; one failed tile must not hide it. */}
+        {insights ? <div className="section">{insights}</div> : null}
       </>
     );
   }
@@ -212,6 +215,15 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
           <Icon name="studio" size={14} /> New content request
         </Link>
       </Hero>
+
+      {isPlatformAdmin(c) ? (
+        <div data-testid="home-scope-note" style={{ marginBottom: "1rem" }}>
+          <Notice tone="info">
+            Channels, approvals, brands and spend here cover your own organization only (<code>{c.scopes.find((s) => s.brand_id === null)?.tenant_id}</code>), not your clients.{" "}
+            <Link href="/platform">Open the platform overview for all clients</Link>
+          </Notice>
+        </div>
+      ) : null}
 
       <div className="grid grid-kpi" data-testid="kpi-grid">
         <KpiCard

@@ -17760,6 +17760,12 @@
       "CreativeLabItem": {
         "additionalProperties": false,
         "properties": {
+          "artwork_led": {
+            "default": false,
+            "description": "use a layout that shows the picture large",
+            "title": "Artwork Led",
+            "type": "boolean"
+          },
           "aspect": {
             "anyOf": [
               {
@@ -17912,6 +17918,16 @@
             "title": "Burn In",
             "type": "boolean"
           },
+          "provider_media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeLabProviderMedia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_artwork": {
             "default": true,
             "title": "Request Artwork",
@@ -18005,6 +18021,192 @@
           "registered_assets"
         ],
         "title": "CreativeLabProductionOut",
+        "type": "object"
+      },
+      "CreativeLabProviderAsset": {
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "license_status": {
+            "title": "License Status",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "receipt": {
+            "title": "Receipt",
+            "type": "string"
+          },
+          "rights": {
+            "enum": [
+              "UNDECIDED",
+              "CLEARED",
+              "RESTRICTED",
+              "REVOKED"
+            ],
+            "title": "Rights",
+            "type": "string"
+          },
+          "rights_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Expires At"
+          },
+          "rights_uses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rights Uses",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "artwork",
+              "narration",
+              "presenter"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "asset_sha256",
+          "role",
+          "mime_type",
+          "label",
+          "provider_id",
+          "receipt",
+          "license_status",
+          "rights",
+          "rights_uses",
+          "created_at"
+        ],
+        "title": "CreativeLabProviderAsset",
+        "type": "object"
+      },
+      "CreativeLabProviderMedia": {
+        "additionalProperties": false,
+        "description": "Stored provider media to use instead of the sandbox placeholders (Mission 42). Only this brand's own assets with\na recorded successful provider request are accepted; nothing is generated or paid for by this request.",
+        "properties": {
+          "artwork_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artwork Sha256"
+          },
+          "narration": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> speech asset",
+            "maxProperties": 24,
+            "title": "Narration",
+            "type": "object"
+          },
+          "presenter": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> avatar clip",
+            "maxProperties": 24,
+            "title": "Presenter",
+            "type": "object"
+          }
+        },
+        "title": "CreativeLabProviderMedia",
+        "type": "object"
+      },
+      "CreativeLabProviderMediaList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeLabProviderAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "items"
+        ],
+        "title": "CreativeLabProviderMediaList",
         "type": "object"
       },
       "CreativeLabQcList": {
@@ -18589,8 +18791,11 @@
             "type": "array"
           },
           "output_origin": {
-            "const": "synthetic_sandbox",
             "default": "synthetic_sandbox",
+            "enum": [
+              "synthetic_sandbox",
+              "provider_composed"
+            ],
             "title": "Output Origin",
             "type": "string"
           },
@@ -21018,6 +21223,60 @@
           "evidence_kind"
         ],
         "title": "DrillIn",
+        "type": "object"
+      },
+      "EffectiveRights": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/RightsSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "CLEARED",
+              "BLOCKED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "uses",
+          "expires_at",
+          "reasons",
+          "sources"
+        ],
+        "title": "EffectiveRights",
         "type": "object"
       },
       "ElevenLabsNextAction": {
@@ -30329,6 +30588,146 @@
           "storage_key"
         ],
         "title": "MediaMetadata",
+        "type": "object"
+      },
+      "MediaRightsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "decision": {
+            "enum": [
+              "CLEARED",
+              "RESTRICTED",
+              "REVOKED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reference to the licence record; never the document or a secret",
+            "title": "Evidence Ref"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "licensor": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licensor"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "enum": [
+                "youtube",
+                "whatsapp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "MediaRightsBody",
+        "type": "object"
+      },
+      "MediaRightsResponse": {
+        "additionalProperties": false,
+        "description": "Human rights decisions on one asset (append-only) and what they allow now. Approves and publishes nothing.",
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "decidable": {
+            "title": "Decidable",
+            "type": "boolean"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/EffectiveRights"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RightsDecisionRecord"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "registered_by": {
+            "title": "Registered By",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_sha256",
+          "source",
+          "synthetic",
+          "registered_by",
+          "decidable",
+          "effective",
+          "history"
+        ],
+        "title": "MediaRightsResponse",
         "type": "object"
       },
       "MediaStorageObject": {
@@ -47607,6 +48006,89 @@
         "title": "RightsDecision",
         "type": "object"
       },
+      "RightsDecisionRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_by": {
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "CLEARED",
+              "RESTRICTED",
+              "REVOKED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "licensor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licensor"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision_id",
+          "decision",
+          "uses",
+          "evidence_ref",
+          "licensor",
+          "expires_at",
+          "reason",
+          "decided_by",
+          "created_at"
+        ],
+        "title": "RightsDecisionRecord",
+        "type": "object"
+      },
       "RightsItem": {
         "additionalProperties": false,
         "properties": {
@@ -47630,6 +48112,74 @@
           "asset_sha256"
         ],
         "title": "RightsItem",
+        "type": "object"
+      },
+      "RightsSource": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CLEARED",
+                  "RESTRICTED",
+                  "REVOKED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sha256",
+          "source",
+          "decision",
+          "decision_id",
+          "uses",
+          "expires_at"
+        ],
+        "title": "RightsSource",
         "type": "object"
       },
       "RoleProposalCreate": {
@@ -77570,6 +78120,140 @@
         "summary": "Preview Asset"
       }
     },
+    "/sandbox/v1/creative/assets/{sha}/rights": {
+      "get": {
+        "operationId": "asset_rights_sandbox_v1_creative_assets__sha__rights_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRightsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Asset Rights"
+      },
+      "post": {
+        "operationId": "decide_asset_rights_sandbox_v1_creative_assets__sha__rights_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRightsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRightsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Asset Rights"
+      }
+    },
     "/sandbox/v1/creative/assets/{sha}/validate": {
       "get": {
         "operationId": "validate_asset_sandbox_v1_creative_assets__sha__validate_get",
@@ -78320,6 +79004,70 @@
           }
         },
         "summary": "Produce"
+      }
+    },
+    "/sandbox/v1/creative/lab/provider-media": {
+      "get": {
+        "description": "This brand's stored provider media a production may use (recorded provider request, ACTIVE, not held).",
+        "operationId": "provider_media_sandbox_v1_creative_lab_provider_media_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeLabProviderMediaList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Provider Media"
       }
     },
     "/sandbox/v1/creative/lab/qc": {

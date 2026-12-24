@@ -49,6 +49,7 @@ from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.benchmark import costs
 from brain_nexus.media.benchmark import live as L
+from brain_nexus.media.benchmark.definition import definition
 from brain_nexus.media.render.pipelines import RenderContext
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests.conftest import TOKEN_TABLE, principal
@@ -325,6 +326,16 @@ def test_reserves_the_stage_executes_once_and_a_replay_never_submits_twice(db, s
                  t=tn)
     assert sorted(usage) == sorted([(p, k) for p in PROVIDERS for k in ("RESERVED", "SETTLED")])
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 1)
+
+    # the paid picture is usable in the finished graphic of its own deliverable (recorded request, same brand)
+    from brain_nexus.media.benchmark.runner import _sample_picture
+    from brain_nexus.media.creative import provider_media as pm
+
+    pic = _sample_picture(definition(), "D01", res["samples"])
+    assert pic == res["samples"]["L1"]["assets"][0]["sha256"]
+    assert [a["asset_sha256"] for a in pm.available(db, store, tn, b) if a["role"] == "artwork"] == [pic]
+    got = pm.authorize(db, store, tn, b, [("artwork", None, pic)])
+    assert got[0].provider_id == "openai" and got[0].receipt == res["samples"]["L1"]["request_id"]
 
     # the same run again: every request is answered from the gateway's record (no second submission)
     again = execute(gw, db, op, prepared, run, store, pre["handle_ceilings_microcredits"])

@@ -24,6 +24,7 @@ import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ApproverMfaNotice } from "../ui/auth";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 import { SignoffPanel } from "../m39/SignoffPanel";
+import { useAction } from "../m37/common";
 
 function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) {
   if (kind === "regulated") return <span className="badge badge-regulated">REGULATED</span>;
@@ -147,6 +148,7 @@ function blockReason(item: ApiApproval, canDecide: boolean): string | null {
 
 function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiApproval; request: ContentRequestOut | null; onClose: () => void; roles: string[] | null; onChanged: () => void }) {
   const { title, category } = parseSubject(item.title);
+  const revision = useAction();
   return (
     <section className="card" data-testid="approval-detail">
       <div className="card-head">
@@ -198,7 +200,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             </>
           )}
         </dl>
-        <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} onChanged={onChanged} />
+        <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} revision={revision} onChanged={onChanged} />
         <div>
           <div className="field-label" style={{ marginBottom: "0.4rem" }}>Content preview</div>
           {request ? (
@@ -349,7 +351,7 @@ function ConnectedApprovals() {
           </div>
         )}
 
-        {sel && <DetailPanel item={sel} request={byApproval.get(sel.approval_id) ?? null} onClose={() => setSelected(null)} roles={ctx.state.data.roles} onChanged={refreshApprovals} />}
+        {sel && <DetailPanel key={sel.approval_id} item={sel} request={byApproval.get(sel.approval_id) ?? null} onClose={() => setSelected(null)} roles={ctx.state.data.roles} onChanged={refreshApprovals} />}
         <div>
           <section className="card">
             <div className="toolbar">

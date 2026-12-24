@@ -96,18 +96,18 @@ function Body({ o }: { o: PlatformOverview }) {
     <>
       <Header />
       <section aria-label="Clients" className="grid grid-kpi" data-testid="platform-kpis">
-        <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
+        <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "onboarding"))} onboarding · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
         <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={`${countText(o.active_plans)} active plans`} />
         <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (synthetic)`} />
         <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={`${countText(num(t, "members"))} members`} />
         <KpiCard testId="kpi-running" label="Running runs" icon="activity" tone="cyan" value={countText(num(t, "running_runs"))} />
-        <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} />
-        <KpiCard testId="kpi-approvals" label="Pending approvals" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} />
+        <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} note={<Link href="/platform/clients">Failed runs per client</Link>} />
+        <KpiCard testId="kpi-approvals" label="Pending approvals" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} note={<Link href="/content?status=awaiting_approval">Content awaiting approval</Link>} />
         <KpiCard
           testId="kpi-provider"
           label="Provider requests"
           icon="plug"
-          tone={realReq ? "red" : "green"}
+          tone={realReq === null ? "" : realReq > 0 ? "red" : "green"}
           value={countText(num(pr, "mock"))}
           unit="mock"
           note={`${countText(realReq)} real · real cost ${microcredits(num(pr, "cost_microcredits_real"))}`}
@@ -255,6 +255,11 @@ function ClientsPreview({ mode }: { mode: ApiMode }) {
             );
           }}
         </SectionState>
+        {list.state.data && typeof list.state.data.data.total === "number" && list.state.data.data.total > list.state.data.data.items.length ? (
+          <p className="small" data-testid="ov-clients-partial">
+            Showing {list.state.data.data.items.length} of {list.state.data.data.total} clients.
+          </p>
+        ) : null}
         <p className="small muted">This list shows administration fields only; open a client for its lifecycle, limits and brands.</p>
       </div>
     </section>
