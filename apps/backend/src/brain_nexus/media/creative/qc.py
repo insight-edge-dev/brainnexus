@@ -428,6 +428,10 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
                 "captions have their own strip; no text under them" if b and not hit else
                 "captions were drawn over the design (no reserved strip)" if not b else
                 f"text under the captions: {hit[:4]}", repairable=True)
+        said = [" ".join(u.narration.lower().split()) for u in brief.units if u.narration]
+        twice = sorted({x for x in said if said.count(x) > 1})
+        add("S-REPEAT", "readability_storytelling", not twice, "major", "plan",
+            "every scene says something new" if not twice else f"narration said more than once: {twice[0][:80]!r}")
         cap = SCENE_CAP_MS.get(brief.format_key)
         slow = [s["scene_id"] for s in video.get("scenes", []) if cap and s.get("duration_ms", 0) > cap + 2000]
         add("S-PACING", "readability_storytelling", not slow, "minor", "plan",

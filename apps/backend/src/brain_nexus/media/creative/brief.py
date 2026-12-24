@@ -554,7 +554,7 @@ def _available(topic: Topic, calc: fin.VerifiedCalculation | None) -> dict[str, 
     return {"figure": calc is not None, "series": bool(calc and calc.series and len(calc.series[0].points) >= 3),
             "comparison": len(sides) == 2, "points": len(topic.points) >= 3, "myth_fact": bool(topic.myth and
                                                                                                topic.fact),
-            "checklist": len(topic.checklist) >= 3}
+            "checklist": len(topic.checklist) >= 3 and set(topic.checklist) != {p.text for p in topic.points[:6]}}
 
 
 def eligible_families(fmt_layouts: tuple[str, ...], avail: dict[str, bool]) -> list[LayoutFamily]:
@@ -604,9 +604,13 @@ def _hook(topic: Topic, pattern: HookPattern, calc: fin.VerifiedCalculation | No
 
 # ---- unit planning ----------------------------------------------------------------------------------------------
 def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict[str, bool],
-                presenter: str) -> tuple[list[Role], list[bool]]:
+                presenter: str, points: int, requested: bool) -> tuple[list[Role], list[bool]]:
     """Content role of every unit plus whether the presenter appears in it (full: every unit; alternate: the
-    presenter carries the talking units and B-roll motion graphics carry the data units)."""
+    presenter carries the talking units and B-roll motion graphics carry the data units).
+
+    Mission 42: no unit repeats another one. When the topic has fewer kinds of unit than ``n``, single-point units
+    (at most ``points``, each about another point) fill a requested count or a gap of two and more; otherwise fewer than
+    ``n`` roles are returned."""
     first = LEAD_ROLE[lead]
     if kind in ("static", "thumbnail"):
         return [first], [False]
@@ -616,10 +620,16 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
                      ("checklist", avail["checklist"])):
         if ok and role != first:
             middle.append(role)  # type: ignore[arg-type]
-    if fmt_key == "longform_education":
-        middle = ["point", "point", *middle, "point", "point"]
     body_n = max(0, n - 2)
-    roles: list[Role] = [first, *((middle * 3)[:body_n] if middle else ["point"] * body_n), "takeaway"]
+    if fmt_key == "longform_education":
+        extra = max(4, body_n - len(middle)) if requested else 4
+        lead_in = min(points, 2)
+        tail = min(points - lead_in, extra - 2)
+        middle = [*(["point"] * lead_in), *middle, *(["point"] * tail)]  # type: ignore[list-item]
+    elif (gap := body_n - len(middle)) > (0 if requested else 1):
+        at = middle.index("framework") if "framework" in middle else 0  # the points first, then their overview
+        middle[at:at] = ["point"] * min(gap, points)  # type: ignore[list-item]
+    roles: list[Role] = [first, *middle[:body_n], "takeaway"]
     roles = roles[:n] if n >= 2 else roles[:1]
     if presenter == "full":
         flags = [True] * len(roles)
@@ -630,6 +640,30 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
     else:
         flags = [False] * len(roles)
     return roles, flags
+
+
+def _low(t: str) -> str:
+    return t[:1].lower() + t[1:] if t[1:2].islower() or t[1:2] == " " else t
+
+
+def _milestone_line(calc: fin.VerifiedCalculation, miles: tuple[tuple[str, str], ...]) -> str:
+    """The timeline in words, from the same verified series points the unit shows."""
+    def when(x: str) -> str:
+        return f"{x[1:]} {'years' if x[0] == 'Y' else 'months'}" if x[:1] in ("Y", "M") and x[1:].isdigit() else x
+
+    label = calc.series[0].label
+    what = f"with a {label}, the amount" if label.lower().endswith("cost") else _low(label)
+    mid, last = miles[len(miles) // 2], miles[-1]
+    return (f"On the assumptions shown, {what} is about {mid[1]} after {when(mid[0])} and about {last[1]} after "
+            f"{when(last[0])}.")
+
+
+def _sides_line(sides: tuple[SideSpec, ...]) -> str:
+    """Both sides in one sentence, so that shortening a script can never keep only one of them."""
+    # "At 0.5% yearly cost" is said without its "At": after "... the long run?" it reads like a trade ("long at 5")
+    parts = [f"{sd.label.removeprefix('At ')}: about {sd.figure}" if sd.figure else
+             f"{sd.label}: {', '.join(_low(x) for x in sd.points)}" for sd in sides]
+    return f"{parts[0]}; {_low(parts[1])}."
 
 
 def _family_for(role: Role, lead: LayoutFamily, i: int, fmt_layouts: tuple[str, ...]) -> LayoutFamily:
@@ -689,23 +723,28 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
             u = ContentUnit(**base, headline=head or ("How buying power shrinks over time" if shrink
                                                       else "How the amount builds over time"),
                             milestones=miles, body=topic.key_message,
-                            narration=(f"{hook} " if i == 0 else "") + (calc.figures[0].claim if calc
-                                                                        else topic.key_message))
+                            narration=(f"{hook} " if i == 0 else "")
+                            + (topic.key_message if calc is None else calc.figures[0].claim if "figure" not in roles
+                               and "comparison" not in roles else _milestone_line(calc, miles)))
         elif role == "comparison" and len(sides) == 2:
             u = ContentUnit(**base, headline=head or (angle if len(angle) <= 80 else topic.headline), sides=sides,
                             body=(diff_claim or topic.key_message)[:220],
-                            narration=(f"{hook} " if i == 0 else "") + (diff_claim or topic.key_message))
+                            narration=(f"{hook} " if i == 0 else "")
+                            + (_sides_line(sides) if ("figure" if diff_claim else "cover") in roles
+                               else diff_claim or topic.key_message))
         elif role == "myth_fact":
             mh = head if (i == 0 and hook_pattern == "question") else "Myth or fact?"
             # a lead myth/fact unit opens with the item's hook (a myth-pattern hook already states the myth)
             lead_in = "" if i else (f"{hook} " if hook_pattern == "myth" else f"{hook} Myth: {topic.myth} ")
             u = ContentUnit(**base, headline=mh, myth=topic.myth, fact=topic.fact, body=topic.fact_why,
                             narration=(f"{lead_in}Fact: {topic.fact} {topic.fact_why}" if i == 0
-                                       else f"Myth: {topic.myth} Fact: {topic.fact} {topic.fact_why}").strip())
+                                       else ("" if hook_pattern == "myth" else f"Myth: {topic.myth} ")
+                                       + f"Fact: {topic.fact} {topic.fact_why}").strip())
         elif role == "framework":
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,
                             cells=cells, narration=(f"{hook} " if i == 0 else "")
-                            + " ".join(p.narration for p in topic.points[:4]))
+                            + ("The main points: " + "; ".join(_low(a) for a, _b in cells) + "." if "point" in roles
+                               else " ".join(p.narration for p in topic.points[:4])))
         elif role == "checklist":
             items = tuple(topic.checklist[:6])
             ch = _hook(topic, "checklist", calc, len(items)) if "checklist" in topic.hooks else topic.headline
@@ -753,11 +792,21 @@ def scene_ms(u: ContentUnit, voiced: bool, wps: float) -> int:
 
 def _shorter(u: ContentUnit, voiced: bool) -> ContentUnit | None:
     """One step shorter timed text for a unit (None when nothing more can go without losing its message).
-    Voiced: drop the last narration sentence (the first one carries the unit), a checklist reads three items.
+    Voiced: drop the last narration sentence (the first one carries the unit), a checklist reads three items. A myth is
+    never spoken without its fact, and a unit that shows figures never loses the verified claim that explains them.
     No voice: supporting copy goes first, then lists keep three items, cells keep their titles."""
     from brain_nexus.agents.central_brain.compliance import split_sentences
 
     if voiced:
+        if u.role in ("figure", "timeline", "comparison"):
+            return None
+        if u.role == "myth_fact":
+            head, sep, tail = u.narration.partition(f"Fact: {u.fact}")
+            if tail.strip():
+                return u.model_copy(update={"narration": head + sep})
+            if head.startswith("Myth: ") and u.index > 0:  # the myth stays on screen beside the fact
+                return u.model_copy(update={"narration": sep})
+            return None
         sents = split_sentences(u.narration)
         if len(sents) > 1:
             return u.model_copy(update={"narration": " ".join(sents[:-1])})
@@ -967,7 +1016,12 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     n_check = min(6, len(topic.checklist))
     hook = _hook(topic, hook_pattern, calc, n_check)
     while True:  # a default unit count shrinks until the timing plan fits; a requested count is kept or refused
-        roles, flags = _unit_roles(fmt.kind, fmt.key, n, design.layout_family, avail, fmt.presenter)
+        roles, flags = _unit_roles(fmt.kind, fmt.key, n, design.layout_family, avail, fmt.presenter,
+                                   len(topic.points), req.units is not None)
+        if len(roles) < n and (req.units or len(roles) < lo):
+            raise BriefRefused("NOT_ENOUGH_CONTENT", f"this topic has content for {len(roles)} different units; "
+                               "ask for fewer units or supply more copy", {"units_available": len(roles)})
+        n = len(roles)
         units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot)
         try:
             units, timing = _fit_timing(units, fmt, spec)
