@@ -1382,6 +1382,11 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface Check {
+  "name": string;
+  "ok": boolean;
+}
+
 export interface ChunkView {
   "chars": number;
   "index": number;
@@ -3450,6 +3455,64 @@ export interface EvidenceTicketOut {
   "window": string[];
 }
 
+export interface ExecutionGraphOut {
+  "attempt": number;
+  "automation_id": string | null;
+  "brand_id": string;
+  "client_view": boolean;
+  "content_id": string | null;
+  "correlation_id": string | null;
+  "created_at": string;
+  "current": string[];
+  "edges": GraphEdge[];
+  "error_code": string | null;
+  "id": string;
+  "kind": "automation" | "production" | "workflow";
+  "moving": boolean;
+  "next": string[];
+  "nodes": GraphNode[];
+  "origin": "simulated" | "real_provider";
+  "parent": RunLink | null;
+  "production_run_id"?: string | null;
+  "revision": string;
+  "stalled": boolean;
+  "started_by": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "tenant_id": string;
+  "timeline": TimelineEntry[];
+  "title": string;
+  "updated_at": string;
+  "workflow": string | null;
+}
+
+export interface ExecutionPage {
+  "counts": StateCount[];
+  "items": ExecutionRow[];
+  "next_cursor": string | null;
+}
+
+export interface ExecutionRow {
+  "attempt": number;
+  "automation_id": string | null;
+  "brand_id": string;
+  "correlation_id": string | null;
+  "created_at": string;
+  "duration_ms": number | null;
+  "error_code": string | null;
+  "id": string;
+  "kind": "automation" | "production" | "workflow";
+  "origin": "simulated" | "real_provider";
+  "parent": RunLink | null;
+  "published_externally": boolean;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "stored_status": string | null;
+  "test_run": boolean;
+  "title": string;
+  "trigger": string | null;
+  "updated_at": string;
+  "workflow": string | null;
+}
+
 export interface ExecutionStepOut {
   "attempt"?: number | null;
   "capability_id": string;
@@ -3489,6 +3552,11 @@ export interface FFmpegCapabilities {
   "subtitle_burn_in"?: boolean;
   "synthetic"?: true;
   "version"?: string | null;
+}
+
+export interface Fact {
+  "name": string;
+  "value": string;
 }
 
 export interface FactoryAlternativeOut {
@@ -3602,6 +3670,33 @@ export interface GateItemOut {
 export interface GlossaryTerm {
   "source": string;
   "target": Record<string, string>;
+}
+
+export interface GraphEdge {
+  "source": string;
+  "state": "idle" | "active" | "taken";
+  "target": string;
+}
+
+export interface GraphNode {
+  "assets": number;
+  "child": RunLink | null;
+  "duration_ms": number | null;
+  "finished_at": string | null;
+  "group": string | null;
+  "id": string;
+  "kind": string;
+  "label": string;
+  "position": GraphPosition | null;
+  "reason": string | null;
+  "started_at": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "sub": string | null;
+}
+
+export interface GraphPosition {
+  "x": number;
+  "y": number;
 }
 
 export interface GscRow {
@@ -4894,6 +4989,46 @@ export interface NicheSelection {
   "selection_id": string;
   "unusable_reason"?: string | null;
   "usable": boolean;
+}
+
+export interface NodeInspector {
+  "agents"?: StepAgent[] | null;
+  "approval": StepApproval | null;
+  "assets": number;
+  "attempts"?: number | null;
+  "checks": Check[];
+  "child": RunLink | null;
+  "component"?: string | null;
+  "confidence"?: number | string | null;
+  "content_id": string | null;
+  "cost"?: StepCost | null;
+  "decision"?: StepDecision | null;
+  "duration_ms": number | null;
+  "error_code"?: string | null;
+  "evidence_ids"?: string[] | null;
+  "facts": Fact[];
+  "finished_at": string | null;
+  "gate"?: string | null;
+  "group": string | null;
+  "history": TimelineEntry[];
+  "id": string;
+  "inputs"?: string[] | null;
+  "kind": string;
+  "label": string;
+  "media": StepAsset[];
+  "origin": "real" | "simulated" | "none";
+  "outputs"?: string[] | null;
+  "position": GraphPosition | null;
+  "provider"?: StepProvider | null;
+  "purpose": string | null;
+  "reason": string | null;
+  "recovery"?: string | null;
+  "sources"?: StepSource[] | null;
+  "stages": StageOfStep[];
+  "started_at": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "sub": string | null;
+  "tools"?: string[] | null;
 }
 
 export interface NotPublications {
@@ -6714,6 +6849,12 @@ export interface ProviderSelectionVersion {
   "version": number;
 }
 
+export interface ProviderUse {
+  "model": string | null;
+  "provider": string;
+  "real": boolean;
+}
+
 export interface PublicationEventList {
   "items": PublicationEventView[];
 }
@@ -7102,6 +7243,12 @@ export interface RegistryReviewView {
   "decision": "APPROVED" | "REJECTED";
   "reviewed_at": string;
   "reviewer_id": string;
+}
+
+export interface RejectedRoute {
+  "capability_id": string | null;
+  "reason": string | null;
+  "role_id": string | null;
 }
 
 export interface ReleaseIn {
@@ -7553,6 +7700,11 @@ export interface RunDetailOut {
 export interface RunIn {
   "account_id"?: string | null;
   "trigger"?: "manual" | "test";
+}
+
+export interface RunLink {
+  "id": string;
+  "kind": "automation" | "production" | "workflow";
 }
 
 export interface RunList {
@@ -8015,6 +8167,15 @@ export interface StageDef {
   "name": string;
 }
 
+export interface StageOfStep {
+  "finished_at": string | null;
+  "id": string;
+  "label": string;
+  "reason": string | null;
+  "started_at": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+}
+
 export interface StageOut {
   "artifacts": string[];
   "cost"?: Record<string, unknown>;
@@ -8130,6 +8291,11 @@ export interface StagingUsageSummary {
   "window_start": string;
 }
 
+export interface StateCount {
+  "count": number;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+}
+
 export interface StatusIn {
   "expected_version": number;
   "status": "active" | "paused" | "archived";
@@ -8140,6 +8306,44 @@ export interface StatusUpdate {
   "status": "active" | "suspended" | "disabled";
 }
 
+export interface StepAgent {
+  "capability": string | null;
+  "capability_id": string | null;
+  "role": string | null;
+  "role_id": string | null;
+}
+
+export interface StepApproval {
+  "approval_id": string;
+  "approver": string | null;
+  "decision": string | null;
+  "note": string | null;
+  "revoked": boolean;
+}
+
+export interface StepAsset {
+  "mime_type": string | null;
+  "role": string | null;
+  "sha256": string;
+  "synthetic": boolean;
+}
+
+export interface StepCost {
+  "actual_microcredits": number;
+  "basis": string | null;
+  "estimated_bound_microcredits": number | null;
+  "provider_requests": number;
+  "real_requests": number;
+  "reserved_units": number | null;
+  "used_units": number | null;
+}
+
+export interface StepDecision {
+  "rejected": RejectedRoute[];
+  "restrictions": string[];
+  "selected_because": string[];
+}
+
 export interface StepItem {
   "agent_role": string;
   "error_code"?: string | null;
@@ -8147,6 +8351,19 @@ export interface StepItem {
   "started_at"?: UtcTimestamp | null;
   "status": string;
   "step": string;
+}
+
+export interface StepProvider {
+  "mode": "real" | "simulated" | "none";
+  "uses"?: ProviderUse[];
+}
+
+export interface StepSource {
+  "key": string | null;
+  "references": string[];
+  "source": string | null;
+  "status": string | null;
+  "trust": string | null;
 }
 
 export interface StoredAsset {
@@ -8688,6 +8905,13 @@ export interface TickOut {
   "refused": string | null;
   "skipped": (Record<string, unknown>)[];
   "tenant_id": string;
+}
+
+export interface TimelineEntry {
+  "at": string;
+  "node": string;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "text": string | null;
 }
 
 export interface TimelineSegmentIn {

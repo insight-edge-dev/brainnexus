@@ -275,6 +275,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
+    from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)
+    app.include_router(build_executions_router(sandbox))  # /sandbox/v1/executions: history + visual graphs (read-only)
     from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks

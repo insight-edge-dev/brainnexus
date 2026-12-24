@@ -1,0 +1,286 @@
+"""Execution history and visual execution graphs (Mission 43, operator-approved, beyond RC4; sandbox, pre-T00).
+
+| Method + path | What | Who |
+|---|---|---|
+| ``GET /sandbox/v1/executions`` | searchable history of automation, production and Central Brain runs | brand scope; clients: own automation/production runs |
+| ``GET /sandbox/v1/executions/{kind}/{id}/graph`` | nodes, edges, states and the timeline to replay | as above |
+| ``GET /sandbox/v1/executions/{kind}/{id}/nodes/{node}`` | the inspector of one step | as above; clients get the plain part only |
+
+Read-only: polled by the pages while a run moves (``revision`` changes only when something changed). States come from
+stored rows, never from a guess; see ``workflows/execution_graph.py``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Query
+from pydantic import BaseModel
+
+from brain_nexus.core.clients import ClientError
+from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.workflows.executions import Executions
+
+Kind = Literal["automation", "production", "workflow"]
+State = Literal["not_started", "queued", "running", "waiting_dependency", "waiting_approval", "completed", "failed",
+                "retrying", "held", "skipped", "cancelled"]
+Origin = Literal["simulated", "real_provider"]
+
+
+class RunLink(BaseModel):
+    kind: Kind
+    id: str
+
+
+class ExecutionRow(BaseModel):
+    kind: Kind
+    id: str
+    brand_id: str
+    title: str
+    workflow: str | None
+    automation_id: str | None
+    trigger: str | None
+    state: State
+    stored_status: str | None
+    error_code: str | None
+    attempt: int
+    created_at: str
+    updated_at: str
+    duration_ms: int | None
+    correlation_id: str | None
+    test_run: bool
+    parent: RunLink | None
+    origin: Origin
+    published_externally: bool
+
+
+class StateCount(BaseModel):
+    state: State
+    count: int
+
+
+class ExecutionPage(BaseModel):
+    items: list[ExecutionRow]
+    next_cursor: str | None
+    counts: list[StateCount]
+
+
+class GraphPosition(BaseModel):
+    x: float
+    y: float
+
+
+class GraphNode(BaseModel):
+    id: str
+    label: str
+    kind: str
+    state: State
+    sub: str | None
+    group: str | None
+    started_at: str | None
+    finished_at: str | None
+    duration_ms: int | None
+    reason: str | None
+    position: GraphPosition | None
+    child: RunLink | None
+    assets: int
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+    state: Literal["idle", "active", "taken"]
+
+
+class TimelineEntry(BaseModel):
+    at: str
+    node: str
+    state: State
+    text: str | None
+
+
+class ExecutionHead(BaseModel):
+    kind: Kind
+    id: str
+    tenant_id: str
+    brand_id: str
+    title: str
+    workflow: str | None
+    state: State
+    error_code: str | None
+    created_at: str
+    updated_at: str
+    attempt: int
+    correlation_id: str | None
+    started_by: str | None
+    parent: RunLink | None
+    content_id: str | None
+    automation_id: str | None
+    production_run_id: str | None = None
+    client_view: bool
+
+
+class ExecutionGraphOut(ExecutionHead):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    timeline: list[TimelineEntry]
+    current: list[str]
+    next: list[str]
+    moving: bool
+    stalled: bool
+    origin: Origin
+    revision: str
+
+
+class Fact(BaseModel):
+    name: str
+    value: str
+
+
+class Check(BaseModel):
+    name: str
+    ok: bool
+
+
+class StepAsset(BaseModel):
+    sha256: str
+    mime_type: str | None
+    role: str | None
+    synthetic: bool
+
+
+class StageOfStep(BaseModel):
+    id: str
+    label: str
+    state: State
+    reason: str | None
+    started_at: str | None
+    finished_at: str | None
+
+
+class StepApproval(BaseModel):
+    approval_id: str
+    decision: str | None
+    note: str | None
+    approver: str | None
+    revoked: bool
+
+
+class StepAgent(BaseModel):
+    role_id: str | None
+    role: str | None
+    capability_id: str | None
+    capability: str | None
+
+
+class ProviderUse(BaseModel):
+    provider: str
+    model: str | None
+    real: bool
+
+
+class StepProvider(BaseModel):
+    mode: Literal["real", "simulated", "none"]
+    uses: list[ProviderUse] = []
+
+
+class StepCost(BaseModel):
+    provider_requests: int
+    real_requests: int
+    used_units: float | None
+    reserved_units: float | None
+    actual_microcredits: int
+    estimated_bound_microcredits: int | None
+    basis: str | None
+
+
+class StepSource(BaseModel):
+    key: str | None
+    status: str | None
+    source: str | None
+    trust: str | None
+    references: list[str]
+
+
+class RejectedRoute(BaseModel):
+    role_id: str | None
+    capability_id: str | None
+    reason: str | None
+
+
+class StepDecision(BaseModel):
+    selected_because: list[str]
+    restrictions: list[str]
+    rejected: list[RejectedRoute]
+
+
+class NodeInspector(GraphNode):
+    """One step. ``media`` files are opened through the content detail (private, authorised per request)."""
+    purpose: str | None
+    facts: list[Fact]
+    checks: list[Check]
+    media: list[StepAsset]
+    stages: list[StageOfStep]
+    approval: StepApproval | None
+    content_id: str | None
+    origin: Literal["real", "simulated", "none"]
+    history: list[TimelineEntry]
+    # operator information: never filled for a client
+    component: str | None = None
+    inputs: list[str] | None = None
+    outputs: list[str] | None = None
+    agents: list[StepAgent] | None = None
+    provider: StepProvider | None = None
+    cost: StepCost | None = None
+    attempts: int | None = None
+    error_code: str | None = None
+    recovery: str | None = None
+    sources: list[StepSource] | None = None
+    decision: StepDecision | None = None
+    evidence_ids: list[str] | None = None
+    tools: list[str] | None = None
+    gate: str | None = None
+    confidence: float | str | None = None
+
+
+def build_executions_router(svc: Any) -> APIRouter:
+    from brain_nexus.agents.central_brain.service import default_registry
+    from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
+
+    store = Executions(svc.db, svc.settings, default_registry())
+    r = APIRouter(prefix="/sandbox/v1/executions", tags=["executions"], responses=STANDARD_ERRORS)
+
+    def call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
+    @r.get("", response_model=ExecutionPage)
+    def history(tenant_id: str | None = None, brand_id: str | None = Query(default=None, max_length=80),
+                kind: Kind | None = None, state: State | None = None,
+                workflow: str | None = Query(default=None, max_length=80),
+                role_id: str | None = Query(default=None, max_length=80),
+                automation_id: str | None = Query(default=None, max_length=64),
+                since: datetime | None = None, until: datetime | None = None,
+                q: str | None = Query(default=None, max_length=120), include_children: bool = False,
+                cursor: str | None = Query(default=None, max_length=300), limit: int = Query(default=50, ge=1, le=100),
+                authorization: str | None = Header(default=None)):
+        return call(store.history, svc.principal(authorization, client_ok=True), tenant_id, brand_id=brand_id, kind=kind,
+                    state=state, workflow=workflow, role_id=role_id, automation_id=automation_id, since=since,
+                    until=until, q=q, include_children=include_children, cursor=cursor, limit=limit)
+
+    @r.get("/{kind}/{run_id}/graph", response_model=ExecutionGraphOut)
+    def graph(kind: Kind, run_id: str, tenant_id: str | None = None, view: Literal["workflow", "steps"] = "workflow",
+              authorization: str | None = Header(default=None)):
+        """``view`` matters for an automation run: ``workflow`` = the published steps, ``steps`` = every production
+        stage, agent and render job (operators only; a client always gets the workflow)."""
+        return call(store.graph, svc.principal(authorization, client_ok=True), tenant_id, kind, run_id, view)
+
+    @r.get("/{kind}/{run_id}/nodes/{node_id}", response_model=NodeInspector)
+    def node(kind: Kind, run_id: str, node_id: str, tenant_id: str | None = None,
+             view: Literal["workflow", "steps"] = "workflow", authorization: str | None = Header(default=None)):
+        return call(store.node, svc.principal(authorization, client_ok=True), tenant_id, kind, run_id, node_id, view)
+
+    return r
