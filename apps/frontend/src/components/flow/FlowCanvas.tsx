@@ -130,6 +130,8 @@ export interface FlowCanvasProps {
   toolbar?: ReactNode;
   /** A panel over the right side of the canvas (below it on narrow screens), e.g. the details of the selected step. */
   aside?: ReactNode;
+  /** The overview map; switch it off for a small fixed graph that always fits, where it would only cover steps. */
+  minimap?: boolean;
   /** Shown in the canvas when there are no nodes. */
   empty?: ReactNode;
 }
@@ -142,7 +144,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
   );
 }
 
-function Canvas({ nodes, edges, label, selected = null, onSelect, editable = false, onMove, canConnect, onConnect, onDisconnect, onRemove, onDropType, onLayout, height = 520, toolbar, aside, empty }: FlowCanvasProps) {
+function Canvas({ nodes, edges, label, selected = null, onSelect, editable = false, onMove, canConnect, onConnect, onDisconnect, onRemove, onDropType, onLayout, height = 520, toolbar, aside, minimap = true, empty }: FlowCanvasProps) {
   const flow = useReactFlow();
   const [q, setQ] = useState("");
   const [only, setOnly] = useState("");
@@ -225,12 +227,13 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
   useEffect(() => {
     const t = window.setTimeout(async () => {
       await flow.fitView({ padding: "4%", maxZoom: 1.1 });
-      // too much for one readable screen: start at the step that needs attention; the overview map shows the rest
+      // too much for one readable screen: start at the step that needs attention; the overview map shows the rest.
+      // Not while editing: every added step would throw the person back to the first one.
       const first = focus.current;
-      if (flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
+      if (!editable && flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
     }, 30);
     return () => window.clearTimeout(t);
-  }, [flow, shape, size, stored]);
+  }, [flow, shape, size, stored, editable]);
 
   // The panel covers the right side: a selected step under it moves into view.
   const open = !!aside;
@@ -381,7 +384,7 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
         >
           <Background gap={22} size={1} />
           <Controls showInteractive={false} />
-          <MiniMap pannable zoomable ariaLabel="Overview map" nodeClassName={(n) => (n.type === "step" ? `mini-${flowState((n.data as { state?: string }).state).tone}` : "mini-frame")} />
+          {minimap ? <MiniMap pannable zoomable ariaLabel="Overview map" nodeClassName={(n) => (n.type === "step" ? `mini-${flowState((n.data as { state?: string }).state).tone}` : "mini-frame")} /> : null}
           {nodes.length === 0 && empty ? <Panel position="top-center">{empty}</Panel> : null}
         </ReactFlow>
         {aside ? <div className="flow-aside">{aside}</div> : null}

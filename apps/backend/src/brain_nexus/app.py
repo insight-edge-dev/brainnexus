@@ -269,6 +269,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_automation_events_router(sandbox))  # research events that start automations
     from brain_nexus.sandbox.proposed_annex_router import build_proposed_annex_router  # Mission 43 (PROPOSED)
     app.include_router(build_proposed_annex_router(sandbox))  # opt-in advisory annex runs, OFF by default
+    from brain_nexus.sandbox.brain_monitor_router import build_brain_monitor_router  # Mission 43 (PROPOSED)
+    app.include_router(build_brain_monitor_router(sandbox))  # Central Brain monitor: activity, decisions, lineage
     # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
     from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
 

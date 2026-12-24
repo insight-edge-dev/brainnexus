@@ -33,6 +33,7 @@ const CLIENT_TABS = [
   ["/workspace/niches", "Brand niches"],
   ["/intelligence/knowledge", "Knowledge levels"],
   ["/intelligence/why", "Why this topic"],
+  ["/intelligence/brain", "Central Brain"],
   ["/learning", "Learning Center"],
 ] as const;
 
