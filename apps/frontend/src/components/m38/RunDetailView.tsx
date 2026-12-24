@@ -29,7 +29,7 @@ import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
 
 /** Poll interval while a run is moving (ms). Exported for the tests. */
 export const RUN_POLL_MS = 1500;
@@ -65,7 +65,7 @@ const isMoving = isRunMoving;
 function Connected({ mode, automationId, runId }: { mode: ApiMode; automationId: string; runId: string }) {
   const scope = useWorkspaceScope(mode);
   const tp = scope.tenantParam;
-  const ready = scope.ctx.state.status === "ok";
+  const ready = scope.settled;
   const load = useCallback(() => automationsApi.run(tp, runId), [tp, runId]);
   const run = useSandbox<RunDetail>(ready ? mode : "offline-demo", load);
   const moving = isMoving(run.state.data);
@@ -76,7 +76,17 @@ function Connected({ mode, automationId, runId }: { mode: ApiMode; automationId:
     return () => window.clearInterval(t);
   }, [moving, refresh]);
   return (
-    <ResourceGate resources={[scope.ctx, run]} header={<Header automationId={automationId} />} loadingLabel="Loading the run…" rows={2}>
+    <ResourceGate
+      resources={[scope.ctx, run]}
+      header={
+        <>
+          <Header automationId={automationId} />
+          <ScopeOnNotFound scope={scope} error={run.state.error} />
+        </>
+      }
+      loadingLabel="Loading the run…"
+      rows={2}
+    >
       {() => <Body scope={scope} automationId={automationId} r={run.state.data as RunDetail} moving={moving} onChanged={refresh} />}
     </ResourceGate>
   );

@@ -13,6 +13,7 @@
  * production advance) and retry (the automation retry path). The backend re-checks everything.
  */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { ContentAsset, ContentItemDetail, ContentPhase } from "../../contracts/generated";
 import {
@@ -29,8 +30,10 @@ import { formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, microcredits, registerErrorText } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
+import { missingScope } from "../../lib/scope-required";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
+import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -79,6 +82,17 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
     },
     [contentId, tenant],
   );
+
+  const router = useRouter();
+  // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
+  if (missingScope(detail.state.error) === "client") {
+    const use = (t: string) => {
+      const p = new URLSearchParams({ tenant: t });
+      if (version) p.set("version", String(version));
+      router.replace(`/content/${encodeURIComponent(contentId)}?${p.toString()}`);
+    };
+    return <ScopeRequired missing="client" error={detail.state.error} onUse={use} />;
+  }
 
   const back = (
     <Link className="btn" href="/content" data-testid="content-back">
