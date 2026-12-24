@@ -1,0 +1,305 @@
+"""/sandbox/v1/benchmark: the real-provider benchmark path (Mission 41 Lane E, operator-approved beyond RC4).
+
+* ``GET  /definition``             the typed, versioned benchmark definition (12 deliverables, samples, stages)
+* ``GET  /plan``                   maximum cost per operation of a stage (ESTIMATED / PENDING_OWNER) + conflicts
+* ``POST /runs``                   run a stage for a brand (``Idempotency-Key``; mock by default; live is gated)
+* ``GET  /runs``                   benchmark runs in the caller's scope
+* ``GET  /runs/{run_id}``          one run: samples, deliverables (QC), plan, preflight, result
+* ``GET  /runs/{run_id}/evidence`` per-deliverable evidence records from the authoritative tables (read-only)
+* ``GET  /readiness``              the provider readiness matrix (generated offline) + this stack's activation records
+
+Internal principals only (a client principal is refused by ``svc.principal``). Tenant / brand / property scope comes
+from the principal; a run chains the existing endpoints with the caller's own credentials. A live run is refused
+before anything is submitted unless every activation record, approved cap and remaining budget holds
+(``network_calls: 0``). Nothing is approved, published or uploaded to a platform here.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from brain_nexus.media.benchmark import LABEL
+from brain_nexus.media.benchmark.definition import BenchmarkDefinition
+from brain_nexus.media.benchmark.runner import BenchmarkError, BenchmarkRunCreate, BenchmarkRunner
+from brain_nexus.sandbox.service import SandboxError, SandboxService
+
+WRITE_ROLES = frozenset({"publisher", "brand_editor"})
+RUN_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+READINESS_FILE = ("docs", "sandbox", "M41_PROVIDER_READINESS.json")
+
+
+class _Open(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class BenchmarkPlanOut(_Open):
+    label: str
+    stage: str
+    mode: str
+    brand_id: str | None
+    providers: dict[str, str]
+    media_store: str
+    stage_maximum: str
+    lines: list[dict[str, Any]]
+    conflicts: list[dict[str, Any]]
+    pending_owner: list[str]
+    presenter_bound: dict[str, Any]
+    store_uploads: dict[str, Any] | None = None  # Cloudinary only: planned uploads vs the GO's request ceiling
+    live_command: str | None = None
+    synthetic: bool = True
+
+
+class BenchmarkRunOut(_Open):
+    label: str
+    run_id: str
+    tenant_id: str
+    brand_id: str
+    property_id: str | None
+    stage: str | None
+    mode: str | None
+    status: str
+    definition_sha256: str | None
+    definition_version: str | None
+    requested_by: str
+    plan: dict[str, Any]
+    samples: list[dict[str, Any]]
+    deliverables: list[dict[str, Any]]
+    result: dict[str, Any]
+    failure: dict[str, Any] | None
+    human_acceptance: Literal["PENDING"] = "PENDING"
+    publish: Literal["BLOCKED"] = "BLOCKED"
+    approval_effect: Literal["NONE"] = "NONE"
+    synthetic: bool
+    created_at: str
+    updated_at: str
+
+
+class BenchmarkRunSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run_id: str
+    brand_id: str
+    stage: str | None
+    mode: str | None
+    status: str
+    deliverables: int
+    completed: int
+    synthetic: bool
+    created_at: str
+    updated_at: str
+
+
+class BenchmarkRunList(BaseModel):
+    items: list[BenchmarkRunSummary]
+    label: str = LABEL
+    synthetic: bool = True
+
+
+class BenchmarkEvidenceOut(_Open):
+    label: str
+    run_id: str
+    stage: str | None
+    mode: str | None
+    status: str
+    items: list[dict[str, Any]]
+    not_reported: str
+    human_acceptance: Literal["PENDING"] = "PENDING"
+    publish: Literal["BLOCKED"] = "BLOCKED"
+    synthetic: bool
+
+
+class BenchmarkReadinessCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    count: int
+
+
+class BenchmarkActivationPresence(BaseModel):
+    """Presence only (never an actor, a limit or a timestamp); the gateway re-checks every record per request."""
+
+    model_config = ConfigDict(extra="forbid")
+    provider_id: str
+    owner_verify: bool
+    provider_approve: bool
+    billing_approve: bool
+    go: bool
+
+
+class BenchmarkReadinessOut(_Open):
+    label: str
+    available: bool
+    providers: list[str]
+    checks: list[dict[str, Any]]
+    rows: list[dict[str, Any]]
+    counts: list[BenchmarkReadinessCount]
+    pending_owner: list[str]
+    held: list[str]
+    ready_for_live_first_stage: bool
+    generated_on: str | None
+    activation_records: list[BenchmarkActivationPresence]
+    network_calls: int = 0
+
+
+def _ts(v: Any) -> str:
+    """UTC ms-Z (the console's wire rule for every *_at value)."""
+    from datetime import datetime
+
+    from brain_nexus.core.contracts import format_utc
+
+    return format_utc(v) if isinstance(v, datetime) else str(v)
+
+
+def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | None = None,
+                           inputs: Callable[[], Any] | None = None) -> APIRouter:
+    """``gateway`` / ``inputs``: injectable factories (tests use fake transports; the default is the configured
+    provider gateway with every real-mode gate and the owner's consent registries)."""
+    r = APIRouter(prefix="/sandbox/v1/benchmark")
+
+    def gw() -> Any:
+        if gateway is not None:
+            return gateway()
+        from brain_nexus.connectors.provider_gateway import ProviderGateway
+        from brain_nexus.connectors.provider_setup import configure_gateway
+
+        return configure_gateway(ProviderGateway(svc.db, svc.settings))
+
+    def runner(request: Request) -> BenchmarkRunner:
+        from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+
+        return BenchmarkRunner(svc, request.app, forwarded_headers(request.headers), gateway_factory=gw,
+                               inputs_factory=inputs)
+
+    def guarded(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except BenchmarkError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from e
+
+    def out(view: dict[str, Any]) -> dict[str, Any]:
+        v = dict(view)
+        v["created_at"], v["updated_at"] = _ts(v.get("created_at")), _ts(v.get("updated_at"))
+        return BenchmarkRunOut.model_validate(v).model_dump(mode="json")
+
+    @r.get("/definition", response_model=BenchmarkDefinition)
+    def definition_view(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        from brain_nexus.media.benchmark.definition import definition
+
+        svc.principal(authorization)
+        return definition().model_dump(mode="json")
+
+    @r.get("/plan", response_model=BenchmarkPlanOut)
+    def plan(stage: Literal["first", "full"] = Query(default="first"),
+             mode: Literal["mock", "live"] = Query(default="live"),
+             brand_id: str | None = Query(default=None, max_length=128),
+             authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Maximum cost per operation. ``live`` = the providers the live stage is defined for (the brand's provider
+        pipeline must resolve to them) and the media store Cloudinary; ``mock`` = the brand's mock selection."""
+        from brain_nexus.media import provider_pipeline as pp
+        from brain_nexus.media.benchmark import costs
+        from brain_nexus.media.benchmark import live as L
+        from brain_nexus.media.benchmark.definition import definition
+
+        p = svc.principal(authorization)
+        b = p.scope.brand_id or brand_id
+        d = definition()
+        if mode == "live":
+            providers = {s.role: s.live_provider for s in d.samples if s.live_provider}
+            backend = "cloudinary"
+        else:
+            pipe, _prob = pp.resolve_safe(b or "")
+            providers = {k: v for k, v in L.providers_for(pipe, "mock").items() if k != "presenter_audio"}
+            backend = "local"
+        res = costs.stage_plan(stage, providers, backend=backend, live_scope=mode == "live")
+        cmd = None
+        if mode == "live" and stage == "first":
+            cmd = ("./dev.sh benchmark run --stage first --mode live --tenant <tenant> --brand <brand> --operator-id "
+                   "<operator actor id> --confirm-spend --max-microcredits <N> --avatar-id <consented avatar> "
+                   "--presenter-voice-id <approved voice> --narration-voice-id <consented voice>")
+        return {"label": LABEL, "mode": mode, "brand_id": b, "presenter_bound": costs.bound_summary(),
+                "live_command": cmd, "synthetic": True, **res}
+
+    @r.post("/runs", status_code=202, response_model=BenchmarkRunOut)
+    def start(body: BenchmarkRunCreate, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        if not (p.roles & WRITE_ROLES):
+            raise SandboxError(403, "FORBIDDEN", "a benchmark run needs the publisher or brand_editor role")
+        key = request.headers.get("Idempotency-Key")
+        if not key or not key.strip() or len(key) > 200:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        svc.require_client_executable(p.scope.tenant_id)  # suspended clients start nothing
+        cid = getattr(request.state, "correlation_id", "missing-correlation-id")
+        created, view = guarded(lambda: runner(request).start(p, body, key.strip(), cid))
+        status = 202 if created else 200
+        if view.get("status") == "DENIED":
+            status = 409  # the live preflight refused: every code is in failure.codes; network_calls 0
+        return JSONResponse(status_code=status, content=out(view))
+
+    @r.get("/runs", response_model=BenchmarkRunList)
+    def runs(request: Request, limit: int = Query(default=50, ge=1, le=100),
+             authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        items = [{**x, "created_at": _ts(x["created_at"]), "updated_at": _ts(x["updated_at"])}
+                 for x in runner(request).list(p, limit)]
+        return {"items": items, "label": LABEL, "synthetic": True}
+
+    @r.get("/runs/{run_id}", response_model=BenchmarkRunOut)
+    def get(request: Request, run_id: str = Path(pattern=RUN_ID),
+            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return out(guarded(lambda: runner(request).get(p, run_id)))
+
+    @r.get("/runs/{run_id}/evidence", response_model=BenchmarkEvidenceOut)
+    def evidence(request: Request, run_id: str = Path(pattern=RUN_ID),
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        from brain_nexus.media.benchmark import evidence as ev
+
+        p = svc.principal(authorization)
+        view = guarded(lambda: runner(request).get(p, run_id))
+        return ev.build(svc, p, view)
+
+    @r.get("/readiness", response_model=BenchmarkReadinessOut)
+    def readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The committed matrix (``scripts/m41_provider_readiness.py``, offline tools) re-derived with this stack's
+        activation records for the caller's tenant (presence only, read-only). Zero network."""
+        from brain_nexus.config.environment import REPO_ROOT
+        from brain_nexus.connectors import activation_b91 as act
+        from brain_nexus.media.benchmark import readiness as rd
+
+        p = svc.principal(authorization)
+        t = p.scope.tenant_id
+        overlay: dict[str, dict[str, bool]] = {}
+        with svc.db.scoped(t) as conn:
+            for prov in rd.FIRST_STAGE_PROVIDERS:
+                st = act.status(conn, t, prov)
+                overlay[prov] = {k: bool(st.get(k)) for k in act.KINDS}
+        # wire shape: ids and statuses are values, never object keys (the console's snake_case key rule)
+        presence = [{"provider_id": prov, **{k.lower(): v for k, v in rec.items()}} for prov, rec in overlay.items()]
+
+        def counted(m: dict[str, Any]) -> list[dict[str, Any]]:
+            return [{"status": k, "count": int(v)} for k, v in sorted((m.get("counts") or {}).items())]
+
+        path = REPO_ROOT.joinpath(*READINESS_FILE)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = None
+        if not isinstance(saved, dict) or not isinstance(saved.get("tools_reduced"), dict):
+            m = rd.matrix({}, live_records=overlay)
+            return {**m, "counts": counted(m), "available": False, "activation_records": presence,
+                    "detail": "matrix not generated: run apps/backend/scripts/m41_provider_readiness.py"}
+        m = rd.matrix(saved["tools_reduced"], plan={"lines": []} if not saved.get("plan_lines") else
+                      {"lines": saved["plan_lines"]}, live_records=overlay, generated_on=saved.get("generated_on"))
+        return {**m, "counts": counted(m), "available": True, "activation_records": presence,
+                "first_stage_plan": saved.get("first_stage_plan"), "definition": saved.get("definition"),
+                "detail": "tool outputs from the generator's environment (codes only); activation records from "
+                          "this stack's database for your tenant (presence only)"}
+
+    return r
+
+
+__all__ = ["build_benchmark_router"]

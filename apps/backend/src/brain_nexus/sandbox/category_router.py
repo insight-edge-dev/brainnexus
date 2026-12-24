@@ -9,6 +9,8 @@ API (sandbox, pre-T00). Migration ``0043_category_intelligence``. Not an RC4 req
 | ``/sandbox/v1/clients/{tenant_id}/...`` | authorized taxonomy, brand niches, brand knowledge grants, private client intelligence, promotions (proposal + consent), client sources | tenant members read (client viewers too); human ``tenant_admin`` writes |
 | ``/sandbox/v1/category-knowledge`` | the authorization-first composer, "why this topic" per execution, static URL check | the brand's own principals |
 | ``/sandbox/v1/learning`` | Learning Center: versioned proposals, synthetic evaluation, independent approval, activation, rollback | internal principals of the brand (platform admin for shared) |
+| ``/sandbox/v1/learning/proposals/from-execution`` | Mission 41 Lane G: one strategy proposal from an independently approved (GO) W16 / W18 result of the caller's own brand, citing the execution and its knowledge references (server-built); a proposal only | internal proposers of the brand |
+| ``/sandbox/v1/learning/health-check`` | Mission 41 lane H: self-heal detection on the ACTIVE version; a fault opens one bounded repair proposal (``system:self-heal``), never a live patch | internal proposers of the brand (platform admin for shared) |
 
 Authorization is decided server-side by the stores (deterministic code) and again by FORCE RLS in PostgreSQL; the API
 only maps their refusals to the sandbox error body. Nothing here calls a provider, the network or a real collector.
@@ -646,6 +648,11 @@ class WhyThisTopic(_Out):
 
 
 # ---- learning center ----------------------------------------------------------------------------------------------
+class LearningLineageRef(_In):
+    kind: Literal["memory_item", "client_intelligence_item", "memory_proposal", "learning_proposal"]
+    id: str = Field(pattern=UUID_RE)
+
+
 class LearningProposalIn(_In):
     scope_level: Literal["brand", "shared"] = "brand"
     tenant_id: str | None = Field(default=None, max_length=63)
@@ -655,6 +662,10 @@ class LearningProposalIn(_In):
     target_key: str | None = Field(default=None, max_length=100)
     payload: dict[str, Any]
     rationale: str = Field(min_length=3, max_length=2000)
+    # Mission 41 lane H (RC4 QA501-Q07-05): the inputs the proposal was derived from (checked again at every replay)
+    # and, for a correction, the HELD proposal it corrects
+    lineage: list[LearningLineageRef] | None = Field(default=None, max_length=20)
+    corrects_proposal_id: str | None = Field(default=None, pattern=UUID_RE)
 
 
 class LearningTransitionIn(_In):
@@ -680,6 +691,25 @@ class LearningFromExecutionIn(_In):
     cadence_per_week: int | None = Field(default=None, ge=1, le=21)
     notes: str | None = Field(default=None, max_length=1000)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class LearningChangeControl(_Out):
+    origin: str
+    replayed: bool
+    replay_sha256: str | None = None
+    live_state_unchanged: bool | None = None
+    # enforced: the replay's own writes on the live-state tables (null = not replayed)
+    replay_wrote_live_state: bool | None = None
+    # the digest moved while the replay wrote nothing: another session's change (null = not replayed)
+    concurrent_change: bool | None = None
+    held: bool
+    hold_stage: str | None = None
+    hold_codes: list[str]
+    rechecked: bool
+    recheck_verifier: str | None = None
+    corrects_proposal_id: str | None = None
+    next_step: str
+    label: str
 
 
 class LearningProposalOut(_Out):
@@ -719,6 +749,60 @@ class LearningProposalOut(_Out):
     fine_tuning: bool
     restored: str | None = None
     superseded: str | None = None
+    # Mission 41 lane H (0045): change control
+    base_proposal_id: str | None = None
+    corrects_proposal_id: str | None = None
+    origin: Literal["human", "memory", "self_heal"] = "human"
+    lineage: list[dict[str, Any]] = Field(default_factory=list)
+    hold: dict[str, Any] | None = None
+    held_by: str | None = None
+    held_at: str | None = None
+    recheck: dict[str, Any] | None = None
+    change_control: LearningChangeControl
+
+
+class LearningHealthIn(_In):
+    scope_level: Literal["brand", "shared"] = "brand"
+    tenant_id: str | None = Field(default=None, max_length=63)
+    brand_id: str | None = Field(default=None, max_length=128)
+    kind: Literal["retrieval_weighting", "prompt_template", "strategy"]
+    target_key: str | None = Field(default=None, max_length=100)
+
+
+class LearningHealthProblem(_Out):
+    code: str
+    detail: str
+
+
+class LearningHealthIsolation(_Out):
+    live_state_unchanged: bool
+    authority_unchanged: bool
+    # a digest moved while this check wrote nothing: another session's change, never this check's
+    concurrent_change: bool
+    live_state_sha256: str
+    authority_sha256: str
+    # this transaction's own writes on the live-state and authority tables (null = counters not reported)
+    own_writes: dict[str, dict[str, int]] | None = None
+    writes: list[str]
+    live_patch_applied: bool
+
+
+class LearningHealthOut(_Out):
+    scope_level: str
+    tenant_id: str
+    brand_id: str | None = None
+    kind: str
+    target_key: str
+    incident: Literal["NO_ACTIVE_VERSION", "HEALTHY", "OPEN", "REPAIR_PROPOSED", "CLOSED"]
+    note: str | None = None
+    active_proposal_id: str | None = None
+    active_version: int | None = None
+    problems: list[LearningHealthProblem]
+    repair: LearningProposalOut | None = None
+    repair_created: bool
+    isolation: LearningHealthIsolation
+    checked_at: str
+    label: str
 
 
 class LearningProposalList(_Out):
@@ -1038,6 +1122,11 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
         lr.add_api_route(f"/proposals/{{proposal_id}}/{action}", _transition(action), methods=["POST"],
                          response_model=LearningProposalOut, name=f"learning_{action}",
                          operation_id=f"learning_{action}_proposal")
+
+    # Mission 41 lane H (RC4 QA501-Q09-02): deterministic health check; a fault opens one bounded repair PROPOSAL
+    @lr.post("/health-check", response_model=LearningHealthOut, operation_id="learning_health_check")
+    def health_check(body: LearningHealthIn, authorization: str | None = Header(default=None)):
+        return call(lc.health_check, svc.principal(authorization), body.model_dump())
 
     return [plat, cl, ck, lr]
 

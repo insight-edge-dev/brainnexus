@@ -19,6 +19,7 @@ import { ResourceGate } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { StagingReadiness } from "./StagingReadiness";
 import { ProviderReadinessCards } from "./ProviderReadinessCards";
+import { BenchmarkReadinessPanel } from "../m41le/BenchmarkReadinessPanel"; // Mission 41 Lane E
 
 const SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
 
@@ -167,6 +168,9 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <StagingReadiness mode={mode} />
+        {/* ---- Mission 41 Lane E (operator-approved beyond RC4): real-provider benchmark readiness matrix ---- */}
+        <BenchmarkReadinessPanel mode={mode} />
+        {/* ---- end Mission 41 Lane E ---- */}
       </div>
     </>
         );

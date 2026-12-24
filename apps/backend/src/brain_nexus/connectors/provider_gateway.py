@@ -39,6 +39,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
+from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
 from brain_nexus.infra.db import Database
@@ -235,6 +236,11 @@ class ProviderGateway:
                 self._audit(conn, p, "provider.denied", idempotency_key, EventStatus.rejected,
                             {**detail, "reason": "KILL_SWITCH", "switch": k})
                 return GatewayOutcome(Decision.DENY, "KILL_SWITCH")
+            # Mission 41 lane H: an owner OFF of this provider route (client or brand) refuses before any reservation
+            if off := ot.off_ref(conn, scope.tenant_id, scope.brand_id, "provider", provider_id, lock=True):
+                self._audit(conn, p, "provider.denied", idempotency_key, EventStatus.rejected,
+                            {**detail, "reason": ot.OFF_CODE, "toggle": off["event_id"]})
+                return GatewayOutcome(Decision.DENY, ot.OFF_CODE)
             # 3. provider registry + rate card
             spec = self.registry.get(provider_id)
             mock = spec is not None and spec.kind == "mock"
@@ -317,6 +323,8 @@ class ProviderGateway:
             provider_id = row[0]
             if k := self._killed(conn, s.tenant_id, provider_id):
                 raise PermissionError(f"KILL_SWITCH {k}")
+            if off := ot.off_ref(conn, s.tenant_id, s.brand_id, "provider", provider_id, lock=True):
+                raise PermissionError(f"{ot.OFF_CODE} {off['event_id']}")  # Mission 41 lane H
             adapter = self._adapter(self.registry[provider_id])
             out, units = adapter.invoke(prompt, max_units)
             self._audit(conn, p, "provider.invoked", f"invoke:{reservation_id}:{adapter.calls}", EventStatus.accepted,
@@ -593,17 +601,7 @@ class ProviderGateway:
                  " WHERE reservation_id=:r FOR UPDATE"), {"r": rid}).mappings().one())
 
     def _release(self, conn: Connection, rid: uuid.UUID) -> bool:
-        r = self._lock_reservation(conn, rid)
-        if r["state"] != "RESERVED":
-            return False
-        conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"), {"r": rid})
-        conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
-                          " VALUES (:t, :r, 'release', :a, :s)"),
-                     {"t": r["tenant_id"], "r": rid, "a": r["amount_microcredits"], "s": r["synthetic"]})
-        conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
-                          " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
-                     {"a": r["amount_microcredits"], "t": r["tenant_id"], "p": r["provider_id"], "s": r["synthetic"]})
-        return True
+        return release_reservation(conn, rid)
 
     def _settle_cost(self, conn: Connection, rid: uuid.UUID, cost: int, kind: str = "settle",
                      expect_state: str = "RESERVED") -> str:
@@ -741,6 +739,11 @@ class ProviderGateway:
                 if not mock and (sd := su.shutdown_active(conn, scope.tenant_id, self._env())):
                     return self._refuse(p, request, "STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED,
                                         "staging evaluation emergency shutdown is in force", conn, shutdown=sd)
+                # Mission 41 lane H (QA501-Q03-03): an owner OFF of this route refuses before any reservation
+                if off := ot.off_ref(conn, scope.tenant_id, scope.brand_id, "provider", request.provider_id,
+                                     lock=True):
+                    return self._refuse(p, request, ot.OFF_CODE, ErrorKind.PROVIDER_DISABLED, ot.refusal(off), conn,
+                                        toggle=off["event_id"])
                 # idempotency: a repeat never makes a second call (replay, or a structured refusal)
                 prior = self._existing_request(conn, scope.tenant_id, request.idempotency_key)
                 if prior is not None:
@@ -902,13 +905,24 @@ class ProviderGateway:
             stop: tuple[str, ErrorKind, str] | None = None
             if cancel.cancelled:
                 stop = ("CANCELLED", ErrorKind.CANCELLED, "request cancelled")
+                remaining = s.total_deadline_s - (self.clock() - started)
             else:
+                # Mission 41 lane H: the gate checks and the SENT mark share one transaction under the shared owner
+                # toggle lock, so an owner OFF either commits first (refused here) or sees this attempt in flight
                 with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
                     if k := self._killed(conn, scope.tenant_id, request.provider_id):
                         stop = ("KILL_SWITCH", ErrorKind.PROVIDER_DISABLED, f"kill switch {k} active")
                     elif not adapter.synthetic and su.shutdown_active(conn, scope.tenant_id, self._env()):
                         stop = ("STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED, "staging emergency shutdown")
-            remaining = s.total_deadline_s - (self.clock() - started)
+                    elif off := ot.off_ref(conn, scope.tenant_id, scope.brand_id, "provider", request.provider_id,
+                                           lock=True):
+                        stop = (ot.OFF_CODE, ErrorKind.PROVIDER_DISABLED, ot.refusal(off))
+                    remaining = s.total_deadline_s - (self.clock() - started)
+                    if stop is None and remaining > 0:
+                        attempts += 1
+                        self._pr_update(conn, req_id, state="SENT", attempts=attempts)
+                        self._audit_req(conn, p, request, "provider.attempt_started", EventStatus.accepted,
+                                        {"request_id": str(req_id), "attempt": attempts})
             if stop is None and remaining <= 0:
                 stop = ("DEADLINE_EXCEEDED", last.kind if last else ErrorKind.CONNECT_TIMEOUT, "total deadline reached")
             if stop is not None:
@@ -916,11 +930,6 @@ class ProviderGateway:
                     breaker.release_probe()
                 return self._finish_not_charged(p, scope, request, req_id, rid, own, stop[0], stop[1], stop[2],
                                                 attempts, sent_before=sent)
-            attempts += 1
-            with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
-                self._pr_update(conn, req_id, state="SENT", attempts=attempts)
-                self._audit_req(conn, p, request, "provider.attempt_started", EventStatus.accepted,
-                                {"request_id": str(req_id), "attempt": attempts})
             sent = True
             timeout = min(request.timeout_s or to.request_timeout_s, max(0.001, remaining))
             t0 = self.clock()
@@ -1158,6 +1167,22 @@ class ProviderGateway:
                 "real_calls_total": int(self.real_calls.get(pid, 0)), "synthetic": mock,
             })
         return items
+
+
+def release_reservation(conn: Connection, rid: uuid.UUID) -> bool:
+    """RESERVED -> RELEASED with its ledger row and the account's reserved total; False when not RESERVED (a
+    release never happens twice). Mission 41 lane H: one definition, also used by an owner toggle OFF."""
+    r = ProviderGateway._lock_reservation(conn, rid)
+    if r["state"] != "RESERVED":
+        return False
+    conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"), {"r": rid})
+    conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
+                      " VALUES (:t, :r, 'release', :a, :s)"),
+                 {"t": r["tenant_id"], "r": rid, "a": r["amount_microcredits"], "s": r["synthetic"]})
+    conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
+                      " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                 {"a": r["amount_microcredits"], "t": r["tenant_id"], "p": r["provider_id"], "s": r["synthetic"]})
+    return True
 
 
 @dataclass

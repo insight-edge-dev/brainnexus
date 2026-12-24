@@ -3,9 +3,28 @@
 > Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 complete, 2026-12-23).
 > Mission 40 recovery / Mission 41 resume file (single progress document): `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
 
-- **Mission 40 recovery + Mission 41 (2026-12-24, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local commits only, nothing pushed). Persistent DB `bn_sandbox_dev` still at **`0039_competitor_sources_rls`**; the code head is `0043_category_intelligence` (migrations 0040–0043 merged, applied only in throwaway test databases so far). **0 provider requests of any kind, 0 real spend, 0 uploads, 0 publications.** No provider activation record exists (`./dev.sh <openai|heygen|elevenlabs|cloudinary> status`: all null).
-  - **Recovery defects A–E:** fixed or verified (A analysed and not reproduced, teardown leak fixed; B rate limiter; C migration 0039; D contrast design, threshold unchanged; E rotated dev credentials). Full backend at `d6aa6c0`: 3626/0.
-  - **Merged lanes (each with merged-tree targeted tests):** S6A + S6B RC4 placements, PA Intelligence Hub (0040), PB Automation Studio, LB Cloudinary media store (0041, fail-closed, no Cloudinary request made), LA Super Admin / Client portals + Content Command Center (0042), LD category intelligence (0043), S7 RC4 placements. Running: LC creative production, LF three-client journey, S8 RC4 contract schemas; then LE benchmark path (mock until a human authorizes real providers).
+- **Mission 40 recovery + Mission 41 (2026-12-24, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local commits only, nothing pushed).
+  - Persistent DB `bn_sandbox_dev` is at **`0044_creative_production`**, the single code head. It was migrated from 0039 after verified backup `.local/backups/20261224T033428Z`.
+  - The stack runs in queue mode (core, scheduler and media pollers).
+  - **0 provider requests of any kind, 0 real spend, 0 uploads, 0 publications.** No provider activation record exists (`./dev.sh <openai|heygen|elevenlabs|cloudinary> status`: all null).
+  - **Recovery defects A–E:** fixed or verified:
+    - A: the three-client E2E intermittent, reproduced on the merged tree; two test races fixed in `834a528`, with no product change;
+    - B: rate limiter;
+    - C: migration 0039;
+    - D: contrast design, threshold unchanged;
+    - E: rotated dev credentials.
+
+    Full backend at `d6aa6c0`: 3626/0.
+  - **Merged lanes (each with merged-tree targeted tests):**
+    - S6A + S6B RC4 placements, PA Intelligence Hub (0040), PB Automation Studio;
+    - LB Cloudinary media store (0041, fail-closed, no Cloudinary request made);
+    - LA Super Admin / Client portals + Content Command Center (0042);
+    - LD category intelligence (0043);
+    - S7 RC4 placements, LC creative production (0044), S8 PROPOSED RC4 contract schemas;
+    - LF three-client journey + isolation matrix.
+
+    Running: LE real-provider benchmark path (mock until a human authorizes real providers), LG journey-finding fixes, LH RC4 owner toggles + challenge/replay/self-heal isolation.
+  - **Connected suite on the merged stack:** 119 passed / 0 failed / 1 skipped, after fixing a launcher defect: the queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`).
   - **RC4 (regenerated `aed0b3e`, `tools/sandbox/rc4_requirements_m38.py`):** 627 requirements = 299 implemented+tested (sandbox), 113 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 100 governance-blocked. Capabilities 185 = 78 implemented+tested, 23 partial, 23 governance-blocked, 12 not live-validated, 2 externally blocked, 47 disabled by scope.
   - **Corrections to the Mission 40 entry below:** "44 non-executable capabilities all blocked externally" and "34 partial capabilities remain externally blocked" were not accurate. On the regenerated audit only 2 capabilities are externally blocked; the 23 partial ones have workflows without an RC4 placement (29 unplaced triples, mostly owner/L00 decisions recorded in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json`) or wait on the publication gate (17 post-publication triples).
 

@@ -17,6 +17,14 @@ PROPOSED -> EVALUATED (synthetic benchmark; metrics recorded; ``counts_as_eviden
 previous version becomes ACTIVE again; with none, the code defaults apply). REJECTED is final.
 Existing PROPOSED-only ``memory_proposals`` rows can seed a strategy proposal; the memory row stays as it is.
 
+Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18; migration 0045): change control on the same path, see
+``memory.change_control``. A proposal records the ACTIVE version it was made against and its input lineage; the
+evaluation is a sandbox replay with a live-state digest taken before and after; a stale or poisoned proposal is HELD
+(final; corrected only by a new proposal that references it); the approval is the independent recheck record bound to
+the replay; activation refuses a recheck that does not match the replay and holds a proposal whose base went stale.
+``health_check`` opens one bounded self-heal repair proposal (proposed by ``system:self-heal``) on a faulty ACTIVE
+version; it never changes the live version, authority, permissions or caps, and only an independent human promotes it.
+
 Mission 41 Lane G (operator-approved beyond RC4; journey finding 7): an independently approved (GO) W16 metric report
 or W18 optimization proposal of the caller's own brand seeds a strategy proposal (``from_execution_proposal``). The
 citation (execution, workflow, verdict, decision, and the knowledge references recorded for the execution and the
@@ -50,6 +58,7 @@ from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
 from brain_nexus.core.taxonomy import LABEL, audit_event, brand_principal, uuid_or_422
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import change_control as cc
 from brain_nexus.memory.category_knowledge import DEFAULT_WEIGHTS, LEVELS, check_weights, score
 
 KINDS = ("retrieval_weighting", "prompt_template", "strategy")
@@ -63,7 +72,10 @@ COLS = ("proposal_id, tenant_id, scope_level, brand_id, node_id, kind, target_ke
         " rationale, status, proposed_by, proposed_at, evaluation, evaluated_by, evaluated_at, evaluation_synthetic,"
         " counts_as_evidence, approved_by, approved_at, activated_by, activated_at, previous_proposal_id,"
         " superseded_at, rolled_back_by, rolled_back_at, rollback_reason, rejected_by, rejected_at, reject_reason,"
-        " source_memory_proposal_id, auto_apply, fine_tuning")
+        " source_memory_proposal_id, auto_apply, fine_tuning,"
+        # Mission 41 lane H (0045): change-control record
+        " base_proposal_id, corrects_proposal_id, origin, lineage, hold, held_by, held_at, recheck")
+OPEN_STATUSES = ("PROPOSED", "EVALUATED", "APPROVED")
 
 # The synthetic offline benchmark (platform-curated, deterministic, never client data). Gold grades 0-3.
 BENCHMARK: dict[str, Any] = {
@@ -125,6 +137,38 @@ def _citing(conn: Any, tenant: str, brand: str, execution_id: str) -> dict[str, 
         " AND kind='strategy' AND payload->'source'->>'execution_id' = :e ORDER BY version LIMIT 1"),
         {"t": tenant, "b": brand, "e": execution_id}).mappings().first()
     return row(r) if r is not None else None
+
+
+def _target_lock(conn: Any, tenant: str, brand: str | None, kind: str, target: str) -> None:
+    """Mission 41 lane H: serialize promotion, rollback and self-heal detection of one target (transaction-scoped)."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+                 {"k": f"learning-target:{tenant}:{brand or ''}:{kind}:{target}"})
+
+
+def _user_sha(user_id: str) -> str:
+    """The IdP user of a self-heal trigger, compared at approval; stored and served only as this digest."""
+    return hashlib.sha256(f"user:{user_id}".encode("utf-8")).hexdigest()
+
+
+def _change_control(r: dict[str, Any]) -> dict[str, Any]:
+    """Mission 41 lane H: the change-control state of one version, for people (labels, never decisions)."""
+    st, ev, hold, rc = r.get("status"), r.get("evaluation") or {}, r.get("hold") or {}, r.get("recheck") or {}
+    replay = ev.get("replay") or {}
+    nxt = {"PROPOSED": "sandbox replay (evaluate)",
+           "EVALUATED": ("independent human recheck (approve): never the proposer" if ev.get("passed") else
+                         "a new proposal that corrects the payload, or reject"),
+           "APPROVED": "promotion (activate)", "ACTIVE": "live; a rollback restores the previous version",
+           "HELD": "held (final): corrected only by a new proposal that references it"}.get(st, "history")
+    return {"origin": r.get("origin") or "human", "replayed": bool(replay),
+            "replay_sha256": ev.get("replay_sha256"),
+            "live_state_unchanged": replay.get("live_state_unchanged") if replay else None,
+            "replay_wrote_live_state": replay.get("writes_live_state") if replay else None,
+            "concurrent_change": replay.get("concurrent_change") if replay else None,
+            "held": st == "HELD", "hold_stage": hold.get("stage"),
+            "hold_codes": sorted({x.get("code") for x in hold.get("reasons") or [] if x.get("code")}),
+            "rechecked": bool(rc), "recheck_verifier": rc.get("verifier"),
+            "corrects_proposal_id": r.get("corrects_proposal_id"), "next_step": nxt,
+            "label": "sandbox change control: nothing goes live without an independent human recheck and promotion"}
 
 
 # ---- deterministic evaluation (pure) --------------------------------------------------------------------------------
@@ -229,14 +273,14 @@ def evaluate_payload(kind: str, payload: dict[str, Any], baseline: dict[str, flo
 def active_weights(db: Database, tenant_id: str, brand_id: str) -> tuple[dict[str, float], str]:
     """Brand ACTIVE version, else the platform's shared ACTIVE version, else the code defaults."""
     with db.scoped(tenant_id, brand_id) as conn:
-        r = conn.execute(text("SELECT proposal_id, version, payload FROM learning_proposals WHERE tenant_id=:t AND"
-                              " brand_id=:b AND scope_level='brand' AND kind='retrieval_weighting' AND"
-                              " target_key='composer.weights' AND status='ACTIVE'"),
+        r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
+                              " tenant_id=:t AND brand_id=:b AND scope_level='brand' AND kind='retrieval_weighting'"
+                              " AND target_key='composer.weights' AND status='ACTIVE'"),
                          {"t": tenant_id, "b": brand_id}).mappings().first()
     if r is None:
         with db.scoped(operator_tenant()) as conn:
-            r = conn.execute(text("SELECT proposal_id, version, payload FROM learning_proposals WHERE tenant_id=:t"
-                                  " AND scope_level='shared' AND kind='retrieval_weighting' AND"
+            r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
+                                  " tenant_id=:t AND scope_level='shared' AND kind='retrieval_weighting' AND"
                                   " target_key='composer.weights' AND status='ACTIVE'"),
                              {"t": operator_tenant()}).mappings().first()
         scope = "shared"
@@ -244,6 +288,8 @@ def active_weights(db: Database, tenant_id: str, brand_id: str) -> tuple[dict[st
         scope = "brand"
     if r is None:
         return dict(DEFAULT_WEIGHTS), "default"
+    if _sha(r["payload"]) != r["payload_sha256"]:  # Mission 41 lane H: a stored version that fails its integrity
+        return dict(DEFAULT_WEIGHTS), "default (stored version failed its integrity check)"  # check is never used
     try:
         return check_weights((r["payload"] or {}).get("weights")), f"learning:{scope}:{r['proposal_id']}:v{r['version']}"
     except ValueError:  # never trust a malformed stored version: fall back to defaults (reported)
@@ -289,7 +335,7 @@ class LearningCenter:
         return row(r)
 
     def _approver(self, p: Principal, scope_level: str) -> None:
-        if is_client(p) or not p.human:
+        if is_client(p) or not p.human or p.actor_id.startswith("system:"):  # lane H: a system: actor never decides
             raise ClientError(403, "HUMAN_REQUIRED", "a human internal approver is required")
         if scope_level == "shared":
             require_platform_admin(p)
@@ -325,6 +371,15 @@ class LearningCenter:
         if not 3 <= len(rationale) <= 2000:
             raise ClientError(422, "VALIDATION_FAILED", "rationale must be 3-2000 characters")
         node = uuid_or_422(body["node_id"], "node_id") if body.get("node_id") else None
+        try:  # Mission 41 lane H: the input lineage the proposer declares (checked again at every replay)
+            lineage = cc.check_lineage_input(body.get("lineage"))
+        except ValueError as e:
+            raise ClientError(422, "VALIDATION_FAILED", str(e)) from None
+        corrects = uuid_or_422(body["corrects_proposal_id"], "corrects_proposal_id") \
+            if body.get("corrects_proposal_id") else None
+        mp = body.get("source_memory_proposal_id")
+        if mp:
+            lineage = [{"kind": "memory_proposal", "id": str(mp)}] + [x for x in lineage if x["id"] != str(mp)]
         with self._tx(tenant, brand, platform=scope_level == "shared") as conn:
             if brand is not None and conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                                   {"b": brand, "t": tenant}).first() is None:
@@ -335,29 +390,59 @@ class LearningCenter:
                 have = _citing(conn, tenant, brand, source["execution_id"])
                 if have is not None:
                     return self._present(have), False
-            ver = int(conn.execute(text(
-                "SELECT coalesce(max(version), 0) FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT"
-                " DISTINCT FROM :b AND kind=:k AND target_key=:tk"), {"t": tenant, "b": brand, "k": kind,
-                                                                      "tk": target}).scalar_one()) + 1
-            try:
-                with conn.begin_nested():
-                    pid = str(conn.execute(text(
-                        "INSERT INTO learning_proposals (tenant_id, scope_level, brand_id, node_id, kind, target_key,"
-                        " version, payload, payload_sha256, rationale, proposed_by, proposed_by_user,"
-                        " source_memory_proposal_id) VALUES (:t, :sl, :b, :n, :k, :tk, :v, CAST(:pl AS jsonb), :sha,"
-                        " :r, :a, :u, :mp) RETURNING proposal_id"),
-                        {"t": tenant, "sl": scope_level, "b": brand, "n": node, "k": kind, "tk": target, "v": ver,
-                         "pl": json.dumps(payload), "sha": _sha(payload), "r": rationale, "a": p.actor_id,
-                         "u": p.user_id, "mp": body.get("source_memory_proposal_id")}).scalar_one())
-            except IntegrityError:
-                raise ClientError(409, "VERSION_CONFLICT", "another version was created concurrently") from None
+            if corrects is not None:  # correction lineage: only a HELD proposal of the same scope, kind and target
+                held = conn.execute(text(
+                    "SELECT status, kind, target_key FROM learning_proposals WHERE proposal_id=:p AND tenant_id=:t"
+                    " AND brand_id IS NOT DISTINCT FROM :b"), {"p": corrects, "t": tenant, "b": brand}).first()
+                if held is None:  # RLS: another client's or brand's proposal is simply absent
+                    raise ClientError(404, "NOT_FOUND", "the proposal to correct was not found in this scope")
+                if held[0] != "HELD" or (held[1], held[2]) != (kind, target):
+                    raise ClientError(409, "CORRECTION_INVALID", "a correction references a HELD proposal of the same"
+                                      " kind and target", {"status": held[0]})
+                lineage = lineage + [{"kind": "held_proposal", "id": corrects}]
+            pid = self._insert(conn, tenant=tenant, brand=brand, scope_level=scope_level, node=node, kind=kind,
+                               target=target, payload=payload, rationale=rationale, actor=p.actor_id, user=p.user_id,
+                               source_mp=mp, origin="memory" if mp else "human", lineage=lineage, corrects=corrects)
             self._audit(conn, p, tenant, brand, "learning.proposal_created", pid,
-                        {"proposal_id": pid, "kind": kind, "target_key": target, "version": ver,
-                         "scope_level": scope_level,
-                         **({"source_execution_id": source["execution_id"],
+                        {"proposal_id": pid, "kind": kind, "target_key": target, "scope_level": scope_level,
+                         **self._created_detail(conn, pid),
+                         **({"source_execution_id": source["execution_id"],  # Mission 41 Lane G
                              "source_workflow": source["workflow"]} if source else {})})
             out = self._load(conn, pid)
         return self._present(out), True
+
+    def _insert(self, conn: Any, *, tenant: str, brand: str | None, scope_level: str, node: str | None, kind: str,
+                target: str, payload: dict[str, Any], rationale: str, actor: str, user: str | None,
+                source_mp: Any, origin: str, lineage: list[dict[str, Any]], corrects: str | None) -> str:
+        """One new version row; ``base_proposal_id`` is the ACTIVE version of the target at this moment."""
+        ver = int(conn.execute(text(
+            "SELECT coalesce(max(version), 0) FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT"
+            " DISTINCT FROM :b AND kind=:k AND target_key=:tk"), {"t": tenant, "b": brand, "k": kind,
+                                                                  "tk": target}).scalar_one()) + 1
+        base = cc.current_active(conn, tenant, brand, kind, target)
+        try:
+            with conn.begin_nested():
+                return str(conn.execute(text(
+                    "INSERT INTO learning_proposals (tenant_id, scope_level, brand_id, node_id, kind, target_key,"
+                    " version, payload, payload_sha256, rationale, proposed_by, proposed_by_user,"
+                    " source_memory_proposal_id, base_proposal_id, corrects_proposal_id, origin, lineage)"
+                    " VALUES (:t, :sl, :b, :n, :k, :tk, :v, CAST(:pl AS jsonb), :sha, :r, :a, :u, :mp, :base, :cor,"
+                    " :o, CAST(:lin AS jsonb)) RETURNING proposal_id"),
+                    {"t": tenant, "sl": scope_level, "b": brand, "n": node, "k": kind, "tk": target, "v": ver,
+                     "pl": json.dumps(payload), "sha": _sha(payload), "r": rationale, "a": actor, "u": user,
+                     "mp": source_mp, "base": base["proposal_id"] if base else None, "cor": corrects, "o": origin,
+                     "lin": json.dumps(lineage)}).scalar_one())
+        except IntegrityError:
+            raise ClientError(409, "VERSION_CONFLICT", "another version was created concurrently") from None
+
+    @staticmethod
+    def _created_detail(conn: Any, pid: str) -> dict[str, Any]:
+        r = conn.execute(text("SELECT version, base_proposal_id, corrects_proposal_id, origin, lineage FROM"
+                              " learning_proposals WHERE proposal_id=:p"), {"p": pid}).mappings().one()
+        return {"version": int(r["version"]), "origin": r["origin"],
+                "base_proposal_id": str(r["base_proposal_id"]) if r["base_proposal_id"] else None,
+                "corrects_proposal_id": str(r["corrects_proposal_id"]) if r["corrects_proposal_id"] else None,
+                "lineage": [{"kind": x.get("kind"), "id": x.get("id")} for x in (r["lineage"] or [])]}
 
     def list(self, p: Principal, *, scope_level: str = "brand", tenant_id: str | None = None,
              brand_id: str | None = None) -> dict[str, Any]:
@@ -392,6 +477,7 @@ class LearningCenter:
         r = dict(r)
         r["evaluation_label"] = ("synthetic offline evaluation; not evidence" if r.get("evaluation") else
                                  "not evaluated")
+        r["change_control"] = _change_control(r)
         return r
 
     # ---- transitions ----------------------------------------------------------------------------------------
@@ -399,15 +485,43 @@ class LearningCenter:
         scope_level = body.get("scope_level", "brand")
         tenant, brand = self._scope(p, scope_level, body.get("tenant_id"), body.get("brand_id"))
         pid = uuid_or_422(proposal_id, "proposal_id")
+        keep = ("restored", "superseded", "hold_codes", "replay_sha256", "recheck_verifier")
         with self._tx(tenant, brand, platform=scope_level == "shared") as conn:
+            if action in ("activated", "rolled_back"):  # lane H: one promotion / rollback of a target at a time;
+                t = conn.execute(text("SELECT kind, target_key FROM learning_proposals WHERE proposal_id=:p"),
+                                 {"p": pid}).first()  # the target lock comes before any row lock (no deadlock)
+                if t is not None:
+                    _target_lock(conn, tenant, brand, t[0], t[1])
             cur = self._load(conn, pid)
             out = getattr(self, f"_do_{action}")(conn, p, cur, body, tenant, brand)
             self._audit(conn, p, tenant, brand, f"learning.proposal_{action}", pid,
-                        {"proposal_id": pid, "status": out["status"], **{k: v for k, v in out.items()
-                                                                         if k in ("restored", "superseded")}})
+                        {"proposal_id": pid, "status": out["status"], **{k: v for k, v in out.items() if k in keep}})
             res = self._present(self._load(conn, pid))
             res.update({k: v for k, v in out.items() if k in ("restored", "superseded")})
         return res
+
+    # ---- Mission 41 lane H: change control (stale / poisoned -> HELD, final) ----------------------------------
+    @staticmethod
+    def _hold(conn: Any, p: Principal, cur: dict[str, Any], stage: str, reasons: list[dict[str, Any]],
+              verdicts: list[dict[str, Any]], extra_sql: str = "", extra: dict[str, Any] | None = None
+              ) -> dict[str, Any]:
+        """Record the HOLD (final) with its reasons and the lineage verdicts. Nothing else is written: no trust
+        setting, no live version, no input record. The correction is a NEW proposal that references this one."""
+        hold = {"stage": stage, "reasons": reasons, "lineage": verdicts,
+                "base_proposal_id": str(cur["base_proposal_id"]) if cur.get("base_proposal_id") else None,
+                "correction": "only a new proposal that references this one (corrects_proposal_id); its own lineage"
+                              " is checked again", "trust_rewritten": False}
+        conn.execute(text(f"UPDATE learning_proposals SET status='HELD', hold=CAST(:h AS jsonb), held_by=:a,"
+                          f" held_at=now(){extra_sql} WHERE proposal_id=:p"),
+                     {"h": json.dumps(hold), "a": p.actor_id, "p": cur["proposal_id"], **(extra or {})})
+        return {"status": "HELD", "hold_codes": sorted({x["code"] for x in reasons})}
+
+    @staticmethod
+    def _reasons(stale: dict[str, Any] | None, verdicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = [stale] if stale else []
+        out += [{"code": v["code"], "kind": v["kind"], "id": v["id"], "detail": v["reason"]}
+                for v in verdicts if v["verdict"] == "held"]
+        return out
 
     def evaluate(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         if is_client(p):
@@ -418,17 +532,47 @@ class LearningCenter:
                       brand: str | None) -> dict[str, Any]:
         if cur["status"] not in ("PROPOSED", "EVALUATED"):
             raise ClientError(409, "INVALID_STATE", f"proposal is {cur['status']}")
+        # Mission 41 lane H: the evaluation is a sandbox replay. It reads the scope and computes; the only row it
+        # writes is this proposal's own record, after the replay. Its isolation is enforced by this transaction's own
+        # write counters on the live-state tables (another session's writes never count) and recorded with the
+        # live-state digest (ACTIVE versions + trust settings) taken before and after.
+        before, w0 = cc.live_digest(conn, tenant, brand), cc.own_writes(conn, cc.LIVE_TABLES)
         baseline = (active_weights(self.db, tenant, brand)[0] if brand else self._shared_baseline(conn))
         ev = evaluate_payload(cur["kind"], cur["payload"], baseline)
+        stale = cc.stale_problem(conn, cur, tenant, brand)
+        verdicts = cc.lineage_checks(conn, tenant, brand, cur.get("lineage") or [])
+        after, w1 = cc.live_digest(conn, tenant, brand), cc.own_writes(conn, cc.LIVE_TABLES)
+        writes = cc.writes_between(w0, w1)
+        unchanged = before["digest"] == after["digest"]
+        wrote = bool(writes) if writes is not None else not unchanged  # no counters: the strict digest decides
+        replay = {"mode": "sandbox_replay", "writes_live_state": wrote, "own_writes": writes,
+                  "base_proposal_id": str(cur["base_proposal_id"]) if cur.get("base_proposal_id") else None,
+                  "stale": stale, "lineage": verdicts, "live_state_before": before, "live_state_after": after,
+                  "live_state_unchanged": unchanged, "concurrent_change": not unchanged and not wrote}
+        ev["replay"] = replay
+        ev["replay_sha256"] = cc.sha({"payload_sha256": cur["payload_sha256"], "replay": replay,
+                                      "result": {k: ev[k] for k in ("benchmark_sha256", "metrics", "checks", "passed")}})
         ev["evaluated_at"] = format_utc(datetime.now(timezone.utc))
+        if wrote:  # never expected: the replay is read-only; nothing is kept (the transaction rolls back)
+            raise ClientError(409, "REPLAY_NOT_ISOLATED", "the replay wrote live state; nothing was kept",
+                              {"own_writes": writes})
+        reasons = self._reasons(stale, verdicts)
+        if reasons:  # STALE or POISONED: HELD (final) with the replay recorded as its evidence
+            out = self._hold(conn, p, cur, "replay", reasons, verdicts,
+                             ", evaluation=CAST(:e AS jsonb), evaluated_by=:ev, evaluated_at=now()",
+                             {"e": json.dumps(ev), "ev": p.actor_id})
+            return {**out, "replay_sha256": ev["replay_sha256"]}
         conn.execute(text("UPDATE learning_proposals SET status='EVALUATED', evaluation=CAST(:e AS jsonb),"
                           " evaluated_by=:a, evaluated_at=now() WHERE proposal_id=:p"),
                      {"e": json.dumps(ev), "a": p.actor_id, "p": cur["proposal_id"]})
-        return {"status": "EVALUATED"}
+        return {"status": "EVALUATED", "replay_sha256": ev["replay_sha256"]}
 
     def _shared_baseline(self, conn: Any) -> dict[str, float]:
-        r = conn.execute(text("SELECT payload FROM learning_proposals WHERE tenant_id=:t AND scope_level='shared' AND"
-                              " kind='retrieval_weighting' AND status='ACTIVE'"), {"t": operator_tenant()}).first()
+        r = conn.execute(text("SELECT payload, payload_sha256 FROM learning_proposals WHERE tenant_id=:t AND"
+                              " scope_level='shared' AND kind='retrieval_weighting' AND status='ACTIVE'"),
+                         {"t": operator_tenant()}).first()
+        if r is not None and _sha(r[0]) != r[1]:  # lane H: a version that fails its integrity check is never used
+            return dict(DEFAULT_WEIGHTS)
         try:
             return check_weights((r[0] or {}).get("weights")) if r else dict(DEFAULT_WEIGHTS)
         except ValueError:
@@ -447,14 +591,36 @@ class LearningCenter:
         if is_self_decision(cur["proposed_by"], p.actor_id) or (
                 p.user_id is not None and p.user_id == proposer_user):
             raise ClientError(403, SELF_APPROVAL, "the proposer cannot approve its own proposal")
+        if cur.get("origin") == "self_heal":  # lane H: nor the human who triggered the self-heal detection
+            fault = next((x for x in cur.get("lineage") or [] if x.get("kind") == "self_heal_fault"), {})
+            if is_self_decision(fault.get("triggered_by"), p.actor_id) or (
+                    p.user_id is not None and fault.get("triggered_by_user_sha256") == _user_sha(p.user_id)):
+                raise ClientError(403, SELF_APPROVAL, "the human who triggered a self-heal cannot approve its repair")
         if cur["status"] != "EVALUATED":
             raise ClientError(409, "EVALUATION_REQUIRED", "only an EVALUATED proposal can be approved")
-        if not (cur.get("evaluation") or {}).get("passed"):
+        ev = cur.get("evaluation") or {}
+        if not ev.get("passed"):
             raise ClientError(409, "EVALUATION_FAILED", "the synthetic evaluation did not pass every check")
+        if not ev.get("replay_sha256"):  # an evaluation recorded before 0045 carries no sandbox replay
+            raise ClientError(409, "REPLAY_REQUIRED", "evaluate again: the approval rechecks a sandbox replay")
+        # the independent recheck: the stale and lineage checks run again, now, by the approving human
+        stale = cc.stale_problem(conn, cur, tenant, brand)
+        verdicts = cc.lineage_checks(conn, tenant, brand, cur.get("lineage") or [])
+        reasons = self._reasons(stale, verdicts)
+        if reasons:
+            return self._hold(conn, p, cur, "recheck", reasons, verdicts)
+        fault = next((x for x in cur.get("lineage") or [] if x.get("kind") == "self_heal_fault"), None)
+        recheck = {"verifier": p.actor_id, "verifier_human": True,
+                   "independent_of": [x for x in (cur["proposed_by"], (fault or {}).get("triggered_by")) if x],
+                   "replay_sha256": ev["replay_sha256"], "base_proposal_id": cur.get("base_proposal_id"),
+                   "checks": {"stale_base": "passed", "lineage": "passed", "evaluation": "passed"},
+                   "lineage": verdicts, "rechecked_at": cc.now_utc(),
+                   "method": "deterministic re-run of the stale-base and lineage checks, recorded by an independent"
+                             " human approver (never the proposer, never an AI or system actor)"}
         conn.execute(text("UPDATE learning_proposals SET status='APPROVED', approved_by=:a, approved_by_user=:u,"
-                          " approved_at=now() WHERE proposal_id=:p"),
-                     {"a": p.actor_id, "u": p.user_id, "p": cur["proposal_id"]})
-        return {"status": "APPROVED"}
+                          " approved_at=now(), recheck=CAST(:rc AS jsonb) WHERE proposal_id=:p"),
+                     {"a": p.actor_id, "u": p.user_id, "rc": json.dumps(recheck), "p": cur["proposal_id"]})
+        return {"status": "APPROVED", "replay_sha256": ev["replay_sha256"], "recheck_verifier": p.actor_id}
 
     def activate(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._approver(p, body.get("scope_level", "brand"))
@@ -464,6 +630,16 @@ class LearningCenter:
                       brand: str | None) -> dict[str, Any]:
         if cur["status"] != "APPROVED":
             raise ClientError(409, "APPROVAL_REQUIRED", "only an APPROVED proposal can be activated")
+        # Mission 41 lane H: promotion needs the recheck bound to the replay it approved, a base that is still the
+        # ACTIVE version (else HELD: another version was promoted since) and inputs that are all still trusted (else
+        # HELD: an input was quarantined, revoked or rejected after the recheck)
+        rc, ev = cur.get("recheck") or {}, cur.get("evaluation") or {}
+        if not rc.get("replay_sha256") or rc.get("replay_sha256") != ev.get("replay_sha256"):
+            raise ClientError(409, "RECHECK_MISMATCH", "the independent recheck is not bound to this replay")
+        stale = cc.stale_problem(conn, cur, tenant, brand)
+        verdicts = cc.lineage_checks(conn, tenant, brand, cur.get("lineage") or [])
+        if reasons := self._reasons(stale, verdicts):
+            return self._hold(conn, p, cur, "promotion", reasons, verdicts)
         prev = conn.execute(text(
             "SELECT proposal_id FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b AND"
             " kind=:k AND target_key=:tk AND status='ACTIVE' FOR UPDATE"),
@@ -591,12 +767,12 @@ class LearningCenter:
                 " AND result->'state'->'w16'->>'execution_id' = ANY(CAST(:ids AS text[]))"
                 " AND result->'state'->'run'->>'execution_id' IS NOT NULL LIMIT 20"),
                 {"t": tenant, "b": brand, "ids": [eid, *sources]}))
-            lineage = _uuids([eid, *sources, *measured])
+            chain = _uuids([eid, *sources, *measured])  # the executions whose references are cited
             refs = [row(r) for r in conn.execute(text(
                 "SELECT reference_id, execution_id, step_id, usage, level, item_ref, synthetic"
                 " FROM knowledge_references WHERE tenant_id=:t AND brand_id=:b"
                 " AND execution_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at, step_id, item_ref LIMIT 500"),
-                {"t": tenant, "b": brand, "ids": lineage})]
+                {"t": tenant, "b": brand, "ids": chain})]
         counts: dict[str, int] = {}
         for r in refs:
             counts[r["level"]] = counts.get(r["level"], 0) + 1
@@ -632,6 +808,114 @@ class LearningCenter:
                                 "target_key": FROM_EXECUTION_TARGET, "payload": payload, "rationale": rationale},
                             source)
 
+    # ---- Mission 41 lane H: self-heal detection (RC4 QA501-Q09-02) --------------------------------------------
+    def health_check(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        """Deterministic health of the ACTIVE version of one target. On a fault, open ONE bounded repair proposal
+        (per faulty base) proposed by ``system:self-heal``: the newest earlier version that passes every check, or
+        the code defaults. Nothing goes live: the repair follows replay -> independent recheck -> promotion, and
+        the incident is CLOSED only when an independently rechecked repair is ACTIVE and healthy."""
+        if is_client(p) or not (p.roles & PROPOSER_ROLES):
+            raise ClientError(403, "FORBIDDEN", "an internal proposer role is required")
+        scope_level = body.get("scope_level", "brand")
+        tenant, brand = self._scope(p, scope_level, body.get("tenant_id"), body.get("brand_id"))
+        kind = body.get("kind")
+        if kind not in KINDS:
+            raise ClientError(422, "VALIDATION_FAILED", "kind must be one of " + ", ".join(KINDS))
+        target = body.get("target_key") or ("composer.weights" if kind == "retrieval_weighting" else "")
+        if not _TARGET.match(target):
+            raise ClientError(422, "VALIDATION_FAILED", "target_key must be a lowercase key (e.g. prompt:w12.brief)")
+        created, repair, problems, note = False, None, [], None
+        with self._tx(tenant, brand, platform=scope_level == "shared") as conn:
+            if brand is not None and conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                                                  {"b": brand, "t": tenant}).first() is None:
+                raise ClientError(404, "NOT_FOUND", "brand not found")
+            _target_lock(conn, tenant, brand, kind, target)  # one detection / promotion of a target at a time
+            watched = cc.LIVE_TABLES + cc.AUTHORITY_TABLES
+            auth_before, live_before = cc.authority_digest(conn, tenant), cc.live_digest(conn, tenant, brand)
+            w0 = cc.own_writes(conn, watched)
+            active = cc.current_active(conn, tenant, brand, kind, target)
+            if active is None:
+                incident = "NO_ACTIVE_VERSION"
+                note = "no ACTIVE version: the code defaults apply; nothing to check"
+            else:
+                problems = cc.health_problems(kind, active, HEALTH_BASELINE)
+                repairs = [row(r) for r in conn.execute(text(
+                    f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
+                    " AND kind=:k AND target_key=:tk AND origin='self_heal' AND base_proposal_id=:base"
+                    " ORDER BY version"), {"t": tenant, "b": brand, "k": kind, "tk": target,
+                                           "base": active["proposal_id"]}).mappings()]
+                if not problems:
+                    rc = conn.execute(text("SELECT recheck FROM learning_proposals WHERE proposal_id=:p"),
+                                      {"p": active["proposal_id"]}).scalar()
+                    incident = "CLOSED" if active.get("origin") == "self_heal" and rc else "HEALTHY"
+                    if incident == "CLOSED":
+                        note = (f"the self-heal repair is ACTIVE, healthy and was independently rechecked by"
+                                f" {rc.get('verifier')}")
+                else:
+                    open_ = next((r for r in repairs if r["status"] in OPEN_STATUSES), None)
+                    if open_ is not None:
+                        incident, repair = "REPAIR_PROPOSED", open_
+                    elif repairs:
+                        incident = "OPEN"
+                        note = (f"the repair for this fault is {repairs[-1]['status']}: a human proposal is required"
+                                " (no second automatic repair)")
+                    else:
+                        plan = cc.plan_repair(conn, kind, active, HEALTH_BASELINE)
+                        if plan.payload is None:
+                            incident = "OPEN"
+                            note = "no healthy earlier version and no code defaults: a human proposal is required"
+                        else:
+                            fault = {"kind": "self_heal_fault", "id": None,
+                                     "faults": [x["code"] for x in problems],
+                                     "active_proposal_id": str(active["proposal_id"]),
+                                     "active_version": int(active["version"]),
+                                     "triggered_by": p.actor_id,
+                                     "triggered_by_user_sha256": _user_sha(p.user_id) if p.user_id else None,
+                                     "detected_at": cc.now_utc()}
+                            pid = self._insert(
+                                conn, tenant=tenant, brand=brand, scope_level=scope_level, node=None, kind=kind,
+                                target=target, payload=validate_payload(kind, plan.payload),
+                                rationale=(f"bounded self-heal repair of version {active['version']}"
+                                           f" ({', '.join(x['code'] for x in problems)}): restores "
+                                           f"{plan.source['kind']}"
+                                           + (f" {plan.source['id']}" if plan.source.get("id") else "")),
+                                actor=cc.SELF_HEAL_ACTOR, user=None, source_mp=None, origin="self_heal",
+                                lineage=[fault, plan.source], corrects=None)
+                            audit_event(conn, self.settings, tenant=tenant, actor=cc.SELF_HEAL_ACTOR,
+                                        event_type="learning.self_heal_repair_proposed", ref=pid, brand=brand,
+                                        detail={"proposal_id": pid, "faults": fault["faults"],
+                                                "active_proposal_id": fault["active_proposal_id"],
+                                                "source": plan.source, "triggered_by": p.actor_id})
+                            created, incident = True, "REPAIR_PROPOSED"
+                            repair = row(conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE"
+                                                           " proposal_id=:p"), {"p": pid}).mappings().one())
+            w1 = cc.own_writes(conn, watched)
+            auth_after, live_after = cc.authority_digest(conn, tenant), cc.live_digest(conn, tenant, brand)
+            writes = cc.writes_between(w0, w1)
+            live_same, auth_same = live_after["digest"] == live_before["digest"], auth_after == auth_before
+            # the only write allowed: the one PROPOSED repair row (its audit row is in audit_log, not watched)
+            allowed = {"learning_proposals": {"inserted": 1, "updated": 0, "deleted": 0}} if created else {}
+            wrote = writes != allowed if writes is not None else not (live_same and auth_same)
+            if wrote:  # never expected: nothing is kept (the transaction rolls back, the repair row included)
+                raise ClientError(409, "SELF_HEAL_NOT_ISOLATED", "the self-heal wrote live state or authority;"
+                                  " nothing was kept", {"own_writes": writes})
+        return {"scope_level": scope_level, "tenant_id": tenant, "brand_id": brand, "kind": kind,
+                "target_key": target, "incident": incident, "note": note,
+                "active_proposal_id": str(active["proposal_id"]) if active else None,
+                "active_version": int(active["version"]) if active else None,
+                "problems": problems, "repair": self._present(repair) if repair else None, "repair_created": created,
+                "isolation": {"live_state_unchanged": live_same, "authority_unchanged": auth_same,
+                              "concurrent_change": not (live_same and auth_same),
+                              "live_state_sha256": live_after["digest"], "authority_sha256": auth_after,
+                              "own_writes": writes,
+                              "writes": (["learning_proposals: one PROPOSED repair row", "audit_log: one row"]
+                                         if created else []),
+                              "live_patch_applied": False},
+                "checked_at": cc.now_utc(), "label": "deterministic health check; a repair is a proposal only"}
 
-__all__ = ["BENCHMARK", "BENCHMARK_ID", "FROM_EXECUTION_TARGET", "KINDS", "LearningCenter", "SOURCE_RESULTS",
-           "active_weights", "benchmark_sha256", "evaluate_payload", "validate_payload"]
+
+HEALTH_BASELINE = dict(DEFAULT_WEIGHTS)  # the benchmark floor of a stored version: the code defaults
+
+
+__all__ = ["BENCHMARK", "BENCHMARK_ID", "FROM_EXECUTION_TARGET", "HEALTH_BASELINE", "KINDS", "LearningCenter",
+           "SOURCE_RESULTS", "active_weights", "benchmark_sha256", "evaluate_payload", "validate_payload"]

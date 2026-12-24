@@ -130,6 +130,35 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN: OpenAI/HeyGen owner records before any smoke (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no billable request without them
 - [ ] Push/merge `development/dec21-home`, only on owner instruction
 
+## Mission 41 follow-ups (sandbox, pre-T00; operator-approved beyond RC4 unless an RC4 id is named)
+Single progress document: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
+- [x] Merged locally on `development/dec21-home` (nothing pushed): PA Intelligence Hub (0040), PB Automation Studio, LB Cloudinary store (0041), LA Super Admin/Client portals + Content Command Center (0042), LD category intelligence (0043), LC creative production (0044), S6A/S6B/S7 RC4 placements, S8 PROPOSED contract schemas, LF three-client journey + isolation matrix. `bn_sandbox_dev` migrated to `0044_creative_production` (backup `.local/backups/20261224T033428Z`, verified).
+- [x] Central fixes: defect A (three-client E2E test races, `834a528`), stale RC4 rows (W08/W09, T01, T042, TECH_GAPS), queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`).
+- [ ] HUMAN (providers): no activation record exists for OpenAI, ElevenLabs, HeyGen or Cloudinary. A real benchmark run needs the per-provider owner verification, authorization, independent billing approval and GO records, in that order, before anything is submitted. Avatar and voice consent are recorded separately.
+- [ ] HUMAN/owner (LC creative production):
+  - Geist font licence confirmation;
+  - compliance review of the playbook copy;
+  - brand-kit approval (the B-KIT QC check fails until then);
+  - the 4:5 safe zone and the 30 s WhatsApp motion length;
+  - the square data-hero layout rule.
+
+  Voiced and presenter formats stay HELD on mock narration and the mock presenter.
+- [ ] L00 (S8, T04): review the PROPOSED schemas in `packages/schemas` and the field map `rc4_contract_field_map.json`. The 167 MISSING fields each need a migration, a producer/API change or an envelope decision. The independent draft 2020-12 meta-schema check was not run (no jsonschema environment on this host).
+- [ ] Owner/L00 (S6A/S6B/S7): 23 placement decision records in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json` (29 unplaced triples); 17 triples wait on the publication gate.
+- [ ] Owner/L00 (LA): the client team sees internal consoles under "Team tools" (role-model decision). Content list paging is in memory.
+- [ ] Owner/L00 (LD):
+  - an RLS exception for taxonomy reads;
+  - platform-admin oversight of compose and `/why`;
+  - approved-first context ranking;
+  - agents consuming active prompt/strategy versions.
+- [ ] Owner/L00 (LF finding 6): who may advance approved automation content to `scheduled` (today only the requester, i.e. the automation runner).
+- [ ] LB open items:
+  - queue-mode workers need the Cloudinary settings passed by hand;
+  - raw format, redirect and chunk re-send are unverified live.
+- [ ] HUMAN (T01): a named licence review of the REVIEW packages (`tools/ci/license_review.json`).
+- [ ] Independent human review of every Mission 41 lane and central commit (AI review never replaces it).
+- [ ] Push/merge `development/dec21-home`, only on owner instruction.
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).
 - [x] Batch 8 final core product completion (checkpoint #32): lanes A–F merged; 61/65 roles, 135/185 capabilities; demo (`./dev.sh demo init|run`), tenant admin + dev IdP, claims pipeline, media completion, OpenAI readiness command

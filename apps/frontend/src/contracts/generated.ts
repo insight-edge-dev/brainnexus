@@ -670,6 +670,207 @@ export interface B6FStepSummary {
   "step": number;
 }
 
+export interface BenchmarkActivationPresence {
+  "billing_approve": boolean;
+  "go": boolean;
+  "owner_verify": boolean;
+  "provider_approve": boolean;
+  "provider_id": string;
+}
+
+export interface BenchmarkBriefInput {
+  "aspect": "1:1" | "4:5" | "9:16" | "16:9";
+  "calc_inputs"?: Record<string, number> | null;
+  "calc_kind"?: string | null;
+  "copy_override"?: Record<string, unknown> | null;
+  "format_key": string;
+  "platform": "youtube" | "whatsapp";
+  "topic": string;
+  "topic_key"?: string | null;
+  "units"?: number | null;
+}
+
+export interface BenchmarkDefinition {
+  "composed_script": Record<string, unknown>;
+  "definition_sha256"?: string;
+  "deliverables": BenchmarkDeliverable[];
+  "label"?: string;
+  "niche": Record<string, string>;
+  "rules": string[];
+  "samples": BenchmarkSample[];
+  "schema_id"?: "bn.benchmark.m41.v1";
+  "stages": BenchmarkStage[];
+  "version"?: string;
+}
+
+export interface BenchmarkDeliverable {
+  "aspect": string;
+  "brief": BenchmarkBriefInput;
+  "category": "static_graphic" | "financial_infographic" | "carousel" | "youtube_thumbnail" | "motion_graphic" | "faceless_short" | "presenter_short" | "hybrid_short" | "longform";
+  "compliance": Record<string, unknown>;
+  "content_of"?: string | null;
+  "deliverable_id": string;
+  "format_key": string;
+  "kind": "static" | "carousel" | "thumbnail" | "video";
+  "knowledge_refs": string[];
+  "max_duration_ms"?: number | null;
+  "min_duration_ms"?: number | null;
+  "narration_max_chars"?: number | null;
+  "platform": "youtube" | "whatsapp";
+  "presenter_max_chars"?: number | null;
+  "production_pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "production_topic": string;
+  "stages": ("first" | "full")[];
+  "steps": BenchmarkStep[];
+  "title": string;
+  "variant": string;
+  "workflow_id": string;
+}
+
+export interface BenchmarkEvidenceOut {
+  "human_acceptance"?: "PENDING";
+  "items": (Record<string, unknown>)[];
+  "label": string;
+  "mode": string | null;
+  "not_reported": string;
+  "publish"?: "BLOCKED";
+  "run_id": string;
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+}
+
+export interface BenchmarkPlanOut {
+  "brand_id": string | null;
+  "conflicts": (Record<string, unknown>)[];
+  "label": string;
+  "lines": (Record<string, unknown>)[];
+  "live_command"?: string | null;
+  "media_store": string;
+  "mode": string;
+  "pending_owner": string[];
+  "presenter_bound": Record<string, unknown>;
+  "providers": Record<string, string>;
+  "stage": string;
+  "stage_maximum": string;
+  "store_uploads"?: Record<string, unknown> | null;
+  "synthetic"?: boolean;
+}
+
+export interface BenchmarkReadinessCount {
+  "count": number;
+  "status": string;
+}
+
+export interface BenchmarkReadinessOut {
+  "activation_records": BenchmarkActivationPresence[];
+  "available": boolean;
+  "checks": (Record<string, unknown>)[];
+  "counts": BenchmarkReadinessCount[];
+  "generated_on": string | null;
+  "held": string[];
+  "label": string;
+  "network_calls"?: number;
+  "pending_owner": string[];
+  "providers": string[];
+  "ready_for_live_first_stage": boolean;
+  "rows": (Record<string, unknown>)[];
+}
+
+export interface BenchmarkRunCreate {
+  "avatar_id"?: string | null;
+  "brand_id": string;
+  "confirm_spend"?: boolean;
+  /** optional subset of the stage's deliverables (D01..D12) */
+  "deliverables"?: string[] | null;
+  "max_microcredits"?: number | null;
+  "mode"?: "mock" | "live";
+  "narration_voice_id"?: string | null;
+  "planned_offset_days"?: number;
+  "presenter_voice_id"?: string | null;
+  "property_id"?: string | null;
+  /** one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item) */
+  "repair"?: boolean;
+  /** run the stage's provider samples and the composed video */
+  "samples"?: boolean;
+  /** 1 = platform size; 2..4 = previews (QC holds a preview as not deliverable) */
+  "scale"?: number;
+  "stage"?: "first" | "full";
+}
+
+export interface BenchmarkRunList {
+  "items": BenchmarkRunSummary[];
+  "label"?: string;
+  "synthetic"?: boolean;
+}
+
+export interface BenchmarkRunOut {
+  "approval_effect"?: "NONE";
+  "brand_id": string;
+  "created_at": string;
+  "definition_sha256": string | null;
+  "definition_version": string | null;
+  "deliverables": (Record<string, unknown>)[];
+  "failure": Record<string, unknown> | null;
+  "human_acceptance"?: "PENDING";
+  "label": string;
+  "mode": string | null;
+  "plan": Record<string, unknown>;
+  "property_id": string | null;
+  "publish"?: "BLOCKED";
+  "requested_by": string;
+  "result": Record<string, unknown>;
+  "run_id": string;
+  "samples": (Record<string, unknown>)[];
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "updated_at": string;
+}
+
+export interface BenchmarkRunSummary {
+  "brand_id": string;
+  "completed": number;
+  "created_at": string;
+  "deliverables": number;
+  "mode": string | null;
+  "run_id": string;
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+  "updated_at": string;
+}
+
+export interface BenchmarkSample {
+  "aspect"?: string | null;
+  "deliverable_id": string;
+  "height"?: number | null;
+  "live_provider"?: "openai" | "elevenlabs" | "heygen" | null;
+  "max_chars"?: number | null;
+  "note"?: string;
+  "op": "artwork_image" | "narration" | "presenter" | "composed_video";
+  "role": "copy" | "text" | "narration" | "presenter" | "local" | "store" | "qc";
+  "sample_id": "L1" | "L2" | "L3" | "L4";
+  "section_index"?: number | null;
+  "text"?: string;
+  "width"?: number | null;
+}
+
+export interface BenchmarkStage {
+  "deliverables": string[];
+  "live": "DEFINED" | "NOT_DEFINED";
+  "note": string;
+  "samples": string[];
+  "stage": "first" | "full";
+}
+
+export interface BenchmarkStep {
+  "note"?: string;
+  "role": "copy" | "text" | "narration" | "presenter" | "local" | "store" | "qc";
+  "step": "copy" | "artwork" | "narration" | "presenter" | "composition" | "qc" | "store";
+}
+
 export interface Box {
   "h": number;
   "w": number;
@@ -3945,6 +4146,23 @@ export interface LearningBenchmark {
   "synthetic": boolean;
 }
 
+export interface LearningChangeControl {
+  "concurrent_change"?: boolean | null;
+  "corrects_proposal_id"?: string | null;
+  "held": boolean;
+  "hold_codes": string[];
+  "hold_stage"?: string | null;
+  "label": string;
+  "live_state_unchanged"?: boolean | null;
+  "next_step": string;
+  "origin": string;
+  "recheck_verifier"?: string | null;
+  "rechecked": boolean;
+  "replay_sha256"?: string | null;
+  "replay_wrote_live_state"?: boolean | null;
+  "replayed": boolean;
+}
+
 export interface LearningFromExecutionIn {
   "brand_id": string;
   "cadence_per_week"?: number | null;
@@ -3961,9 +4179,58 @@ export interface LearningFromMemoryIn {
   "tenant_id"?: string | null;
 }
 
-export interface LearningProposalIn {
+export interface LearningHealthIn {
   "brand_id"?: string | null;
   "kind": "retrieval_weighting" | "prompt_template" | "strategy";
+  "scope_level"?: "brand" | "shared";
+  "target_key"?: string | null;
+  "tenant_id"?: string | null;
+}
+
+export interface LearningHealthIsolation {
+  "authority_sha256": string;
+  "authority_unchanged": boolean;
+  "concurrent_change": boolean;
+  "live_patch_applied": boolean;
+  "live_state_sha256": string;
+  "live_state_unchanged": boolean;
+  "own_writes"?: Record<string, Record<string, number>> | null;
+  "writes": string[];
+}
+
+export interface LearningHealthOut {
+  "active_proposal_id"?: string | null;
+  "active_version"?: number | null;
+  "brand_id"?: string | null;
+  "checked_at": string;
+  "incident": "NO_ACTIVE_VERSION" | "HEALTHY" | "OPEN" | "REPAIR_PROPOSED" | "CLOSED";
+  "isolation": LearningHealthIsolation;
+  "kind": string;
+  "label": string;
+  "note"?: string | null;
+  "problems": LearningHealthProblem[];
+  "repair"?: LearningProposalOut | null;
+  "repair_created": boolean;
+  "scope_level": string;
+  "target_key": string;
+  "tenant_id": string;
+}
+
+export interface LearningHealthProblem {
+  "code": string;
+  "detail": string;
+}
+
+export interface LearningLineageRef {
+  "id": string;
+  "kind": "memory_item" | "client_intelligence_item" | "memory_proposal" | "learning_proposal";
+}
+
+export interface LearningProposalIn {
+  "brand_id"?: string | null;
+  "corrects_proposal_id"?: string | null;
+  "kind": "retrieval_weighting" | "prompt_template" | "strategy";
+  "lineage"?: LearningLineageRef[] | null;
   "node_id"?: string | null;
   "payload": Record<string, unknown>;
   "rationale": string;
@@ -3991,15 +4258,23 @@ export interface LearningProposalOut {
   "approved_at"?: string | null;
   "approved_by"?: string | null;
   "auto_apply": boolean;
+  "base_proposal_id"?: string | null;
   "brand_id"?: string | null;
+  "change_control": LearningChangeControl;
+  "corrects_proposal_id"?: string | null;
   "counts_as_evidence": boolean;
   "evaluated_at"?: string | null;
   "evaluation"?: Record<string, unknown> | null;
   "evaluation_label": string;
   "evaluation_synthetic": boolean;
   "fine_tuning": boolean;
+  "held_at"?: string | null;
+  "held_by"?: string | null;
+  "hold"?: Record<string, unknown> | null;
   "kind": string;
+  "lineage"?: (Record<string, unknown>)[];
   "node_id"?: string | null;
+  "origin"?: "human" | "memory" | "self_heal";
   "payload": Record<string, unknown>;
   "payload_sha256": string;
   "previous_proposal_id"?: string | null;
@@ -4007,6 +4282,7 @@ export interface LearningProposalOut {
   "proposed_at"?: string | null;
   "proposed_by": string;
   "rationale": string;
+  "recheck"?: Record<string, unknown> | null;
   "reject_reason"?: string | null;
   "rejected_at"?: string | null;
   "rejected_by"?: string | null;
@@ -4755,6 +5031,40 @@ export interface OverviewPerformance {
   "reason": string;
   "reported": boolean;
   "views": number | null;
+}
+
+export interface OwnerToggleEvent {
+  "actor_id": string;
+  "brand_id"?: string | null;
+  "created"?: boolean | null;
+  "created_at"?: string | null;
+  "effects": Record<string, unknown>;
+  "event_id": string;
+  "reason": string;
+  "requested": "ON" | "OFF";
+  "scope": string;
+  "scope_key": string;
+  "scope_kind": string;
+  "tenant_id": string;
+}
+
+export interface OwnerToggleIn {
+  "brand_id"?: string | null;
+  "reason": string;
+  "requested": "ON" | "OFF";
+  "scope_key"?: string;
+  "scope_kind": "all" | "provider" | "platform" | "automation";
+  "tenant_id"?: string | null;
+}
+
+export interface OwnerToggleStatus {
+  "brand_id"?: string | null;
+  "env": Record<string, unknown>;
+  "events": OwnerToggleEvent[];
+  "generated_at": string;
+  "rules": string[];
+  "scopes": ToggleScopeState[];
+  "tenant_id": string;
 }
 
 export interface PacingRules {
@@ -8204,6 +8514,40 @@ export interface TimelineSegmentOut {
   "provider_video_id"?: string | null;
   "synthetic": boolean;
   "width": number;
+}
+
+export interface ToggleLive {
+  "real_admitted": boolean;
+  "real_blocked_by": string[];
+  "sandbox_blocked_by": string[];
+  "sandbox_work": "ADMITTED" | "REFUSED" | "NOT_APPLICABLE";
+  "state": "LIVE" | "SANDBOX_ONLY" | "OFF";
+}
+
+export interface ToggleRequested {
+  "actor_id"?: string | null;
+  "effective": "ON" | "OFF" | "NOT_RECORDED";
+  "event_id"?: string | null;
+  "inherited_off"?: Record<string, unknown> | null;
+  "reason"?: string | null;
+  "recorded_at"?: string | null;
+  "state": "ON" | "OFF" | "NOT_RECORDED";
+}
+
+export interface ToggleScope {
+  "brand_id"?: string | null;
+  "kind": "client" | "brand" | "provider" | "platform" | "automation";
+  "label": string;
+  "scope_key": string;
+  "scope_kind": string;
+}
+
+export interface ToggleScopeState {
+  "approved": Record<string, unknown>;
+  "live": ToggleLive;
+  "requested": ToggleRequested;
+  "scope": ToggleScope;
+  "staged": Record<string, unknown>;
 }
 
 export interface TopicCount {

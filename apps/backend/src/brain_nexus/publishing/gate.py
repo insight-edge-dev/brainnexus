@@ -33,6 +33,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
+from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
 from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
 from brain_nexus.core.evidence import validate_gate_evidence
@@ -164,6 +165,11 @@ class PublishGate:
         ).first()
         if killed:
             return PublishOutcome(Decision.DENY, "KILL_SWITCH")
+        # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client, the brand or this platform refuses delivery.
+        # The shared toggle lock is held by this transaction (which also performs the sandbox delivery), so an OFF
+        # either committed first (refused here) or waits until this delivery has finished.
+        if (off := ot.off_ref(conn, p.scope.tenant_id, req.route.scope.brand_id, "platform", platform, lock=True)):
+            return PublishOutcome(Decision.DENY, ot.OFF_CODE)
         if req.route.scope.property_id is None:
             return PublishOutcome(Decision.DENY, "PROPERTY_REQUIRED")
         regulated = self._regulated(conn, req.route.scope.property_id)

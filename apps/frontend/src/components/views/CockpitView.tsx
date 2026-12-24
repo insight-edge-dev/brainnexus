@@ -19,6 +19,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+// Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four distinct states per governed scope
+import { OwnerTogglesPanel } from "../m41lh/OwnerTogglesPanel";
 
 const WINDOWS = [7, 30, 90] as const;
 const KPI_ORDER: { id: string; icon: IconName; tone: "" | "cyan" | "green" | "amber" | "red" }[] = [
@@ -423,6 +425,8 @@ function ConnectedCockpit() {
             <DecisionCards snap={snap} />
             <WorkflowStatus measure={snap.measures.find((m) => m.measure_id === "executions_by_workflow_status")} />
             {snap.activity_stream && <ActivityStream stream={snap.activity_stream} />}
+            {/* Mission 41 lane H: internal audiences only; the backend refuses client principals anyway */}
+            <OwnerTogglesPanel brandId={snap.brand_id} />
           </>
         )}
         <ClientView view={snap.client_view} status={snap.client_view_status} />

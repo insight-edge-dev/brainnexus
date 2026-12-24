@@ -239,6 +239,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_creative_lab_router(sandbox))
     # ---- end Mission 41 Lane C ----
+    # ---- Mission 41 Lane E (operator-approved beyond RC4): /sandbox/v1/benchmark ----
+    from brain_nexus.sandbox.benchmark_router import build_benchmark_router
+
+    app.include_router(build_benchmark_router(sandbox))
+    # ---- end Mission 41 Lane E ----
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
@@ -250,6 +255,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
         app.include_router(_r)
     # end Mission 41 Lane D
+    # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
+    from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
+
+    app.include_router(build_owner_toggles_router(sandbox))  # /sandbox/v1/owner-toggles
+    # end Mission 41 lane H
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3

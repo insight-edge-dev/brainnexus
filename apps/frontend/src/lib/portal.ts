@@ -49,7 +49,7 @@ const SUPER_ADMIN: Layout = [
   { label: "Insights & costs", items: ["/analytics", "/cockpit", "/spend", "/usage", "/credits", "/budget"] },
   {
     label: "System",
-    items: ["/providers", "/readiness", "/factory", "/security", "/health", "/recovery", "/continuity", "/lifecycle", "/policy", "/handoffs", "/evidence", "/think-tank", "/prompts", "/pipeline", "/onboarding", "/studio", "/demo"],
+    items: ["/providers", "/readiness", "/benchmark", "/factory", "/security", "/health", "/recovery", "/continuity", "/lifecycle", "/policy", "/handoffs", "/evidence", "/think-tank", "/prompts", "/pipeline", "/onboarding", "/studio", "/demo"],
   },
   { label: "Administration", items: ["/session", "/admin", PLANNED_SETTINGS] },
 ];

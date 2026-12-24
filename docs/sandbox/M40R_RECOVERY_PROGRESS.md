@@ -48,12 +48,15 @@ Production HOLD. Live/paid OFF. No provider call, publication or scraping happen
 | PB | merged `84b0517` (contracts regenerated centrally: ok, tsc clean) | Automation Studio: wire-shape run/schedule detail, fire lateness, per-client fire lock (`TENANT_BUSY` retry, `DEFERRED_TENANT_BUSY`), cascade auto-resume on client reactivation, brand monthly budget refusal, "not reported" fixes. Version approval stays single independent approver (existing contract). Lane tests: backend 41+36+63, frontend 517/0 | 55691/57491 |
 | LB | merged `41e2306` (worktree removed; merged-tree targeted run 154/0: LB modules, migration heads 0039/0040/0041, S6A creative API, media production/workers/offhost ledger, media APIs) | Cloudinary store (OP-12): migration `0041_cloudinary_media_store`; selected only with `BN_MEDIA_STORE_BACKEND=cloudinary` + live activation records, else 503 `CLOUDINARY_NOT_AUTHORIZED` (no fallback); public id `bn/<env>/<tenant>/<brand>/<sha256>`, identity = public id + version + sha (no URL stored); authenticated delivery, signed short-lived fetches (client URLs off, TTL <= 300 s); DB/RLS owner check before any provider read; purge human-only; reconcile reports only. `./dev.sh cloudinary readiness|prepare-config|owner-verify|authorize|billing-approve|go|check|revoke`. No Cloudinary request made (fake transport). Lane tests: 33+79+82+334+78 passed, migrations single head 0041, frontend 521/0. Open: queue-mode workers need Cloudinary settings passed by hand; raw format, redirect and chunk re-send unverified live | 55701/57501 |
 | LC | merged `4af23c9` (worktree removed; logs in `.run/m41/lanes/lc/`; merged-tree run 531/0 on 41 modules, migrations single head 0044 + round trip, contracts ok, tsc ok) | Creative production lab (OP-07/11/13/16): structured briefs `bn.creative_brief.v2` (deterministic, varied layout families, near-duplicate check, numbers only from verified calculations), Creative DNA from permitted references only (salted hashes, no copied text/media, revocation applied at read), layered HTML/Chromium composition with network blocked (statics, carousels, thumbnails, motion, Shorts, long-form, presenter/hybrid around a mock presenter), weighted QC 20/20/15/15/10/10/10 with mandatory HOLD on financial accuracy/rights/compliance/authorization, bounded component repair (3 attempts, 30 render units), `human_acceptance` CHECKed NOT_ACCEPTED; `/sandbox/v1/creative/lab` (9 paths, internal principals only); UI `/creative/briefs|qc|dna`. Migration renumbered centrally to `0044_creative_production` (after 0043). Owner/L00: Geist font licence confirmation, playbook copy compliance review, brand kit approval (B-KIT check fails until then), 4:5 safe zone and 30 s WhatsApp motion length, voice/presenter activation (voiced and presenter formats always HELD on mock), square data-hero layout rule, independent human review | 55731/57531 |
-| LE | `bn-worktrees/m41-benchmark` / `feat/M41-LE-benchmark` (base `4af23c9`) | Real-provider benchmark path through the product pipeline (12 Forex deliverables, stages `first`/`full`; mock by default, live refuses without activation records), per-deliverable evidence record (§22 fields; mock values "not reported"), provider readiness matrix (5 providers x 15 checks), consolidated approval checklist with the maximum cost per operation and the exact live command, dashboard benchmark view | 55771/57571 |
+| LE | merged `a6b4abb` (worktree removed; merged-tree 83/0; contracts identical) | Real-provider benchmark path through the product pipeline (12 Forex deliverables, stages `first`/`full`; mock by default, live refuses without activation records), per-deliverable evidence record (§22 fields; mock values "not reported"), provider readiness matrix (5 providers x 15 checks), consolidated approval checklist with the maximum cost per operation and the exact live command, dashboard benchmark view | 55771/57571 |
 | LA | merged `30128d3` (worktree removed) | Super Admin and Client portals (role-aware nav from `GET /portal/me`; the backend decides, the guard is UX only), Content Command Center (`/content` list with filters and status chips, `/content/{id}` detail: preview/playback through the Range proxy, script/captions, timeline, quality, versions, revisions, approval/schedule cards, actions through existing backend paths), `/content/published` (verified publications only; honest empty state while live publishing is OFF), content KPIs on `/`. Migration renumbered centrally to `0042_content_items` (after 0041 Cloudinary). Merged-tree checks: backend targeted 93/0, contracts ok, migrations single head 0042 + round trip, `./dev.sh test frontend` (typecheck, lint, build, Playwright offline + fixtures) 564/0. Open: client team still sees internal consoles (needs an owner/L00 role-model decision); viewer and platform-admin journeys proven by fixtures and backend tests only (no such dev IdP users); list paging in memory | 55711/57511 |
 | S7 | merged `bb7c36a` (worktree removed; merged-tree targeted run 400/0 on 24 modules, contracts ok); RC4 regenerated `aed0b3e` | 11 of 24 placed as format variants/typed-endpoint variants (A28 C036 W08/W09, A28 C027 W10/W11/W12, A38 C048 W13/W17, A38 C127 W16/W18, A38 C062 W04, A38 C103 W04); 13 not placed (platform-label filters, no data). `RC4_PLACEMENT_DECISIONS.json`: 23 owner/L00 decision records, all applied (placed → unplaced). Regeneration: matrix triples implemented+tested 202 → 213, blocking triples 57 → 46 (unplaced 29, post-publication 17); requirement statuses unchanged (299 implemented+tested, 113 partial), none worse | 55741/57541 |
 | S8 | merged `2ef7b8e` (worktree removed; merged-tree 102/0 conformance + contract tests, contracts ok, security 0) | RC4 contracts K02–K24 (T04): 20 PROPOSED JSON Schemas generated from the implementing models through `export_schemas.py`, field map `packages/schemas/rc4_contract_field_map.json` (323 RC4 field entries: 150 MAPPED, 167 MISSING, 6 NOT_APPLICABLE), 67 conformance tests on real producer output. No status changed: every contract still has MISSING fields (each needs a migration, a producer/API change or an L00 envelope decision); the classifier names them and refuses implemented+tested while any remain. L00 review pending; independent draft 2020-12 meta-schema check not run (no jsonschema environment on this host) | 55761/57561 |
 | LD | merged `c9b23ff` (worktree removed) | Category intelligence (OP-05/06/08/09/15): taxonomy Industry→Category→Subcategory→Niche (platform_admin only, versioned, never deleted; synthetic seed 41 nodes / 6 industries), per-client authorization + per-brand niches (RLS re-check), three knowledge levels with one authorization-first composer (shared: curated or consented + independently reviewed promotion; client: per-brand grant only; brand memory unchanged), SSRF-safe acquisition (real collectors refuse `COLLECTOR_DISABLED` before any DNS/socket), per-execution knowledge references + `/why`, Learning Center (synthetic evaluation, independent approval, rollback; no fine-tuning). Migration renumbered to `0043_category_intelligence`; duplicate `brain_executions_id_scope_key` (also created by 0042) found by the merged-tree run and fixed (0042 owns it). Merged-tree checks: backend targeted 355/0, migrations single head 0043 + round trip, contracts ok, frontend 612/0. Open owner/L00: taxonomy read RLS exception, platform-admin oversight of compose and `/why`, approved-first context ranking, agents consuming active prompt/strategy versions | 55721/57521 |
 | LF | merged `0d01b3b` (worktree removed; merged-tree 209/1: the 1 is recovery defect A, see below) | Three clients (Forex education, Real estate, Home workouts) through journey steps 1–15 on the product APIs and workers (16/16 in the lane), isolation matrix 114 rows (API 85, RLS 22 tables, workflow, media delivery), connected spec `e2e-integration/m41-three-client-journey.spec.ts` (central run pending). Product defect fixed: research and client-level knowledge collection kept running for a suspended/archived client (now 403 `CLIENT_SUSPENDED`/`CLIENT_ARCHIVED`). Owner findings in `docs/sandbox/evidence/m41_three_client_journey.md` (approved automation content cannot reach "scheduled"; no API from the W16 report to a Learning Center proposal; brief review does not separate reviewer and requester; `ScenarioRunner._s3_plan` hardcodes category "forex") | 55751/57551 |
+| LG | `bn-worktrees/m41-journey-fixes` / `feat/M41-LG-journey-fixes` (base `834a528`) | Lane F journey findings that need no owner decision: brief review separation of duties (12), Content Command Center Cloudinary path through the live activation records (13), suspended/archived clients: analysis and brief generation refused, knowledge/research schedules paused and resumed (9, 8), `_s3_plan` category from the client's taxonomy instead of "forex" (11), W16/W18 → Learning Center proposal API (7), non-finance synthetic fixtures (10). Finding 6 stays an owner/L00 decision | 55781/57581 |
+| LH | merged `fbf2507` (worktree removed; migration 0045, single head; persistent DB migrated after backup `20261224T062958Z`) | RC4 gaps no outside dependency blocks: owner toggles QA501-Q03-03 (requested/approved/staged/live per scope; OFF cancels queued work and releases reservations), post-launch challenge/replay QA501-Q07-05 and self-heal isolation QA501-Q09-02 (T18): sandbox replay, independent recheck, stale/poisoned proposals HELD with correction lineage, rollback | 55791/57591 |
+| LI | merged `0f22e7f` (done centrally; worktree removed; spec fix `34198fb`) | Super Admin and Client portal sign-in through the dev IdP (development only): `dev-platform-admin` (platform_admin, operator tenant, MFA; never assignable through the admin API), `dev-client-viewer` (client_viewer); `/session` Super Admin sign-in; connected spec 2/2 on the live stack |
 | PA | merged `572f6fc` | Intelligence Hub: migration 0040, fixture collectors (real collectors disabled), Temporal research schedules, analysis, daily briefs, knowledge promotion (independent review), Central Brain `market_research` context, `/intelligence` console. Lane tests: backend 75/0 (+133/0, 135/0), frontend 517/0, migrations ok | 55681/57481 |
 
 Placing the 26 S6 triples makes 19 capabilities fully executable (C019 C022 C023 C024 C030 C033 C037 C039 C044 C046
@@ -84,6 +87,72 @@ C051 C052 C056 C060 C063 C121 C122 C125 C126), the only blockers of up to 48 par
   workers since M38 lane B / M39 lane F; only the real presenter provider remains), T01 partial → governance-blocked
   (SBOM + licence inventory exist since M39 lane I; the licence review needs a named human). Requirement counts unchanged.
 
+- **Central integration (2026-12-24, after the LC/S8/LF merges and the defect A fix at `834a528`):**
+  - Backup `.local/backups/20261224T033428Z` (`sha256sum -c` OK, `pg_restore --list` 1349 entries). `./dev.sh sandbox migrate`: `bn_sandbox_dev` 0039 → **`0044_creative_production`** (single head).
+  - Stack restarted in queue mode: all services OK, Temporal pollers core=1 scheduler=1 media=1, WhatsApp gateway OK (fake engines).
+  - Connected suite, run 1: 115 passed, 3 failed, 2 skipped (journey skips: no niche selection and no execution yet for the default brand). The 3 failures were media renders `FAILED`, caused by `MEDIA_STORE_NOT_CONFIGURED`: `./dev.sh workers` passed `BN_MEDIA_STORE_DIR` to the core worker only. This was a launcher defect dating from M38 lane H (`b68888c`); the M38 runbook gives the media worker the shared volume. Fixed in `dev.sh`, with a new `./dev.sh selftest` check (all pass). The media worker was restarted and its role guard allows the variable.
+- **Stale TECH_GAPS rows corrected (classifier text only; one requirement row changed text, no status change):**
+  - poison/injection matrices: DONE in M39 lane J;
+  - disabled real YouTube upload client with reconciliation: DONE in M39 lane YT (fake transport only);
+  - T042 remaining text updated, still governance-blocked (live publishing OFF);
+  - owner toggles and challenge/replay: assigned to lane LH.
+- **Interruption (2026-12-24 ~04:25Z):** a transient API connection error (ENOTFOUND) stopped lanes LE, LG and LH
+  mid-work. Their uncommitted work was intact in each worktree, and no test container was left behind. All three were
+  resumed from their transcripts with their state unchanged. The local stack was unaffected (`./dev.sh health` all OK).
+- **Lane I (directive item 8), done centrally:** merged `0f22e7f`; the worktree was removed after unlinking its
+  `node_modules` junction (0 reparse points left). It adds dev IdP users `dev-platform-admin` (`platform_admin` in the
+  operator tenant, MFA) and `dev-client-viewer` (`client_viewer`, brand-synthetic-a), plus a Super Admin sign-in button
+  on `/session`. `platform_admin` can be granted only by server-side bootstrap: no admin API or configuration can
+  assign it.
+  - Activated on the live stack: `./dev.sh idp up` (new role maps), then `./dev.sh idp seed` (granted the two new users;
+    the five existing ones were kept). Restarted in queue mode; health all OK.
+  - Browser journeys (directive item 10), connected spec `m41-portals-sign-in.spec.ts`: **2 passed** against :3100
+    (`34198fb`). The first run failed on a wrong expectation in the new spec: a client principal is refused with
+    `FORBIDDEN` before any route check, so `PLATFORM_ADMIN_REQUIRED` is never reached. The spec now pins the code the
+    backend actually returns. There is no product change.
+  - Visual walk-through (Playwright browser):
+    - Super Admin `/platform` shows 2 clients, 4 brands, 352 pending approvals, 507 mock / 0 real provider requests,
+      governance HOLD/OFF and infrastructure OK; `/platform/clients` lists the 2 synthetic clients.
+    - The read-only Client portal shows Overview and the Content Command Center (32 items; performance
+      "not reported"). Its navigation has only Workspace, Brand and Account.
+    - UX follow-up: the header shows the session's internal user id (a UUID) instead of a display name
+      (`sessionDisplayName` prefers `user.user_id`, a Batch 7 decision).
+- **Lanes E and H merged (2026-12-24):**
+  - **LE**, merge `a6b4abb` (lane commit `99471ab`; no migration). The contract regenerated identical. Merged-tree
+    tests: LE unit + live-DB, plus config, frontend-contract and infra-devex, **83 passed**. Selftest ok.
+    - Reviewed: a live run needs a human principal, and the GO is bound to the caller's own actor id
+      (`GO_OPERATOR_MISMATCH`). The CLI refuses AI/CI sessions and non-interactive terminals.
+    - Approval checklist: `docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`. Its commands were verified against
+      the activation CLI.
+  - **LH**, merge `fbf2507` (lane commit `e912f74`; migration `0045_rc4_governance`). The contract regenerated
+    identical. `./dev.sh test migrations`: single head 0045, round trip ok.
+  - `/benchmark` now sits in the Super Admin System group (`7007cb8`). Node-only unit specs m41/m41-le/m41-lh: 28
+    passed. tsc ok.
+  - The readiness matrix was regenerated on the main checkout (`74df166`; names and booleans only, secret scan 0).
+  - Worktrees `m41-benchmark` and `m41-rc4-governance` were removed after unlinking their `node_modules` junctions (0
+    reparse points left).
+- **Persistent DB 0044 → `0045_rc4_governance`:**
+  - Verified backup `.local/backups/20261224T062958Z` (`sha256sum -c` OK; `pg_restore --list` 1606 entries).
+  - Migrated with `./dev.sh sandbox migrate`, then restarted in queue mode (logs in `.run/m41/integration-0045/`).
+  - Health all OK; the workers poll core, scheduler and media; the WhatsApp gateway is OK.
+  - `/benchmark` serves 200. `GET /owner-toggles` answers 403 to the default dev principal: it needs a tenant admin
+    or the platform admin.
+- **Live first stage, even with every human record in place:** today's code would refuse it in its own preflight.
+  These are owner/L00 decisions D1–D7 in the checklist:
+  - HeyGen worst case USD 6 per clip vs the proposed budget and the USD 5 avatar cap (D1, D2);
+  - the OpenAI per-image ceiling is not owner-verified (D3);
+  - the brand pipeline must select ElevenLabs and HeyGen (D4);
+  - one Cloudinary GO allows 10 uploads vs 53–135 needed (D5);
+  - the full stage is not defined (D6);
+  - the earlier billable-key policy (D7).
+- **Cloudinary in queue mode (directive item 11), `42acb64`:** dev.sh passes the Cloudinary selection and paths to both
+  workers only when `BN_MEDIA_STORE_BACKEND=cloudinary` is selected.
+  - The key pair goes to the media worker only, from the shell environment only (never read from the root `.env`), and
+    only with `BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts`.
+  - The core worker uses the credential-free index view.
+  - Verified by the selftest (5 new checks, all passed), the worker role guard (placeholder values; both roles
+    allowed) and the secret scan (0 findings).
+  - Not live-validated: there is no activation record.
 - Requirements persisted: `docs/sandbox/PRODUCT_REQUIREMENTS_OPERATOR.md` (OP-01..OP-17), AGENTS.md, CLAUDE.md (`baa3cb5`).
 - Real-provider authorization: none exists (no owner verification, rate, route, cap or GO for OpenAI, ElevenLabs or
   HeyGen; no Cloudinary activation record). Re-checked 2026-12-24 with the read-only `./dev.sh <openai|heygen|elevenlabs|cloudinary> status`:

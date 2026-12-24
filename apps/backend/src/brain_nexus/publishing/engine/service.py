@@ -67,6 +67,7 @@ from brain_nexus.publishing.platforms.limits import RetryPolicy
 
 SUBMIT_ROLES = frozenset({"publisher", "brand_editor"})
 EXECUTABLE = ("PENDING", "FAILED_RETRYABLE", "HELD")
+OWNER_TOGGLE_OFF = "OWNER_TOGGLE_OFF"  # Mission 41 lane H: core.owner_toggles.OFF_CODE
 CLOSED = ("PUBLISHED", "FAILED_TERMINAL", "CANCELLED", "DENIED")
 MAX_AHEAD = timedelta(days=365)
 STALE_DELIVERY = timedelta(minutes=15)
@@ -448,8 +449,10 @@ class PublishingEngine:
         tenant = job["tenant_id"]
         extra: dict[str, Any] = {}
         if outcome.decision is not Decision.ALLOW:
-            # HOLD (regulated GO missing) and a kill switch are re-evaluable; every other gate DENY closes the job
-            state = "HELD" if outcome.decision is Decision.HOLD or outcome.reason == "KILL_SWITCH" else "DENIED"
+            # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
+            # other gate DENY closes the job
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF)
+                     else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()
         elif outcome.duplicate or res is None:
             state, code, event = "RECONCILE_REQUIRED", "GATE_DUPLICATE_WITHOUT_RESULT", "ambiguous"
@@ -586,6 +589,24 @@ class PublishingEngine:
             out = self._set(conn, cur, p.actor_id, "HELD", code[:64], "held",
                             detail={"stage": "dispatch_preflight", **(detail or {})})
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
+
+    def cancel_for_owner_toggle(self, conn: Connection, *, tenant: str, brand: str | None, platform: str | None,
+                                actor: str, toggle: dict[str, Any]) -> list[str]:
+        """Mission 41 lane H (QA501-Q03-03): an owner OFF cancels the scope's jobs that have not started (PENDING,
+        FAILED_RETRYABLE, HELD), each with its event and audit row, in the caller's (toggle) transaction. A job that
+        is DELIVERING is in flight: it is refused at the gate (``OWNER_TOGGLE_OFF`` -> HELD). History is kept."""
+        rows = conn.execute(text(
+            "SELECT job_id FROM publication_jobs WHERE tenant_id=:t AND state = ANY(:st)"
+            " AND (CAST(:b AS text) IS NULL OR brand_id = :b) AND (CAST(:pl AS text) IS NULL OR platform = :pl)"
+            " ORDER BY created_at FOR UPDATE"), {"t": tenant, "st": list(EXECUTABLE), "b": brand, "pl": platform}
+        ).scalars().all()
+        out = []
+        for jid in rows:
+            job = self._job(conn, tenant, str(jid))
+            self._set(conn, job, actor, "CANCELLED", OWNER_TOGGLE_OFF, "cancelled",
+                      detail={"reason": "owner toggle OFF", "toggle": toggle["event_id"], "scope": toggle["scope"]})
+            out.append(str(jid))
+        return out
 
     def cancel(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
         self._internal(p)

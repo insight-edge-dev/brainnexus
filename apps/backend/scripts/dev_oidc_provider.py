@@ -16,6 +16,10 @@ Synthetic users (ids are also the ``login_hint`` values; subjects are fixed, syn
   dev-approver        groups bn-approvers                amr pwd+mfa  -> independent approver with MFA
   dev-approver-nomfa  groups bn-approvers                amr pwd      -> approver role withheld (no MFA)
   dev-suspended       groups bn-publishers               amr pwd+mfa  -> seeded as suspended: login refused
+  dev-platform-admin  groups bn-platform-admins          amr pwd+mfa  -> platform_admin (Super Admin portal; operator
+                                                                         tenant, tenant-wide; Mission 41 lane I)
+  dev-client-viewer   groups bn-client-viewers           amr pwd+mfa  -> client_viewer (read-only Client portal;
+                                                                         client membership; Mission 41 lane I)
 
 Usage (``./dev.sh idp up`` runs this in the background):
   python scripts/dev_oidc_provider.py [--host 127.0.0.1] [--port 8189] [--client-id bn-dev-web]
@@ -58,8 +62,16 @@ SYNTHETIC_USERS: dict[str, dict] = {
                            "label": "Approver without MFA (role withheld)"},
     "dev-suspended": {"sub": "dev-sub-suspended-0005", "groups": ["bn-publishers"], "amr": ["pwd", "mfa"],
                       "label": "Suspended user (login refused)"},
+    # Mission 41 lane I (operator instruction 2026-12-24: working Super Admin and Client portal sign-in; development
+    # only). Sign in to the operator tenant (tenant-wide) as the platform admin, to the client brand as the viewer.
+    "dev-platform-admin": {"sub": "dev-sub-platform-admin-0006", "groups": ["bn-platform-admins"],
+                           "amr": ["pwd", "mfa"], "label": "Super Admin: platform admin (MFA; operator tenant)"},
+    "dev-client-viewer": {"sub": "dev-sub-client-viewer-0007", "groups": ["bn-client-viewers"], "amr": ["pwd", "mfa"],
+                          "label": "Client viewer (read-only Client portal)"},
 }
-ROLE_MAP = {"bn-admins": ["tenant_admin"], "bn-publishers": ["publisher"], "bn-approvers": ["sandbox_approver"]}
+ROLE_MAP = {"bn-admins": ["tenant_admin"], "bn-publishers": ["publisher"], "bn-approvers": ["sandbox_approver"],
+            "bn-platform-admins": ["platform_admin"]}  # Mission 41 lane I
+CLIENT_ROLE_MAP = {"bn-client-viewers": ["client_viewer"]}  # Mission 41 lane I: client roles only
 
 
 class RefusedToStart(RuntimeError):
@@ -265,7 +277,7 @@ def backend_env(issuer: str, client_id: str = DEFAULT_CLIENT_ID, redirects: tupl
             "BN_OIDC_REDIRECT_ALLOWLIST": json.dumps(list(redirects)),
             "BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST": json.dumps(list(post_logout)),
             "BN_OIDC_ROLE_CLAIM": "groups", "BN_OIDC_ROLE_MAP": json.dumps(ROLE_MAP),
-            "BN_OIDC_CLIENT_ROLE_MAP": json.dumps({})}
+            "BN_OIDC_CLIENT_ROLE_MAP": json.dumps(CLIENT_ROLE_MAP)}
 
 
 def main(argv: list[str] | None = None) -> int:
