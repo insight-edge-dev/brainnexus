@@ -225,12 +225,13 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
   useEffect(() => {
     const t = window.setTimeout(async () => {
       await flow.fitView({ padding: "4%", maxZoom: 1.1 });
-      // too much for one readable screen: start at the step that needs attention; the overview map shows the rest
+      // too much for one readable screen: start at the step that needs attention; the overview map shows the rest.
+      // Not while editing: every added step would throw the person back to the first one.
       const first = focus.current;
-      if (flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
+      if (!editable && flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
     }, 30);
     return () => window.clearTimeout(t);
-  }, [flow, shape, size, stored]);
+  }, [flow, shape, size, stored, editable]);
 
   // The panel covers the right side: a selected step under it moves into view.
   const open = !!aside;
