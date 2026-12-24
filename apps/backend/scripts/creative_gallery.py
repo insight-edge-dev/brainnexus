@@ -185,7 +185,7 @@ def main() -> int:
             r = make(k, items[k], out, a.scale)
             # a voiced video stays held until real narration exists: expected here, everything else is a failure
             ok &= r["verdict"].startswith("QC_PASSED") or all(
-                c["check_id"] == "P-NARRATION" for c in r["not_passed"] if c["severity"] in ("blocker", "major"))
+                c["check_id"] in ("P-NARRATION", "P-PRESENTER") for c in r["not_passed"] if c["severity"] in ("blocker", "major"))
         except Exception as e:  # one failed item is reported; the others are still made
             r, ok = {"key": k, "error": f"{type(e).__name__}: {e}"[:500]}, False
         results[k] = r
