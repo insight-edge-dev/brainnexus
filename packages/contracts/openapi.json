@@ -14140,6 +14140,10 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14149,6 +14153,7 @@
           "offset",
           "status_counts",
           "facets",
+          "truncated",
           "live_publishing",
           "synthetic"
         ],
@@ -14594,6 +14599,10 @@
             "const": true,
             "title": "Synthetic",
             "type": "boolean"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14604,6 +14613,7 @@
           "pending_approvals",
           "published_verified",
           "clients",
+          "truncated",
           "performance",
           "live_publishing",
           "synthetic",

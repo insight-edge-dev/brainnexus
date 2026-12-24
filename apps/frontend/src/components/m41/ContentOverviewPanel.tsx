@@ -13,6 +13,7 @@ import type { SandboxState } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { KpiCard } from "../ui/primitives";
 import { SectionGate } from "./common";
+import { ContentTruncated } from "./ContentTruncated";
 
 /** `quickLinks`: links into the Content Command Center filtered by lifecycle status (the overview page). */
 export function ContentOverviewPanel({
@@ -37,6 +38,7 @@ export function ContentOverviewPanel({
           const attention = countText(parts.some((x) => x === null) ? null : parts.reduce<number>((a, x) => a + (x ?? 0), 0));
           return (
             <div className="stack">
+              {o.truncated ? <ContentTruncated testId="content-overview-truncated" /> : null}
               <div className="grid grid-kpi" data-testid="content-kpis">
                 <KpiCard label="Content items" value={o.items} icon="inbox" note="in this scope" testId="content-kpi-items" />
                 <KpiCard label="In production" value={o.in_production} icon="activity" tone="cyan" note="researching → quality review" testId="content-kpi-production" />

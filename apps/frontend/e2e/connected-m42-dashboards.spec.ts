@@ -292,6 +292,16 @@ test.describe("overview pages say what is known", () => {
     await expect(page.getByTestId("content-kpi-approval").locator(".kpi-value")).toHaveText("1");
   });
 
+  test("content overview: counts that leave out older records say so", async ({ page }) => {
+    await installM37(page, m41Gets("admin", { "content/overview": overview({ clients: ADMIN_CLIENTS }) }));
+    await page.goto("/");
+    await expect(page.getByTestId("content-kpi-items")).toBeVisible();
+    await expect(page.getByTestId("content-overview-truncated")).toHaveCount(0);
+    await installM37(page, m41Gets("admin", { "content/overview": overview({ clients: ADMIN_CLIENTS, truncated: true }) }));
+    await page.reload();
+    await expect(page.getByTestId("content-overview-truncated")).toContainText("Older content is not included");
+  });
+
   test("platform overview: onboarding clients counted, next steps linked, unknown real requests not green, partial list said", async ({ page }) => {
     await installM37(page, {
       ...m37Gets(CTX_ADMIN),

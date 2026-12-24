@@ -191,6 +191,24 @@ def test_production_runs_are_content_items_with_a_derived_status(env, runs):
         assert c.get(U("/content/items"), headers=H("a_admin"), params=bad).status_code == 422, bad
 
 
+def test_a_capped_read_says_that_its_totals_are_not_complete(env, runs, monkeypatch):
+    """Mission 42: the newest records are kept, and list and overview both say that older ones were left out."""
+    from brain_nexus.core import content_items as ci
+
+    c = env
+    full = _list(c, "a_admin")
+    ov = lambda: c.get(U("/content/overview"), headers=H("a_admin")).json()  # noqa: E731
+    assert full["truncated"] is False and ov()["truncated"] is False
+    monkeypatch.setattr(ci, "MAX_RECORDS", full["total"])  # exactly at the limit nothing is left out
+    assert _list(c, "a_admin")["truncated"] is False
+    monkeypatch.setattr(ci, "MAX_RECORDS", 1)
+    cut = _list(c, "a_admin")
+    assert cut["truncated"] is True and ov()["truncated"] is True
+    newest = max(full["items"], key=lambda i: i["created_at"])
+    assert [i["content_id"] for i in cut["items"]] == [newest["content_id"]]
+    assert _item(c, "a_admin", runs["a"]["cid"])["content_id"] == runs["a"]["cid"]  # an item is read by its own id
+
+
 def test_detail_carries_the_timeline_assets_script_and_an_honest_publication(env, runs):
     c = env
     d = _item(c, "a_author", runs["a"]["cid"])

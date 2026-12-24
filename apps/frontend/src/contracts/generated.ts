@@ -2137,6 +2137,7 @@ export interface ContentItemList {
   "status_counts": ContentStatusCount[];
   "synthetic": true;
   "total": number;
+  "truncated": boolean;
 }
 
 export interface ContentItemSummary {
@@ -2197,6 +2198,7 @@ export interface ContentOverview {
   "scheduled_next_7_days": number;
   "status_counts": ContentStatusCount[];
   "synthetic": true;
+  "truncated": boolean;
 }
 
 export interface ContentPerformance {
