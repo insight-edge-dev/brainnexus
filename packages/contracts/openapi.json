@@ -6794,6 +6794,17 @@
             ],
             "title": "Item Ids"
           },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
           "reviewed_at": {
             "anyOf": [
               {
@@ -27110,6 +27121,89 @@
           "label"
         ],
         "title": "LearningChangeControl",
+        "type": "object"
+      },
+      "LearningFromExecutionIn": {
+        "additionalProperties": false,
+        "description": "Mission 41 Lane G (operator-approved beyond RC4; journey finding 7). The proposed change is the human\nproposer's; the citation of the execution is added by the server (it cannot be supplied here).",
+        "properties": {
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "cadence_per_week": {
+            "anyOf": [
+              {
+                "maximum": 21.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence Per Week"
+          },
+          "execution_id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "topic_mix": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "maxProperties": 12,
+            "minProperties": 1,
+            "title": "Topic Mix",
+            "type": "object"
+          }
+        },
+        "required": [
+          "brand_id",
+          "execution_id",
+          "topic_mix"
+        ],
+        "title": "LearningFromExecutionIn",
         "type": "object"
       },
       "LearningFromMemoryIn": {
@@ -82103,7 +82197,7 @@
     },
     "/sandbox/v1/intelligence/briefs/{brief_id}/review": {
       "post": {
-        "description": "A person marks a generated brief reviewed (or rejected: archived).",
+        "description": "A person marks a generated brief reviewed (or rejected: archived). Never the person who requested it\n(403 SELF_APPROVAL, R16-02); a brief without a recorded requester cannot be reviewed (409 REQUESTER_UNKNOWN).\nEvery refusal is audited.",
         "operationId": "review_brief_sandbox_v1_intelligence_briefs__brief_id__review_post",
         "parameters": [
           {
@@ -82201,6 +82295,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not reviewable (BRIEF_NOT_REVIEWABLE) or no recorded requester (REQUESTER_UNKNOWN)"
           },
           "422": {
             "content": {
@@ -86437,6 +86541,146 @@
           }
         },
         "summary": "Create Proposal",
+        "tags": [
+          "learning-center"
+        ]
+      }
+    },
+    "/sandbox/v1/learning/proposals/from-execution": {
+      "post": {
+        "description": "Mission 41 Lane G (operator-approved beyond RC4; journey finding 7): a strategy proposal from an\nindependently approved W16 metric report or W18 optimization proposal of the caller's own brand. It cites\nthe execution and the knowledge references recorded for it (and for the content it measured); it is a\nproposal only (synthetic evaluation, independent human approval and rollback still apply). Another client's\nor brand's execution answers 404, another workflow 422 ``NOT_CONVERTIBLE``; a repeat returns the existing\nproposal with 200.",
+        "operationId": "from_execution_sandbox_v1_learning_proposals_from_execution_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningFromExecutionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProposalOut"
+                }
+              }
+            },
+            "description": "a proposal already cites this execution: it is returned (idempotent)"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "NOT_CONVERTIBLE (no usable report) or SOURCE_NOT_APPROVED (no independent GO yet)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "From Execution",
         "tags": [
           "learning-center"
         ]

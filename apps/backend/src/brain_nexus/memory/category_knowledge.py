@@ -150,6 +150,19 @@ def _ts(v: Any) -> datetime | None:
     return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
 
 
+def _not_open(conn: Connection, tenant_id: str, pid: str, message: str) -> ClientError:
+    """The refusal after a consent / withdraw UPDATE matched nothing (Mission 41 Lane G, finding 3).
+
+    An id that names none of this client's promotions (unknown, or another client's: the client's own RLS scope never
+    sees that row) is absent, 404 ``NOT_FOUND``, the same answer for both, so it is no existence oracle. The client's
+    own promotion in another state keeps the state machine's 409 ``INVALID_STATE`` (transitions unchanged)."""
+    own = conn.execute(text("SELECT 1 FROM knowledge_promotions WHERE promotion_id=:p AND tenant_id=:t"),
+                       {"p": pid, "t": tenant_id}).first()
+    if own is None:
+        return ClientError(404, "NOT_FOUND", "promotion not found")
+    return ClientError(409, "INVALID_STATE", message)
+
+
 @dataclass
 class KnowledgeStore:
     db: Database
@@ -513,7 +526,7 @@ class KnowledgeStore:
                 " RETURNING promotion_id"), {"a": p.actor_id, "u": p.user_id, "s": statement, "p": pid,
                                              "t": tenant_id}).first()
             if r is None:
-                raise ClientError(409, "INVALID_STATE", "no proposed promotion with this id")
+                raise _not_open(conn, tenant_id, pid, "no proposed promotion with this id")
             audit_both(conn, self.settings, p, tenant_id, "client.knowledge.promotion_consented", pid,
                        {"promotion_id": pid})
         return {"promotion_id": pid, "status": "consented"}
@@ -526,7 +539,7 @@ class KnowledgeStore:
                                   " tenant_id=:t AND status IN ('proposed', 'consented') RETURNING promotion_id"),
                              {"p": pid, "t": tenant_id}).first()
             if r is None:
-                raise ClientError(409, "INVALID_STATE", "no open promotion with this id")
+                raise _not_open(conn, tenant_id, pid, "no open promotion with this id")
             audit_both(conn, self.settings, p, tenant_id, "client.knowledge.promotion_withdrawn", pid,
                        {"promotion_id": pid})
         return {"promotion_id": pid, "status": "withdrawn"}

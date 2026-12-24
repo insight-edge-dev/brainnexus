@@ -749,6 +749,9 @@ class BriefOut(_Row):
     item_ids: list[str] | None = None
     status: str  # generated until a person reviews it (reviewed) or rejects it (archived)
     generated_at: UtcTimestamp | None = None
+    # Mission 41 Lane G (R16-02): who requested the brief; that person can never review it. None = generated before
+    # requesters were recorded (such a brief cannot be reviewed: REQUESTER_UNKNOWN).
+    requested_by: str | None = None
     reviewed_by: str | None = None
     reviewed_at: UtcTimestamp | None = None
     synthetic: bool

@@ -35,6 +35,7 @@ import type {
   KnowledgeSourceStatusIn,
   KnowledgeStatusOut,
   LearningBenchmark,
+  LearningFromExecutionIn,
   LearningFromMemoryIn,
   LearningProposalIn,
   LearningProposalList,
@@ -176,6 +177,8 @@ export const learningApi = {
     sandboxGet<LearningProposalList>(`learning/proposals${qs(scope)}`),
   create: (body: LearningProposalIn, key: string) => sandboxPost<LearningProposalOut>("learning/proposals", body, key),
   fromMemory: (body: LearningFromMemoryIn, key: string) => sandboxPost<LearningProposalOut>("learning/proposals/from-memory", body, key),
+  /** Mission 41 Lane G (finding 7): seed from an independently approved W16 / W18 result of this brand. */
+  fromExecution: (body: LearningFromExecutionIn, key: string) => sandboxPost<LearningProposalOut>("learning/proposals/from-execution", body, key),
   transition: (proposalId: string, action: LearningAction, body: LearningTransitionIn, key: string) =>
     sandboxPost<LearningProposalOut>(`learning/proposals/${seg(proposalId)}/${action}`, body, key),
 };
@@ -637,6 +640,50 @@ export function parseTopicMix(text: string): { mix: Record<string, number>; erro
   return { mix, errors, warnings };
 }
 
+/**
+ * Mission 41 Lane G (finding 7): the "seed from an approved analytics report" form. Mirrors LearningFromExecutionIn
+ * (sandbox/category_router.py) for early feedback; the backend decides whether the execution is this brand's, is a
+ * W16 / W18 result with usable evidence and carries an independent GO.
+ */
+export function fromExecutionForm(f: { executionId: string; mix: string; cadence: string; note: string }): {
+  errors: string[];
+  warnings: string[];
+  body: Omit<LearningFromExecutionIn, "tenant_id" | "brand_id"> | null;
+} {
+  const errors: string[] = [];
+  const executionId = f.executionId.trim();
+  if (!UUID_RE.test(executionId)) errors.push("Execution id: the id of a W16 metric report or W18 optimization proposal of this brand.");
+  const tm = parseTopicMix(f.mix);
+  errors.push(...tm.errors);
+  const cad = f.cadence.trim();
+  if (cad && !/^\d+$/.test(cad)) errors.push("Cadence: a whole number of posts per week (1–21).");
+  else if (cad && (Number(cad) < 1 || Number(cad) > 21)) errors.push("Cadence: 1–21 per week.");
+  const note = f.note.trim();
+  if (note && (note.length < 3 || note.length > 500)) errors.push("Note: 3–500 characters, or leave it empty.");
+  const body = errors.length
+    ? null
+    : { execution_id: executionId, topic_mix: tm.mix, cadence_per_week: cad ? Number(cad) : null, ...(note ? { note } : {}) };
+  return { errors, warnings: tm.warnings, body };
+}
+
+/** The server-built citation of a proposal seeded from an execution (payload.source); null for any other proposal. */
+export function seedSourceText(payload: Record<string, unknown> | null | undefined): string | null {
+  const src = payload?.source;
+  if (!src || typeof src !== "object" || Array.isArray(src)) return null;
+  const s = src as Record<string, unknown>;
+  if (typeof s.execution_id !== "string" || typeof s.workflow !== "string") return null;
+  const approval = s.approval && typeof s.approval === "object" ? (s.approval as Record<string, unknown>) : {};
+  const refs = typeof s.knowledge_references_total === "number" ? `${s.knowledge_references_total} knowledge reference(s)` : "knowledge references not reported";
+  const parts = [
+    `cites ${s.workflow} ${s.execution_id.slice(0, 8)}`,
+    typeof s.verdict === "string" ? s.verdict : "verdict not reported",
+    typeof approval.decision === "string" ? `${approval.decision} by ${typeof approval.approver_id === "string" ? approval.approver_id : "not reported"}` : "decision not reported",
+    refs,
+  ];
+  if (s.result_synthetic === true || s.evidence_synthetic_only === true) parts.push("synthetic, never evidence");
+  return parts.join(" · ");
+}
+
 /** The transitions the backend allows from a status (memory/learning_center.py; the guard trigger enforces them too). */
 export function proposalActions(p: Pick<LearningProposalOut, "status" | "evaluation">): LearningAction[] {
   switch (p.status) {
@@ -716,7 +763,9 @@ export const LD_ERROR_TEXT: Record<string, string> = {
   EVALUATION_FAILED: "The synthetic evaluation did not pass every check, so the proposal cannot be approved.",
   APPROVAL_REQUIRED: "Only an approved proposal can be activated.",
   APPROVER_REQUIRED: "This needs a human tenant_admin or sandbox_approver who is not the proposer.",
-  NOT_CONVERTIBLE: "Only reinforce_topic / avoid_topic memory proposals can seed a strategy proposal.",
+  NOT_CONVERTIBLE:
+    "Only reinforce_topic / avoid_topic memory proposals, or W16 metric reports and W18 optimization proposals with a usable result, can seed a strategy proposal.",
+  SOURCE_NOT_APPROVED: "The report has no independent GO decision yet: an approver who did not request it must approve it first.",
   SECRET_REFUSED: "That text looks like a credential, so it was not stored.",
   CLIENT_ADMIN_REQUIRED: "This change needs a human tenant_admin of the client.",
   PLATFORM_ADMIN_REQUIRED: "This needs the platform_admin role (Super Admin).",

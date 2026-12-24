@@ -7,7 +7,9 @@
  * human who is not the proposer, activated (superseding the previous version) and can be rolled back to the previous
  * version. There is no fine-tuning, no automatic application and no cross-client learning: a brand proposal changes
  * only that brand; a shared proposal is platform-only. GET /learning/benchmark · GET/POST /learning/proposals ·
- * POST /learning/proposals/from-memory · POST /learning/proposals/{id}/evaluate|approve|activate|rollback|reject.
+ * POST /learning/proposals/from-memory · POST /learning/proposals/from-execution (Mission 41 Lane G, finding 7: an
+ * independently approved W16 / W18 result of this brand seeds a strategy proposal that cites it) ·
+ * POST /learning/proposals/{id}/evaluate|approve|activate|rollback|reject.
  * The ACTIVE retrieval weights are consumed by the composer; ACTIVE prompt-template and strategy versions are
  * recorded and readable but no agent consumes them yet (agent prompts stay under prompt-registry governance).
  */
@@ -21,11 +23,13 @@ import {
   WEIGHT_TEXT,
   evaluationChecks,
   evaluationPassed,
+  fromExecutionForm,
   ldKey,
   learningApi,
   parseTopicMix,
   proposalActions,
   proposalTone,
+  seedSourceText,
   templateCheck,
   weightErrors,
   type LearningAction,
@@ -150,6 +154,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         onCreated={refresh}
                       />
                       {!shared && tenant && brand ? <FromMemory key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onCreated={refresh} /> : null}
+                      {!shared && tenant && brand ? <FromExecution key={`x|${tenant}|${brand}`} tenant={tenant} brand={brand} blocked={proposeBlock} onCreated={refresh} /> : null}
                     </div>
                   </>
                 );
@@ -237,6 +242,11 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                           {p.source_memory_proposal_id ? <> · seeded from memory proposal {shortId(p.source_memory_proposal_id)}</> : null}
                         </div>
                         <PayloadLine p={p} />
+                        {seedSourceText(p.payload) ? (
+                          <div className="cell-sub" data-testid="learning-seed-source">
+                            {seedSourceText(p.payload)}
+                          </div>
+                        ) : null}
                       </td>
                       <td>
                         <ToneBadge tone={proposalTone(p.status)}>{humanize(p.status)}</ToneBadge>
@@ -551,6 +561,72 @@ function FromMemory({ mode, tenant, brand, blocked, onCreated }: { mode: ApiMode
         )}
         <RoleNote reason={blocked} />
       </div>
+    </section>
+  );
+}
+
+/** Mission 41 Lane G (finding 7): seed a strategy proposal from an approved W16 / W18 result of this brand. */
+function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; brand: string; blocked: string | null; onCreated: () => void }) {
+  const id = useId();
+  const [executionId, setExecutionId] = useState("");
+  const [mix, setMix] = useState("");
+  const [cadence, setCadence] = useState("");
+  const [note, setNote] = useState("");
+  const a = useAction();
+  const f = fromExecutionForm({ executionId, mix, cadence, note });
+  return (
+    <section className="card" aria-labelledby={`${id}-h`} data-testid="learning-from-execution">
+      <div className="card-head">
+        <div>
+          <h2 id={`${id}-h`}>Seed from an approved analytics report</h2>
+          <p className="small muted">
+            A W16 metric report or W18 optimization proposal of this brand, once an independent approver gave it GO, can seed one strategy proposal. The backend adds the citation (the report, its decision and the knowledge references recorded for it); the topic mix is yours. It stays a proposal: the synthetic evaluation and an independent approval still apply.
+          </p>
+        </div>
+      </div>
+      <form
+        className="card-body stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!f.body || blocked) return;
+          const body = f.body;
+          a.run(async () => {
+            const r = await learningApi.fromExecution({ tenant_id: tenant, brand_id: brand, ...body }, ldKey("learning-execution"));
+            onCreated();
+            return `Strategy proposal v${r.version} (${r.target_key}) ${seedSourceText(r.payload) ?? "cites the report"}. One proposal per report: a repeat returns this same proposal.`;
+          });
+        }}
+      >
+        <div className="field">
+          <label htmlFor={`${id}-x`}>Execution id (W16 or W18)</label>
+          <input id={`${id}-x`} className="input" value={executionId} maxLength={36} onChange={(e) => setExecutionId(e.target.value)} data-testid="learning-execution-id" />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-mix`}>Topic mix (one topic_key: share per line; shares sum to 1)</label>
+          <textarea id={`${id}-mix`} className="textarea" value={mix} onChange={(e) => setMix(e.target.value)} placeholder={"squat_basics: 0.5\nother: 0.5"} data-testid="learning-execution-mix" />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-cad`}>Posts per week (optional)</label>
+          <input id={`${id}-cad`} className="input" inputMode="numeric" value={cadence} onChange={(e) => setCadence(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-n`}>Note (optional, added to the rationale)</label>
+          <input id={`${id}-n`} className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        <FormErrors errors={f.errors} testId="learning-execution-errors" />
+        {f.warnings.length ? (
+          <ul className="small muted" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+            {f.warnings.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        ) : null}
+        <RoleNote reason={blocked} />
+        <LdStatus a={a} testId="learning-execution" />
+        <button type="submit" className="btn btn-sm" disabled={!!blocked || a.busy || !f.body} data-testid="learning-execution-submit">
+          {a.busy ? "Seeding…" : "Seed strategy proposal"}
+        </button>
+      </form>
     </section>
   );
 }

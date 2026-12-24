@@ -355,6 +355,11 @@ function BriefCard({ brandId, b, canReview, onChanged }: { brandId: string; b: B
             {canReview && <span className="muted small">{canReview}</span>}
           </div>
         )}
+        {b.requested_by ? (
+          <p className="muted small" data-testid="brief-requested-by">
+            Requested by {b.requested_by}{b.status === "generated" ? ": someone else with write access reviews or rejects it (separation of duties)" : ""}.
+          </p>
+        ) : null}
         {b.reviewed_by && <p className="muted small">Reviewed by {b.reviewed_by} at {formatUtc(b.reviewed_at ?? null)}.</p>}
         {err && <Notice tone="bad">Review refused: {err}</Notice>}
       </div>

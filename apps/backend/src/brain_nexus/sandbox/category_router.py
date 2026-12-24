@@ -9,6 +9,7 @@ API (sandbox, pre-T00). Migration ``0043_category_intelligence``. Not an RC4 req
 | ``/sandbox/v1/clients/{tenant_id}/...`` | authorized taxonomy, brand niches, brand knowledge grants, private client intelligence, promotions (proposal + consent), client sources | tenant members read (client viewers too); human ``tenant_admin`` writes |
 | ``/sandbox/v1/category-knowledge`` | the authorization-first composer, "why this topic" per execution, static URL check | the brand's own principals |
 | ``/sandbox/v1/learning`` | Learning Center: versioned proposals, synthetic evaluation, independent approval, activation, rollback | internal principals of the brand (platform admin for shared) |
+| ``/sandbox/v1/learning/proposals/from-execution`` | Mission 41 Lane G: one strategy proposal from an independently approved (GO) W16 / W18 result of the caller's own brand, citing the execution and its knowledge references (server-built); a proposal only | internal proposers of the brand |
 | ``/sandbox/v1/learning/health-check`` | Mission 41 lane H: self-heal detection on the ACTIVE version; a fault opens one bounded repair proposal (``system:self-heal``), never a live patch | internal proposers of the brand (platform admin for shared) |
 
 Authorization is decided server-side by the stores (deterministic code) and again by FORCE RLS in PostgreSQL; the API
@@ -680,6 +681,18 @@ class LearningFromMemoryIn(_In):
     memory_proposal_id: str = Field(pattern=UUID_RE)
 
 
+class LearningFromExecutionIn(_In):
+    """Mission 41 Lane G (operator-approved beyond RC4; journey finding 7). The proposed change is the human
+    proposer's; the citation of the execution is added by the server (it cannot be supplied here)."""
+    tenant_id: str | None = Field(default=None, max_length=63)
+    brand_id: str = Field(min_length=1, max_length=128)
+    execution_id: str = Field(pattern=UUID_RE)
+    topic_mix: dict[str, float] = Field(min_length=1, max_length=12)
+    cadence_per_week: int | None = Field(default=None, ge=1, le=21)
+    notes: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, min_length=3, max_length=500)
+
+
 class LearningChangeControl(_Out):
     origin: str
     replayed: bool
@@ -1073,6 +1086,24 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
     @lr.post("/proposals/from-memory", status_code=201, response_model=LearningProposalOut)
     def from_memory(body: LearningFromMemoryIn, authorization: str | None = Header(default=None)):
         return call(lc.from_memory_proposal, svc.principal(authorization), body.model_dump())
+
+    @lr.post("/proposals/from-execution", status_code=201, response_model=LearningProposalOut,
+             responses={200: {"model": LearningProposalOut,
+                              "description": "a proposal already cites this execution: it is returned (idempotent)"},
+                        409: {"model": ErrorBody, "description": "NOT_CONVERTIBLE (no usable report) or "
+                                                                 "SOURCE_NOT_APPROVED (no independent GO yet)"}})
+    def from_execution(body: LearningFromExecutionIn, response: Response,
+                       authorization: str | None = Header(default=None)):
+        """Mission 41 Lane G (operator-approved beyond RC4; journey finding 7): a strategy proposal from an
+        independently approved W16 metric report or W18 optimization proposal of the caller's own brand. It cites
+        the execution and the knowledge references recorded for it (and for the content it measured); it is a
+        proposal only (synthetic evaluation, independent human approval and rollback still apply). Another client's
+        or brand's execution answers 404, another workflow 422 ``NOT_CONVERTIBLE``; a repeat returns the existing
+        proposal with 200."""
+        out, created = call(lc.from_execution_proposal, svc.principal(authorization), body.model_dump())
+        if not created:
+            response.status_code = 200
+        return out
 
     @lr.get("/proposals/{proposal_id}", response_model=LearningProposalOut)
     def get_proposal(proposal_id: str, scope_level: Literal["brand", "shared"] = "brand",

@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.scenarios import inprocess
 from brain_nexus.scenarios.inprocess import DEFAULT_TOPIC, FULLER
+from brain_nexus.tests.m41lg_support import authorize_category
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import schedule as S
 from brain_nexus.workflows.automation import temporal_schedules as TS
@@ -126,6 +127,9 @@ def world(c):
         a = c.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("padmin"),
                    json={"status": "active", "reason": "onboarded", "expected_version": r.json()["version"]})
         assert a.status_code == 200, a.text
+        # Mission 41 Lane G (finding 11): production runs take the category from the record, so the Super Admin
+        # records the forex category this client's content always used (it was a hard-coded default before)
+        authorize_category(c, H("padmin"), cid)
         acc = c.post("/sandbox/v1/accounts", headers=H(f"{cid}:admin"), json={
             "brand_id": f"{cid}-one", "platform": "whatsapp", "handle": f"{cid}-wa", "display_name": f"{cid}-wa",
             "timezone": "UTC", "approved_formats": ["whatsapp_text"], "credential_ref": f"vault://bn/{cid}/wa"})

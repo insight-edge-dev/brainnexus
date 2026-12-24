@@ -877,6 +877,49 @@ def test_14_synthetic_performance_feeds_a_learning_center_proposal(c, workers):
     J["learning"] = True
 
 
+# ---- 15b. Mission 41 Lane G (journey finding 7): the approved W16 report seeds a proposal that cites it --------------
+def test_14b_the_approved_w16_report_seeds_a_learning_proposal_citing_its_knowledge(c, workers, admin_engine):
+    """Mission 41 Lane G (operator-approved beyond RC4; journey finding 7): one action turns the run's independently
+    approved W16 report into a Learning Center proposal that cites the report, the content it measured and the
+    knowledge references recorded for that content (built by the server); a repeat returns the same proposal and
+    another client gets 404. It stays PROPOSED: nothing applies by itself."""
+    need("learning")
+    path = "/sandbox/v1/learning/proposals/from-execution"
+    for co in COMPANIES:
+        rid, b, ed = J["runs"][co.cid]["run_v2"], co.brand, h(f"{co.brand}:editor")
+        st = _stages(_ok(c.get(f"/sandbox/v1/production/runs/{rid}", headers=ed)))
+        w16, content = st[18]["evidence"].get("execution_id"), (st[5].get("provenance") or {}).get("execution_id")
+        assert w16 and content, (st[18]["evidence"], st[5].get("provenance"))
+        a, bb = co.research_topics[0], co.research_topics[1]
+        body = {"tenant_id": co.cid, "brand_id": b, "execution_id": w16, "topic_mix": {a: 0.6, bb: 0.25, "other": 0.15},
+                "note": "seeded from the run's independently approved W16 report"}
+        p = _ok(c.post(path, headers=ed, json=body), 201)
+        src = p["payload"]["source"]
+        assert (src["execution_id"], src["workflow"], src["verdict"], src["approval"]["decision"]) == (
+            w16, "W16", "SYNTHETIC_ONLY", "GO"), src
+        assert src["measured_content_execution_ids"] == [content], src
+        with admin_engine.connect() as conn:
+            n, levels = conn.execute(text(
+                "SELECT count(*), coalesce(array_agg(DISTINCT level), '{}') FROM knowledge_references"
+                " WHERE tenant_id = :t AND brand_id = :b AND execution_id = ANY(:e)"),
+                {"t": co.cid, "b": b, "e": [uuid.UUID(w16), uuid.UUID(content)]}).one()
+        assert n > 0 and src["knowledge_references_total"] == n, (n, src["knowledge_references_total"])
+        assert set(src["knowledge_reference_counts"]) == set(levels), (src["knowledge_reference_counts"], levels)
+        assert {r["execution_id"] for r in src["knowledge_references"]} <= {w16, content}
+        assert (p["status"], p["auto_apply"], p["fine_tuning"], p["counts_as_evidence"]) == (
+            "PROPOSED", False, False, False), p
+        again = c.post(path, headers=ed, json=body)
+        assert again.status_code == 200 and again.json()["proposal_id"] == p["proposal_id"], again.text
+        for other in COMPANIES:
+            if other is not co:
+                assert other.cid not in json.dumps(p), (co.cid, other.cid)
+                r = c.post(path, headers=h(f"{other.brand}:editor"),
+                           json={**body, "tenant_id": other.cid, "brand_id": other.brand})
+                assert r.status_code == 404 and r.json()["error_code"] == "NOT_FOUND", r.text
+        proven(co, "15b the approved W16 report seeded a Learning Center proposal citing the report, the content it "
+                   "measured and that content's knowledge references (Lane G, finding 7)")
+
+
 # ---- isolation drill: a suspended client's schedules stop, the others keep running -----------------------------------
 def test_15_a_suspended_clients_scheduled_collection_stops_while_the_others_run(c, workers, admin_engine):
     need("scheduled_collection", "ksched")
@@ -885,6 +928,11 @@ def test_15_a_suspended_clients_scheduled_collection_stops_while_the_others_run(
     _ok(c.post(f"{P}/clients/{co.cid}/status", headers=h("padmin1"), json={
         "status": "suspended", "reason": "Mission 41 LF suspension drill", "expected_version": cur["version"]}))
     at = datetime.now(UTC)
+    # Mission 41 Lane G (finding 8): the suspension paused the client's own schedule on Temporal at once (the loop
+    # below reuses ``sid`` for the other clients; the suspended client's source id is read again after it)
+    tsid = KS.temporal_schedule_id(co.cid, J["ksched"][co.cid]["source_id"])
+    paused, actions_at_suspension = _temporal_schedule_state(tsid)
+    assert paused is True, tsid
     time.sleep(1)
 
     def after(r):
@@ -897,20 +945,22 @@ def test_15_a_suspended_clients_scheduled_collection_stops_while_the_others_run(
         got = _wait(lambda: [r for r in _ks_runs(c, other, sid) if r["trigger"] == "schedule" and after(r)
                              and r["status"] == "completed"], f"{other.cid} collecting after the suspension", 300)
         assert got
+    # the suspended client's own schedule stayed paused (Temporal started nothing) and collected nothing; before
+    # Mission 41 Lane G it kept firing and only the fire-time refusal stopped the collection (still in place)
     sid = J["ksched"][co.cid]["source_id"]
-    tsid = KS.temporal_schedule_id(co.cid, sid)
-    # the suspended client's own schedule kept firing (Temporal) but collected nothing
     time.sleep(35)
-    fired = _temporal_recent_actions(tsid)
-    assert any(t > at for t in fired), (fired, at)
+    paused, actions = _temporal_schedule_state(tsid)
+    assert paused is True and actions == actions_at_suspension, (paused, actions, actions_at_suspension)
     assert not [r for r in _ks_runs(c, co, sid) if after(r)], [(r["trigger"], r["status"], r["started_at"])
                                                                for r in _ks_runs(c, co, sid)[:4]]
     assert _count(admin_engine, "SELECT count(*) FROM knowledge_collection_runs WHERE tenant_id=:t AND started_at > :s",
                   t=co.cid, s=at) == 0
-    proven(co, "isolation drill: suspended -> its Temporal fires collect nothing while the other clients collect")
+    proven(co, "isolation drill: suspended -> its Temporal schedule is paused and collects nothing while the other "
+               "clients collect")
 
 
-def _temporal_recent_actions(tsid: str) -> list[datetime]:
+def _temporal_schedule_state(tsid: str) -> tuple[bool, int]:
+    """(paused, number of actions Temporal has taken): counted by Temporal itself, no clock comparison."""
     import asyncio
 
     from brain_nexus.workflows.worker import connect
@@ -918,7 +968,7 @@ def _temporal_recent_actions(tsid: str) -> list[datetime]:
     async def go():
         cl = await connect()
         d = await cl.get_schedule_handle(tsid).describe()
-        return [a.started_at.astimezone(UTC) for a in d.info.recent_actions if a.started_at]
+        return bool(d.schedule.state.paused), int(d.info.num_actions)
     return asyncio.run(go())
 
 

@@ -51,7 +51,7 @@ from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient,
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
-from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held
+from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
 
 KIND = "production_run_b9c"
 VERSION = "b9c-1"
@@ -1314,7 +1314,9 @@ class _Ctx:
     @_needs("full")
     def s_compliance(self, rec: StageRecord) -> dict[str, Any]:
         self.runner._s6_compliance(self.spec, self.st, rec)
-        out, prov = self._task(rec, "compliance", {"text": self._payload()[:20_000], "financial": True},
+        # Mission 41 Lane G (finding 11): the advisory assist sees the run's own classification too (unknown: financial)
+        out, prov = self._task(rec, "compliance", {"text": self._payload()[:20_000],
+                                                   "financial": is_financial(self.st.get("full"))},
                                "compliance_assist")
         rec.evidence["advisory_flags"] = len(out.get("flags") or [])
         rec.evidence["decision_by"] = "deterministic content policy + the run's review step (advisory model output)"
@@ -1550,7 +1552,8 @@ class _Ctx:
             return build_package(self.spec.key, title=str(self.st.get("title") or ""), text=text, files=files,
                                  metadata=meta, design=design, palette=palette,
                                  alt_texts=[a.get("alt_text", "") for a in (design or {}).get("assets") or []],
-                                 presenter=self.st.get("presenter"), render_status=statuses or None)
+                                 presenter=self.st.get("presenter"), render_status=statuses or None,
+                                 financial=is_financial(self.st.get("full")))
         except Exception as e:  # noqa: BLE001 - a package defect is recorded, never hidden
             return {"content_type": self.spec.key, "complete": False, "missing": [], "failing": ["package_error"],
                     "error": f"{type(e).__name__}: {str(e)[:300]}", "items": [], "synthetic": True,
@@ -1720,7 +1723,8 @@ def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
     from brain_nexus.agents.central_brain.production_b9c_presenter import max_clip_s, max_segments
 
     gate = presenter_script_gate(script, claims_report=rep, validated_text=" ".join(script.split())[:20_000],
-                                 policy_findings=claims_adapter.policy_findings(script),
+                                 policy_findings=claims_adapter.policy_findings(
+                                     script, financial=is_financial(ctx.st.get("full"))),
                                  review_decision=review.get("decision"),
                                  max_clips=max_segments("W09" if shorts else "W08"), max_clip_s=max_clip_s())
     out["script_gate"] = {k: gate[k] for k in ("decision", "reasons", "script_sha256", "chars",

@@ -16,6 +16,10 @@ own brand's orphans.
 * Desired state (deterministic): ``active`` source -> schedule running; ``paused`` / ``error`` / ``pending_review``
   -> schedule paused; ``revoked``, a ``manual`` source, or a disabled real collector -> no schedule (deleted).
   Even a stale schedule cannot collect for a source that is not ``active``: the run refuses first.
+  Mission 41 Lane G (finding 8): a suspended or archived client's schedules are paused too (derived from the client's
+  status, never stored on the source), re-applied after every client lifecycle change
+  (``core.schedule_sync.sync_collection_after_lifecycle``); reactivation resumes them, archive is terminal. The
+  fire-time refusal (``CLIENT_SUSPENDED`` / ``CLIENT_ARCHIVED``) stays as defence in depth.
 * Sync runs after every source create / update / revoke and on ``reconcile``; the outcome is recorded on the source
   (``schedule_state``: synced | paused | absent | error | sync_disabled). ``BN_RESEARCH_TEMPORAL_SYNC`` (default on,
   except ``BN_ENV=test`` where tests opt in) switches it.
@@ -84,10 +88,17 @@ def parse_temporal_schedule_id(tsid: str, tenant_id: str) -> str | None:
         return None
 
 
+# Mission 41 Lane G (finding 8): client statuses whose collection schedules never run (fires are refused anyway)
+CLIENT_PAUSED = frozenset({"suspended", "archived"})
+
+
 def desired_state(row: dict[str, Any]) -> str:
-    """``active`` | ``paused`` | ``absent`` for one ``research_sources`` row."""
+    """``active`` | ``paused`` | ``absent`` for one ``research_sources`` row (``client_status``: the owning client's
+    status, read with the row; a suspended or archived client's schedules are paused)."""
     if row.get("status") == "revoked" or row.get("collector") != "fixture":
         return "absent"  # revoked, manual (never fetched) or a disabled real collector: nothing to schedule
+    if row.get("client_status") in CLIENT_PAUSED:
+        return "paused"
     return "active" if row.get("status") == "active" else "paused"
 
 
@@ -275,7 +286,9 @@ def _run(coro_factory: Callable[[ResearchTemporalSync], Any], sync: ResearchTemp
 
 # ---- DB-aware facade used by the API ------------------------------------------------------------------------------
 SOURCE_COLUMNS = ("source_id, tenant_id, brand_id, status, collector, fetch_interval_minutes, "
-                  "sandbox_interval_seconds, schedule_state, schedule_error, schedule_synced_at, last_collected_at")
+                  "sandbox_interval_seconds, schedule_state, schedule_error, schedule_synced_at, last_collected_at, "
+                  # Mission 41 Lane G (finding 8): the owning client's status decides whether the schedule may run
+                  "(SELECT t.status FROM tenants t WHERE t.tenant_id = research_sources.tenant_id) AS client_status")
 
 
 class ResearchSchedules:

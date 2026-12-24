@@ -501,9 +501,12 @@ class ClientStore:
                 extra += f"; {detail['auto_resumed_schedules']} cascade-paused schedule(s) resumed"
             notify(conn, tenant_id, kind, sev, title, f"{cur['status']} -> {to}: {reason[:300]}{extra}", "client",
                    tenant_id)
-        from brain_nexus.core.schedule_sync import sync_after_cascade
+        from brain_nexus.core.schedule_sync import sync_after_cascade, sync_collection_after_lifecycle
 
         sync_after_cascade(self.db, self.settings, tenant_id, sync_ids)
+        # Mission 41 Lane G (finding 8): the client's research and knowledge collection schedules follow its status
+        # (paused while suspended or archived, resumed on reactivation); never raises, fire-time refusal stays
+        sync_collection_after_lifecycle(self.db, tenant_id)
         out = self.get(p, tenant_id)
         out["reconciliation"] = detail
         return out
