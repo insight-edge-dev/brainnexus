@@ -261,6 +261,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
         app.include_router(_r)
     # end Mission 41 Lane D
+    from brain_nexus.sandbox.intelligence_ops_router import build_intelligence_ops_router  # Mission 43
+    app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
+    from brain_nexus.sandbox.learning_guard_router import build_learning_guard_router  # Mission 43 (T18)
+    app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
+    from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43
+    app.include_router(build_automation_events_router(sandbox))  # research events that start automations
+    from brain_nexus.sandbox.proposed_annex_router import build_proposed_annex_router  # Mission 43 (PROPOSED)
+    app.include_router(build_proposed_annex_router(sandbox))  # opt-in advisory annex runs, OFF by default
     # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
     from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
 
@@ -272,7 +280,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
-    app.include_router(build_content_requests_router(sandbox))  # /sandbox/v1/content/requests
+    from brain_nexus.workflows.automation.events import content_request_starter
+    app.include_router(build_content_requests_router(sandbox, content_request_starter(sandbox)))  # …/content/requests
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)

@@ -5,7 +5,7 @@
  * method, path and body; backend refusal codes must be surfaced; role-hidden controls must be disabled with a
  * reason; nothing may leave loopback. Fixtures are synthetic; none of this is evidence of backend behaviour.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   CTX_ADMIN,
   CTX_APPROVER,
@@ -24,6 +24,9 @@ import {
   run,
   summary,
 } from "./fixtures/m37-backend";
+
+/** Mission 43: the editor draws on the shared canvas; its nodes and connections are focusable elements with these ids. */
+const flowNode = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
 test.describe("Super Admin dashboard", () => {
   test("/platform renders reported KPIs; an absent field is 'not reported', never 0", async ({ page }) => {
@@ -381,8 +384,8 @@ test.describe("workflow editor", () => {
       return undefined;
     });
     await page.goto("/automations/fx-auto-1/editor");
-    await expect(page.getByTestId("editor-node")).toHaveCount(7);
-    await expect(page.getByTestId("editor-edge")).toHaveCount(6);
+    await expect(page.getByTestId("flow-node")).toHaveCount(7);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(6);
     await expect(page.getByTestId("palette-control")).toContainText("Quality assurance");
     await expect(page.getByTestId("palette-add-schedule_trigger")).toBeDisabled(); // one trigger only
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
@@ -390,34 +393,39 @@ test.describe("workflow editor", () => {
     await expect(page.getByTestId("editor-ceiling")).toContainText("2,000");
 
     // Mandatory control: delete is blocked in the UI.
-    await page.locator('[data-testid="editor-node"][data-node="quality_assurance_4"]').click();
+    await flowNode(page, "quality_assurance_4").click();
     await expect(page.getByTestId("node-remove")).toBeDisabled();
     await expect(page.getByTestId("node-mandatory-note")).toContainText("mandatory control");
 
     // Add a research node; connecting it from the approval is refused (accepts), from the trigger is allowed.
     await page.getByTestId("palette-add-research").click();
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "invalid");
-    const added = page.locator('[data-testid="editor-node"][data-type="research"]').last();
-    const addedId = await added.getAttribute("data-node");
-    await expect(added).toHaveAttribute("data-issue", "true");
-    await page.locator('[data-testid="editor-node"][data-node="human_approval_5"]').getByTestId("node-connect-from").click();
-    await added.getByTestId("node-connect-here").click();
+    const addedId = (await page.getByTestId("node-panel").getAttribute("data-node")) ?? "";
+    expect(addedId).toMatch(/^research_/);
+    await expect(flowNode(page, addedId).locator(".flow-node-issues")).toHaveText("1");
+    await flowNode(page, "human_approval_5").focus();
+    await page.keyboard.press("c");
+    await flowNode(page, addedId).focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("editor-message")).toHaveAttribute("data-tone", "bad");
     await expect(page.getByTestId("editor-message")).toContainText("cannot feed");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(6);
-    await page.locator('[data-testid="editor-node"][data-node="manual_trigger_0"]').getByTestId("node-connect-from").click();
-    await added.getByTestId("node-connect-here").click();
-    await expect(page.getByTestId("editor-edge")).toHaveCount(7);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(6);
+    await flowNode(page, "manual_trigger_0").click();
+    await page.getByTestId("node-connect-to").selectOption(addedId); // only nodes that accept a trigger are offered
+    expect(await page.getByTestId("node-connect-to").locator("option").allTextContents()).not.toContain("Quality assurance (quality_assurance_4)");
+    await page.getByTestId("node-connect").click();
+    await expect(page.locator(".react-flow__edge")).toHaveCount(7);
 
     // Strict config fields from config_schema: script generation has provider/max/tone only.
-    await page.locator('[data-testid="editor-node"][data-node="script_generation_2"]').click();
-    await expect(page.getByTestId("node-panel").locator("input, select")).toHaveCount(3);
+    await flowNode(page, "script_generation_2").click();
+    await expect(page.getByTestId("node-panel").locator('[data-testid^="cfg-"]')).toHaveCount(3);
     await page.getByTestId("cfg-max_microcredits").fill("9000000");
     await expect(page.getByTestId("cfg-error")).toContainText("at most 5000000");
     await page.getByTestId("cfg-max_microcredits").fill("3000");
 
     // Keyboard move (layout only).
-    await page.locator('[data-testid="editor-node"][data-node="script_generation_2"]').focus();
+    const drawn = (posts(log.calls, "automations/validate")[0].body as { definition: { nodes: { id: string; position: { y: number } }[] } }).definition;
+    await flowNode(page, "script_generation_2").focus();
     await page.keyboard.press("ArrowDown");
 
     await page.getByTestId("editor-save").click();
@@ -425,7 +433,7 @@ test.describe("workflow editor", () => {
     const save = posts(log.calls, "automations/fx-auto-1/versions")[0].body as { expected_latest_version: number; definition: { nodes: { id: string; config: Record<string, unknown>; position: { y: number } }[]; edges: unknown[] } };
     expect(save.expected_latest_version).toBe(2);
     expect(save.definition.nodes.find((n) => n.id === "script_generation_2")?.config).toEqual({ max_microcredits: 3000 });
-    expect(save.definition.nodes.find((n) => n.id === "script_generation_2")?.position.y).toBe(140);
+    expect(save.definition.nodes.find((n) => n.id === "script_generation_2")?.position.y).toBe(drawn.nodes.find((n) => n.id === "script_generation_2")!.position.y + 20);
     expect(save.definition.nodes.some((n) => n.id === addedId)).toBe(true);
     expect(save.definition.edges).toContainEqual({ from: "manual_trigger_0", to: addedId });
     expect(validations).toBeGreaterThan(1);

@@ -6,7 +6,7 @@ Registry counts: roles executable **64/65**, capabilities executable **141/185**
 
 | Row type | Rows | Implemented and tested | Implemented but not live-validated | Technically incomplete | Blocked by external authorization | Disabled by scope | Pending formal acceptance |
 |---|---|---|---|---|---|---|---|
-| triple | 504 | 213 | 10 | 0 | 131 | 120 | 30 |
+| triple | 504 | 213 | 10 | 0 | 108 | 120 | 53 |
 | capability | 185 | 108 | 6 | 0 | 13 | 31 | 27 |
 | role | 65 | 49 | 2 | 0 | 1 | 0 | 13 |
 | workflow | 34 | 26 | 0 | 0 | 8 | 0 | 0 |

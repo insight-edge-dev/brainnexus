@@ -6,9 +6,12 @@
  * validation feedback, and unknown ids rendered as "not found". Response shapes follow the backend wire models
  * (RunDetailOut, ScheduleStateOut, BudgetOut, TakeoverOut). Fixtures are synthetic; none of this is backend evidence.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, VALID, automation, err, installM37, posts, run } from "./fixtures/m37-backend";
 import { fireRow, m38Gets, runDetail, scheduleDetail, scheduleRow, stage } from "./fixtures/m38-backend";
+
+/** Mission 43: the editor draws on the shared canvas; its nodes and connections are focusable elements with these ids. */
+const flowEdge = (page: Page, from: string, to: string) => page.locator(`.react-flow__edge[data-id="${from}>${to}"]`);
 
 const SLOT = "2026-12-21T03:30:00.000Z";
 const BUSY = "another scheduled fire of this client was running; this fire waits and retries (fairness: one running fire per client)";
@@ -280,15 +283,15 @@ test.describe("workflow editor and unknown ids (Mission 40 PB)", () => {
       return { body: broken ? { ...VALID, valid: false, issues: [{ code: "UNREACHABLE_NODE", message: "script generation has no input", node: "script_generation_2" }, { code: "CONTROL_BYPASSED", message: "a path skips quality assurance", node: null }] } : VALID };
     });
     await page.goto("/automations/fx-auto-1/editor");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(6);
-    await page.locator('[data-testid="edge-delete"][data-edge="human_approval_5->scheduling_preparation_6"]').focus();
+    await expect(page.locator(".react-flow__edge")).toHaveCount(6);
+    await flowEdge(page, "human_approval_5", "scheduling_preparation_6").focus();
     await page.keyboard.press("Backspace");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(5);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     await expect(page.getByTestId("editor-canvas")).toBeFocused();
     await expect(page.getByTestId("editor-message")).toContainText("Removed the connection human_approval_5 → scheduling_preparation_6. The draft is still valid.");
-    await page.locator('[data-testid="edge-delete"][data-edge="research_1->script_generation_2"]').focus();
+    await flowEdge(page, "research_1", "script_generation_2").focus();
     await page.keyboard.press("Delete");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(4);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(4);
     await expect(page.getByTestId("editor-message")).toContainText("The draft now has 2 validation issue(s): fix them before saving");
     await expect(page.getByTestId("editor-message")).toHaveAttribute("data-tone", "warn");
     await expect(page.getByTestId("editor-issue")).toHaveCount(2);

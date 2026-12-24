@@ -229,7 +229,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         <TakeoverCard mode={mode} scope={scope} a={a} onChanged={refreshAll} />
       </div>
       <Runs scope={scope} a={a} runs={runs.state.data?.items ?? null} runsError={runs.state.error?.message ?? null} onChanged={refreshAll} />
-      <VersionHistoryDiff tp={tp} a={a} />
+      <VersionHistoryDiff tp={tp} a={a} blocked={author} onRestored={refresh} />
     </>
   );
 }
@@ -410,7 +410,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
   );
 }
 
-function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
+export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const id = useId();
   const tp = scope.tenantParam;

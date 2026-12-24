@@ -40,7 +40,7 @@ def states(g: eg.Graph) -> dict[str, str]:
 def test_every_stage_and_every_automation_node_type_has_a_plain_description():
     assert set(eg.STAGE_INFO) == set(KEYS)
     assert {s for v in eg.NODE_STAGES.values() for s in v} <= set(KEYS)
-    unmapped = {t for t in CATALOG if not t.endswith("_trigger")} - set(eg.NODE_STAGES) - {"authorized_publication"}
+    unmapped = {t for t in CATALOG if not t.endswith("_trigger")} - set(eg.NODE_STAGES) - {"authorized_publication"} - set(eg.OWN_RECORD)
     assert not unmapped, f"automation steps without an execution mapping: {sorted(unmapped)}"
 
 
@@ -154,6 +154,28 @@ def test_a_stage_that_no_step_names_is_shown_on_the_step_before_it():
     assert n["script_generation"].state == "failed" and n["script_generation"].reason == "score below the limit"
     late = eg.production_graph(run([stage(k) for k in KEYS[:KEYS.index("scheduling")]]))
     assert states(eg.automation_graph(auto("running"), definition(), late))["human_approval"] == "completed"
+
+
+def test_steps_outside_the_production_show_what_was_recorded_with_the_run():
+    child = str(uuid.uuid4())
+    d = definition()
+    d["nodes"] += [{"id": i, "type": t} for i, t in (("br", "conditional_branch"), ("er", "error_handling"),
+                                                     ("mem", "brand_memory_storage"), ("sub", "sub_workflow"))]
+    detail = {"plan": {"routing": {"rule": "Weekend carousel", "then": {"content_format": "carousel", "hold": False},
+                                   "why": ["weekday"]}, "failure_policy": {"max_attempts": 3}},
+              "after_run": [{"node": "mem", "type": "brand_memory_storage", "status": "stored", "trust": "quarantined"},
+                            {"node": "sub", "type": "sub_workflow", "status": "queued", "run_id": child}]}
+    n = eg.automation_graph(auto("succeeded", detail=detail, finished_at=T0), d, None).by_id()
+    assert [n[k].state for k in ("br", "er", "mem", "sub")] == ["completed", "skipped", "completed", "completed"]
+    assert n["br"].sub == "Weekend carousel" and n["sub"].child == {"kind": "automation", "id": child}
+    detail["after_run"][1] = {"node": "sub", "type": "sub_workflow", "status": "refused", "reason": "SUB_WORKFLOW_CYCLE"}
+    n = eg.automation_graph(auto("succeeded", detail=detail), d, None).by_id()
+    assert n["sub"].state == "held" and n["sub"].reason == "SUB_WORKFLOW_CYCLE" and n["sub"].child is None
+    n = eg.automation_graph(auto("succeeded", detail=detail), d, None, client=True).by_id()
+    assert n["sub"].reason == "Nothing was stored or started."
+    waiting = eg.automation_graph(auto("running", detail={"plan": {}}), d, None).by_id()
+    assert waiting["mem"].state == "waiting_dependency" and waiting["br"].sub == "no rule matched"
+    assert eg.automation_graph(auto("failed", detail=detail), d, None).by_id()["er"].sub == "another attempt follows"
 
 
 def test_a_refused_automation_says_why_on_its_first_step():

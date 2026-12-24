@@ -44,6 +44,8 @@ from brain_nexus.core.contracts import EventStatus
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
+from brain_nexus.workflows.automation import events as EV
+from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
@@ -65,6 +67,8 @@ EXPLAIN = {
     "ACCOUNT_NOT_ELIGIBLE": "the target account is disabled, suspended, archived or not in the brand",
     "AUTOMATION_NOT_ACTIVE": "the automation is not active",
     "APPROVAL_REQUIRED": "the automation has no approved version",
+    "ROUTED_TO_HOLD": "a routing rule of the automation holds this run for a person",
+    "REQUEST_FORMAT_UNSUPPORTED": "the automation does not produce the requested content format",
     "VALIDATION_FAILED": "the approved definition no longer validates (limits, accounts or providers changed)",
     "ACCOUNT_BUDGET_EXCEEDED": "the account's monthly budget would be exceeded",
     "CLIENT_SPEND_LIMIT_EXCEEDED": "the client's monthly spending limit would be exceeded",
@@ -303,13 +307,42 @@ class AutomationStore:
         return dict(r) if r else {"max_automations": 20, "max_concurrent_runs": 2, "spend_limit_microcredits": 0,
                                   "overrides": {}}
 
-    def _validate(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any]) -> dict[str, Any]:
+    def _sub_workflow_issues(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any],
+                             own: str | None) -> list[dict[str, Any]]:
+        """Mission 43: a sub-workflow node names another automation of this brand, and following the approved versions
+        never comes back to this automation nor goes deeper than ``after_run.MAX_CHAIN``."""
+        from brain_nexus.workflows.automation.after_run import MAX_CHAIN
+
+        def walk(aid: str, depth: int) -> tuple[str, str] | None:
+            if aid == own:
+                return "SUB_WORKFLOW_CYCLE", "this automation would start itself again"
+            if depth > MAX_CHAIN:
+                return "SUB_WORKFLOW_DEPTH", f"at most {MAX_CHAIN} automations in a row"
+            try:
+                a = self._automation(conn, tenant, aid)
+            except ClientError:
+                a = None
+            if a is None or a["brand_id"] != brand or a["status"] == "archived":
+                return ("SUB_WORKFLOW_UNKNOWN", "the automation to start is not in this brand, or is archived")
+            if not a["approved_version"]:
+                return None
+            nxt = D.sub_workflows(self._version(conn, aid, a["approved_version"])["definition"])
+            return next((x for _, t in nxt if (x := walk(t, depth + 1))), None)
+
+        found = [(node, walk(target, 2)) for node, target in D.sub_workflows(defn)]
+        return [{"code": x[0], "message": x[1], "node": node} for node, x in found if x]
+
+    def _validate(self, conn: Connection, tenant: str, brand: str, defn: dict[str, Any],
+                  automation_id: str | None = None) -> dict[str, Any]:
         lim = self._limits(conn, tenant)
         allowed = set((lim.get("overrides") or {}).get("allowed_providers") or D.PROVIDERS)
         accounts = self._accounts(conn, tenant, brand)
         eligible = {k for k, v in accounts.items() if v["status"] not in INELIGIBLE_STATUSES}
         ceiling = lim["spend_limit_microcredits"] or None
         res = D.validate(defn, ceiling_microcredits=ceiling, allowed_providers=allowed, known_accounts=eligible)
+        subs = self._sub_workflow_issues(conn, tenant, brand, defn, automation_id)
+        if subs:
+            res["issues"], res["valid"] = [*res["issues"], *subs], False
         warnings = []
         prefs_real = []
         if res["valid"] or res["estimate"]:
@@ -452,13 +485,65 @@ class AutomationStore:
                         {"version": v, "definition_sha256": D.sha256(body["definition"])})
         return self.get(p, tid, aid)
 
-    def validate_draft(self, p: Principal, tenant_id: str | None, brand_id: str, defn: dict[str, Any]
-                       ) -> dict[str, Any]:
+    def validate_draft(self, p: Principal, tenant_id: str | None, brand_id: str, defn: dict[str, Any],
+                       automation_id: str | None = None) -> dict[str, Any]:
         """Validate without saving (editor live validation)."""
         tid = target_tenant(p, tenant_id)
         self._author(p, tid, brand_id)
         with self.db.scoped(tid, brand_id) as conn:
-            return self._validate(conn, tid, brand_id, defn)
+            return self._validate(conn, tid, brand_id, defn, automation_id)
+
+    # ---- Mission 43: compare, restore and test one version ----------------------------------------------------
+    def compare_versions(self, p: Principal, tenant_id: str | None, aid: str, base: int, other: int) -> dict[str, Any]:
+        """What changes from version ``base`` to ``other``: nodes, connections and settings; layout apart."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._scoped_check(p, a)
+            x, y = self._version(conn, aid, base), self._version(conn, aid, other)
+        return {"automation_id": aid, "from_version": base, "to_version": other, "from_state": x["state"],
+                "to_state": y["state"], **D.diff(x["definition"], y["definition"])}
+
+    def restore_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, expected_latest: int
+                        ) -> dict[str, Any]:
+        """An old version becomes a **new draft** at the end of the history. The approved version keeps running, and the
+        draft needs validation and an independent approval like any other."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._author(p, tid, a["brand_id"])
+            if version == a["latest_version"]:
+                raise ClientError(409, "ALREADY_LATEST", "this version is the latest one already")
+            defn = self._version(conn, aid, version)["definition"]
+        out = self.save_version(p, tid, aid, {"definition": defn, "expected_latest_version": expected_latest})
+        with self.db.scoped(tid) as conn:
+            self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.version_restored", aid,
+                        {"restored_from": version, "version": out["latest_version"]})
+        return out
+
+    def test_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, idem: str,
+                     executor: Executor | None) -> tuple[dict[str, Any], bool]:
+        """A sandbox test run of exactly this version, a draft included: mock providers, no publication, no follow-up
+        automation, and it approves nothing. The version is validated first and refused with its issues."""
+        tid = target_tenant(p, tenant_id)
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, aid)
+            self._author(p, tid, a["brand_id"])
+            self._require_brand_principal(p, executor)
+            state = self._version(conn, aid, version)["state"]
+        if state == "DRAFT":
+            res = self.validate_version(p, tid, aid, version)
+            if not res["valid"]:
+                raise ClientError(409, "VALIDATION_FAILED", "the draft has problems to fix first",
+                                  {"issues": res["issues"]})
+        elif state not in ("VALIDATED", "APPROVED"):
+            raise ClientError(409, "NOT_TESTABLE", f"version {version} is {state}: restore it as a draft first")
+        with self.db.scoped(tid) as conn:
+            run, created = self._guard_and_queue(conn, p, tid, self._automation(conn, tid, aid), trigger="test",
+                                                 idem=f"api:test:{version}:{idem}", account_id=None, version=version)
+        if created and executor is not None:
+            run = self.execute(p, tid, run["run_id"], executor)
+        return run, created
 
     def validate_version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -466,7 +551,7 @@ class AutomationStore:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
             v = self._version(conn, aid, version)
-            res = self._validate(conn, tid, a["brand_id"], v["definition"])
+            res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
             if v["state"] in ("DRAFT", "VALIDATED"):
                 conn.execute(text("UPDATE automation_versions SET state=:s, validation=CAST(:val AS jsonb),"
                                   " estimated_cost_microcredits=:e WHERE automation_id=:a AND version=:v"),
@@ -501,7 +586,7 @@ class AutomationStore:
                 raise ClientError(e.status, e.code, e.message) from None
             if AD.human_key(conn, tid, v["created_by"]) == AD.human_key(conn, tid, p.actor_id, p.user_id):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
-            res = self._validate(conn, tid, a["brand_id"], v["definition"])  # re-validate at approval time
+            res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])  # re-validate at approval time
             if not res["valid"]:
                 raise ClientError(409, "VALIDATION_FAILED", "the version no longer validates",
                                   {"issues": res["issues"]})
@@ -990,8 +1075,12 @@ class AutomationStore:
 
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
-                         scheduled_for: datetime | None = None, attempt: int = 1) -> tuple[dict[str, Any], bool]:
-        """Every execution guard, under the per-client row lock. Returns (run, created)."""
+                         scheduled_for: datetime | None = None, attempt: int = 1, topic: str | None = None,
+                         event: dict[str, Any] | None = None, version: int | None = None
+                         ) -> tuple[dict[str, Any], bool]:
+        """Every execution guard, under the per-client row lock. Returns (run, created). Mission 43: ``topic`` fixes
+        the run's topic (a content request, or a retry of the same topic); ``event`` records what started it;
+        ``version`` picks the version of a **test** run (any other run takes the approved one)."""
         lim = self._limits(conn, tid, lock=True)  # serializes concurrent run creation per client
         dup = conn.execute(text("SELECT * FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
                            {"t": tid, "k": idem}).mappings().first()
@@ -1008,7 +1097,10 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
-        if test:
+        if test and version is not None:
+            if self._version(conn, a["automation_id"], version)["state"] not in ("VALIDATED", "APPROVED"):
+                raise ClientError(409, "NOT_VALIDATED", "a test run needs a validated version")
+        elif test:
             version = conn.execute(text("SELECT max(version) FROM automation_versions WHERE automation_id=:a AND"
                                         " state IN ('VALIDATED','APPROVED')"),
                                    {"a": uuid.UUID(a["automation_id"])}).scalar()
@@ -1023,7 +1115,7 @@ class AutomationStore:
         v = self._version(conn, a["automation_id"], version)
         self._account_scope(p, self._defn_accounts(v["definition"]) | {account_id} if account_id else
                             self._defn_accounts(v["definition"]))  # Mission 39 lane H
-        res = self._validate(conn, tid, a["brand_id"], v["definition"])
+        res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
         if not res["valid"]:
             raise ClientError(409, "VALIDATION_FAILED", "the definition no longer validates", {"issues": res["issues"]})
         ceiling = res["estimate"]["ceiling_microcredits"]
@@ -1040,7 +1132,7 @@ class AutomationStore:
         active = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='running'"),
                               {"t": tid}).scalar_one()
         status = "queued"
-        if active >= lim["max_concurrent_runs"] and trigger != "schedule":
+        if active >= lim["max_concurrent_runs"] and trigger not in ("schedule", "event"):  # those wait in the queue
             raise ClientError(429, "CONCURRENCY_LIMIT", "the client's concurrent-run limit is reached",
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
@@ -1053,9 +1145,30 @@ class AutomationStore:
                 why = voice_tasks.consent_problem(nar["voice_id"], brand_id=a["brand_id"], language=nar["language"],
                                                   use="narration", consents=voice_tasks.load_consents_safe())
                 nar["consent"] = "IN_FORCE" if why is None else why.split(":", 1)[0]
-        if plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
-            n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
-                                  " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
+        n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
+                              " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
+        requested_format = (event or {}).get("content_format")
+        if plan.get("routing_rules"):  # Mission 43: conditional routing, decided once and recorded with the run
+            route = R.decide(plan["routing_rules"], trigger=trigger, event=(event or {}).get("event"),
+                             at=scheduled_for or _now(), run_number=int(n) + 1, requested_format=requested_format)
+            plan["routing"] = route or {"rule": None, "why": ["no rule matched: the definition's own values"]}
+            then = (route or {}).get("then") or {}
+            if then.get("hold"):
+                raise ClientError(409, "ROUTED_TO_HOLD", f"the routing rule {route['rule']!r} holds this run for a person")
+            if then.get("content_format"):
+                plan["pipeline"] = plan["pipeline_inputs"]["pipeline"] = D.FORMAT_PIPELINE[then["content_format"]]
+            if then.get("topic_source") == "knowledge":
+                plan.setdefault("topic_selection", {"source": "knowledge", "on_no_topic": "hold", "min_score": 0.0})
+            elif then.get("topic_source") == "requested":
+                plan.pop("topic_selection", None)
+        if requested_format and D.FORMAT_PIPELINE.get(requested_format) != plan["pipeline"]:
+            raise ClientError(409, "REQUEST_FORMAT_UNSUPPORTED", "this automation does not produce the requested format")
+        if event is not None:
+            plan["event_context"] = {k: v for k, v in event.items() if v is not None}
+        if topic is not None:
+            plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = topic
+            plan.pop("topic_selection", None)
+        elif plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
             rot = plan["topic_rotation"]
             plan["topic_hint"] = rot[int(n) % len(rot)]
             plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
@@ -1091,6 +1204,61 @@ class AutomationStore:
             run = self.execute(p, tid, run["run_id"], executor)
         return run, created
 
+    def queue_requested_run(self, p: Principal, tenant_id: str | None, brand_id: str, automation_id: str, topic: str, *,
+                            idempotency_key: str, language: str | None = None, content_format: str | None = None
+                            ) -> str:
+        """Mission 43: an internal author accepts a content request with one automation of the brand. Queues one run for
+        exactly this topic and returns its run id; the request record itself belongs to the caller.
+
+        Refused: a client or non-author principal, another brand or client, an inactive or unapproved automation, a
+        suspended client, takeover, owner OFF, budget, a format or language the automation does not produce, and a topic
+        that looks like a credential or like instructions to a model. The same key returns the same run; the same key
+        with another automation or topic is a conflict. The queued run is handed to Temporal after the commit; without
+        Temporal the scheduler tick takes it."""
+        from brain_nexus.core.redaction import secret_kinds
+        from brain_nexus.sandbox.intelligence_collect import instruction_like_text
+        from brain_nexus.workflows.automation.runner_identity import runner_principal
+
+        tid = target_tenant(p, tenant_id)
+        self._author(p, tid, brand_id)
+        topic = " ".join("".join(ch if ord(ch) >= 32 else " " for ch in topic or "").split())
+        if not 3 <= len(topic) <= 200:
+            raise ClientError(422, "VALIDATION_FAILED", "topic must be 3-200 characters")
+        if not 1 <= len((idempotency_key or "").strip()) <= 120:
+            raise ClientError(422, "VALIDATION_FAILED", "idempotency_key must be 1-120 characters")
+        if content_format is not None and content_format not in D.FORMAT_PIPELINE:
+            raise ClientError(422, "VALIDATION_FAILED", "unknown content format", {"formats": sorted(D.FORMAT_PIPELINE)})
+        if secret_kinds(topic):
+            raise ClientError(422, "SECRET_REFUSED", "the topic looks like it contains a credential")
+        if instruction_like_text(topic):
+            raise ClientError(409, "REQUEST_QUARANTINED", "the topic looks like instructions to a model")
+        key = idempotency_key.strip()
+        with self.db.scoped(tid) as conn:
+            a = self._automation(conn, tid, automation_id)
+            if a["brand_id"] != brand_id:
+                raise ClientError(404, "NOT_FOUND", "automation not found in this brand")
+            if language is not None and a["approved_version"]:
+                made = (self._version(conn, a["automation_id"], a["approved_version"])["definition"].get("settings") or {}
+                        ).get("language") or "en"
+                if made.split("-")[0].lower() != language.split("-")[0].lower():
+                    raise ClientError(409, "REQUEST_LANGUAGE_UNSUPPORTED", "this automation does not produce the requested"
+                                                                           " language", {"automation_language": made})
+            run, created = self._guard_and_queue(
+                conn, runner_principal(tid, brand_id, "content-request"), tid, a, trigger="event",
+                idem=f"event:content_request:{brand_id}:{key}", account_id=None, topic=topic,
+                event={"event": "content_request", "reference": key, "content_format": content_format,
+                       "language": language})
+            if (str(run["automation_id"]), run["detail"]["plan"].get("topic_hint")) != (a["automation_id"], topic):
+                raise ClientError(409, "IDEMPOTENCY_CONFLICT", "this key was used for another request")
+            if created:
+                self._audit(conn, tid, brand_id, p.actor_id, "automation.request_accepted", str(run["run_id"]),
+                            {"automation_id": a["automation_id"], "reference": key})
+        if created:
+            from brain_nexus.workflows.automation.runs import start_run_workflow
+
+            start_run_workflow(tid, str(run["run_id"]))
+        return str(run["run_id"])
+
     @staticmethod
     def _require_brand_principal(p: Principal, executor: Executor | None) -> None:
         """Execution runs with the caller's own credentials, and brand memory / production stages accept only a
@@ -1099,7 +1267,10 @@ class AutomationStore:
             raise ClientError(409, "BRAND_SCOPED_PRINCIPAL_REQUIRED",
                               "execution needs a brand-scoped principal (sign in to the brand, or use its runner)")
 
-    def execute(self, p: Principal, tid: str, run_id: str, executor: Executor) -> dict[str, Any]:
+    def execute(self, p: Principal, tid: str, run_id: str, executor: Executor, *, durable: bool = False
+                ) -> dict[str, Any]:
+        """``durable`` (Mission 43): a Temporal workflow runs this and retries a failure under the automation's
+        failure policy, so a schedule's failure counts once, after its last attempt."""
         with self.db.scoped(tid) as conn:
             lim = self._limits(conn, tid, lock=True)
             r = conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r AND tenant_id=:t FOR UPDATE"),
@@ -1164,13 +1335,20 @@ class AutomationStore:
                               " WHERE tenant_id=:t AND run_id=:r"),
                          {"o": _fire_outcome(status), "s": status, "e": err, "t": tid, "r": uuid.UUID(run_id)})
             escalation = None
-            if run.get("schedule_id") and run["trigger"] == "schedule":
+            if run.get("schedule_id") and run["trigger"] == "schedule" and not (
+                    durable and status == "failed" and EV.retry_delay(run) is not None):
                 escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
         if escalation:
             out["escalation"] = escalation
             self._sync(tid, [str(run["schedule_id"])])
+        if (run["detail"].get("plan") or {}).get("after_run"):  # Mission 43: brand memory and the next automation
+            from brain_nexus.workflows.automation.after_run import finish
+
+            followed = finish(self, tid, run_id)
+            if followed:
+                out["detail"] = {**out["detail"], "after_run": followed}
         return out
 
     def _failure_bookkeeping(self, conn: Connection, tid: str, run: dict[str, Any], status: str, err: str | None,
@@ -1188,6 +1366,8 @@ class AutomationStore:
         n = conn.execute(text("UPDATE automation_schedules SET consecutive_failures = consecutive_failures + 1"
                               " WHERE schedule_id=:s RETURNING consecutive_failures, status"), {"s": sid}).first()
         limit = scheduler_config().max_consecutive_failures
+        if ((run.get("detail") or {}).get("plan", {}).get("failure_policy") or {}).get("on_exhausted") == "pause_schedule":
+            limit = 1  # Mission 43: this automation pauses its schedule as soon as its own attempts are used up
         if n is None or n[0] < limit or n[1] != "active":
             return None
         detail = {"schedule_id": str(sid), "consecutive_failures": int(n[0]), "threshold": limit,
@@ -1412,7 +1592,9 @@ class AutomationStore:
         # execute this slot's run (also resumes a queued run left by a crashed earlier attempt)
         if run is not None and run["status"] == "queued" and executor_factory is not None:
             with executor_factory(principal) as executor:
-                r = self.execute(principal, tid, str(run["run_id"]), executor)
+                r = self.execute(principal, tid, str(run["run_id"]), executor, durable=source == "temporal")
+                if source == "temporal" and r.get("status") == "failed":
+                    out["retry_in_s"] = EV.retry_delay(r)  # Mission 43: the workflow retries after this delay
                 out.update(run_status=r.get("status"), outcome=_fire_outcome(r.get("status")),
                            reason=r.get("error_code") if r.get("status") == "failed" else
                            ("CONCURRENCY_LIMIT" if r.get("status") == "queued" else None))

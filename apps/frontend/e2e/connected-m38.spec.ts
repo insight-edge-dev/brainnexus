@@ -6,9 +6,13 @@
  * must reach the BFF with the documented method, path and body; refusal codes are surfaced; role-gated controls are
  * disabled with a reason; nothing leaves loopback. Fixtures are synthetic; none of this is backend evidence.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, VALID, account, automation, client, err, installM37, posts, summary } from "./fixtures/m37-backend";
 import { ANALYTICS, UNREAD, m38Gets, member, notification, runDetail, runRow, scheduleDetail, scheduleRow, stage } from "./fixtures/m38-backend";
+
+/** Mission 43: the editor draws on the shared canvas; its nodes and connections are focusable elements with these ids. */
+const flowNode = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+const flowEdge = (page: Page, from: string, to: string) => page.locator(`.react-flow__edge[data-id="${from}>${to}"]`);
 
 test.describe("Automation Studio: settings and accounts", () => {
   test("settings card: new fields save as a new draft version; mock-only providers; mandatory approval locked", async ({ page }) => {
@@ -250,17 +254,17 @@ test.describe("Automation Studio: version diff", () => {
     await expect(page.getByTestId("ver-diff-edges-added")).toContainText("manual_trigger_0 → research_1");
     await expect(page.getByTestId("ver-diff-edges-removed")).toContainText("manual_trigger_0 → script_generation_2");
     await expect(page.getByTestId("ver-diff-settings")).toContainText("budget_microcredits: 10000 → 20000");
-    // Only v1 is fetched; v2 is the latest definition the automation already returned.
-    expect(log.calls.filter((c) => c.path.startsWith("automations/fx-auto-1/versions/")).map((c) => c.path)).toEqual(["automations/fx-auto-1/versions/1"]);
+    // Mission 43: the backend compares (its own test proves the comparison); the page names both versions.
+    expect(log.calls.filter((c) => c.path === "automations/fx-auto-1/compare").map((c) => c.search.replace(/^\?/, ""))).toEqual([expect.stringMatching(/base=1&other=2$/)]);
   });
 
-  test("without a per-version read route the diff says so and compares nothing", async ({ page }) => {
+  test("without a compare route the diff says so and compares nothing", async ({ page }) => {
     const gets = m38Gets(CTX_EDITOR);
-    delete gets["automations/fx-auto-1/versions/1"];
+    delete gets["automations/fx-auto-1/compare"];
     await installM37(page, gets);
     await page.goto("/automations/fx-auto-1");
     await page.getByTestId("ver-diff-compare").click();
-    await expect(page.getByTestId("ver-diff-unavailable")).toContainText("GET /sandbox/v1/automations/{automation_id}/versions/{version}");
+    await expect(page.getByTestId("ver-diff-unavailable")).toContainText("GET /sandbox/v1/automations/{automation_id}/compare");
     await expect(page.getByTestId("ver-diff")).toHaveCount(0);
   });
 });
@@ -277,10 +281,10 @@ test.describe("workflow editor (Mission 38)", () => {
       return undefined;
     });
     await page.goto("/automations/fx-auto-1/editor");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(6);
-    await expect(page.getByTestId("edge-delete")).toHaveCount(6);
-    await page.locator('[data-testid="edge-delete"][data-edge="research_1->script_generation_2"]').click();
-    await expect(page.getByTestId("editor-edge")).toHaveCount(5);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(6);
+    await flowEdge(page, "research_1", "script_generation_2").click({ force: true });
+    await page.getByTestId("flow-disconnect").click();
+    await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     await expect(page.getByTestId("editor-message")).toContainText("Removed the connection research_1 → script_generation_2");
     // Every validation issue is listed; a node issue selects its node.
     await expect(page.getByTestId("editor-issue")).toHaveCount(2);
@@ -288,25 +292,25 @@ test.describe("workflow editor (Mission 38)", () => {
     await page.getByTestId("editor-issue-node").click();
     await expect(page.getByTestId("node-panel")).toHaveAttribute("data-node", "script_generation_2");
     // Keyboard: C on research starts a connection, Enter on script completes it.
-    await page.locator('[data-testid="editor-node"][data-node="research_1"]').focus();
+    await flowNode(page, "research_1").focus();
     await page.keyboard.press("c");
     await expect(page.getByTestId("editor-link-cancel")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("editor-link-cancel")).toHaveCount(0);
     await page.keyboard.press("c");
-    await page.locator('[data-testid="editor-node"][data-node="script_generation_2"]').focus();
+    await flowNode(page, "script_generation_2").focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(6);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(6);
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
     // Delete on a mandatory control is refused; on the trigger-fed research node it removes the node and its edges.
-    await page.locator('[data-testid="editor-node"][data-node="quality_assurance_4"]').focus();
+    await flowNode(page, "quality_assurance_4").focus();
     await page.keyboard.press("Delete");
     await expect(page.getByTestId("editor-message")).toContainText("mandatory control");
-    await expect(page.getByTestId("editor-node")).toHaveCount(7);
-    await page.locator('[data-testid="editor-node"][data-node="research_1"]').focus();
+    await expect(page.getByTestId("flow-node")).toHaveCount(7);
+    await flowNode(page, "research_1").focus();
     await page.keyboard.press("Delete");
-    await expect(page.getByTestId("editor-node")).toHaveCount(6);
-    await expect(page.getByTestId("editor-edge")).toHaveCount(4);
+    await expect(page.getByTestId("flow-node")).toHaveCount(6);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(4);
     // The settings panel (no node selected after the delete) carries the Mission 38 fields.
     await expect(page.getByTestId("set-instructions")).toBeVisible();
     await expect(page.getByTestId("set-provider-effective")).toContainText("runs on mock: paid execution OFF");

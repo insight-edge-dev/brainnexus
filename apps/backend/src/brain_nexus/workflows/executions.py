@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
 from brain_nexus.workflows import execution_graph as eg
 
@@ -382,7 +383,7 @@ class Executions:
                  "awaiting_approval": "waiting_approval", "held": "held", "succeeded": "completed", "failed": "failed",
                  "cancelled": "cancelled"}.get(run["status"], "skipped")
         root = conn.execute(text("SELECT run_id FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
-                            {"t": tid, "k": run["idempotency_key"].split(":retry:")[0]}).scalar()
+                            {"t": tid, "k": run_root(run["idempotency_key"])}).scalar()
         upd = max([x for x in (run["finished_at"], run["started_at"], run["created_at"],
                                prow["updated_at"] if prow else None) if x])
         head = self._head("automation", {**run, "updated_at": upd,

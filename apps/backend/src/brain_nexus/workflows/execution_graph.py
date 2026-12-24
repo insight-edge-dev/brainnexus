@@ -466,6 +466,52 @@ def stage_owners(nodes: list[dict[str, Any]], stage: dict[str, Node]) -> dict[st
     return own
 
 
+# steps that run outside the production and record their own outcome with the automation run
+OWN_RECORD = ("conditional_branch", "error_handling", "brand_memory_storage", "sub_workflow")
+
+
+def own_step(n: Node, kind: str, run: dict[str, Any], live: bool, client: bool, explain: dict[str, str]) -> None:
+    from brain_nexus.workflows.automation.definition import EXECUTES
+
+    detail, status = run.get("detail") or {}, run["status"]
+    plan = detail.get("plan") or {}
+    n.detail = {"purpose": EXECUTES[kind][1], "facts": []}
+    if kind == "conditional_branch":  # decided once, as the run was created
+        r = plan.get("routing") or {}
+        n.state = "completed"
+        n.started_at = n.finished_at = iso(run.get("created_at"))
+        n.sub = _text(r["rule"], 60) if r.get("rule") else "no rule matched"
+        n.detail["facts"] = [{"name": "rule", "value": n.sub}] + facts(r.get("then")) + (
+            [{"name": "because", "value": ", ".join(_text(w, 120) for w in r["why"])}] if r.get("why") else [])
+        return
+    if kind == "error_handling":
+        pol = plan.get("failure_policy") or {}
+        used, most = int(run.get("attempt") or 1), int(pol.get("max_attempts") or 1)
+        n.detail["facts"] = [{"name": "attempt", "value": f"{used} of at most {most}"}] + facts(pol)
+        if status == "failed":
+            n.state, n.sub = "completed", "another attempt follows" if used < most and run["trigger"] in (
+                "schedule", "event") else "no further attempt"
+        else:
+            n.state = "waiting_dependency" if live else "cancelled" if status == "cancelled" else "skipped"
+            n.reason = "Only used when a run fails." if n.state == "skipped" else None
+        return
+    out = next((o for o in detail.get("after_run") or [] if o.get("node") == n.id), None)
+    if out is None:
+        n.state = "cancelled" if status == "cancelled" else "waiting_dependency" if live else "not_started"
+        return
+    n.state = {"stored": "completed", "queued": "completed", "skipped": "skipped"}.get(out.get("status"), "held")
+    n.finished_at = iso(run.get("finished_at"))
+    code = out.get("reason")
+    if code:
+        n.reason = explain.get(code) or ("Nothing was stored or started." if client else code)
+        if not client:
+            n.detail["error_code"] = code
+    if out.get("run_id"):
+        n.child = {"kind": "automation", "id": str(out["run_id"])}
+    if out.get("trust"):
+        n.detail["facts"] = [{"name": "stored as", "value": "pending approval, not used as knowledge yet"}]
+
+
 # ---- automation run -------------------------------------------------------------------------------------------------
 def automation_graph(run: dict[str, Any], definition: dict[str, Any], prod: Graph | None, *,
                      fire: dict[str, Any] | None = None, publications: list[dict[str, Any]] = (), client: bool = False,
@@ -528,6 +574,11 @@ def automation_graph(run: dict[str, Any], definition: dict[str, Any], prod: Grap
                 n.detail["error_code"] = next((p.detail["error_code"] for p in parts if p.detail.get("error_code")), None)
             for k in owned[d["id"]]:
                 g.timeline += [{**e, "node": n.id} for e in (prod.timeline if prod else []) if e["node"] == k]
+        elif d["type"] in OWN_RECORD:
+            own_step(n, d["type"], run, live, client, explain or {})
+            if n.state in FINAL:
+                g.mark(run.get("created_at") if d["type"] == "conditional_branch" else run.get("finished_at"), n.id,
+                       n.state, n.reason)
         else:
             n.state = "cancelled" if status == "cancelled" else "waiting_dependency" if live else "not_started"
             if types[n.id] not in NODE_STAGES:

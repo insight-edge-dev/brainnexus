@@ -12,6 +12,7 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
+import Link from "next/link";
 import { accountIneligible, approverPolicyText, cleanSettings, parseTopics, prefersReal, settingsErrors } from "../../lib/automation-settings";
 import {
   APPROVAL_STAGES,
@@ -174,6 +175,24 @@ export function SettingsFields({
         <label htmlFor={`${id}-a`}>Audience</label>
         <input id={`${id}-a`} className="input" data-testid={`${p}-audience`} disabled={readOnly} maxLength={500} value={s.audience ?? ""} onChange={(e) => set({ audience: e.target.value || undefined })} />
       </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-tsrc`}>Topic source</label>
+          <select id={`${id}-tsrc`} className="select" data-testid={`${p}-topic-source`} disabled={readOnly} value={s.topic_source ?? "requested"} onChange={(e) => set({ topic_source: e.target.value === "knowledge" ? "knowledge" : undefined, on_no_topic: undefined })}>
+            <option value="requested">Topic hint or rotation below</option>
+            <option value="knowledge">The brand&apos;s approved knowledge</option>
+          </select>
+        </div>
+        {s.topic_source === "knowledge" ? (
+          <div className="field">
+            <label htmlFor={`${id}-tno`}>If no topic is good enough</label>
+            <select id={`${id}-tno`} className="select" data-testid={`${p}-no-topic`} disabled={readOnly} value={s.on_no_topic ?? "hold"} onChange={(e) => set({ on_no_topic: e.target.value === "use_requested" ? "use_requested" : undefined })}>
+              <option value="hold">Hold the run for a person</option>
+              <option value="use_requested">Use the topic hint</option>
+            </select>
+          </div>
+        ) : null}
+      </div>
       <div className="field">
         <label htmlFor={`${id}-t`}>Topic hint</label>
         <input id={`${id}-t`} className="input" data-testid={`${p}-topic`} disabled={readOnly} maxLength={200} value={s.topic_hint ?? ""} onChange={(e) => set({ topic_hint: e.target.value || null })} />
@@ -223,6 +242,10 @@ export function SettingsFields({
             </select>
           </div>
         </div>
+        <p className="small muted">
+          Which provider and voice each client, brand, language and content type uses is set in{" "}
+          <Link href="/platform/provider-selection">provider selection</Link> (platform administrators).
+        </p>
         <p className="small" data-testid={`${p}-provider-effective`} data-real={prefersReal(pp) ? "true" : "false"}>
           <span className="badge badge-hold">runs on mock: paid execution OFF</span>{" "}
           {prefersReal(pp) ? "A real provider is preferred; it stays held until the activation gates pass, so the run uses the mock provider." : "Every step uses the mock provider."}

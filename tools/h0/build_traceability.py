@@ -36,6 +36,8 @@ sys.path.insert(0, str(ROOT / "apps" / "backend" / "src"))
 os.environ.setdefault("BN_CONFIG_FILES", "0")
 
 from brain_nexus.agents.central_brain import planner as P  # noqa: E402
+from brain_nexus.agents.central_brain.proposed_annex import BY_TRIPLE as ANNEX_BY_TRIPLE  # noqa: E402
+from brain_nexus.agents.central_brain.proposed_annex import TESTS as ANNEX_TESTS  # noqa: E402
 from brain_nexus.agents.central_brain.runtime_paths import entry_points, primary  # noqa: E402
 from brain_nexus.agents.central_brain.service import default_registry  # noqa: E402
 
@@ -135,6 +137,15 @@ def classify_triple(reg, eps, r: str, c: str, w: str) -> tuple[str, str, str, st
             return (DS, "NOT_IMPLEMENTED", "-", "-", "-",
                     f"client scope: {cap.platform} OFF/EXCLUDED (CLIENT_SCOPE_MAPPING.json); publish gate denies "
                     f"PLATFORM_DISABLED", "approved isolation evidence (L00 + independent reviewer)")
+        if (r, c, w) in ANNEX_BY_TRIPLE:  # Mission 43: opt-in advisory run, never a plan step; the decision stays open
+            a = ANNEX_BY_TRIPLE[(r, c, w)]
+            return (PFA, "EXECUTABLE_PROPOSED_ANNEX", f"{impl_any.handler.__module__.replace('brain_nexus.', '')}:"
+                    f"{getattr(impl_any.handler, '__qualname__', '?')}",
+                    f"proposed_annex: {a.proposal_id} (PROPOSED, reads a {a.source_workflow_id} run; "
+                    "POST /sandbox/v1/brain/proposed-annexes/{proposal_id}/runs)",
+                    "2: " + "; ".join(ANNEX_TESTS), "PROPOSED advisory annex, not a placement: owner/L00 decision "
+                    "PENDING (RC4_PLACEMENT_DECISIONS.json); opt-in, OFF by default and in staging/production",
+                    "owner/L00 routing decision; " + REVIEW_GATE)
         if impl_any is not None:
             return (BEA, "IMPLEMENTED_OTHER_WORKFLOWS", f"{impl_any.handler.__module__}", "-",
                     f"{len(impl_any.tests)} tests (other workflows)", UNDECLARED_REASON, "owner/L00 routing decision")

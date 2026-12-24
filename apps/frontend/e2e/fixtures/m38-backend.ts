@@ -169,14 +169,6 @@ export function runDetail(id: string, status: string, stages: unknown[] | null, 
   };
 }
 
-/** v1 of the fixture automation: no research node, a different budget (for the version diff). */
-export const V1_DEFINITION = {
-  ...DEFINITION,
-  nodes: DEFINITION.nodes.filter((n) => n.type !== "research").map((n) => (n.type === "script_generation" ? { ...n, config: { tone: "friendly" } } : n)),
-  edges: [{ from: "manual_trigger_0", to: "script_generation_2" }, ...DEFINITION.edges.filter((e) => !e.from.startsWith("research") && !e.to.startsWith("research") && e.from !== "manual_trigger_0")],
-  settings: { content_format: "whatsapp_text", budget_microcredits: 10000 },
-};
-
 export function m38Gets(ctx: unknown): Record<string, unknown> {
   return {
     ...m37Gets(ctx),
@@ -187,7 +179,12 @@ export function m38Gets(ctx: unknown): Record<string, unknown> {
     "clients/fx-client-a/analytics": ANALYTICS,
     "automations/schedules/fx-sched-1": scheduleDetail(),
     "automations/runs/fx-run-failed": runDetail("fx-run-failed", "failed", [stage("research", "succeeded"), stage("script", "failed", { error_code: "CLIENT_SPEND_LIMIT_EXCEEDED", explanation: "the reserved ceiling would pass the client's monthly limit" }), stage("qa", "pending")], { error_code: "CLIENT_SPEND_LIMIT_EXCEEDED", finished_at: T3 }),
-    "automations/fx-auto-1/versions/1": { version: 1, state: "SUPERSEDED", definition_sha256: "b".repeat(64), created_by: "fx-other", created_at: T, approved_by: null, approved_at: null, definition: V1_DEFINITION },
+    "automations/fx-auto-1/compare": {
+      automation_id: "fx-auto-1", from_version: 1, to_version: 2, from_state: "SUPERSEDED", to_state: "DRAFT", identical: false, layout_changed: [],
+      nodes: { added: [{ id: "research_1", type: "research", config: {} }], removed: [], changed: [{ id: "script_generation_2", type: "script_generation", changes: [{ field: "config.tone", kind: "changed", from: "friendly", to: "educational" }] }] },
+      edges: { added: [{ from: "manual_trigger_0", to: "research_1" }, { from: "research_1", to: "script_generation_2" }], removed: [{ from: "manual_trigger_0", to: "script_generation_2" }] },
+      settings: [{ field: "budget_microcredits", kind: "changed", from: 10000, to: 20000 }],
+    },
     accounts: {
       items: [account("fx-acc-yt", "youtube", "draft", "ENABLED_PLANNING"), account("fx-acc-ig", "instagram", "disabled", "DISABLED_BY_SCOPE"), account("fx-acc-wa", "whatsapp", "connected_synthetic", "ENABLED_PLANNING")],
       total: 3,

@@ -10,7 +10,7 @@ A selection authorizes nothing: activation, budget, consent and the provider gat
 Downgrade: refused while any rule exists (nothing is deleted); otherwise both tables are dropped.
 
 Revision ID: 0049_provider_selection
-Revises: 0046_media_rights_decisions
+Revises: 0048_media_library_content
 """
 
 from alembic import op
@@ -18,7 +18,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0049_provider_selection"
-down_revision = "0046_media_rights_decisions"
+down_revision = "0048_media_library_content"
 branch_labels = None
 depends_on = None
 

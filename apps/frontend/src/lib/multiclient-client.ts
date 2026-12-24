@@ -105,6 +105,12 @@ export interface NodeCatalogEntry {
   calls_provider: boolean;
   mandatory: boolean;
   config_schema: JsonSchema;
+  /** Mission 43: what the node really does, the component that does it, when, and how many are allowed. */
+  executes?: string;
+  execution?: string;
+  when?: string;
+  max_count?: number | null;
+  feeds?: string[];
 }
 export interface Catalog {
   schema_version: string;
@@ -136,6 +142,8 @@ export interface DefNode {
   type: string;
   config: Record<string, unknown>;
   position?: { x: number; y: number } | null;
+  /** Mission 43: frame on the canvas; drawing only. */
+  group?: string | null;
 }
 export interface DefEdge {
   from: string;
@@ -170,6 +178,25 @@ export interface DefSettings {
   /** Each recurring run takes the next topic (the calendar allows one active entry per topic per channel). */
   topic_rotation?: string[];
   budget_limits?: { max_runs_per_day?: number | null } | null;
+  /** Mission 43: "knowledge" takes the topic from the brand's approved stored knowledge. */
+  topic_source?: "requested" | "knowledge";
+  on_no_topic?: "hold" | "use_requested";
+}
+/** Mission 43: GET /automations/{id}/compare (workflows/automation/definition.py diff). */
+export interface FieldChange {
+  field: string;
+  kind: "added" | "removed" | "changed";
+  from?: unknown;
+  to?: unknown;
+}
+export interface VersionCompare {
+  from_version: number;
+  to_version: number;
+  identical: boolean;
+  nodes: { added: { id: string; type: string }[]; removed: { id: string; type: string }[]; changed: { id: string; type: string; changes: FieldChange[] }[] };
+  edges: { added: DefEdge[]; removed: DefEdge[] };
+  settings: FieldChange[];
+  layout_changed: string[];
 }
 export interface Definition {
   schema_version: string;
@@ -602,8 +629,8 @@ export const knowledgeApi = {
 export const automationsApi = {
   templates: () => sandboxGet<{ items: Template[] }>("automations/templates"),
   catalog: () => sandboxGet<Catalog>("automations/catalog"),
-  validateDraft: (tenantId: string | null, brandId: string, definition: Definition) =>
-    sandboxPost<ValidationOut>(`automations/validate${qs(T(tenantId))}`, { brand_id: brandId, definition }, intentKey("validate")),
+  validateDraft: (tenantId: string | null, brandId: string, definition: Definition, automationId?: string) =>
+    sandboxPost<ValidationOut>(`automations/validate${qs(T(tenantId))}`, { brand_id: brandId, definition, ...(automationId ? { automation_id: automationId } : {}) }, intentKey("validate")),
   list: (tenantId: string | null, p: { brand_id?: string; status?: string; q?: string; limit?: number; offset?: number }) =>
     sandboxGet<Omit<AutomationList, "items"> & { items: AutomationRow[] }>(`automations${qs({ ...T(tenantId), brand_id: p.brand_id, status: p.status, q: p.q?.trim(), limit: p.limit ?? 50, offset: p.offset ?? 0 })}`),
   create: (tenantId: string | null, body: AutomationCreate) => sandboxPost<AutomationDetail>(`automations${qs(T(tenantId))}`, body, intentKey("automation")),
@@ -614,6 +641,11 @@ export const automationsApi = {
     sandboxPost<ValidationOut>(`automations/${seg(id)}/versions/${v}/validate${qs(T(tenantId))}`, {}, intentKey("validate-version")),
   approveVersion: (tenantId: string | null, id: string, v: number, note: string) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/versions/${v}/approve${qs(T(tenantId))}`, { note }, intentKey("approve")),
+  /** Mission 43: what changes between two versions; an old version as a new draft; a mock test of one version. */
+  compare: (tenantId: string | null, id: string, base: number, other: number) => sandboxGet<VersionCompare>(`automations/${seg(id)}/compare${qs({ ...T(tenantId), base, other })}`),
+  restoreVersion: (tenantId: string | null, id: string, v: number, expectedLatest: number) =>
+    sandboxPost<AutomationDetail>(`automations/${seg(id)}/versions/${v}/restore${qs(T(tenantId))}`, { expected_latest_version: expectedLatest }, intentKey("restore")),
+  testVersion: (tenantId: string | null, id: string, v: number, idempotencyKey: string) => sandboxPost<RunRow>(`automations/${seg(id)}/versions/${v}/test-run${qs(T(tenantId))}`, {}, idempotencyKey),
   setStatus: (tenantId: string | null, id: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("automation-status")),
   clone: (tenantId: string | null, id: string, name: string) => sandboxPost<AutomationDetail>(`automations/${seg(id)}/clone${qs(T(tenantId))}`, { name }, intentKey("clone")),

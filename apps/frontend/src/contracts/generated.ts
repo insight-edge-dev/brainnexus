@@ -593,6 +593,14 @@ export interface AutomationCreate {
   "template_id": string;
 }
 
+export interface AutomationEventOut {
+  "event": string;
+  "listeners": number;
+  "reference": string;
+  "refused": EventRefusal[];
+  "runs": EventRun[];
+}
+
 export interface AutomationList {
   "items": AutomationOut[];
   "limit": number;
@@ -1232,6 +1240,40 @@ export interface CallbackRequest {
   "state": string;
 }
 
+export interface CanaryIn {
+  "brand_id"?: string | null;
+  "max_regression"?: number;
+  "min_samples"?: number;
+  "percent"?: number;
+  "proposal_id": string;
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
+}
+
+export interface CanaryList {
+  "canaries": CanaryOut[];
+}
+
+export interface CanaryOut {
+  "activates_anything": boolean;
+  "auto_promote": boolean;
+  "baseline_ref": string;
+  "canary_id": string;
+  "end_reason"?: string | null;
+  "ended_at"?: string | null;
+  "ended_by"?: string | null;
+  "label": string;
+  "max_regression": number;
+  "min_samples": number;
+  "percent": number;
+  "progress": Record<string, unknown>;
+  "proposal_id": string;
+  "started_at": string;
+  "started_by": string;
+  "status": "RUNNING" | "PASSED" | "FAILED" | "STOPPED";
+  "verdict"?: Record<string, unknown> | null;
+}
+
 export interface CanaryPlanIn {
   "asset_ref": string;
   "exit_criteria"?: string[];
@@ -1239,6 +1281,25 @@ export interface CanaryPlanIn {
   "rollback_ref"?: string | null;
   "route_id": string;
   "targets"?: number;
+}
+
+export interface CanarySample {
+  "quality": number;
+  "unit": string;
+}
+
+export interface CanarySamplesIn {
+  "brand_id"?: string | null;
+  "samples": CanarySample[];
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
+}
+
+export interface CanaryStopIn {
+  "brand_id"?: string | null;
+  "reason": string;
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
 }
 
 export interface CancelBody {
@@ -3352,6 +3413,7 @@ export interface DataUseIn {
 }
 
 export interface DefinitionCheck {
+  "automation_id"?: string | null;
   "brand_id": string;
   "definition": Record<string, unknown>;
 }
@@ -3410,6 +3472,53 @@ export interface DocumentIn {
   "tags"?: string[];
   "title": string;
   "topic"?: string | null;
+}
+
+export interface DriftAckIn {
+  "brand_id"?: string | null;
+  "note"?: string | null;
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
+}
+
+export interface DriftAlertList {
+  "alerts": DriftAlertOut[];
+}
+
+export interface DriftAlertOut {
+  "acknowledged_at"?: string | null;
+  "acknowledged_by"?: string | null;
+  "alert_id": string;
+  "auto_action": boolean;
+  "brand_id"?: string | null;
+  "created_at": string;
+  "current": Record<string, unknown>;
+  "method": string;
+  "metric_key": string;
+  "note"?: string | null;
+  "reference": Record<string, unknown>;
+  "severity": "warning" | "critical";
+  "statistic": number;
+  "status": "OPEN" | "ACKNOWLEDGED";
+  "threshold": number;
+  "window_key": string;
+}
+
+export interface DriftScanIn {
+  "brand_id"?: string | null;
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
+  "window_days"?: number;
+}
+
+export interface DriftScanOut {
+  "alerts": DriftAlertOut[];
+  "automatic_action": boolean;
+  "brand_id": string;
+  "checks": (Record<string, unknown>)[];
+  "label": string;
+  "tenant_id": string;
+  "window_days": number;
 }
 
 export interface DrillIn {
@@ -3573,6 +3682,21 @@ export interface EvalReportSummary {
   "requested_by": string;
   "status": string;
   "synthetic": boolean;
+}
+
+export interface EventRefusal {
+  "automation_id": string;
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface EventRun {
+  "automation_id": string;
+  "brand_id": string;
+  "created": boolean;
+  "run_id": string;
+  "status": string;
+  "temporal_workflow_id"?: string | null;
 }
 
 export type EventStatus = "accepted" | "rejected" | "duplicate";
@@ -4215,6 +4339,31 @@ export interface KnowledgeDecisionOut {
   "review_state": string;
 }
 
+export interface KnowledgeDocumentIn {
+  "content_base64": string;
+  "filename": string;
+}
+
+export interface KnowledgeDocumentList {
+  "documents": KnowledgeDocumentRow[];
+  "source_id": string;
+}
+
+export interface KnowledgeDocumentRow {
+  "byte_size": number;
+  "char_count": number;
+  "created_at"?: string | null;
+  "document_id": string;
+  "extractor": string;
+  "filename": string;
+  "media_type": string;
+  "part_count": number;
+  "run_id": string;
+  "sha256": string;
+  "truncated": boolean;
+  "uploaded_by": string;
+}
+
 export interface KnowledgeEntryIn {
   "content": string;
   "external_ref"?: string | null;
@@ -4254,6 +4403,23 @@ export interface KnowledgeGrantRow {
   "revoked_by"?: string | null;
   "scope": string;
   "status": string;
+}
+
+export interface KnowledgeInsights {
+  "brand_id"?: string | null;
+  "competitor_basis": string;
+  "competitors": (Record<string, unknown>)[];
+  "generated_at": string;
+  "items_considered": number;
+  "label": string;
+  "method": string;
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "opportunities": Record<string, unknown>;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "trends": Record<string, unknown>;
+  "window_days": number;
 }
 
 export interface KnowledgeItemCreated {
@@ -4305,6 +4471,7 @@ export interface KnowledgeRunList {
 }
 
 export interface KnowledgeRunOut {
+  "attempt"?: number;
   "collector": string;
   "detail"?: Record<string, unknown> | null;
   "duplicate"?: boolean;
@@ -4316,6 +4483,7 @@ export interface KnowledgeRunOut {
   "new_count": number;
   "quarantined_count": number;
   "rejected_count": number;
+  "retry_of"?: string | null;
   "run_id": string;
   "source_id": string;
   "started_at"?: string | null;
@@ -4343,7 +4511,8 @@ export interface KnowledgeSourceIn {
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
-  "collector"?: "fixture" | "manual" | "rss" | "website_fetch" | "public_api";
+  "collector"?: "fixture" | "manual" | "rss" | "website_fetch" | "public_api" | "youtube_channel" | "document_upload" | "licensed_import" | "social_export" | "client_knowledge";
+  "competitor_label"?: string | null;
   "compliance_notes"?: string | null;
   "fetch_interval_minutes"?: number;
   "max_items_per_run"?: number;
@@ -4355,7 +4524,7 @@ export interface KnowledgeSourceIn {
   "retention_days"?: number;
   "robots_policy"?: "allowed" | "disallowed" | "not_applicable" | "unknown";
   "sandbox_interval_seconds"?: 30 | 60 | null;
-  "source_type"?: "website" | "rss_feed" | "api" | "dataset" | "publication" | "manual_entry" | "fixture" | null;
+  "source_type"?: "website" | "rss_feed" | "api" | "dataset" | "publication" | "manual_entry" | "fixture" | "youtube_channel" | "competitor" | "social" | "licensed_data" | "document" | "client_knowledge" | null;
   "terms_reviewed"?: boolean;
   "terms_url"?: string | null;
   "url"?: string | null;
@@ -4373,18 +4542,22 @@ export interface KnowledgeSourceOut {
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
+  "competitor_label"?: string | null;
+  "consecutive_failures"?: number;
   "created_at"?: string | null;
   "created_by": string;
   "cursor"?: Record<string, unknown>;
   "fetch_interval_minutes": number;
   "freshness": string;
   "last_collected_at"?: string | null;
+  "last_error_code"?: string | null;
   "last_run_at"?: string | null;
   "level": string;
   "max_items_per_run": number;
   "min_interval_minutes": number;
   "name": string;
   "network_access": boolean;
+  "next_retry_at"?: string | null;
   "node_id": string;
   "node_path"?: string | null;
   "permission_basis": string;
@@ -5421,6 +5594,11 @@ export interface NicheSelection {
   "selection_id": string;
   "unusable_reason"?: string | null;
   "usable": boolean;
+}
+
+export interface NodeChange {
+  "field": string;
+  "kind": "added" | "removed" | "changed";
 }
 
 export interface NodeInspector {
@@ -6854,13 +7032,16 @@ export interface ProductionRunCreate {
   "automation_id"?: string | null;
   "brand_id": string;
   "max_microcredits"?: number | null;
+  "min_topic_score"?: number;
   "narration_language"?: "en" | "hi" | null;
   "narration_voice_id"?: string | null;
+  "on_no_topic"?: "hold" | "use_requested";
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "planned_date"?: string | null;
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "topic"?: string;
+  "topic_source"?: "requested" | "knowledge";
 }
 
 export interface ProductionRunList {
@@ -6886,12 +7067,14 @@ export interface ProductionRunOut {
   "published"?: false;
   "real_spend_authorized"?: false;
   "requested_by": string;
+  "requested_topic"?: string | null;
   "run_id": string;
   "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "stages": StageOut[];
   "status": string;
   "synthetic"?: true;
   "topic": string;
+  "topic_source"?: "requested" | "knowledge";
   "updated_at": string;
   "version": string;
   "waiting_for": Record<string, unknown> | null;
@@ -7125,6 +7308,41 @@ export interface PromptVersionOut {
   "sections": Record<string, string>;
   "source": "registry" | "release";
   "version_id": string;
+}
+
+export interface ProposedAnnex {
+  "capability_id": string;
+  "enabled": boolean;
+  "proposal_id": string;
+  "role_id": string;
+  "source_workflow_id": string;
+  "status": "PROPOSED";
+  "workflow_id": string;
+}
+
+export interface ProposedAnnexList {
+  "annexes": ProposedAnnex[];
+}
+
+export interface ProposedAnnexRunIn {
+  "brand_id": string;
+  "source_execution_id"?: string | null;
+  "target_execution_id": string;
+}
+
+export interface ProposedAnnexRunOut {
+  "advisory": boolean;
+  "output"?: Record<string, unknown> | null;
+  "proposal_id": string;
+  "proposal_status": "PROPOSED";
+  "reason"?: string | null;
+  "run_status": string;
+  "source_execution_id": string;
+  "source_step_id": string;
+  "synthetic": boolean;
+  "target_execution_id": string;
+  "target_status": string;
+  "warnings": string[];
 }
 
 export interface ProposedYouTubeCreativeProfile {
@@ -7463,6 +7681,41 @@ export interface QualityCheck {
   "detail"?: string;
   "name": string;
   "passed": boolean;
+}
+
+export interface QuarantineDecisionIn {
+  "cleaned_content"?: string | null;
+  "decision": "confirm" | "release";
+  "reason"?: string | null;
+}
+
+export interface QuarantineDecisionOut {
+  "decision": string;
+  "item_id": string;
+  "next"?: string | null;
+  "released_item_id"?: string | null;
+}
+
+export interface QuarantineItem {
+  "collected_at"?: string | null;
+  "content": string;
+  "created_by": string;
+  "external_ref"?: string | null;
+  "item_id": string;
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "quarantine_reason"?: string | null;
+  "source_label": string;
+  "synthetic": boolean;
+  "title": string;
+}
+
+export interface QuarantineList {
+  "items": QuarantineItem[];
+  "label": string;
+  "level": string;
+  "rule": string;
+  "tenant_id": string;
 }
 
 export interface QueryRow {
@@ -7843,6 +8096,11 @@ export interface ResearchConnectorRow {
   "provider_category": string;
 }
 
+export interface ResearchEventIn {
+  "brand_id": string;
+  "reference": string;
+}
+
 export interface ResearchInputIn {
   "input_id": string;
   "kind": "audience_question" | "topic_request" | "performance_note" | "trend_note";
@@ -7952,6 +8210,10 @@ export interface ResolvedTemplate {
   "status": "SANDBOX_NOT_BRAND_APPROVED" | "PENDING_HUMAN_APPROVAL" | "APPROVED_BY_HUMAN_RECORD";
   "synthetic": boolean;
   "template_id": string;
+}
+
+export interface RestoreIn {
+  "expected_latest_version": number;
 }
 
 export interface RetentionPolicy {
@@ -8363,6 +8625,36 @@ export interface SessionView {
   "user"?: SessionUser | null;
 }
 
+export interface ShadowIn {
+  "brand_id"?: string | null;
+  "corpus"?: "benchmark" | "recorded_references";
+  "proposal_id": string;
+  "scope_level"?: "brand" | "shared";
+  "tenant_id"?: string | null;
+}
+
+export interface ShadowList {
+  "shadow_runs": ShadowOut[];
+}
+
+export interface ShadowOut {
+  "auto_promote": boolean;
+  "baseline_metrics": Record<string, unknown>;
+  "baseline_ref": string;
+  "candidate_metrics": Record<string, unknown>;
+  "case_count": number;
+  "comparison": Record<string, unknown>;
+  "corpus_id": string;
+  "counts_as_evidence": boolean;
+  "created_at": string;
+  "created_by": string;
+  "label": string;
+  "proposal_id": string;
+  "shadow_id": string;
+  "synthetic": boolean;
+  "verdict": "no_regression" | "regression" | "insufficient_data";
+}
+
 export interface SharedKnowledgeIn {
   "content": string;
   "expires_at"?: string | null;
@@ -8499,6 +8791,30 @@ export interface SourceFreshnessRef {
   "status": string;
 }
 
+export interface SourceHealthList {
+  "generated_at": string;
+  "label": string;
+  "level": string;
+  "sources": SourceHealthRow[];
+  "tenant_id": string;
+}
+
+export interface SourceHealthRow {
+  "collector": string;
+  "competitor_label"?: string | null;
+  "consecutive_failures": number;
+  "freshness": string;
+  "last_collected_at"?: string | null;
+  "last_error_code"?: string | null;
+  "name": string;
+  "newest_item_at"?: string | null;
+  "next_retry_at"?: string | null;
+  "reliability": SourceReliability;
+  "source_id": string;
+  "source_type": string;
+  "status": string;
+}
+
 export interface SourceOut {
   "backfill_days": number;
   "brand_id": string;
@@ -8523,6 +8839,14 @@ export interface SourceOut {
   "tenant_id": string;
   "updated_at": UtcTimestamp;
   "url"?: string | null;
+}
+
+export interface SourceReliability {
+  "basis": string;
+  "components": Record<string, number | null>;
+  "missing": string[];
+  "score"?: number | null;
+  "weights": Record<string, number>;
 }
 
 export interface SourceRevokeResult {
@@ -9799,6 +10123,19 @@ export interface ValidationReport {
   "unverifiable": string[];
   "verdict": "PASS" | "FAIL" | "UNVERIFIABLE";
   "violations": string[];
+}
+
+export interface VersionCompareOut {
+  "automation_id": string;
+  "edges": Record<string, (Record<string, string>)[]>;
+  "from_state": string;
+  "from_version": number;
+  "identical": boolean;
+  "layout_changed": string[];
+  "nodes": Record<string, (Record<string, unknown>)[]>;
+  "settings": NodeChange[];
+  "to_state": string;
+  "to_version": number;
 }
 
 export interface VideoRef {
