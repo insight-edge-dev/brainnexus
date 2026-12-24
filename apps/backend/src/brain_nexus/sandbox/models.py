@@ -1944,7 +1944,8 @@ class ArticleCreate(RequestModel):
     distribution_platforms: list[Literal["whatsapp", "youtube"]] = Field(default_factory=list, max_length=2)
     # Mission 41 S7: ``article_keyword_metadata`` runs the distribution plan as A28 C027 (relevant descriptors per
     # teaser); None keeps the default plan.
-    variant: Literal["article_keyword_metadata"] | None = None
+    # ``glossary`` builds the glossary/tools brief (C078); ``claim_ledger`` runs the claim ledger step (C019).
+    variant: Literal["article_keyword_metadata", "glossary", "claim_ledger"] | None = None
 
 
 class ArticleSentenceOut(ResponseModel):
@@ -2521,6 +2522,8 @@ class ResearchBackfillCreate(RequestModel):
     content_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     records: list[dict[str, Any]] = Field(default_factory=list, max_length=300)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: the demand baseline of step 6 as a weekly (C003) or monthly (C004) synthesis; None keeps C001
+    variant: Literal["weekly_trend_synthesis", "monthly_theme_synthesis"] | None = None
 
 
 class ResearchSignalsCreate(RequestModel):
@@ -2533,6 +2536,9 @@ class ResearchSignalsCreate(RequestModel):
     signals: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     audience: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: emerging signals (C006, step 1), unanswered questions (C009, step 3) or predictive hypotheses
+    # (C007, step 4); None keeps the default capabilities
+    variant: Literal["emerging_signals", "unanswered_questions", "predictive_hypotheses"] | None = None
 
 
 class ResearchRunResult(ResponseModel):

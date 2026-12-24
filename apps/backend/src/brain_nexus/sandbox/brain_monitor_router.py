@@ -3,6 +3,7 @@
 | Route | Purpose | Who |
 |---|---|---|
 | ``GET /sandbox/v1/brain-monitor/overview`` | agents registered / executable / recently active, workflows per agent | internal; a platform administrator sees every client |
+| ``GET .../tasks`` | the focused tasks a person can start (``focused_tasks``) | internal |
 | ``GET .../executions`` | recent executions with filters | as above; a client principal its own |
 | ``GET .../executions/{id}`` | sources, knowledge, memory, routing, strategy, providers, checks, proposals | same; a client gets no routing, provider or agent detail |
 | ``GET .../executions/{id}/lineage`` | Source -> ... -> Learning from stored rows | same |
@@ -262,6 +263,26 @@ class MonitorLineage(_Out):
     synthetic: Literal[True]
 
 
+class FocusedTask(_Out):
+    format: str
+    workflow_id: str
+    workflow_name: str
+    step: int
+    role_id: str
+    role_name: str
+    capability_id: str
+    capability_name: str
+    start: Literal["objective", "evidence_run", "page"]
+    platforms: list[str]
+    prefix: str | None
+    page: str | None
+
+
+class FocusedTaskList(_Out):
+    items: list[FocusedTask]
+    synthetic: Literal[True]
+
+
 def build_brain_monitor_router(svc: Any) -> APIRouter:
     from brain_nexus.agents.central_brain.monitor import BrainMonitor
 
@@ -275,6 +296,13 @@ def build_brain_monitor_router(svc: Any) -> APIRouter:
                  brand_id: str | None = Query(default=None, max_length=128), days: int = Query(default=7, ge=1, le=90),
                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return guarded(monitor().overview, svc.principal(authorization), tenant_id=tenant_id, brand_id=brand_id, days=days)
+
+    @r.get("/tasks", response_model=FocusedTaskList)
+    def tasks(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        from brain_nexus.agents.central_brain.focused_tasks import focused_tasks
+
+        svc.principal(authorization)
+        return {"items": focused_tasks(svc.brain.registry)[0], "synthetic": True}
 
     @r.get("/executions", response_model=MonitorExecutionList)
     def executions(tenant_id: str | None = Query(default=None, max_length=63),

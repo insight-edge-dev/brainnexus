@@ -518,7 +518,8 @@ class ArticleParams(BrainModel):
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: Annotated[tuple[Literal["whatsapp", "youtube"], ...], Field(max_length=2)] = ()
     # Mission 41 S7: one W11 format variant (A28 C027 at step 6, skills_m41_s7); None keeps the default capabilities
-    variant: Literal["article_keyword_metadata"] | None = None
+    # (Batch 6 lane C: ``glossary`` = A17 C078 at step 1; Batch 8 lane B: ``claim_ledger`` = C019 at step 3; Mission 43)
+    variant: Literal["article_keyword_metadata", "glossary", "claim_ledger"] | None = None
 
 
 UTC_MS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
@@ -799,6 +800,11 @@ class AudienceSignalIn(BrainModel):
     synthetic: bool = False
 
 
+# the workflow each research format variant belongs to (planner PLATFORM_STEP_CAPABILITY, platform "research")
+RESEARCH_VARIANT_WORKFLOW = {"weekly_trend_synthesis": "W02", "monthly_theme_synthesis": "W02",
+                             "emerging_signals": "W03", "unanswered_questions": "W03", "predictive_hypotheses": "W03"}
+
+
 class ResearchParams(BrainModel):
     """W02 historical source ingestion and backfill / W03 live signal monitoring and verification (platform and
     channel "research"). Nothing is fetched from the network: records and signals are manual exports or explicitly
@@ -816,9 +822,14 @@ class ResearchParams(BrainModel):
     signals: Annotated[tuple[TrendSignalIn, ...], Field(max_length=50)] = ()
     audience: Annotated[tuple[AudienceSignalIn, ...], Field(max_length=50)] = ()
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+    # Mission 43: one format variant (RESEARCH_VARIANT_WORKFLOW); None keeps the default capabilities
+    variant: Literal["weekly_trend_synthesis", "monthly_theme_synthesis", "emerging_signals", "unanswered_questions",
+                     "predictive_hypotheses"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "ResearchParams":
+        if self.variant is not None and self.workflow != RESEARCH_VARIANT_WORKFLOW[self.variant]:
+            raise ValueError(f"variant {self.variant!r} is for {RESEARCH_VARIANT_WORKFLOW[self.variant]} only")
         if self.trigger not in RESEARCH_TRIGGERS[self.workflow]:
             raise ValueError(f"trigger must be one of {list(RESEARCH_TRIGGERS[self.workflow])} for {self.workflow}")
         ids = [s.source_id for s in self.sources]
