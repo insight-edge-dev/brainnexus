@@ -62,7 +62,7 @@ function Header() {
   return (
     <PageHeader
       eyebrow="Media"
-      title="Media storage"
+      title="Media library"
       subtitle="Every stored file of a brand: where it is, how much space it uses, its versions, retention and legal holds. Finished files and approved reusable assets go to the managed store; working files stay on local storage."
       actions={
         <Link className="btn" href="/media">
@@ -308,8 +308,8 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                         </td>
                         <td>
                           {STATE_LABEL[a.state]}
-                          {a.in_use ? <span className="cell-sub">In use: {a.in_use_reason ?? "current content"}</span> : null}
-                          {a.expired_by_date && a.state === "ACTIVE" ? <span className="cell-sub">Retention time is over</span> : null}
+                          {a.in_use ? <div className="cell-sub">In use: {a.in_use_reason ?? "current content"}</div> : null}
+                          {a.expired_by_date && a.state === "ACTIVE" ? <div className="cell-sub">Retention time is over</div> : null}
                         </td>
                       </tr>
                     ))}

@@ -76,7 +76,7 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         out[key] = _phase(key, state, started=min(starts) if starts else None,
                           finished=max(ends) if ends and state not in ("current", "not_started") else None,
                           note="; ".join(notes)[:400])
-    if f.approval is not None:
+    if f.approval is not None and not (f.approval == "PENDING" and status in ORDER[:ORDER.index("awaiting_approval")]):
         a = approval or {}
         pending = f.approval == "PENDING"
         out["awaiting_approval"] = _phase("awaiting_approval", "current" if pending else "done",

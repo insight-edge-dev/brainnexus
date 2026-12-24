@@ -231,7 +231,15 @@ function assetLabel(a: ContentAsset): string {
   return a.role ? humanize(a.role) : humanize(a.kind);
 }
 
-function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null): ViewerItem {
+/** The still shown before the video plays: the rendered poster frame, else a thumbnail of the same orientation. */
+function posterOf(assets: readonly ContentAsset[], video: ContentAsset): ContentAsset | undefined {
+  const stills = assets.filter((a) => a.kind === "image" && a.previewable && a.slide_index === null);
+  const tall = (a: ContentAsset) => (a.height ?? 0) > (a.width ?? 0);
+  return stills.find((a) => a.role === "poster") ?? stills.find((a) => (a.role ?? "").startsWith("thumbnail") && tall(a) === tall(video));
+}
+
+function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null, assets: readonly ContentAsset[]): ViewerItem {
+  const still = a.kind === "video" ? posterOf(assets, a) : undefined;
   return {
     id: a.sha256,
     label: `${assetLabel(a)} of ${d.title}`,
@@ -239,6 +247,7 @@ function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null
     mime: a.mime_type,
     url: a.previewable ? contentMediaUrl(d.content_id, a.sha256, "preview", tenant) : null,
     downloadUrl: contentMediaUrl(d.content_id, a.sha256, "download", tenant),
+    poster: still ? contentMediaUrl(d.content_id, still.sha256, "preview", tenant) : null,
     loadText: () => contentApi.text(d.content_id, a.sha256, tenant),
   };
 }
@@ -251,7 +260,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   const [slide, setSlide] = useState(() => Math.max(0, deck.findIndex((a) => a.sha256 === initial)));
   const [large, setLarge] = useState<number | null>(null);
   const t = tenant;
-  const items = useMemo(() => new Map(assets.map((a) => [a.sha256, viewerItem(d, a, t)])), [assets, d, t]);
+  const items = useMemo(() => new Map(assets.map((a) => [a.sha256, viewerItem(d, a, t, assets)])), [assets, d, t]);
   const gallery = useMemo(() => assets.filter((a) => a.previewable && a.kind !== "subtitle").map((a) => items.get(a.sha256) as ViewerItem), [assets, items]);
   const sheet = useMemo(() => deck.map((a) => ({ ...(items.get(a.sha256) as ViewerItem), label: assetLabel(a) })), [deck, items]);
   if (assets.length === 0) {
@@ -267,7 +276,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   }
   const carousel = deck.length > 1;
   const picked = current ? (assets.find((a) => a.sha256 === current) ?? null) : null;
-  const shown = picked ?? (carousel ? deck[Math.min(slide, deck.length - 1)] : (assets.find((a) => a.previewable) ?? assets[0]));
+  const shown = picked ?? (carousel ? deck[Math.min(slide, deck.length - 1)] : (assets.find((a) => a.role === "video") ?? assets.find((a) => a.previewable) ?? assets[0]));
   const toSlide = (i: number) => {
     setCurrent(null);
     setSlide(Math.max(0, Math.min(deck.length - 1, i)));
@@ -331,7 +340,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                       </div>
                     </td>
                     <td className="nowrap">
-                      {a.width && a.height ? `${a.width}×${a.height}` : "dimensions not reported"}
+                      {a.width && a.height ? `${a.width}×${a.height}` : a.kind === "image" || a.kind === "video" ? "dimensions not reported" : null}
                       <div className="cell-sub">{a.duration_ms !== null ? durationText(a.duration_ms) : ""}</div>
                     </td>
                     <td className="nowrap">
@@ -683,7 +692,7 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
           v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
         </strong>
         <span className="small muted">{d.selected_status_reason}</span>
-        {media ? <FileView item={{ ...viewerItem(d, media, tenant), label: `Version ${d.selected_version}` }} /> : <div className="media-thumb">No media in this version</div>}
+        {media ? <FileView item={{ ...viewerItem(d, media, tenant, shown), label: `Version ${d.selected_version}` }} /> : <div className="media-thumb">No media in this version</div>}
         <span className="small muted">
           {shown.length} file(s) to view · quality: {d.quality.evaluation_status ?? "not reported"} · approval: {d.approval?.decision ?? "no request"}
         </span>

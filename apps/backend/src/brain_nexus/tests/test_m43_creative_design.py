@@ -220,3 +220,46 @@ def test_a_low_chart_keeps_its_labels_apart_and_a_page_is_complete_with_all_its_
             joined = Image.alpha_composite(joined, part)
         diff = ImageChops.difference(joined.getchannel("A"), im[0].getchannel("A"))
         assert sum(diff.histogram()[64:]) < 200, "nothing is lost between the parts"
+
+
+# ---- a client's finished script -----------------------------------------------------------------------------------
+_OWN = {"script_ref": "run-1", "headline": "Risk per trade", "exact": True,
+        "key_message": "Decide the most you accept to lose before the trade.",
+        "points": ("Risk per trade: Decide in advance how much of the account a single trade may lose, and write it down "
+                   "before you open the position, every time.",
+                   "Placing a stop-loss: Place it where the idea is proven wrong.",
+                   "Keeping a journal: Write down why each position was opened."),
+        "takeaway": "Save this guide for your next session."}
+
+
+def _own(fmt="carousel", topic="Diversification basics", **kw):
+    from brain_nexus.media.creative import brief as B
+
+    return B.build_batch(tenant_id="t", brand_id="b", seed="s", requests=[B.BriefRequest(
+        topic=topic, format_key=fmt, platform="whatsapp", aspect="1:1", copy_override=B.CopyOverride(**_OWN),
+        **kw)]).briefs[0]
+
+
+def test_an_exact_script_never_gets_playbook_sentences_even_on_a_playbook_topic():
+    b = _own(units=5)
+    assert b.calculation is None and {u.role for u in b.units} <= {"cover", "point", "takeaway", "checklist", "framework"}
+    said = " ".join(b.all_text().split()).lower()
+    for foreign in ("fund", "portfolio", "asset", "myth"):
+        assert foreign not in said, foreign
+    assert b.units[-1].body == ""  # the closing line already asks to save it
+
+
+def test_long_points_are_listed_by_title_and_one_picture_says_the_main_point():
+    b = _own("social_static")
+    u = b.units[0]
+    assert _OWN["key_message"] in (u.body, u.headline)
+    assert all(len(p) <= 90 for p in u.points) and not u.cells
+
+
+def test_everyday_trades_have_their_own_pictures():
+    from brain_nexus.media.creative.illustration import LABELS, SCENES, match_scene
+
+    want = {"Feed the starter": "starter", "Steam for a crisp crust": "oven", "Bread dough hydration": "bowl",
+            "Cooling a loaf": "loaf", "Warming up at home": "mat", "The bodyweight squat": "dumbbell",
+            "Progress in home workouts": "dumbbell", "Buying your first home": "home_key"}
+    assert {k: match_scene(k) for k in want} == want and set(SCENES) == set(LABELS)

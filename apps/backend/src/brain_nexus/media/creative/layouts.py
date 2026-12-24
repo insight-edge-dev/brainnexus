@@ -506,11 +506,13 @@ def checklist(s: PageSpec, z: dict[str, float]) -> str:
     g = 14 * u
     rh = min((st.h - note - (g if s.body else 0) - g * (n - 1)) / n, 190 * u)
     cs = min(56 * u, rh * 0.6)
+    level = "subhead" if n <= 5 else "body"
+    room = max(2, min(4, int((rh - 12 * u) / H._line_px(s, level))))  # as many lines as the row really has
     rows = "".join(
         f'<div class="cell" data-step="{i + 1}" data-layer="surface" data-el="row_{i + 1}" style="{_box(st.x, st.y + i * (rh + g), st.w, rh)}">'
         f'<div class="cellin" data-fit-box="row_{i + 1}" data-fit-group="rows" style="inset:{_px(6 * u)} {_px(26 * u)};flex-direction:row;'
         f'align-items:center;gap:{_px(22 * u)}"><span class="cmark">{H._check_svg(cs)}</span>'
-        f'{_t(f"item_{i + 1}", "subhead" if n <= 5 else "body", t, cls="sinkc grow", max_lines=2)}</div></div>'
+        f'{_t(f"item_{i + 1}", level, t, cls="sinkc grow", max_lines=room)}</div></div>'
         for i, t in enumerate(items))
     y = st.y + n * rh + (n - 1) * g + g
     tail = (f'<div class="panel" data-step="{n + 1}" data-layer="surface" data-el="note" style="{_box(st.x, y, st.w, st.y + st.h - y)}">'

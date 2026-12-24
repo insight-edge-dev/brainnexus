@@ -40,7 +40,7 @@ test("creative: 503 CLOUDINARY_NOT_AUTHORIZED reads as store-not-configured with
 test("/media offline: the storage card says it needs the backend; no provider object, no backend call", async ({ page }) => {
   const calls = await noBackend(page);
   await page.goto("/media");
-  await expect(page.locator("h1")).toHaveText("Media Library");
+  await expect(page.locator("h1")).toHaveText("Media Tools");
   const s = page.getByTestId("media-storage");
   await expect(s.getByTestId("media-storage-state")).toHaveAttribute("data-state", "OFFLINE");
   await expect(s).toContainText("not available in Offline Demo Mode");

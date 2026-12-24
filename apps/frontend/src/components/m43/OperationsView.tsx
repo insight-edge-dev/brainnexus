@@ -218,7 +218,7 @@ function StorageCard({ mode, tenant }: { mode: ApiMode; tenant: string | null })
       <div className="card-head">
         <h2 id="ops-storage-h">Storage</h2>
         <Link className="btn btn-sm" href="/media/library">
-          Media storage
+          Media library
         </Link>
       </div>
       <SectionGate state={usage.state} retry={usage.retry} what="Storage" testId="operations-storage-state" rows={1}>

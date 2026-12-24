@@ -72,6 +72,7 @@ class CreativeLabCopy(BaseModel):
     myth: str = Field(default="", max_length=160)
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
+    exact: bool = Field(default=False, description="a finished script: only these words, no sandbox playbook text")
     sources: list[str] = Field(default_factory=list, max_length=3,
                                description="names of the sources the script rests on (shown on the page)")
 

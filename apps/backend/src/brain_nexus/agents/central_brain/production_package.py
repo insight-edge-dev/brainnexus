@@ -202,7 +202,8 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                   palette: dict[str, str] | None = None, presenter: dict[str, Any] | None = None,
                   alt_texts: list[str] | None = None, voiceover: dict[str, Any] | None = None,
                   provider_tasks: list[dict[str, Any]] | None = None,
-                  render_status: list[str] | None = None, financial: bool = True) -> dict[str, Any]:
+                  render_status: list[str] | None = None, financial: bool = True,
+                  design_quality: dict[str, Any] | None = None) -> dict[str, Any]:
     """The output package of one content type with per-item completeness checks (deterministic).
 
     ``render_status``: the status of every render bundle that produced the files; anything but RENDERED (e.g.
@@ -335,6 +336,16 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                            p.get("provider_id", "mock") == "mock", group="compliance",
                            detail="real presenter requests need an owner-recorded avatar consent (none is invented)"))
         items.append(disclaimer("script", script))
+    if design_quality:  # Mission 43: the creative engine's own inspection replaces the plan's palette check
+        items = [i for i in items if i["key"] not in ("palette_membership", "palette_consistency")]
+        checks.pop("palette", None)
+        checks["design_quality"] = {k: design_quality.get(k) for k in ("brief_id", "report_id", "score", "verdict",
+                                                                       "holds", "placeholders")}
+        items.append(_item("design_quality", present=design_quality.get("score") is not None,
+                           ok=not design_quality.get("holds"), group="quality",
+                           detail=f"quality {design_quality.get('score')}/100"
+                                  + (f"; held: {'; '.join(design_quality['holds'])[:200]}"
+                                     if design_quality.get("holds") else "")))
     if render_status is not None:
         bad = [x for x in render_status if x != "RENDERED"]
         items.append(_item("render_qa", present=bool(render_status), ok=not bad, group="quality",

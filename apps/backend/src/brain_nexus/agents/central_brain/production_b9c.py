@@ -491,6 +491,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
+               "design",  # Mission 43: brief, quality report and score of the designed media
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
@@ -1493,7 +1494,7 @@ class _Ctx:
         composed: list[dict[str, Any]] = []
         rendered = False
         try:
-            self.runner._s8_render(self.spec, self.st, rec)
+            self._render_media(rec)
             rendered = True
         finally:
             composed = self._compose_provider_image(rec)
@@ -1530,7 +1531,29 @@ class _Ctx:
         if pp and pp.get("status") == "READY_FOR_APPROVAL":
             rec.reason = (rec.reason + "; " if rec.reason else "") + str(pp.get("reason"))
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
-                "note": "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
+                "note": "creative engine render, inspected by the quality checks (brand kit not yet approved)"
+                        if self.st.get("design") else
+                        "local Pillow/FFmpeg renders of synthetic SANDBOX layouts (not brand approved)"}
+
+    def _render_media(self, rec: StageRecord) -> None:
+        """Mission 43: the creative engine makes the media (``production_design``); the plain layout cards only when it
+        cannot, and then the record says why."""
+        from brain_nexus.agents.central_brain import production_design as pd
+
+        declined = None
+        try:
+            design = pd.render(self, rec)
+            if design is not None:
+                self.st["design"] = design
+                if design["holds"]:
+                    raise _Held("DESIGN_QUALITY_HELD: " + "; ".join(design["holds"])[:400], rec.evidence)
+                return
+        except pd.Declined as e:
+            declined = {"status": "NOT_MADE", "code": e.code, "reason": e.message}
+        self.runner._s8_render(self.spec, self.st, rec)
+        if declined:
+            rec.evidence["design"] = declined
+            rec.reason += f"; plain layout used ({declined['code']}: {declined['reason'][:160]})"
 
     def _carousel_manifest(self, rec: StageRecord) -> list[dict[str, Any]]:
         """Home integration: the W10 carousel sequence manifest for a connected run (the creative render stores the
@@ -1606,10 +1629,18 @@ class _Ctx:
             design = steps.get("C024") or None
             palette = (steps.get("C023") or {}).get("palette")
             caption = (steps.get("C026") or {}).get("caption")
+            made = self.st.get("design") or {}
+            if meta and made.get("chapters"):  # the video's own times, not the plan's
+                from brain_nexus.agents.central_brain.production_design import with_chapters
+
+                meta = {**meta, "description": with_chapters(str(meta.get("description") or ""),
+                                                             [(int(a), str(t)) for a, t in made["chapters"]])}
             text = caption if self.spec.key in ("static", "carousel") and caption else self._payload()
             return build_package(self.spec.key, title=str(self.st.get("title") or ""), text=text, files=files,
                                  metadata=meta, design=design, palette=palette,
-                                 alt_texts=[a.get("alt_text", "") for a in (design or {}).get("assets") or []],
+                                 alt_texts=made.get("alt_texts") or [a.get("alt_text", "") for a in
+                                                                     (design or {}).get("assets") or []],
+                                 design_quality=made or None,
                                  presenter=self.st.get("presenter"), render_status=statuses or None,
                                  financial=is_financial(self.st.get("full")))
         except Exception as e:  # noqa: BLE001 - a package defect is recorded, never hidden

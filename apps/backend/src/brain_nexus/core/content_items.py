@@ -247,6 +247,10 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
         return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
             "the run's requester resumes it (scheduling preparation)"
+    making = next(((i, k) for i, (k, s, _r) in sorted(by.items()) if i < 16 and s not in FINAL_STAGE), None)
+    if f.approval == "PENDING" and making and f.exec_status == "RUNNING":  # nothing to look at yet (Mission 43)
+        return STAGE_PHASE.get(making[0], "generating"), \
+            f"stage {making[0]} ({making[1].replace('_', ' ')}) in progress; approval opens when it is finished", None
     if f.approval == "PENDING":
         return "awaiting_approval", "an independent approver decides this version", \
             "an independent approver approves, rejects or requests a revision"

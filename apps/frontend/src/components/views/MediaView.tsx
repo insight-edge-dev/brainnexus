@@ -65,7 +65,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
       eyebrow="Workspace · Media"
-      title="Media Library"
+      title="Media Tools"
       subtitle="Stored media for the brand in scope, inspected from file headers, with PROPOSED platform profiles and rights/subtitle checks. Nothing is rendered, played, uploaded, generated, licensed or published from this page."
       actions={
         onRefresh ? (

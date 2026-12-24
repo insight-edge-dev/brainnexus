@@ -18,6 +18,9 @@ from sqlalchemy import create_engine, text
 os.environ["BN_ENV"] = "test"
 # Never read the repository's root .env / .local/provider.env (developer credentials) from a test process.
 os.environ["BN_CONFIG_FILES"] = "0"
+# Suites that test other stages of a production run use the plain layout cards (a full designed render takes minutes).
+# The product default is the creative engine: test_m43_production_design*.py run with it.
+os.environ.setdefault("BN_PRODUCTION_DESIGN", "layout")
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 os.environ.pop("LANGSMITH_API_KEY", None)

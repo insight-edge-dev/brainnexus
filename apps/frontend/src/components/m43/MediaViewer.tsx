@@ -21,6 +21,8 @@ export interface ViewerItem {
   /** null: no inline preview exists for this file. */
   url: string | null;
   downloadUrl: string | null;
+  /** A still shown before a video plays (its first frame is often dark). */
+  poster?: string | null;
   /** Reads the file as text (captions, manifests, articles). */
   loadText?: () => Promise<ContentTextPreview>;
 }
@@ -74,7 +76,7 @@ export function FileView({ item, onOpen }: { item: ViewerItem; onOpen?: () => vo
     );
   }
   if (item.url && item.kind === "video") {
-    return <video key={item.url} src={item.url} controls playsInline preload="metadata" className="viewer-video" aria-label={item.label} onError={fail} data-testid="content-preview-video" />;
+    return <video key={item.url} src={item.url} poster={item.poster ?? undefined} controls playsInline preload="metadata" className="viewer-video" aria-label={item.label} onError={fail} data-testid="content-preview-video" />;
   }
   if (item.url && item.kind === "audio") {
     return <audio key={item.url} src={item.url} controls preload="metadata" style={{ width: "100%" }} aria-label={item.label} onError={fail} data-testid="content-preview-audio" />;

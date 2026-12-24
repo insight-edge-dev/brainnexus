@@ -147,7 +147,7 @@ test.describe("budget, readiness, media, session, memory offline", () => {
   test("/media: library from /creative/assets, header-only detail, PROPOSED profiles, rights BLOCKED, tools disabled offline", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/media");
-    await expect(page.locator("h1")).toHaveText("Media Library");
+    await expect(page.locator("h1")).toHaveText("Media Tools");
     await expect(page.getByTestId("media-library-state")).toHaveAttribute("data-state", "OK");
     await expect(page.getByTestId("media-asset")).toHaveCount(1);
     await expect(page.getByTestId("media-render-scope")).toContainText("playback tested: false");

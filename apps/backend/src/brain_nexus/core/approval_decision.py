@@ -65,6 +65,7 @@ SELF = (409, "SELF_APPROVAL")
 DUPLICATE = (409, "DUPLICATE_APPROVER")
 EXPIRED = (409, "APPROVAL_EXPIRED")
 CONTENT_CHANGED = (409, "CONTENT_CHANGED")
+NOT_FINISHED = (409, "CONTENT_NOT_FINISHED")
 FINANCIAL_PENDING = (409, "FINANCIAL_REVIEW_REQUIRED")
 
 
@@ -299,6 +300,20 @@ class Outcome:
     state: State
 
 
+def unfinished_stage(conn: Connection, tenant_id: str, approval_id: str) -> str | None:
+    """Mission 43: the stage a running production run is still working on before its approval stage, or None. Nobody
+    approves a video that is not rendered yet; rejecting is always possible."""
+    stages = conn.execute(text(
+        "SELECT result->'stages' FROM brain_executions WHERE tenant_id=:t AND status='RUNNING'"
+        " AND objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id'=:a"
+        " ORDER BY created_at DESC LIMIT 1"),
+        {"t": tenant_id, "a": approval_id}).scalar()
+    if isinstance(stages, str):
+        stages = json.loads(stages)
+    return next((str(s.get("name") or s.get("key")) for s in stages or [] if int(s.get("index") or 0) < 16
+                 and s.get("status") not in ("PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE")), None)
+
+
 def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *, asset_hash: str,
            content_version: int | None = None, note: str | None = None,
            regulated_slugs: frozenset[str] = frozenset(), now: datetime | None = None) -> Outcome:
@@ -314,6 +329,9 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
     if content_version is not None and content_version != version:
         raise DecisionRefused(CONTENT_CHANGED, "the content changed since it was reviewed; review the new version",
                               {"content_version": version})
+    if decision != "reject" and (stage := unfinished_stage(conn, tid, aid)):
+        raise DecisionRefused(NOT_FINISHED, "the media of this content is still being made; approve it when it can be"
+                                            " seen", {"stage": stage})
     run = _run_for(conn, tid, aid)
     req = requirement(conn, row, regulated_slugs=regulated_slugs, run=run)
     check_signer(p, human_required=req.human_required)

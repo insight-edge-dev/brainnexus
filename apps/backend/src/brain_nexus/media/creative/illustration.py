@@ -695,6 +695,122 @@ def _risk_slice(c: Ink) -> str:
             + part(0.6, path(cut, c.acc), "0% 50%"))
 
 
+# ---- everyday trades: baking and food, training, shops, computers --------------------------------------------------
+def _halo(c: Ink, y: float = 470, r: float = 370) -> str:
+    return part(0, circ(500, y, r, c.back))
+
+
+def _steam(x: float, y: float, h: float, fill: str) -> str:
+    return path(f"M{_n(x)} {_n(y)}q{_n(-h * .28)} {_n(-h * .25)} 0 {_n(-h * .5)}t0 {_n(-h * .5)}", stroke=fill, sw=16)
+
+
+def _loaf_shape(x: float, y: float, w: float, c: Ink) -> str:
+    """A round loaf standing on ``y`` with three cuts."""
+    h = w * 0.56
+    body = path(f"M{_n(x - w / 2)} {_n(y - h * .3)}C{_n(x - w / 2)} {_n(y - h * 1.05)} {_n(x + w / 2)} {_n(y - h * 1.05)} "
+                f"{_n(x + w / 2)} {_n(y - h * .3)}Q{_n(x + w / 2)} {_n(y)} {_n(x + w * .38)} {_n(y)}H{_n(x - w * .38)}Q"
+                f"{_n(x - w / 2)} {_n(y)} {_n(x - w / 2)} {_n(y - h * .3)}Z", c.acc)
+    base = path(f"M{_n(x - w / 2)} {_n(y - h * .3)}Q{_n(x)} {_n(y - h * .06)} {_n(x + w / 2)} {_n(y - h * .3)}Q"
+                f"{_n(x + w / 2)} {_n(y)} {_n(x + w * .38)} {_n(y)}H{_n(x - w * .38)}Q{_n(x - w / 2)} {_n(y)} "
+                f"{_n(x - w / 2)} {_n(y - h * .3)}Z", c.acc_d)
+    cuts = "".join(path(f"M{_n(x + d * w - w * .07)} {_n(y - h * .4)}Q{_n(x + d * w - w * .02)} {_n(y - h * .66)} "
+                        f"{_n(x + d * w + w * .09)} {_n(y - h * .74)}", stroke=c.paper, sw=w * 0.038)
+                   for d in (-0.24, 0, 0.24))
+    return body + base + cuts
+
+
+def _loaf(c: Ink) -> str:
+    board = rect(130, 806, 740, 54, c.main, 27) + rect(130, 806, 740, 18, c.main_l, 9)
+    ear = path("M800 800C790 640 806 560 830 470", stroke=c.leaf_d, sw=10) + "".join(
+        _leaf(806 + i * 5, 690 - i * 58, 66, a, c.leaf) for i in range(4) for a in (-52, 52))
+    return (_halo(c) + part(0.08, shadow(500, 360, c) + board) + part(0.3, _loaf_shape(440, 808, 500, c))
+            + part(0.55, ear) + part(0.7, "".join(_steam(x, 478, 150, c.sec) for x in (340, 440, 540)), "50% 100%"))
+
+
+def _oven(c: Ink) -> str:
+    box = rect(190, 200, 620, 660, c.main, 34) + rect(190, 200, 620, 124, c.main_d, 34) + rect(190, 290, 620, 34, c.main_d)
+    knobs = "".join(circ(x, 262, 28, c.acc if x == 290 else c.paper) for x in (290, 390, 610, 710))
+    door = rect(246, 372, 508, 410, c.main_d, 26) + rect(286, 440, 428, 296, c.acc_l, 18)
+    glow = rect(286, 700, 428, 36, c.acc, 12, 'fill-opacity="0.6"') + rect(286, 690, 428, 12, c.main_d)
+    return (_halo(c) + part(0.08, shadow(500, 340, c) + box + knobs) + part(0.28, door + glow
+            + rect(300, 394, 400, 22, c.main_l, 11)) + part(0.5, _loaf_shape(500, 692, 280, c)))
+
+
+def _bowl(c: Ink) -> str:
+    dough = path("M250 520C270 380 390 350 480 376C580 322 742 386 752 520Z", c.paper) + path(
+        "M330 470q60 -56 130 -34M560 440q58 -20 104 26", stroke=c.acc_l, sw=14)
+    bowl = path("M190 510H810C806 690 690 806 610 826H390C310 806 194 690 190 510Z", c.main) + path(
+        "M190 510H810Q808 552 800 588H200Q192 552 190 510Z", c.main_l) + rect(380, 822, 240, 38, c.main_d, 14)
+    spoon = path("M640 470L800 190", stroke=c.acc_d, sw=36) + at(806, 170, 1, ell(0, 0, 46, 74, c.acc), 30)
+    grains = "".join(circ(x, y, 9, c.acc) for x, y in ((150, 830), (112, 800), (176, 796), (862, 834), (900, 806)))
+    return (_halo(c) + part(0.45, spoon, "30% 100%") + part(0.3, dough) + part(0.08, shadow(500, 300, c) + bowl)
+            + part(0.65, grains))
+
+
+def _starter(c: Ink) -> str:
+    glass = rect(300, 260, 400, 600, c.paper, 56, 'fill-opacity="0.75"') + rect(
+        300, 260, 400, 600, "none", 56, f'stroke="{c.main_l}" stroke-width="14"')
+    fill = path("M312 470Q400 430 500 462T688 452V806Q688 848 646 848H354Q312 848 312 806Z", c.acc_l) + "".join(
+        circ(x, y, q, c.paper) for x, y, q in ((390, 560, 24), (470, 640, 34), (590, 560, 28), (560, 740, 22),
+                                               (400, 740, 18), (640, 670, 18), (500, 520, 14)))
+    mark = rect(286, 640, 428, 22, c.sec_d, 8)
+    lid = rect(276, 196, 448, 82, c.main, 24) + rect(276, 240, 448, 14, c.main_d)
+    return (_halo(c) + part(0.08, shadow(500, 260, c) + glass) + part(0.3, fill) + part(0.5, mark, "0% 50%")
+            + part(0.2, lid, "50% 0%"))
+
+
+def _dumbbell(c: Ink) -> str:
+    def one(x: float, y: float, s: float, a: str, b: str) -> str:
+        return at(x, y, s, rect(-150, -20, 300, 40, c.main_l, 12) + "".join(
+            rect(k * 170 - 36, -118, 72, 236, a, 20) + rect(k * 236 - 28, -84, 56, 168, b, 18) for k in (-1, 1)))
+    ball = circ(742, 650, 150, c.sec) + path("M612 590Q742 520 872 590M600 690Q742 780 884 690", stroke=c.sec_d, sw=12)
+    return (_halo(c) + part(0.08, shadow(500, 390, c)) + part(0.2, ball) + part(0.4, one(400, 724, 1.15, c.main, c.main_d))
+            + part(0.6, rect(300, 712, 200, 24, c.acc, 12)))
+
+
+def _mat(c: Ink) -> str:
+    mat = path("M120 860L250 760H800L880 860Z", c.main) + path("M190 830L286 778H770", stroke=c.main_l, sw=10)
+    roll = circ(812, 780, 80, c.main_d) + circ(812, 780, 52, c.main_l) + circ(812, 780, 26, c.main_d)
+    bottle = rect(300, 480, 130, 300, c.sec, 40) + rect(326, 420, 78, 74, c.sec_d, 14) + rect(300, 590, 130, 84, c.paper)
+    towel = rect(500, 690, 220, 40, c.acc, 18) + rect(500, 734, 220, 40, c.acc_l, 18)
+    sun = circ(640, 380, 96, c.acc_l) + "".join(at(640, 380, 1, rect(-9, -170, 18, 48, c.acc, 9), a) for a in range(0, 360, 45))
+    return (_halo(c) + part(0.2, sun, "50% 50%") + part(0.08, shadow(500, 400, c) + mat + roll) + part(0.42, bottle)
+            + part(0.6, towel))
+
+
+def _plate(c: Ink) -> str:
+    plate = circ(500, 520, 300, c.paper) + circ(500, 520, 300, "none", f'stroke="{c.main_l}" stroke-width="12"') + circ(
+        500, 520, 214, c.bg)
+    food = path("M500 520V330A190 190 0 0 1 664 615Z", c.acc) + path("M500 520L664 615A190 190 0 0 1 336 615Z", c.leaf) + path(
+        "M500 520L336 615A190 190 0 0 1 500 330Z", c.sec)
+    fork = rect(92, 420, 26, 400, c.main, 13) + "".join(rect(x, 260, 16, 150, c.main, 8) for x in (66, 97, 128)) + rect(
+        66, 390, 78, 40, c.main, 18)
+    knife = rect(884, 520, 26, 300, c.main, 13) + path("M884 540V270Q940 330 926 540Z", c.main_l)
+    return _halo(c, 500, 400) + part(0.08, plate, "50% 50%") + part(0.35, food, "50% 50%") + part(0.55, fork + knife)
+
+
+def _shop(c: Ink) -> str:
+    front = rect(180, 420, 640, 440, c.paper, 10) + rect(240, 560, 220, 300, c.main, 10) + circ(432, 716, 12, c.acc) + rect(
+        510, 560, 250, 190, c.sec_l, 10) + rect(510, 750, 250, 26, c.main_l, 6)
+    awn = "".join(path(f"M{150 + i * 100} 300H{250 + i * 100}V430Q{200 + i * 100} 486 {150 + i * 100} 430Z",
+                       c.acc if i % 2 == 0 else c.paper) for i in range(7))
+    sign = rect(150, 240, 700, 66, c.main_d, 14)
+    pots = _plant(850, 800, 120, c, 3) + _pot(850, 800, 84, 60, c)
+    return (_halo(c) + part(0.08, shadow(500, 400, c) + front) + part(0.35, sign + awn, "50% 0%") + part(0.55, pots)
+            + part(0.65, rect(566, 690, 60, 60, c.acc, 8) + rect(650, 660, 60, 90, c.leaf, 8)))
+
+
+def _laptop(c: Ink) -> str:
+    screen = rect(210, 260, 580, 420, c.main_d, 28) + rect(240, 290, 520, 360, c.paper, 12)
+    page = rect(280, 330, 200, 28, c.main, 14) + "".join(rect(280, 390 + i * 44, 210 - (i % 2) * 50, 16, c.sec, 8)
+                                                          for i in range(5)) + rect(530, 330, 190, 170, c.acc_l, 12)
+    play = circ(625, 415, 46, c.acc) + poly([(610, 390), (610, 440), (652, 415)], c.paper) + rect(530, 530, 190, 60, c.sec, 12)
+    base = path("M130 690H870L910 800Q914 832 880 832H120Q86 832 90 800Z", c.main) + rect(410, 700, 180, 20, c.main_d, 10)
+    cup = rect(812, 560, 96, 128, c.acc, 16) + path("M908 590q52 0 52 36t-52 36", stroke=c.acc, sw=16)
+    return (_halo(c) + part(0.08, shadow(500, 420, c) + screen + base) + part(0.35, page) + part(0.5, play, "50% 50%")
+            + part(0.65, cup))
+
+
 DIAGRAM_NOTE = "Diagram is a schematic of the idea, not market data."
 # scene -> labels: (text, x, y, anchor, (line from, line to) or None) in the 1000 x 1000 space
 CALLOUTS: dict[str, tuple[tuple[str, float, float, str, tuple[float, float, float, float] | None], ...]] = {
@@ -734,7 +850,8 @@ SCENES: dict[str, Callable[[Ink], str]] = {
     "magnifier": _magnifier, "calendar": _calendar, "signpost": _signpost, "compass": _compass, "circuit": _circuit,
     "bulb": _bulb, "heart": _heart, "home_key": _home_key, "globe": _globe, "gears": _gears, "megaphone": _megaphone,
     "chat": _chat, "boat": _boat, "stairs": _stairs, "target": _target, "jar": _jar, "steady": _steady,
-    "checklist": _checklist}
+    "checklist": _checklist, "loaf": _loaf, "oven": _oven, "bowl": _bowl, "starter": _starter, "dumbbell": _dumbbell,
+    "mat": _mat, "plate": _plate, "shop": _shop, "laptop": _laptop}
 LABELS: dict[str, str] = {
     "candle": "two price candles with their parts", "price_range": "a price line moving between two areas",
     "trend_average": "price candles above a smoothed average line", "risk_reward": "a planned gain area above a smaller "
@@ -750,7 +867,10 @@ LABELS: dict[str, str] = {
     "places", "gears": "interlocking gears", "megaphone": "a megaphone", "chat": "a conversation", "boat": "a sailing "
     "boat on waves near a lighthouse", "stairs": "steps completed one by one", "target": "a target with an arrow in its "
     "centre", "jar": "a jar filled layer by layer", "steady": "different shapes balanced on one beam", "checklist":
-    "a clipboard with checked items"}
+    "a clipboard with checked items", "loaf": "a fresh round loaf on a board", "oven": "bread baking in an oven",
+    "bowl": "dough in a mixing bowl", "starter": "a jar of bubbling starter", "dumbbell": "training weights and a ball",
+    "mat": "a training mat with a bottle and a towel", "plate": "a balanced plate", "shop": "a small shop front",
+    "laptop": "a laptop with an open page"}
 
 # word patterns -> scene, most specific first (a unit's own words decide before the topic's)
 _WORDS: tuple[tuple[str, str], ...] = (
@@ -758,6 +878,14 @@ _WORDS: tuple[tuple[str, str], ...] = (
     (r"moving average|trend (line|following)|smooth", "trend_average"),
     (r"risk.?(and|/|to|versus|vs)?.?reward|planned (gain|loss)", "risk_reward"),
     (r"position siz|at risk on|risk per trade", "risk_slice"),
+    (r"\bstarter\b|levain|ferment|\byeast\b", "starter"), (r"\bovens?\b|\bsteam\b|preheat|\bcrust", "oven"),
+    (r"\bdough\b|knead|\bflour\b|batter|whisk|hydration", "bowl"),
+    (r"\bloa(f|ves)\b|\bbread\b|\bbak(e|es|er|ers|ery|ing)\b|sourdough|\bcrumb\b|pastr", "loaf"),
+    (r"warm(ing)?.?up|stretch|\byoga\b|rest days?|\brecover|mobility|between sessions", "mat"),
+    (r"squat|push.?up|dumbbell|\bworkouts?\b|strength|repetitions?|\bgym\b|fitness|exercis", "dumbbell"),
+    (r"\bmeals?\b|\bfood\b|nutrition|recipe|\bcook|\bdiet\b|protein|restaurant|\bmenu\b", "plate"),
+    (r"\bshops?\b|\bstore\b|small business|retail|storefront|customers?\b", "shop"),
+    (r"laptop|website|online class|webinar|web page|\bblog\b", "laptop"),
     (r"concentrat|single (stock|asset|bet)|one (asset|investment|outcome)|same stocks|overlap", "one_basket"),
     (r"diversif|different (kinds of )?assets|asset types?|spread (money|risk|across)", "baskets"),
     (r"rebalanc|asset allocation|\bmix\b|offset each other", "steady"),
@@ -782,8 +910,9 @@ _WORDS: tuple[tuple[str, str], ...] = (
     (r"forex|currenc|global|world|international|export|trade war|geopolit|econom", "globe"),
     (r"\bai\b|artificial intelligence|software|technolog|chip|algorithm|machine learning|digital|cloud|automation tool",
      "circuit"),
-    (r"health|medic|patient|clinic|doctor|wellness|heart|fitness", "heart"),
-    (r"real estate|property|home|house|rent|mortgage|housing", "home_key"),
+    (r"health|medic|patient|clinic|doctor|wellness|heart", "heart"),
+    (r"real estate|property|\bhomes?\b(?! (work|bak|train|session|practice|office|cook|studio))|\bhouses?\b|\brent|mortgage|housing",
+     "home_key"),
     (r"automat|process|workflow|system|operat|efficien", "gears"),
     (r"launch|announce|offer|promot|introduc|new arrival|event", "megaphone"),
     (r"question|community|feedback|conversation|communicat|support|answer", "chat"),

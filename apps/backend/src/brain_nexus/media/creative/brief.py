@@ -120,6 +120,7 @@ class CopyOverride(_M):
     myth: str = Field(default="", max_length=160)
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
+    exact: bool = Field(default=False, description="a finished script: only these words, no sandbox playbook text")
     sources: tuple[str, ...] = Field(default=(), max_length=3)  # names of the sources the script rests on (shown)
 
 
@@ -522,6 +523,19 @@ def _copy_point(p: str) -> Point:
     return Point(title.strip(), rest.strip(), p) if sep and rest.strip() and len(title) <= 60 else Point(p, "", p)
 
 
+CELL_CHARS = 130
+LIST_ITEM_CHARS = 90  # what a row of a list shows without small print
+
+
+def _listed(points: tuple[Point, ...]) -> tuple[str, ...]:
+    """The rows of a list of points: each point in full, or, when that would be small print, their own short titles
+    (a voice still says the full text)."""
+    full = tuple(p.narration for p in points)
+    if all(p.title and p.text for p in points) and max(map(len, full), default=0) > LIST_ITEM_CHARS:
+        return tuple(p.title for p in points)
+    return full
+
+
 def _kicker(topic: str, limit: int = 28) -> str:
     """A short label from the caller's topic: whole words only, never ending on a connecting word."""
     words: list[str] = []
@@ -547,7 +561,9 @@ def _topic_from_copy(req: BriefRequest) -> Topic:
                  "script (not reported here).", audience_level="building", questions=(),
                  angles=(c.key_message,), hooks={p: hook for p in HOOK_PATTERNS}, headline=c.headline,
                  highlight=c.highlight, key_message=c.key_message, points=pts, myth=c.myth, fact=c.fact,
-                 fact_why="", checklist=tuple(c.points[:6]), takeaway=c.takeaway, cta="Save this for later.")
+                 fact_why="", checklist=_listed(pts[:6]), takeaway=c.takeaway,
+                 # one request to save is enough
+                 cta="" if re.search(r"\b(save|keep|bookmark)\b", c.takeaway, re.I) else "Save this for later.")
 
 
 def _topic_from_data(req: BriefRequest) -> Topic:
@@ -584,7 +600,7 @@ def _resolve_topic(req: BriefRequest) -> Topic:
         return _topic_from_data(req)
     if req.copy_override is not None and req.topic_key is None and (
             (known := match_topic(req.topic)) is None or known.key in SCRIPT_FIRST or req.category != "finance"
-            or req.dataset):
+            or req.dataset or req.copy_override.exact):
         return _topic_from_copy(req)
     t = match_topic(req.topic, req.topic_key)
     if t is None:
@@ -684,7 +700,10 @@ def _available(topic: Topic, calc: fin.VerifiedCalculation | None) -> dict[str, 
     sides = _comparison_sides(calc, topic)
     return {"figure": calc is not None, "series": bool(calc and calc.series and (len(calc.series[0].points) >= 3 or calc.kind.startswith("dataset_"))),
             "sequence": bool(_milestones(calc)),
-            "comparison": len(sides) == 2, "points": len(topic.points) >= 3, "myth_fact": bool(topic.myth and
+            "comparison": len(sides) == 2,
+            # a cell of a grid holds a short text; longer supplied ones are told one by one or listed by title
+            "points": len(topic.points) >= 3 and not (_supplied(topic) and max(
+                len(p.text or p.title) for p in topic.points[:4]) > CELL_CHARS), "myth_fact": bool(topic.myth and
                                                                                                topic.fact),
             "checklist": len(topic.checklist) >= 3}
 
@@ -868,7 +887,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
             u = ContentUnit(**base, headline=head or topic.headline,
                             highlight=topic.highlight if (head or topic.headline) == topic.headline else "",
                             body=topic.key_message,  # a supplied script's points are told by the units that follow
-                            points=() if supplied and len(roles) > 1 else tuple(p.title for p in topic.points[:3]),
+                            points=() if supplied else tuple(p.title for p in topic.points[:3]),
                             narration=(f"{say} " if i == 0 else "") + topic.key_message)
         elif role == "figure" and calc is not None and hero_key:
             f = calc.figure(hero_key)
@@ -905,8 +924,11 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
                                        + f"Fact: {topic.fact} {topic.fact_why}").strip())
         elif supplied and role in ("framework", "checklist") and i == 0:  # shows every point; the next units tell them
             u = ContentUnit(**base, headline=head, cells=cells if role == "framework" else (),
-                            points=tuple(p.narration for p in topic.points[:6]) if role == "checklist" else (),
-                            body=topic.takeaway if role == "checklist" else "", narration=f"{say} {topic.key_message}")
+                            points=_listed(topic.points[:6]) if role == "checklist" else (),
+                            # a single picture with a list of titles says its main point, not only "save this"
+                            body="" if role != "checklist" else topic.key_message if len(roles) == 1 and _listed(
+                                topic.points[:6])[0] == topic.points[0].title and topic.points[0].text
+                            else topic.takeaway, narration=f"{say} {topic.key_message}")
         elif supplied and role == "framework":  # the recap of a long video: a list of every point
             base |= {"role": "checklist", "layout_family": "checklist_card",
                      "composition": LAYOUTS["checklist_card"].compositions[0]}
@@ -918,7 +940,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
             head = mine[0].title if len(mine) == 1 else "More to remember" if told else "Points to remember"
             told += len(mine)
             u = ContentUnit(**base, headline=head, body=mine[0].text if len(mine) == 1 else "",
-                            points=() if len(mine) == 1 else tuple(p.narration for p in mine),
+                            points=() if len(mine) == 1 else _listed(mine),
                             narration=" ".join(p.narration for p in mine))
         elif role == "framework":
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,

@@ -43,7 +43,14 @@ CLIENTS: dict[str, dict[str, Any]] = {
             ("Leverage in practice", "Leverage increases both potential gains and potential losses in forex trading."
                                      " Beginners should understand the size of the full position, not only the deposit."),
             ("Keeping a trading journal", "A forex trading journal records why each position was opened, the planned"
-                                          " exit and what happened. Reviewing it shows habits that numbers alone hide.")],
+                                          " exit and what happened. Reviewing it shows habits that numbers alone hide."),
+            ("Position sizing", "Position sizing sets how large a forex trade is, so that the distance to the stop-loss"
+                                " and the size together stay inside the loss you accepted before the trade."),
+            ("Stop-loss discipline", "A stop-loss only limits a forex loss when it is left in place. Moving it further"
+                                     " away during the trade raises the risk you agreed to at the start."),
+            ("Reading a currency pair", "A forex currency pair names the base currency first and the quote currency"
+                                        " second. The rate says how much of the quote currency buys one unit of the"
+                                        " base.")],
         "automations": [
             {"name": "Daily short lesson", "template": "youtube_short_resilient",
              "settings": {"topic_rotation": ["Position sizing basics", "Stop-loss discipline",
@@ -59,7 +66,13 @@ CLIENTS: dict[str, dict[str, Any]] = {
                                       " flour. A wetter dough opens the crumb but is harder to shape."),
             ("Steam for a crisp crust", "Steam early in baking keeps the surface of sourdough bread soft so the loaf can"
                                         " rise. Let the steam out for the last part so the crust turns crisp."),
-            ("Cooling a loaf", "Cool sourdough bread on a rack for an hour so the crumb sets before slicing.")],
+            ("Cooling a loaf", "Cool sourdough bread on a rack for an hour so the crumb sets before slicing."),
+            ("Shaping a round loaf", "Shape a round sourdough loaf by folding the edges to the middle, turning it over"
+                                     " and pulling it towards you until the surface feels tight."),
+            ("Reading the dough", "Sourdough dough is ready to bake when a light press with a floured finger springs back"
+                                  " slowly. A quick spring back means the dough needs more time."),
+            ("Storing baked bread", "Keep baked sourdough bread cut side down or in a paper bag at room temperature, and"
+                                    " freeze slices that you will not eat within a few days.")],
         "automations": [
             {"name": "Daily baking carousel", "template": "carousel", "settings": {"topic_source": "knowledge"}},
             {"name": "Weekly baking short", "template": "youtube_short", "weekly": True,
@@ -75,7 +88,11 @@ CLIENTS: dict[str, dict[str, Any]] = {
             ("Rest between sessions", "Rest days let muscles recover between home workout sessions and make a routine"
                                       " easier to keep."),
             ("Progressing safely", "Progress in home workouts by adding a few repetitions each week before you add a"
-                                   " harder variation.")],
+                                   " harder variation."),
+            ("Rest day habits", "Easy walking and light stretching on a rest day keep a home workout habit going without"
+                                " adding strain."),
+            ("Weekly progress", "Write down the repetitions of each home workout once a week, so that small progress is"
+                                " easy to see.")],
         "source": True,
         "automations": [
             {"name": "Graphic from new research", "template": "static_graphic", "event": "research_opportunity",

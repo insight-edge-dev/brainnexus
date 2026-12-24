@@ -1,0 +1,128 @@
+"""Mission 43: what a production run orders from the creative engine (pure), and when its content can be approved."""
+
+from __future__ import annotations
+
+import pytest
+
+from brain_nexus.agents.central_brain import production_design as pd
+from brain_nexus.agents.central_brain.production_package import build_package
+from brain_nexus.core.content_items import Facts, derive
+from brain_nexus.core.content_lifecycle import phases
+
+A, B, C = (f"{x * 8}-{x * 4}-{x * 4}-{x * 4}-{x * 12}" for x in "abc")
+SENTS = [{"text": "Most new bakers rush one step.", "support": ["template:hook"]},
+         {"text": "Weigh the flour", "support": [A]},
+         {"text": "A scale gives the same dough every time.", "support": [A]},
+         {"text": "Let the dough rest for thirty minutes before you shape it.", "support": [B]},
+         {"text": "Preheat the oven fully.", "support": [C]},
+         {"text": "Save this for your next bake.", "support": ["template:closing"]}]
+
+
+def _exec(sents):
+    return {"steps": [{"step": 1, "output": {"sentences": [{"text": "old", "support": [A]}]}},
+                      {"step": 2, "output": {"sentences": sents}}, {"step": 3, "output": {"caption": "x"}}]}
+
+
+def test_points_are_the_runs_own_sentences_under_their_own_or_the_approved_title():
+    pts = pd.points(pd.sentences(_exec(SENTS)), {B: "Rest the dough", C: "Preheat the oven fully"})
+    assert pts == ["Weigh the flour: A scale gives the same dough every time.",
+                   "Rest the dough: Let the dough rest for thirty minutes before you shape it.",
+                   "Preheat the oven fully."]  # a title that only repeats the sentence is not added
+
+
+def test_the_same_knowledge_remembered_twice_is_one_point():
+    twice = [*SENTS, {"text": "Rest the dough. Let the dough rest for thirty minutes before you shape it.",
+                      "support": ["mem:1"]}]
+    assert pd.points(twice, {}) == pd.points(SENTS, {})
+
+
+def test_one_picture_gets_one_whole_sentence_per_point():
+    long = [*SENTS, {"text": "It takes an hour.", "support": [B]}]
+    o = pd.order("static", "bread", _exec(long), {B: "Rest the dough"}, financial=False, run_id="r")
+    assert o["copy_override"]["points"][1] == "Rest the dough: Let the dough rest for thirty minutes before you shape it."
+
+
+def test_the_order_uses_only_the_runs_words():
+    o = pd.order("shorts", "how to bake bread", _exec(SENTS), {B: "Rest the dough"}, financial=False, run_id="r1")
+    c = o["copy_override"]
+    assert (o["format_key"], o["platform"], o["aspect"], o["category"]) == ("faceless_short", "youtube", "9:16",
+                                                                          "general")
+    assert c["headline"] == "How to bake bread" and c["hook"] == SENTS[0]["text"]
+    assert c["takeaway"] == SENTS[-1]["text"] and c["script_ref"] == "production-run:r1"
+    assert c["key_message"] == "In this video: weigh the flour and rest the dough."
+
+
+def test_a_script_with_too_little_to_design_with_is_declined_with_a_reason():
+    with pytest.raises(pd.Declined) as e:
+        pd.order("static", "bread", _exec(SENTS[:3]), {}, financial=False, run_id="r1")
+    assert e.value.code == "SCRIPT_HAS_TOO_FEW_POINTS"
+
+
+def test_only_the_sandbox_placeholders_are_not_a_hold():
+    def rep(*ids, verdict="HELD"):
+        return {"qc": {"verdict": verdict, "checks": [{"check_id": i, "passed": False, "severity": "blocker",
+                                                       "detail": "d"} for i in ids]}}
+    assert pd._holds(rep("P-NARRATION", "P-PRESENTER")) == []
+    assert pd._holds(rep("P-NARRATION", "V-CONTRAST")) == ["V-CONTRAST: d"]
+    assert pd._holds(rep(verdict="QC_PASSED")) == []
+
+
+def test_chapters_take_the_times_of_the_rendered_video():
+    brief = {"units": [{"unit_id": "u1", "headline": "Hook"}, {"unit_id": "u2", "headline": "Weigh the flour."},
+                       {"unit_id": "u3", "headline": "Too soon"}, {"unit_id": "u4", "headline": "Rest the dough"}]}
+    marks = pd.chapters(brief, {"scenes": [{"unit_id": "u1", "start_ms": 0}, {"unit_id": "u2", "start_ms": 12400},
+                                           {"unit_id": "u3", "start_ms": 15000}, {"unit_id": "u4", "start_ms": 65000}]})
+    assert marks == [(0, "Introduction"), (12, "Weigh the flour"), (65, "Rest the dough")]
+    d = pd.with_chapters("About bread.\n\n0:00 Intro\n0:30 Old\n\n#bread", marks)
+    assert d == "About bread.\n\n0:00 Introduction\n0:12 Weigh the flour\n1:05 Rest the dough\n\n#bread"
+    assert pd.with_chapters("No chapters.", marks) == "No chapters."
+
+
+def _facts(s14: str, exec_status: str = "RUNNING") -> Facts:
+    st = [(i, f"s{i}", "PASS", "") for i in range(1, 14)] + [(14, "video_composition", s14, ""),
+                                                             (15, "evaluation", "PENDING" if s14 != "PASS" else "PASS",
+                                                              "")]
+    return Facts(has_run=True, exec_status=exec_status, run_status="RUNNING", stages=st, approval="PENDING")
+
+
+def test_content_waits_for_approval_only_when_its_media_is_finished():
+    assert derive(_facts("PENDING"))[0] == "rendering"
+    assert derive(_facts("PASS"))[0] == "awaiting_approval"
+    assert derive(_facts("HELD"))[0] != "awaiting_approval"  # stage 15 is still open
+    assert derive(_facts("PENDING", "COMPLETED"))[0] == "awaiting_approval"  # a run that ended is not "making" it
+
+
+def test_the_timeline_does_not_open_the_approval_while_it_renders():
+    f = _facts("PENDING")
+    stages = [{"index": i, "key": k, "status": s, "reason": r, "started_at": None, "finished_at": None}
+              for i, k, s, r in f.stages]
+    out = phases(f, stages, requested_at=None, requested_by=None, approval={"requested_at": "2026-12-25T00:00:00Z"})
+    by = {p["key"]: p["state"] for p in out["phases"]}
+    assert by["awaiting_approval"] == "not_started" and by["rendering"] == "current"
+
+
+def test_the_engines_quality_report_is_an_item_of_the_package():
+    q = {"brief_id": "b", "report_id": "r", "score": 97, "verdict": "QC_PASSED", "holds": []}
+    ok = {i["key"]: i for i in build_package("static", design_quality=q)["items"]}
+    assert ok["design_quality"]["ok"] is True and "palette_membership" not in ok
+    bad = {i["key"]: i for i in build_package("static", design_quality={**q, "holds": ["V-CONTRAST: low"]})["items"]}
+    assert bad["design_quality"]["ok"] is False and "V-CONTRAST" in bad["design_quality"]["detail"]
+    assert "design_quality" not in {i["key"] for i in build_package("static")["items"]}
+
+
+def test_a_busy_media_worker_is_waited_for_and_any_other_refusal_is_a_reason(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(pd, "BUSY_PAUSE_S", 0.0)
+    answers = [(503, {"error_code": "MEDIA_WORKER_UNAVAILABLE"})] * 2 + [(200, {"ok": 1}), (422, {"error_code": "X"})]
+    keys = []
+
+    def post(path, who, body, headers):
+        keys.append(headers["Idempotency-Key"])
+        return answers.pop(0)
+
+    ctx = SimpleNamespace(api=SimpleNamespace(post=post), who="w")
+    assert pd._call(ctx, "/p", {}, key="k") == {"ok": 1} and keys == ["k"] * 3
+    with pytest.raises(pd.Declined) as e:
+        pd._call(ctx, "/p", {}, key="k")
+    assert e.value.code == "X"
