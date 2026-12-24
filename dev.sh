@@ -45,6 +45,9 @@ LOCAL_DIR="$ROOT/.local"
 SANDBOX_ENV="${BN_SANDBOX_ENV_FILE:-$LOCAL_DIR/sandbox.env}"  # override: verification against throwaway clusters only
 STATE_FILE="${BN_SANDBOX_STATE_FILE:-$LOCAL_DIR/data/sandbox_state.json}"
 BACKUP_DIR="$LOCAL_DIR/backups"
+# Artifacts of production runs (media, manifests, reports). The application's own default is the OS temp folder, where a
+# disk cleanup deletes them and no backup or migration sees them (workstation migration, 2026-12-24).
+PRODUCTION_RUNS_DIR="${BN_PRODUCTION_RUNS_DIR:-$LOCAL_DIR/production-runs}"
 SANDBOX_DB="bn_sandbox_dev"
 COMPOSE_FILE="$ROOT/infra/compose/compose.dev.yml"
 PG_CONTAINER="brain-nexus-dev-postgres-1"
@@ -183,7 +186,7 @@ with_backend_env() {
   ( load_sandbox_env
     export BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
       BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_COMPOSE_ENV_FILE="$(compose_env)" \
-      BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src"
+      BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src"
     unset BN_TEST_PG_DISPOSABLE
     cd "$BACKEND" && "$@" )
 }
@@ -270,7 +273,7 @@ cmd_backend() {
   ensure_approver_token  # Batch 5 lane E
   ensure_demo_token  # Batch 9
   load_sandbox_env
-  mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
+  mkdir -p "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" "$PRODUCTION_RUNS_DIR"
   local tokens; tokens="$(dev_tokens_json "$BN_SANDBOX_TOKEN" "${BN_SANDBOX_APPROVER_TOKEN:-}" "${BN_SANDBOX_DEMO_TOKEN:-}")"  # Batch 5 lane E + Batch 9 demo
   autoload_idp_env  # Mission 38 lane H: dev IdP settings from .run/idp.env (literal; only while the IdP is up)
   if [ "$(dispatch_mode)" = queue ]; then
@@ -280,7 +283,7 @@ cmd_backend() {
   BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
     BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_PROTO_DEV_TOKENS="$tokens" BN_COMPOSE_ENV_FILE="$(compose_env)" \
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
-    BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" \
+    BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" \
     BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20
@@ -389,7 +392,13 @@ test_backend() {
   # Mission 37 lane A1: every run gets its own pytest base temp dir. Pytest's default root (<tmp>/pytest-of-<user>)
   # is shared, and each session prunes the older numbered dirs there, so a concurrent session could delete a running
   # session's tmp_path. A unique --basetemp is never shared and is removed when this run exits.
-  CI_BASETEMP="$(mktemp -d "${TMPDIR:-/tmp}/bn-pytest-$$-XXXXXX")"
+  # Windows without long-path support (LongPathsEnabled=0) refuses paths of 260 or more characters, and the media stores
+  # nest deeply: there the folder sits directly in the user profile, not below AppData/Local/Temp.
+  local tmproot="${BN_TEST_TMP_ROOT:-${TMPDIR:-/tmp}}"
+  if [ -z "${BN_TEST_TMP_ROOT:-}" ] && command -v cygpath >/dev/null 2>&1 && [ -n "${USERPROFILE:-}" ]; then
+    tmproot="$(cygpath -u "$USERPROFILE")/.bnt"
+  fi
+  mkdir -p "$tmproot"; CI_BASETEMP="$(mktemp -d "$tmproot/XXXXXX")"
   local basetemp="$CI_BASETEMP/t"; command -v cygpath >/dev/null 2>&1 && basetemp="$(cygpath -m "$basetemp")"
   trap 'ci_pg_stop; ci_temporal_stop; rm -rf "${CI_BASETEMP:-}"' EXIT
   ci_pg_start; ci_temporal_start
@@ -477,6 +486,16 @@ cmd_deploy() {
   esac
 }
 
+# The media the database refers to: archives <target dir>/<name>.tar.gz of a folder (nothing when it has no file). tar exit
+# 1 = "a file changed while it was read" (a run in progress): kept, with a warning. Anything worse fails the backup.
+archive_media() { # folder target_dir name
+  [ -d "$1" ] && [ -n "$(find "$1" -type f -print -quit)" ] || return 0
+  local rc=0; tar -C "$1" -czf "$2/$3.tar.gz" . || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  [ "$rc" = 0 ] || warn "$3: a file changed while it was archived (a run in progress?); back up again when idle"
+  tar -tzf "$2/$3.tar.gz" >/dev/null
+}
+
 backup_sandbox() { # -> prints backup dir
   local ts dir; ts="$(date -u +%Y%m%dT%H%M%SZ)"; dir="$BACKUP_DIR/$ts"
   mkdir -p "$dir"
@@ -487,6 +506,10 @@ backup_sandbox() { # -> prints backup dir
     mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "pg_dump failed or produced an empty dump; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
   fi
   [ -f "$STATE_FILE" ] && cp -p "$STATE_FILE" "$dir/sandbox_state.json"
+  if ! archive_media "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" "$dir" media_store \
+     || ! archive_media "$PRODUCTION_RUNS_DIR" "$dir" production_runs; then
+    mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "media archive failed; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
+  fi
   (cd "$dir" && sha256sum ./* >SHA256SUMS)
   (cd "$dir" && sha256sum -c --quiet SHA256SUMS) && printf '%s\n' "$ts" >"$BACKUP_DIR/LATEST"  # pointer to the newest verified backup
   echo "$dir"
@@ -727,6 +750,7 @@ worker_env_lines() { # role
     # POSTGRES_PORT/host come from the compose file layer (read, never exported, so the guard sees no admin value).
     printf 'BN_COMPOSE_ENV_FILE=%s\nBN_SANDBOX_STATE_FILE=%s\nBN_MEDIA_STORE_DIR=%s\n' "$(compose_env)" "$STATE_FILE" \
       "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
+    printf 'BN_PRODUCTION_RUNS_DIR=%s\n' "$PRODUCTION_RUNS_DIR"  # the API reads the run artifacts the worker writes
   fi
 }
 # Runs a command in the role's clean environment.
@@ -880,6 +904,13 @@ cmd_selftest() {
   case " $core " in *" BN_PROTO_APP_PASSWORD "*) ok "core env gets the sandbox app role" ;; *) bad "core env lacks the app role" ;; esac
   case " $media " in *" BN_CONFIG_FILES "*) ok "workers never read the root .env (BN_CONFIG_FILES=0)" ;; *) bad "BN_CONFIG_FILES missing" ;; esac
   case " $media " in *" BN_MEDIA_STORE_DIR "*) ok "media env gets the shared media volume (BN_MEDIA_STORE_DIR)" ;; *) bad "media env lacks BN_MEDIA_STORE_DIR" ;; esac
+  # production-run artifacts: durable folder for the core worker (never the OS temp folder), not needed by media; backed up
+  case " $core " in *" BN_PRODUCTION_RUNS_DIR "*) ok "core env gets the durable production-runs folder" ;; *) bad "core env lacks BN_PRODUCTION_RUNS_DIR" ;; esac
+  case " $media " in *" BN_PRODUCTION_RUNS_DIR "*) bad "media env holds the production-runs folder" ;; *) ok "media env does not hold the production-runs folder" ;; esac
+  mkdir -p "$t/runs/r1" "$t/none" "$t/bk"; printf x >"$t/runs/r1/a.txt"
+  archive_media "$t/runs" "$t/bk" production_runs && [ "$(tar -xzOf "$t/bk/production_runs.tar.gz" ./r1/a.txt)" = x ] \
+    && ok "backup archives the production runs" || bad "backup did not archive the production runs"
+  archive_media "$t/none" "$t/bk" empty && [ ! -e "$t/bk/empty.tar.gz" ] && ok "backup skips an empty media folder" || bad "empty media folder"
   # Mission 41 central (item 11): the Cloudinary key pair is opt-in, scoped, media-only and never read from the root .env
   local cm cc n miss=0
   cm="$(CLOUDINARY_CLOUD_NAME=c CLOUDINARY_API_KEY=k CLOUDINARY_API_SECRET=s BN_MEDIA_STORE_BACKEND=local SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
