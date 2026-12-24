@@ -22,6 +22,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { TS_MS } from "../../lib/validators";
 import { ConnectionError } from "../ConnectionError";
+import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { BrandSelect, errText, newKey, useActorRoles } from "../forms/shared";
@@ -76,8 +77,12 @@ function useAction<R>() {
       setBusy(false);
     }
   }
-  return { busy, error, result, run };
+  /** Clears a shown confirmation (it describes the saved version, not a later edit). */
+  const clear = () => setResult(null);
+  return { busy, error, result, run, clear };
 }
+
+type LocalAction<R> = ReturnType<typeof useAction<R>>;
 
 function Block({ reason, testId }: { reason: string | null; testId: string }) {
   return reason ? (
@@ -197,7 +202,16 @@ function Readiness({ brand }: { brand: string }) {
   );
 }
 
-function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigView; brand: string; block: string | null; onSaved: () => void }) {
+/**
+ * Mission 42: holds the save action of one channel. A save changes the version, which remounts ConfigEditor with the
+ * new values and would discard its confirmation (same defect as the workflow editor, commit cf905a7).
+ */
+function ChannelConfig(props: { c: PlatformChannelConfigView; brand: string; block: string | null; onSaved: () => void }) {
+  const save = useAction<PlatformChannelConfigView>();
+  return <ConfigEditor key={props.c.version} {...props} act={save} />;
+}
+
+function ConfigEditor({ c, brand, block, act, onSaved }: { c: PlatformChannelConfigView; brand: string; block: string | null; act: LocalAction<PlatformChannelConfigView>; onSaved: () => void }) {
   const id = useId();
   const [name, setName] = useState(c.display_name);
   const [tz, setTz] = useState(c.timezone);
@@ -206,7 +220,10 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
   const [scopes, setScopes] = useState(c.oauth_scopes.join(" "));
   const [redirect, setRedirect] = useState(c.oauth_redirect_uri ?? "");
   const [events, setEvents] = useState(false);
-  const act = useAction<PlatformChannelConfigView>();
+  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value);
+    if (act.result) act.clear();
+  };
   const oauth = useAction<PlatformOAuthStartView>();
   const parsedRefs = parseCredentialRefs(refs);
   const errors: string[] = [];
@@ -225,29 +242,29 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
       <div className="grid grid-2">
         <div className="field">
           <label htmlFor={`${id}-n`}>Display name</label>
-          <input id={`${id}-n`} className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id={`${id}-n`} className="input" maxLength={120} value={name} onChange={edit(setName)} data-testid="platform-config-name" />
         </div>
         <div className="field">
           <label htmlFor={`${id}-tz`}>Timezone</label>
-          <input id={`${id}-tz`} className="input" maxLength={64} value={tz} onChange={(e) => setTz(e.target.value)} />
+          <input id={`${id}-tz`} className="input" maxLength={64} value={tz} onChange={edit(setTz)} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-cap`}>Manual daily capacity</label>
-          <input id={`${id}-cap`} className="input" value={cap} onChange={(e) => setCap(e.target.value)} />
+          <input id={`${id}-cap`} className="input" value={cap} onChange={edit(setCap)} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-r`}>Credential references (kind=vault://…, one per line; names only, never secrets)</label>
-          <textarea id={`${id}-r`} className="input" rows={2} value={refs} onChange={(e) => setRefs(e.target.value)} data-testid="platform-config-refs" />
+          <textarea id={`${id}-r`} className="input" rows={2} value={refs} onChange={edit(setRefs)} data-testid="platform-config-refs" />
         </div>
         {c.platform === "youtube" && (
           <>
             <div className="field">
               <label htmlFor={`${id}-s`}>OAuth scopes (space separated)</label>
-              <input id={`${id}-s`} className="input" value={scopes} onChange={(e) => setScopes(e.target.value)} />
+              <input id={`${id}-s`} className="input" value={scopes} onChange={edit(setScopes)} />
             </div>
             <div className="field">
               <label htmlFor={`${id}-u`}>OAuth redirect URI</label>
-              <input id={`${id}-u`} className="input" value={redirect} onChange={(e) => setRedirect(e.target.value)} />
+              <input id={`${id}-u`} className="input" value={redirect} onChange={edit(setRedirect)} />
             </div>
           </>
         )}
@@ -290,7 +307,11 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
       </div>
       <Block reason={block} testId="platform-config-block" />
       {act.error && <Notice tone="bad">{act.error}. A version conflict means someone else changed this channel: reload and retry.</Notice>}
-      {act.result && <Notice tone="ok">Saved as version {act.result.version}.</Notice>}
+      {act.result && (
+        <div role="status" data-testid="platform-config-saved">
+          <Notice tone="ok">Saved as version {act.result.version}.</Notice>
+        </div>
+      )}
       {oauth.error && <Notice tone="bad">{oauth.error}</Notice>}
       {oauth.result && (
         <Notice tone="warn">
@@ -324,15 +345,14 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
 }
 
 function Channels({ brand, block }: { brand: string; block: string | null }) {
-  const [n, setN] = useState(0);
   const load = useCallback(() => platformsApi.channels(brand), [brand]);
   return (
-    <Load key={n} load={load} label="channel configuration">
-      {(d) =>
+    <Load load={load} label="channel configuration">
+      {(d, refresh) =>
         d.items.length === 0 ? (
           <p className="muted">No configurable channel (WhatsApp/YouTube) in scope.</p>
         ) : (
-          <>{d.items.map((c) => <ConfigEditor key={`${c.channel_id}-${c.version}`} c={c} brand={brand} block={block} onSaved={() => setN((x) => x + 1)} />)}</>
+          <>{d.items.map((c) => <ChannelConfig key={c.channel_id} c={c} brand={brand} block={block} onSaved={refresh} />)}</>
         )
       }
     </Load>
@@ -733,6 +753,19 @@ function Connected() {
   const brand = chosen || brands.state.data.items[0]?.brand_id || "";
   const pub = roleBlock(roles, ROLE_REQUIREMENTS.platformPublisher);
   const editor = roleBlock(roles, ROLE_REQUIREMENTS.platformEditor);
+  // Mission 42: only these two cards need no brand; every other request would just be refused.
+  if (!brand)
+    return (
+      <div className="stack" data-testid="platform-ops">
+        <ScopeRequired missing="brand" />
+        <Card title="Connectors" sub="Every platform with its state and the exact blocker; disabled platforms and the website provably deny." testId="platform-connectors-card">
+          <Connectors />
+        </Card>
+        <Card title="Format limits, validation & quota" sub="Documented limits with sources; validation and quota checks are local and send nothing." testId="platform-format-card">
+          <FormatTools />
+        </Card>
+      </div>
+    );
   return (
     <div className="stack" data-testid="platform-ops" key={brand}>
       <BrandSelect id="platform-ops-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
