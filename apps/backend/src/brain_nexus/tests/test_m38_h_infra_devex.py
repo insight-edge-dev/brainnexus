@@ -307,3 +307,21 @@ def test_deployed_watchdog_shares_no_database_and_has_its_own_healthcheck():
     hc = block[block.index("healthcheck:"):block.index("deploy:")]
     assert "127.0.0.1:8090/" in hc and "8000" not in hc
     assert "watchdog-state:/var/lib/brainnexus/watchdog" in block
+
+
+@pytest.mark.parametrize("name", ["BN_YOUTUBE_TOKEN_KEY", "BN_WA_SESSION_KEY", "BN_MEDIA_ACCESS_SIGNING_KEY",
+                                  "BN_MEDIA_S3_SECRET_ACCESS_KEY", "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY",
+                                  "BN_WA_GATEWAY_SECRET"])
+def test_every_configured_key_is_redacted_by_its_exact_value(name):
+    out = logs.JsonFormatter(secrets=logs.secret_values({name: HEX_KEY})).scrub(f"config value {HEX_KEY} rejected")
+    assert HEX_KEY not in out and "config value" in out
+
+
+def test_a_password_inside_a_url_is_redacted_alone_and_identifiers_stay_readable():
+    pw = "Fixture" + "%2F" + "Url99"
+    f = logs.JsonFormatter(secrets=logs.secret_values({
+        "CLOUDINARY_URL": f"cloudinary://1234567890:{pw}@cloud", "BN_YOUTUBE_TOKEN_KEY_ID": "key-2026-12",
+        "BN_X_PUBLIC_KEY": "public-value-1", "SOME_URL": "http://127.0.0.1:3100/a:b@c"}))
+    out = f.scrub(f"login with {pw} or {pw.replace('%2F', '/')} using key-2026-12 public-value-1 a:b@c 127.0.0.1:3100")
+    assert "Url99" not in out
+    assert "key-2026-12" in out and "public-value-1" in out and "127.0.0.1:3100" in out

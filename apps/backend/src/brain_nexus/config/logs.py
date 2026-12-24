@@ -39,6 +39,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import unquote
 
 from brain_nexus.core.redaction import REDACTED, redact
 
@@ -49,7 +50,10 @@ EXTRA_FIELDS = frozenset({"event", "method", "path", "status", "duration_ms", "r
                           "task_id", "state", "component", "error_code", "retryable", "attempt", "count"})
 SECRET_NAME = re.compile(r"(?i)(pass(word|wd)?|pwd|secret|token|api[_-]?key|hmac|private[_-]?key|authori[sz]ation|"
                          r"cookie|credential|session)")
-_SECRET_ENV = re.compile(r"(?i)(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|HMAC_KEY|PRIVATE_KEY|CREDENTIALS?)$")
+# every ``*_KEY`` except a public one: token, session, signing and storage keys are hex or base64, so only their exact
+# value identifies them in a message (a pattern would also hide content hashes). ``*_KEY_ID`` names are not secrets.
+_SECRET_ENV = re.compile(r"(?i)(PASSWORD|PASSWD|SECRET|TOKEN|(?<!PUBLIC)_KEY|CREDENTIALS?)$")
+_URL_PASSWORD = re.compile(r"^[a-z][a-z0-9+.-]*://[^/?#\s]*?:([^/?#\s]+)@", re.IGNORECASE)
 _MIN_SECRET_LEN = 8
 _HANDLER_FLAG = "_bn_structured"
 _QUIET_PATHS = frozenset({"/healthz", "/livez", "/readyz"})
@@ -84,6 +88,9 @@ def secret_values(environ: Mapping[str, str]) -> frozenset[str]:
     for k, v in environ.items():
         if v and len(v) >= _MIN_SECRET_LEN and _SECRET_ENV.search(k):
             out.add(v)
+        m = _URL_PASSWORD.match(v or "")  # CLOUDINARY_URL, DATABASE_URL ...: the password inside the URL
+        if m and len(m.group(1)) >= _MIN_SECRET_LEN:
+            out.update({m.group(1), unquote(m.group(1))})
     raw = environ.get("BN_PROTO_DEV_TOKENS") or ""
     if raw:
         try:
