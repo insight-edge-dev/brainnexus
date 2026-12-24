@@ -642,8 +642,9 @@ def _checklist(s: PageSpec, z: dict[str, float]) -> str:
         f'data-max-lines="2"><span class="cmark" data-layer="surface">{_check_svg(cs)}</span><span>{E(t)}</span></div>'
         for i, t in enumerate(items))
     fy = _foot_top(s, z, z["w"])
-    col = (f'<div class="col" data-fit-box="text" style="{_box(x0, y0, w, fy - y0)}justify-content:space-between;'
-           f'gap:{_px(26 * u)}"><div class="grp" style="gap:{_px(16 * u)}">{_kicker(s)}'
+    spread = "space-between" if len(items) > 3 else "flex-start"  # a short list follows its headline
+    col = (f'<div class="col" data-fit-box="text" style="{_box(x0, y0, w, fy - y0)}justify-content:{spread};'
+           f'gap:{_px((26 if len(items) > 3 else 56) * u)}"><div class="grp" style="gap:{_px(16 * u)}">{_kicker(s)}'
            f'{_t("headline", "headline", s.headline, max_lines=3, inner=_headline_html(s.headline, s.highlight))}</div>'
            f'<div class="clist" data-layer="surface" data-el="checklist">{rows}</div>'
            f'{_t("body", "caption", s.body, cls="muted", max_lines=2)}</div>')

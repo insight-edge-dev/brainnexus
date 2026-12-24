@@ -87,3 +87,45 @@ def test_quality_review_fails_a_script_that_says_the_same_thing_twice():
     twice = br.units[2].model_copy(update={"narration": br.units[1].narration})
     bad = repeat(br.model_copy(update={"units": (*br.units[:2], twice, *br.units[3:])}))
     assert not bad.passed and bad.severity == "major" and not bad.repairable
+
+
+@pytest.mark.parametrize("stage", ["first", "full"])
+def test_every_benchmark_brief_fits_its_format_whatever_layout_is_chosen(stage):
+    """A refused brief stops the whole batch, so one script that comes out too short would stop a paid stage."""
+    from brain_nexus.media.benchmark.definition import definition
+
+    items = [d for d in definition().deliverables if stage in d.stages and d.brief is not None]
+    reqs = [B.BriefRequest(**d.brief.model_dump(exclude_none=True)) for d in items]
+    for seed in range(20):
+        plan = B.build_batch(tenant_id="tenant-a", brand_id="brand-a1", requests=reqs, seed=f"bench-{seed}")
+        for d, br in zip(items, plan.briefs, strict=True):
+            said = [u.narration for u in br.units if u.narration]
+            assert br.format_key not in VOICED or len(set(said)) == len(said), (d.deliverable_id, said)
+
+
+@pytest.mark.parametrize("deliverable", ["D05", "D08", "D09", "D10", "D11", "D12"])
+def test_a_supplied_script_is_shown_uncut_and_each_point_is_told_once(deliverable):
+    from brain_nexus.media.benchmark.definition import definition
+
+    d = next(x for x in definition().deliverables if x.deliverable_id == deliverable)
+    req = B.BriefRequest(**d.brief.model_dump(exclude_none=True))
+    points = req.copy_override.points
+    for seed in range(20):
+        plan = B.build_batch(tenant_id="tenant-a", brand_id="brand-a1", requests=[req], seed=f"sup-{seed}")
+        units = plan.briefs[0].units
+        shown = [x for u in units for x in (*u.points, *(a for a, _b in u.cells))]
+        shown += [u.headline for u in units if u.role == "point"]
+        assert set(shown) == set(points), shown  # every approved sentence, in full
+        told = " ".join(u.narration for u in units if u.headline != "Recap" and u.index > 0)
+        assert [told.count(x) for x in points] == [1] * len(points), told
+        assert [u.headline for u in units].count("Recap") == (1 if deliverable == "D12" else 0)
+        assert all(not (u.body and u.body == u.headline) for u in units)
+        assert units[0].role not in ("framework", "checklist")  # no opening list that the next units only repeat
+        assert req.copy_override.key_message in units[0].narration or units[0].body
+
+
+@pytest.mark.parametrize(("topic", "label"), [
+    ("Forex position sizing in four steps", "Forex position sizing"), ("Fees, step by step", "Fees"),
+    ("Forex leverage and loss size", "Forex leverage and loss size"), ("The", "The"), ("x" * 40, "x" * 28)])
+def test_the_label_above_a_title_is_never_cut_inside_a_word(topic, label):
+    assert B._kicker(topic) == label

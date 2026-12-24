@@ -456,14 +456,33 @@ def _allowed_numbers(calc: fin.VerifiedCalculation | None) -> set[str]:
     return out
 
 
+def _copy_point(p: str) -> Point:
+    """One point of a supplied script, never cut: "Title: text", or one sentence that is its own title."""
+    title, sep, rest = p.partition(":")
+    return Point(title.strip(), rest.strip(), p) if sep and rest.strip() and len(title) <= 60 else Point(p, "", p)
+
+
+def _kicker(topic: str, limit: int = 28) -> str:
+    """A short label from the caller's topic: whole words only, never ending on a connecting word."""
+    words: list[str] = []
+    for w in topic.split(",")[0].split():
+        if words and len(" ".join([*words, w])) > limit:
+            break
+        words.append(w)
+    joining = {"a", "an", "and", "at", "before", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
+    while len(words) > 1 and words[-1].lower() in joining:
+        words.pop()
+    return " ".join(words)[:limit]
+
+
 def _topic_from_copy(req: BriefRequest) -> Topic:
     c = req.copy_override
     assert c is not None
     if not (c.headline and c.key_message and len(c.points) >= 3 and c.takeaway):
         raise BriefRefused("COPY_INCOMPLETE", "caller copy needs headline, key_message, three points and takeaway")
-    pts = tuple(Point(p.split(":")[0][:60] if ":" in p else p[:60], p, p) for p in c.points)
+    pts = tuple(_copy_point(p) for p in c.points)
     hook = c.hook or c.headline
-    return Topic(key="caller_copy", label=req.topic, match=(), kicker=req.topic[:28], objective="explain_concept",
+    return Topic(key="caller_copy", label=req.topic, match=(), kicker=_kicker(req.topic), objective="explain_concept",
                  audience_label="Audience named in the approved script", audience_description="As in the approved "
                  "script (not reported here).", audience_level="building", questions=(),
                  angles=(c.key_message,), hooks={p: hook for p in HOOK_PATTERNS}, headline=c.headline,
@@ -480,7 +499,7 @@ def _resolve_topic(req: BriefRequest) -> Topic:
                            "(copy_override)", {"known_topics": sorted(TOPICS)})
     if req.copy_override is not None:  # approved copy replaces the playbook text, keeps the topic's structure
         c = req.copy_override
-        pts = tuple(Point(p[:60], p, p) for p in c.points) or t.points
+        pts = tuple(_copy_point(p) for p in c.points) or t.points
         t = Topic(**{**t.__dict__, "headline": c.headline or t.headline, "highlight": c.highlight if c.headline
                      else t.highlight, "key_message": c.key_message or t.key_message, "points": pts,
                      "myth": c.myth or t.myth, "fact": c.fact or t.fact, "takeaway": c.takeaway or t.takeaway,
@@ -554,7 +573,7 @@ def _available(topic: Topic, calc: fin.VerifiedCalculation | None) -> dict[str, 
     return {"figure": calc is not None, "series": bool(calc and calc.series and len(calc.series[0].points) >= 3),
             "comparison": len(sides) == 2, "points": len(topic.points) >= 3, "myth_fact": bool(topic.myth and
                                                                                                topic.fact),
-            "checklist": len(topic.checklist) >= 3 and set(topic.checklist) != {p.text for p in topic.points[:6]}}
+            "checklist": len(topic.checklist) >= 3}
 
 
 def eligible_families(fmt_layouts: tuple[str, ...], avail: dict[str, bool]) -> list[LayoutFamily]:
@@ -604,13 +623,15 @@ def _hook(topic: Topic, pattern: HookPattern, calc: fin.VerifiedCalculation | No
 
 # ---- unit planning ----------------------------------------------------------------------------------------------
 def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict[str, bool],
-                presenter: str, points: int, requested: bool) -> tuple[list[Role], list[bool]]:
+                presenter: str, points: int, requested: bool,
+                supplied: bool = False) -> tuple[list[Role], list[bool]]:
     """Content role of every unit plus whether the presenter appears in it (full: every unit; alternate: the
     presenter carries the talking units and B-roll motion graphics carry the data units).
 
     Mission 42: no unit repeats another one. When the topic has fewer kinds of unit than ``n``, single-point units
     (at most ``points``, each about another point) fill a requested count or a gap of two and more; otherwise fewer than
-    ``n`` roles are returned."""
+    ``n`` roles are returned. ``supplied`` (the caller's script): every point is told exactly once, alone or, when there
+    are fewer units than points, in a list of two and more (``_groups``); a long video closes with a labelled recap."""
     first = LEAD_ROLE[lead]
     if kind in ("static", "thumbnail"):
         return [first], [False]
@@ -621,8 +642,16 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
         if ok and role != first:
             middle.append(role)  # type: ignore[arg-type]
     body_n = max(0, n - 2)
-    if fmt_key == "longform_education":
-        extra = max(4, body_n - len(middle)) if requested else 4
+    if supplied:
+        rest = [x for x in middle if x not in ("framework", "checklist")]
+        opening: list[Role] = ["cover"] if fmt_key == "longform_education" and first not in ("cover", "framework",
+                                                                                            "checklist") else []
+        recap: list[Role] = ["framework"] if fmt_key == "longform_education" and body_n >= 4 else []
+        rest = rest[:max(0, body_n - len(opening) - len(recap) - 1)]
+        slots = max(0, body_n - len(opening) - len(rest) - len(recap))
+        middle = [*opening, *("point" if size == 1 else "checklist" for size in _groups(points, slots)), *rest, *recap]
+    elif fmt_key == "longform_education":
+        extra = max(4, body_n - len(middle))
         lead_in = min(points, 2)
         tail = min(points - lead_in, extra - 2)
         middle = [*(["point"] * lead_in), *middle, *(["point"] * tail)]  # type: ignore[list-item]
@@ -640,6 +669,12 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
     else:
         flags = [False] * len(roles)
     return roles, flags
+
+
+def _groups(points: int, slots: int) -> list[int]:
+    """Sizes of ``points`` split over at most ``slots`` consecutive units, as evenly as possible."""
+    k = min(points, slots)
+    return [points // k + (i < points % k) for i in range(k)] if k else []
 
 
 def _low(t: str) -> str:
@@ -675,6 +710,11 @@ def _family_for(role: Role, lead: LayoutFamily, i: int, fmt_layouts: tuple[str, 
     return fam
 
 
+def _supplied(topic: Topic) -> bool:
+    """The points are the caller's own sentences (``_copy_point``): there is no shorter title to list them by."""
+    return any(not p.text for p in topic.points)
+
+
 def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignChoice, roles: list[Role],
            presenter: list[bool], fmt_layouts: tuple[str, ...], hook: str, hook_pattern: HookPattern, angle: str,
            slot: int) -> tuple[ContentUnit, ...]:
@@ -692,6 +732,10 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
     lead_head = hook if len(hook) <= 90 else topic.headline
     used_comp: dict[str, int] = {}
     cells = tuple((p.title, p.text) for p in topic.points[:4])
+    say = hook if hook[-1:] in ".?!" else hook + "."
+    supplied = _supplied(topic)
+    told = 0  # supplied script: the points told so far, by the units after the lead
+    groups = iter(_groups(len(topic.points), sum(r in ("point", "checklist") for r in roles[1:])))
     for i, role in enumerate(roles):
         fam = _family_for(role, design.layout_family, i, fmt_layouts)
         comps = LAYOUTS[fam].compositions
@@ -707,8 +751,9 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         if role == "cover":
             u = ContentUnit(**base, headline=head or topic.headline,
                             highlight=topic.highlight if (head or topic.headline) == topic.headline else "",
-                            body=topic.key_message, points=tuple(p.title for p in topic.points[:3]),
-                            narration=f"{hook} {topic.key_message}")
+                            body=topic.key_message,  # a supplied script's points are told by the units that follow
+                            points=() if supplied and len(roles) > 1 else tuple(p.title for p in topic.points[:3]),
+                            narration=(f"{say} " if i == 0 else "") + topic.key_message)
         elif role == "figure" and calc is not None and hero_key:
             f = calc.figure(hero_key)
             others = [x for x in calc.figures if x.key != hero_key and x.unit == "INR"][:2]
@@ -717,34 +762,53 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
                             figure_label=(f"{f.label} at the assumptions below" if calc.kind != "emergency_fund"
                                           else f.label),
                             figure_caption="; ".join(f"{x.label}: {x.text}" for x in others), chart=True,
-                            narration=(f"{hook} " if i == 0 else "") + f.claim)
+                            narration=(f"{say} " if i == 0 else "") + f.claim)
         elif role == "timeline" and miles:
             shrink = calc is not None and calc.kind == "inflation_erosion"
             u = ContentUnit(**base, headline=head or ("How buying power shrinks over time" if shrink
                                                       else "How the amount builds over time"),
                             milestones=miles, body=topic.key_message,
-                            narration=(f"{hook} " if i == 0 else "")
+                            narration=(f"{say} " if i == 0 else "")
                             + (topic.key_message if calc is None else calc.figures[0].claim if "figure" not in roles
                                and "comparison" not in roles else _milestone_line(calc, miles)))
         elif role == "comparison" and len(sides) == 2:
             u = ContentUnit(**base, headline=head or (angle if len(angle) <= 80 else topic.headline), sides=sides,
                             body=(diff_claim or topic.key_message)[:220],
-                            narration=(f"{hook} " if i == 0 else "")
+                            narration=(f"{say} " if i == 0 else "")
                             + (_sides_line(sides) if ("figure" if diff_claim else "cover") in roles
                                else diff_claim or topic.key_message))
         elif role == "myth_fact":
             mh = head if (i == 0 and hook_pattern == "question") else "Myth or fact?"
             # a lead myth/fact unit opens with the item's hook (a myth-pattern hook already states the myth)
-            lead_in = "" if i else (f"{hook} " if hook_pattern == "myth" else f"{hook} Myth: {topic.myth} ")
+            lead_in = "" if i else (f"{say} " if hook_pattern == "myth" else f"{say} Myth: {topic.myth} ")
             u = ContentUnit(**base, headline=mh, myth=topic.myth, fact=topic.fact, body=topic.fact_why,
                             narration=(f"{lead_in}Fact: {topic.fact} {topic.fact_why}" if i == 0
                                        else ("" if hook_pattern == "myth" else f"Myth: {topic.myth} ")
                                        + f"Fact: {topic.fact} {topic.fact_why}").strip())
+        elif supplied and role in ("framework", "checklist") and i == 0:  # shows every point; the next units tell them
+            u = ContentUnit(**base, headline=head, cells=cells if role == "framework" else (),
+                            points=tuple(p.title for p in topic.points[:6]) if role == "checklist" else (),
+                            body=topic.takeaway if role == "checklist" else "", narration=f"{say} {topic.key_message}")
+        elif supplied and role == "framework":  # the recap of a long video: a list of every point
+            base |= {"role": "checklist", "layout_family": "checklist_card",
+                     "composition": LAYOUTS["checklist_card"].compositions[0]}
+            u = ContentUnit(**base, headline="Recap", points=tuple(p.title for p in topic.points[:6]),
+                            narration="To recap: " + "; ".join(_low(p.title.rstrip(".")) for p in topic.points[:6])
+                            + ".")
+        elif supplied and role in ("point", "checklist"):
+            mine = topic.points[told:told + next(groups)]
+            head = mine[0].title if len(mine) == 1 else "More to remember" if told else "Points to remember"
+            told += len(mine)
+            u = ContentUnit(**base, headline=head, body=mine[0].text if len(mine) == 1 else "",
+                            points=() if len(mine) == 1 else tuple(p.title for p in mine),
+                            narration=" ".join(p.narration for p in mine))
         elif role == "framework":
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,
-                            cells=cells, narration=(f"{hook} " if i == 0 else "")
-                            + ("The main points: " + "; ".join(_low(a) for a, _b in cells) + "." if "point" in roles
-                               else " ".join(p.narration for p in topic.points[:4])))
+                            cells=cells, narration=(f"{say} " if i == 0 else "")
+                            + " ".join([*(["The main points: " + "; ".join(_low(a) for a, _b in cells) + "."]
+                                          if "point" in roles else []),
+                                        # explained here only when no unit of their own does it
+                                        *(p.narration for p in topic.points[roles.count("point"):4])]))
         elif role == "checklist":
             items = tuple(topic.checklist[:6])
             ch = _hook(topic, "checklist", calc, len(items)) if "checklist" in topic.hooks else topic.headline
@@ -810,7 +874,8 @@ def _shorter(u: ContentUnit, voiced: bool) -> ContentUnit | None:
         sents = split_sentences(u.narration)
         if len(sents) > 1:
             return u.model_copy(update={"narration": " ".join(sents[:-1])})
-        if u.role == "checklist" and len(u.points) > 3 and not u.narration.endswith("on screen."):
+        if u.narration.startswith("Before you start, check: ") and len(u.points) > 3 and not u.narration.endswith(
+                "on screen."):
             return u.model_copy(update={"narration": "Before you start, check: " + "; ".join(u.points[:3])
                                         + "; the rest are on screen."})
         return None
@@ -1017,7 +1082,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     hook = _hook(topic, hook_pattern, calc, n_check)
     while True:  # a default unit count shrinks until the timing plan fits; a requested count is kept or refused
         roles, flags = _unit_roles(fmt.kind, fmt.key, n, design.layout_family, avail, fmt.presenter,
-                                   len(topic.points), req.units is not None)
+                                   len(topic.points), req.units is not None, _supplied(topic))
         if len(roles) < n and (req.units or len(roles) < lo):
             raise BriefRefused("NOT_ENOUGH_CONTENT", f"this topic has content for {len(roles)} different units; "
                                "ask for fewer units or supply more copy", {"units_available": len(roles)})
@@ -1142,6 +1207,8 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         topics.append(t)
         calcs.append(c)
         elig = eligible_families(fmt.layouts, _available(t, c))
+        if _supplied(t) and fmt.kind not in ("static", "thumbnail"):  # the units after it tell the points one by one
+            elig = [f for f in elig if f not in ("framework_grid", "checklist_card")] or elig
         if r.artwork_led:
             elig = [f for f in elig if f in ARTWORK_LED and f in fmt.layouts]
             if not elig:
