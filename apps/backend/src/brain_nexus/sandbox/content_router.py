@@ -585,19 +585,33 @@ def portal_view(p: Principal) -> dict[str, Any]:
 
 
 # ---- router ----------------------------------------------------------------------------------------------------------
-def _media_store(*, optional: bool = False) -> Any:
+def _not_authorized(e: Exception) -> Any:
+    """The Cloudinary activation refusal as the API answers it (the creative-asset routes answer the same)."""
+    from brain_nexus.sandbox.service import SandboxError
+
+    codes = list(getattr(e, "codes", ()) or ())
+    return SandboxError(503, "CLOUDINARY_NOT_AUTHORIZED", str(e)[:300], details={"codes": codes} if codes else None)
+
+
+def _media_store(db: Any = None, *, optional: bool = False, owner_check: Any = None) -> Any:
     """The one configured media store (local / s3 / any backend the factory adds). ``optional``: ``None`` when no
-    store is configured (the run's own artifacts may still serve the bytes); otherwise a 503, never a leak."""
+    store is configured (the run's own artifacts may still serve the bytes); otherwise a 503, never a leak.
+
+    Mission 41 Lane G (finding 13; operator-approved beyond RC4, OP-10): ``db`` governs the Cloudinary store by the
+    live activation records in the database, exactly like the creative-asset path (``media_router.store``); without
+    it the store fell back to the database-issued grant file, so the two surfaces could disagree. ``owner_check``
+    runs before any provider read. A refusal is 503 ``CLOUDINARY_NOT_AUTHORIZED`` (never a fallback)."""
     from brain_nexus.media import s3_store
+    from brain_nexus.sandbox.service import SandboxError
 
     root = os.environ.get("BN_MEDIA_STORE_DIR")
-    if optional and not root and (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "local":
+    if optional and not root and s3_store.selected_backend() == "local":
         return None
     try:
-        return s3_store.store_from_env(root)
+        return s3_store.store_from_env(root, db=db, owner_check=owner_check)
     except Exception as e:  # noqa: BLE001 - an unconfigured store is a 503, never a 500 or a leak
-        from brain_nexus.sandbox.service import SandboxError
-
+        if getattr(e, "code", None) == "CLOUDINARY_NOT_AUTHORIZED":
+            raise _not_authorized(e) from None
         raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"the media store is not configured "
                                                               f"({type(e).__name__})") from None
 
@@ -690,15 +704,25 @@ def build_content_router(svc: Any) -> APIRouter:
         src = call(center.media_asset, p, content_id, sha, tenant_id=tenant_id,
                    audit=not rng or rng.replace(" ", "").startswith("bytes=0-"))
         tid, brand, asset = src["tenant_id"], src["brand_id"], src["asset"]
-        if MediaAssetRegistry(svc.db).get(tid, brand, sha) is not None:  # registered: its lifecycle decides
-            try:
-                art.access_state(svc.db, tid, brand, sha)
-            except art.AccessRefused as e:
-                raise SandboxError(e.status, e.code, e.message) from None
+        registered = MediaAssetRegistry(svc.db).get(tid, brand, sha) is not None
+
+        def lifecycle(t: str, b: str, s: str) -> None:
+            """Registered: its lifecycle decides (deleted / expired / held assets are refused)."""
+            if (t, b, s) != (tid, brand, sha):  # a provider read only ever concerns the asset proven owned above
+                raise SandboxError(404, "NOT_FOUND", "asset not found")
+            if registered:
+                try:
+                    art.access_state(svc.db, t, b, s)
+                except art.AccessRefused as e:
+                    raise SandboxError(e.status, e.code, e.message) from None
+
+        lifecycle(tid, brand, sha)
         data: bytes | None = None
         mime: str | None = None
         synthetic = bool(asset["synthetic"])
-        store = _media_store(optional=True)
+        # Mission 41 Lane G (finding 13): the database governs a Cloudinary store (live activation records), and the
+        # lifecycle check runs again immediately before any provider read
+        store = _media_store(svc.db, optional=True, owner_check=lifecycle)
         if store is not None:
             try:
                 rec = store.head(tid, brand, sha)
@@ -708,7 +732,11 @@ def build_content_router(svc: Any) -> APIRouter:
                 data = None
             except AssetCorrupted:
                 raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from None
+            except SandboxError:
+                raise  # the lifecycle refused the read (before any provider request)
             except Exception as e:  # noqa: BLE001 - a store outage is a 503 with the error type only (no leak)
+                if getattr(e, "code", None) == "CLOUDINARY_NOT_AUTHORIZED":  # e.g. this client is not activated
+                    raise _not_authorized(e) from None
                 raise SandboxError(503, "MEDIA_STORE_UNAVAILABLE", f"the media store refused the read "
                                                                    f"({type(e).__name__})") from None
         if data is None and src["file"] and src["pipeline"]:

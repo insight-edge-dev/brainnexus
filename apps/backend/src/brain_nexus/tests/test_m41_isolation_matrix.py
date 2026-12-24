@@ -828,6 +828,107 @@ def test_media_cloudinary_another_clients_hash_is_refused_before_any_provider_re
         assert conn.execute(text("SELECT count(*) FROM media_assets WHERE sha256 = :s"), {"s": sha}).scalar_one() == 1
 
 
+# ---- Mission 41 Lane G (finding 13): the Content Command Center reads Cloudinary under the live activation records ---
+@pytest.fixture
+def cloudinary_unactivated(db, settings, world, monkeypatch, tmp_path):
+    """The Cloudinary store through the signature-verifying fake transport (placeholder credentials, never the
+    network), with NO activation record: the test activates client A itself and every activation is revoked at the
+    end."""
+    s, fake = store_settings(allowed_tenants=[A, B]), FakeCloudinary(now=time.time)
+    cfg = tmp_path / "cloudinary_store.json"
+    cfg.write_text(json.dumps(s.model_dump(mode="json", by_alias=True)), encoding="utf-8")
+    root = tmp_path / "store"
+    box = {"fake": fake, "root": root, "settings": s, "activated": False}
+
+    def configure() -> None:
+        monkeypatch.setattr(cs, "_shared_transport", fake.transport)
+        for k, v in {"BN_MEDIA_STORE_BACKEND": "cloudinary", STORE_ENV: str(root), cs.CONFIG_ENV: str(cfg),
+                     **ENV}.items():
+            monkeypatch.setenv(k, v)
+
+    box["configure"] = configure
+    try:
+        yield box
+    finally:
+        if box["activated"]:
+            act.revoke(db, settings, _people(A)[0], provider_id=cs.PROVIDER_ID, what="ALL", reason="m41 lg teardown")
+
+
+def test_media_cloudinary_owner_preview_is_governed_by_the_live_activation_records(c, world, db, settings,
+                                                                                  cloudinary_unactivated):
+    """Finding 13: the Content Command Center's preview/download built its Cloudinary store without the database,
+    so it was governed by a grant file, not by the activation records the creative-asset routes use. Now both
+    surfaces answer the same records: refused without them (503 CLOUDINARY_NOT_AUTHORIZED, no provider request),
+    the owner's preview through Cloudinary works with them (one signed download, hash-verified), another client is
+    refused by ownership before any provider request, and no delivery URL, signature or expiry is persisted."""
+    box = cloudinary_unactivated
+    fake, root = box["fake"], box["root"]
+    a, b = world[A], world[B]
+    owner, ea = h(f"{A}:viewer"), h(f"{A}-one:editor")
+    preview = f"{CONTENT}/items/{a['cid']}/media/{a['sha']}/preview"
+    # the owner's bytes as the local store / run artifact serve them today (hash-verified)
+    local = c.get(preview, headers=owner)
+    assert local.status_code == 200 and hashlib.sha256(local.content).hexdigest() == a["sha"], local.text[:300]
+    data = local.content
+    box["configure"]()  # BN_MEDIA_STORE_BACKEND=cloudinary from here on
+
+    def both_refused(where: str) -> None:
+        for r in (c.get(preview, headers=owner),
+                  c.get(f"{CONTENT}/items/{a['cid']}/media/{a['sha']}/download", headers=owner),
+                  c.get(f"{CREATIVE}/assets/{a['sha']}/download", headers=ea)):
+            assert r.status_code == 503 and r.json()["error_code"] == "CLOUDINARY_NOT_AUTHORIZED", (where, r.text)
+            assert r.json()["details"]["codes"], (where, r.text)
+
+    both_refused("no activation record")
+    assert fake.calls == [], fake.calls  # refused before any provider request
+    # the human activation records (owner verification, provider + billing approval, GO) for client A only
+    activate(db, settings, box["settings"], go=3, tenant=A)
+    box["activated"] = True
+    up = c.post(f"{CREATIVE}/assets", headers=ea, content=data, params={"label": "LG content asset in Cloudinary"})
+    assert _ok(up, 201)["sha256"] == a["sha"]
+    assert [x[0] for x in fake.calls] == ["POST"], fake.calls  # the upload went to the fake, nowhere else
+    shutil.rmtree(root / "_cloudinary" / A / f"{A}-one" / "cache", ignore_errors=True)  # force a provider read
+    n = len(fake.calls)
+    r = c.get(preview, headers=owner)
+    assert r.status_code == 200, r.text[:500]
+    assert r.content == data and hashlib.sha256(r.content).hexdigest() == a["sha"]
+    assert r.headers["x-content-sha256"] == a["sha"] and r.headers["cache-control"] == "private, no-store"
+    got = fake.calls[n:]
+    assert len(got) == 1 and got[0][0] == "GET" and got[0][1].endswith("/download"), got  # one signed read
+    for k, v in r.headers.items():
+        assert "cloudinary" not in v.lower() and CLOUD not in v and KEY not in v, (k, v)
+    # another client: refused by item ownership before any provider request (its own item, or the owner's)
+    n = len(fake.calls)
+    for who, cid in ((f"{B}:viewer", a["cid"]), (f"{B}-one:editor", a["cid"]), (f"{B}-one:editor", b["cid"])):
+        for kind in ("preview", "download"):
+            rr = c.get(f"{CONTENT}/items/{cid}/media/{a['sha']}/{kind}", headers=h(who))
+            assert rr.status_code == 404 and rr.json()["error_code"] == "NOT_FOUND", (who, cid, kind, rr.text)
+            assert MARK[A] not in rr.text
+    assert fake.calls[n:] == [], fake.calls[n:]
+    # the database holds the identity, never a delivery URL, a signature or a URL expiry. In media_assets,
+    # ``expires_at`` is the asset's retention date (a column) and the provenance licence expiry (a JSON key), neither
+    # a delivery URL parameter, so that row is checked for URL material only
+    with db.scoped(A, f"{A}-one") as conn:
+        objs = [dict(x) for x in conn.execute(text("SELECT * FROM media_storage_objects WHERE sha256 = :s"),
+                                              {"s": a["sha"]}).mappings()]
+        assets = [dict(x) for x in conn.execute(text("SELECT * FROM media_assets WHERE sha256 = :s"),
+                                                {"s": a["sha"]}).mappings()]
+    assert len(objs) == 1 and objs[0]["public_id"] == f"bn/test/{A}/{A}-one/{a['sha']}", objs
+    assert len(assets) == 1, assets
+    blob = json.dumps(objs, default=str)
+    for leak in ("http://", "https://", "signature", "expires_at", "api_key", SECRET, KEY, CLOUD):
+        assert leak not in blob, leak
+    blob = json.dumps(assets, default=str)
+    for leak in ("http://", "https://", "signature", "expires_at=", "api_key", SECRET, KEY, CLOUD):
+        assert leak not in blob, leak
+    # revoking the records refuses both surfaces again, before any provider request
+    act.revoke(db, settings, _people(A)[0], provider_id=cs.PROVIDER_ID, what="ALL", reason="m41 lg drill")
+    box["activated"] = False
+    n = len(fake.calls)
+    both_refused("activation revoked")
+    assert fake.calls[n:] == [], fake.calls[n:]
+
+
 # ---- defect (Mission 41 lane F): a suspended client's collections must be refused ------------------------------------
 def test_a_suspended_clients_collection_fires_are_refused_while_other_clients_collect(c, world, db, settings,
                                                                                     admin_engine):
