@@ -14,6 +14,7 @@ import type { KnowledgeRunList, KnowledgeScheduleOut, KnowledgeSourceList, Knowl
 import {
   COLLECTORS,
   KNOWLEDGE_PERMISSION_BASES,
+  IMPORT_COLLECTORS,
   REAL_COLLECTORS,
   clientKnowledgeApi,
   knowledgeRunSummary,
@@ -26,11 +27,13 @@ import {
 } from "../../lib/category-intel";
 import { formatUtc, humanize } from "../../lib/format";
 import { freshnessText, freshnessTone } from "../../lib/intelligence";
+import { knowledgeOpsApi } from "../../lib/m43-ops";
 import type { ApiMode } from "../../lib/mode";
 import { flagText } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors } from "../forms/shared";
 import { RoleNote, useAction } from "../m37/common";
+import { DocumentImport } from "../m43/KnowledgeOps";
 import { EmptyState } from "../ui/primitives";
 import { LdError, LdStatus, SyntheticMark, ToneBadge } from "./common";
 
@@ -76,7 +79,7 @@ export function KnowledgeSourcesPanel({ mode, target, nodes, blocked, readOnly =
         <div>
           <h2 id={`src-h-${tenantKey}`}>{target.level === "shared" ? "Curated platform sources" : "Private client sources"}</h2>
           <p className="small muted">
-            Network access: <strong data-testid="sources-network">{flagText(d.network_access)}</strong>. The synthetic fixture collector and manual entry collect in this sandbox; real collectors stay disabled.
+            Network access: <strong data-testid="sources-network">{flagText(d.network_access)}</strong>. The synthetic fixture collector, manual entry and authorized imports work in this sandbox; collectors that need the network stay disabled.
           </p>
         </div>
         {!readOnly ? (
@@ -169,7 +172,8 @@ function SourceRow({
   const [entries, setEntries] = useState("");
   const [rev, setRev] = useState(0);
   const real = REAL_COLLECTORS.includes(s.collector);
-  const manual = s.collector === "manual";
+  const importing = IMPORT_COLLECTORS.includes(s.collector);
+  const manual = s.collector === "manual" || importing; // a person supplies the entries (or a file)
   const parsed = parseEntries(entries);
   const act = (fn: () => Promise<string>) =>
     a.run(async () => {
@@ -253,6 +257,18 @@ function SourceRow({
         <tr>
           <td colSpan={6}>
             <div className="stack">
+              {importing && s.status === "active" ? (
+                <DocumentImport
+                  sourceId={s.source_id}
+                  level={level}
+                  tenantKey={tenantKey}
+                  blocked={blocked}
+                  onImported={() => {
+                    onChanged();
+                    setRev((n) => n + 1);
+                  }}
+                />
+              ) : null}
               {manual && s.status === "active" ? (
                 <form
                   className="stack"
@@ -276,7 +292,18 @@ function SourceRow({
                   </button>
                 </form>
               ) : null}
-              <SourceRuns key={rev} mode={mode} level={level} tenantKey={tenantKey} sourceId={s.source_id} />
+              <SourceRuns
+                key={rev}
+                mode={mode}
+                level={level}
+                tenantKey={tenantKey}
+                sourceId={s.source_id}
+                onRetry={
+                  blocked || manual || s.status !== "active"
+                    ? null
+                    : (runId) => act(async () => runLine(await knowledgeOpsApi(level, tenantKey).retryRun(s.source_id, runId)))
+                }
+              />
             </div>
           </td>
         </tr>
@@ -290,7 +317,7 @@ function runLine(r: { status: string; mode: string; new_count: number; duplicate
   return `${base}${r.duplicate ? " (same request: the earlier run is returned)" : ""}${r.synthetic ? " · synthetic data" : ""}.`;
 }
 
-function SourceRuns({ mode, level, tenantKey, sourceId }: { mode: ApiMode; level: "shared" | "client"; tenantKey: string; sourceId: string }) {
+function SourceRuns({ mode, level, tenantKey, sourceId, onRetry }: { mode: ApiMode; level: "shared" | "client"; tenantKey: string; sourceId: string; onRetry: ((runId: string) => void) | null }) {
   const loadRuns = useCallback(() => apiFor(level, tenantKey).runs(sourceId), [level, tenantKey, sourceId]);
   const runs = useSandbox<KnowledgeRunList>(mode, loadRuns);
   const loadSchedule = useCallback(() => apiFor(level, tenantKey).schedule(sourceId), [level, tenantKey, sourceId]);
@@ -334,7 +361,14 @@ function SourceRuns({ mode, level, tenantKey, sourceId }: { mode: ApiMode; level
                   <td className="small">
                     {formatUtc(r.window_start)} → {formatUtc(r.window_end)}
                   </td>
-                  <td className="small">{knowledgeRunSummary(r)}</td>
+                  <td className="small">
+                    {knowledgeRunSummary(r)}{" "}
+                    {r.status === "failed" && onRetry ? (
+                      <button type="button" className="btn btn-sm" onClick={() => onRetry(r.run_id)} data-testid="source-run-retry">
+                        Retry
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -385,6 +419,8 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
           robots_policy: f.robots_policy,
           fetch_interval_minutes: interval,
           backfill_days: backfill,
+          ...(f.compliance_notes?.trim() ? { compliance_notes: f.compliance_notes.trim() } : {}),
+          ...(f.competitor_label?.trim() ? { source_type: "competitor" as const, competitor_label: f.competitor_label.trim() } : {}),
         });
       }}
     >
@@ -407,7 +443,7 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
         <div className="field">
           <label htmlFor={`${id}-col`}>Collector</label>
           <select id={`${id}-col`} className="select" value={f.collector} onChange={(e) => set("collector", e.target.value as Collector)} data-testid="source-collector">
-            {COLLECTORS.map((c) => (
+            {COLLECTORS.filter((c) => level === "client" || c.value !== "client_knowledge").map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}
               </option>
@@ -466,6 +502,14 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
               </option>
             ))}
           </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-ref`}>Licence or authorization reference</label>
+          <input id={`${id}-ref`} className="input" value={f.compliance_notes ?? ""} maxLength={500} onChange={(e) => set("compliance_notes", e.target.value)} data-testid="source-compliance" />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-comp`}>Competitor covered (only for competitor content)</label>
+          <input id={`${id}-comp`} className="input" value={f.competitor_label ?? ""} maxLength={200} onChange={(e) => set("competitor_label", e.target.value)} data-testid="source-competitor" />
         </div>
         <label className="check-row span-2">
           <input type="checkbox" checked={f.terms_reviewed} onChange={(e) => set("terms_reviewed", e.target.checked)} /> I reviewed the source&apos;s terms (recorded with my identity and the time)

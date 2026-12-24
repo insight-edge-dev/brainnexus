@@ -21,17 +21,20 @@ import { FormErrors } from "../forms/shared";
 import { ConnectedOnly, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { InsightsPanel, QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { BrandGrantsPanel, ClientIntelPanel, ClientSharedPanel } from "./ClientKnowledgePanels";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
 import { LabelLine, LdHeader, LdStatus, LdTabs, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
 
-type Tab = "overview" | "private" | "grants" | "shared" | "sources";
+type Tab = "overview" | "private" | "grants" | "shared" | "sources" | "insights" | "review";
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview & composer" },
   { key: "private", label: "Private intelligence" },
   { key: "grants", label: "Brand grants" },
   { key: "shared", label: "Shared knowledge" },
   { key: "sources", label: "Client sources" },
+  { key: "insights", label: "Insights" },
+  { key: "review", label: "Review & health" },
 ];
 
 function Header() {
@@ -110,6 +113,17 @@ function Connected({ mode }: { mode: ApiMode }) {
                       {tab === "grants" ? <BrandGrantsPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} nodes={nodes} blocked={block} /> : null}
                       {tab === "shared" ? <ClientSharedPanel key={tenant} mode={mode} tenant={tenant} /> : null}
                       {tab === "sources" ? <KnowledgeSourcesPanel key={tenant} mode={mode} target={{ level: "client", tenantId: tenant }} nodes={nodes} blocked={block} /> : null}
+                      {tab === "insights" ? <InsightsPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} /> : null}
+                      {tab === "review" ? (
+                        <div className="stack">
+                          {clientViewer ? (
+                            <p className="small muted" data-testid="quarantine-internal">The quarantine is internal: it is reviewed by the client&apos;s administrators.</p>
+                          ) : (
+                            <QuarantinePanel key={`q|${tenant}`} mode={mode} level="client" tenantKey={tenant} blocked={block} />
+                          )}
+                          <SourceHealthPanel key={`h|${tenant}`} mode={mode} level="client" tenantKey={tenant} />
+                        </div>
+                      ) : null}
                     </div>
                   </>
                 );
