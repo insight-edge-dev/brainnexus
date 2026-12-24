@@ -1,7 +1,9 @@
 """Configurable production provider pipeline: OpenAI -> ElevenLabs -> HeyGen (Mission 39 lane E, sandbox, pre-T00).
 
-Which provider does which production step is configuration, resolved deterministically per brand and automation
-(precedence: automation > brand > default). It never authorizes anything: every request still goes through the single
+Which provider does which production step is configuration, resolved deterministically. Precedence, weakest first:
+default < client < brand < rules < automation. A rule (Mission 43) applies to the language, content type and length of
+one piece ("Hindi narration", "presenter videos", "longer than ten minutes"), optionally for one client or brand; among
+matching rules the one with more conditions wins, then the later one. It never authorizes anything: every request still goes through the single
 provider gateway with its own gates, and a production run in ``mock`` mode always uses the mock provider.
 
 * ``text`` (research / script / creative direction / images): ``openai`` | ``mock`` (existing stages).
@@ -29,6 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy.exc import SQLAlchemyError
 
 Narration = Literal["elevenlabs", "openai", "mock", "none"]
 Presenter = Literal["heygen", "mock", "none"]
@@ -81,11 +84,53 @@ class ProviderPipeline(BaseModel):
         return self.presenter_audio == "external_audio_lipsync" and self.presenter != "none"
 
 
+class PipelineWhen(BaseModel):
+    """The conditions of a rule: every one that is set must hold. A piece whose value is unknown matches no condition."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    client: str | None = Field(default=None, max_length=128)
+    brand: str | None = Field(default=None, max_length=128)
+    language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    content_type: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,39}$")
+    min_seconds: int | None = Field(default=None, ge=1, le=86_400)
+    max_seconds: int | None = Field(default=None, ge=1, le=86_400)
+
+    @model_validator(mode="after")
+    def _some(self) -> "PipelineWhen":
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("a rule needs at least one condition (use default for everything)")
+        if self.min_seconds and self.max_seconds and self.min_seconds > self.max_seconds:
+            raise ValueError("min_seconds is above max_seconds")
+        return self
+
+    def weight(self) -> int:
+        return len(self.model_dump(exclude_none=True))
+
+    def matches(self, *, client: str | None, brand: str, language: str | None, content_type: str | None,
+                seconds: float | None) -> bool:
+        return ((self.client is None or self.client == client) and (self.brand is None or self.brand == brand)
+                and (self.language is None or self.language == (language or "")[:2].lower())
+                and (self.content_type is None or self.content_type == content_type)
+                and (self.min_seconds is None or (seconds is not None and seconds >= self.min_seconds))
+                and (self.max_seconds is None or (seconds is not None and seconds <= self.max_seconds)))
+
+
+class PipelineRule(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]*$")
+    when: PipelineWhen
+    use: PipelineOverride
+
+
 class PipelineRegistry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     default: PipelineOverride = Field(default_factory=PipelineOverride)
+    clients: dict[str, PipelineOverride] = Field(default_factory=dict)  # tenant id -> selection
     brands: dict[str, PipelineOverride] = Field(default_factory=dict)
+    rules: tuple[PipelineRule, ...] = Field(default=(), max_length=200)
     automations: dict[str, dict[str, PipelineOverride]] = Field(default_factory=dict)  # brand -> automation -> sel
 
 
@@ -108,15 +153,32 @@ def load_registry(path: Path | None = None) -> PipelineRegistry:
     return PipelineRegistry.model_validate(data)
 
 
-def resolve(brand_id: str, automation_id: str | None = None, *, registry: PipelineRegistry | None = None
-            ) -> ProviderPipeline:
-    """Deterministic merge default < brand < automation (field by field; voices merged per language)."""
+def resolve(brand_id: str, automation_id: str | None = None, *, registry: PipelineRegistry | None = None,
+            tenant_id: str | None = None, language: str | None = None, content_type: str | None = None,
+            seconds: float | None = None, db: Any = None) -> ProviderPipeline:
+    """Deterministic merge default < client < brand < rules < automation (field by field; voices per language).
+    With ``db`` and ``tenant_id`` the Super Admin's selections (``provider_selection``) come after the file's."""
     reg = registry if registry is not None else load_registry()
     layers: list[tuple[str, PipelineOverride]] = [("default", reg.default)]
+    if tenant_id and tenant_id in reg.clients:
+        layers.append((f"client:{tenant_id}", reg.clients[tenant_id]))
     if brand_id in reg.brands:
         layers.append((f"brand:{brand_id}", reg.brands[brand_id]))
+    hits = [r for r in reg.rules if r.when.matches(client=tenant_id, brand=brand_id, language=language,
+                                                   content_type=content_type, seconds=seconds)]
+    layers += [(f"rule:{r.name}", r.use) for r in sorted(hits, key=lambda r: r.when.weight())]  # stable: later wins
     if automation_id and automation_id in reg.automations.get(brand_id, {}):
         layers.append((f"automation:{automation_id}", reg.automations[brand_id][automation_id]))
+    if db is not None and tenant_id:
+        from brain_nexus.media import provider_selection
+
+        with db.scoped(tenant_id, brand_id or None) as conn:
+            layers += provider_selection.layers(conn, tenant_id=tenant_id, brand_id=brand_id, language=language,
+                                                automation_id=automation_id, content_type=content_type, seconds=seconds)
+    return merge(layers)
+
+
+def merge(layers: list[tuple[str, PipelineOverride]]) -> ProviderPipeline:
     merged: dict[str, Any] = {}
     voices: dict[str, str] = {}
     for _name, o in layers:
@@ -128,13 +190,13 @@ def resolve(brand_id: str, automation_id: str | None = None, *, registry: Pipeli
     return ProviderPipeline(**merged, voices=voices, source=tuple(n for n, _ in layers))
 
 
-def resolve_safe(brand_id: str, automation_id: str | None = None) -> tuple[ProviderPipeline, str | None]:
+def resolve_safe(brand_id: str, automation_id: str | None = None, **about: Any) -> tuple[ProviderPipeline, str | None]:
     """(selection, problem). An invalid registry falls back to the default selection and reports why."""
     try:
-        return resolve(brand_id, automation_id), None
-    except (ValueError, OSError) as e:
-        return ProviderPipeline(), f"PIPELINE_REGISTRY_INVALID: {str(e)[:160]}"
+        return resolve(brand_id, automation_id, **about), None
+    except (ValueError, OSError, SQLAlchemyError) as e:
+        return ProviderPipeline(), f"PIPELINE_REGISTRY_INVALID: {type(e).__name__ if isinstance(e, SQLAlchemyError) else str(e)[:160]}"
 
 
-__all__ = ["PipelineOverride", "PipelineRegistry", "ProviderPipeline", "load_registry", "registry_path", "resolve",
-           "resolve_safe"]
+__all__ = ["PipelineOverride", "PipelineRegistry", "PipelineRule", "PipelineWhen", "ProviderPipeline",
+           "load_registry", "merge", "registry_path", "resolve", "resolve_safe"]

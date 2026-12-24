@@ -32,7 +32,8 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
   useEffect(() => {
     if (mode !== "connected-sandbox") return;
     let cancelled = false;
-    loader().then(
+    // a loader that refuses its arguments (a malformed id) throws before it returns a promise: that is an error state too
+    new Promise<T>((resolve) => resolve(loader())).then(
       (data) => {
         if (!cancelled) setState({ status: "ok", data, error: null, src: loader });
       },

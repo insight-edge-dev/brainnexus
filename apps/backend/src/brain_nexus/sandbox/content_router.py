@@ -6,6 +6,9 @@ operator-approved OP-02/OP-04/OP-13/OP-14, beyond RC4).
                                                             schedule, publication, performance, revisions, actions
 * ``GET  /content/items/{content_id}/media/{sha}/preview`` inline bytes of one of the item's assets (Range supported)
 * ``GET  /content/items/{content_id}/media/{sha}/download`` the same bytes as an attachment
+* ``GET  /content/items/{content_id}/media/{sha}/text``    a text file (captions, manifest) as bounded plain text
+* ``GET  /content/items/{content_id}/package/download``    one version as a zip
+* ``GET  /content/lifecycle/{item_id}``                    the one lifecycle of an item or of a content request (Mission 43)
 * ``POST /content/items/{content_id}/approve|reject``      the existing approval decision (``decide_approval``)
 * ``POST /content/items/{content_id}/revision``            reject with reviewer feedback, recorded as a revision request
 * ``POST /content/items/{content_id}/regenerate``          a new production run that becomes the item's next version
@@ -22,19 +25,28 @@ version, dual/financial policy) and the production coordinator (scope, client li
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import logging
 import os
+import re
+import zipfile
 from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
+from brain_nexus.core.content_requests import ContentRequests
 
+log = logging.getLogger("brain_nexus.sandbox.content")
+MAX_TEXT = 200_000                 # bytes of one text preview
+MAX_PACKAGE = 300 * 1024 ** 2      # bytes of the files of one package
 ContentStatus = Literal["researching", "planning", "generating", "rendering", "quality_review", "revision_required",
                         "awaiting_approval", "approved", "scheduled", "publishing", "published", "failed", "held",
                         "cancelled"]
@@ -391,11 +403,116 @@ class ContentCosts(_Out):
 
 
 class ContentLinks(_Out):
+    execution: str | None
     production_run: str | None
     automation: str | None
 
 
+class ContentCategory(_Out):
+    path: str
+    primary: bool
+
+
+class ContentRightsCount(_Out):
+    status: str
+    files: int
+
+
+class ContentRights(_Out):
+    by_status: list[ContentRightsCount]
+    not_in_library: int
+
+
+class ContentResearch(_Out):
+    title: str
+    source: str | None
+    source_kind: str | None
+    level: str
+    usage: str
+    freshness: str | None
+    category: str | None
+    synthetic: bool
+
+
+class ContentAgent(_Out):
+    role_id: str | None
+    capability_id: str | None
+    status: str | None
+
+
+class ContentProvider(_Out):
+    stage_index: int
+    stage: str
+    kind: Literal["real", "simulated", "computed"]
+    provider_id: str | None
+    model_id: str | None
+    origin: str | None
+
+
+class ContentInternal(_Out):
+    research: list[ContentResearch] | None
+    agents: list[ContentAgent] | None
+    providers: list[ContentProvider] | None
+
+
+class ContentAbout(_Out):
+    """Null means that no record says it ("not reported"). ``internal`` is null for a client viewer."""
+
+    category: list[ContentCategory] | None
+    generation: Literal["real", "simulated", "mixed"] | None
+    rights: ContentRights | None
+    internal: ContentInternal | None
+
+
+ContentPhaseKey = Literal["requested", "researching", "planning", "generating", "rendering", "quality_review",
+                          "awaiting_approval", "approved", "scheduled", "publishing", "published", "performance",
+                          "learning"]
+
+
+class ContentPhaseOutput(_Out):
+    kind: Literal["research", "script", "media", "quality", "approval", "schedule", "publication", "performance"]
+    label: str
+    assets: list[str]
+
+
+class ContentLifecyclePhase(_Out):
+    key: ContentPhaseKey
+    label: str
+    state: Literal["done", "current", "held", "failed", "rejected", "cancelled", "not_needed", "not_started"]
+    started_at: str | None
+    finished_at: str | None
+    note: str | None
+    outputs: list[ContentPhaseOutput]
+
+
+class ContentLifecycle(_Out):
+    item_id: str
+    content_id: str | None
+    request_id: str | None
+    tenant_id: str
+    version: int | None
+    versions_count: int
+    status: ContentStatus | None
+    status_label: str | None
+    reason: str
+    required_action: str | None
+    current: ContentPhaseKey
+    current_label: str
+    stopped: Literal["held", "rejected", "failed", "cancelled", "revision_requested"] | None
+    stopped_label: str | None
+    phases: list[ContentLifecyclePhase]
+
+
+class ContentTextPreview(_Out):
+    sha256: str
+    mime_type: str
+    text: str
+    truncated: bool
+    synthetic: bool
+
+
 class ContentItemDetail(ContentItemSummary):
+    about: ContentAbout
     selected_version: int
     selected_status: ContentStatus
     selected_status_label: str
@@ -671,6 +788,20 @@ def build_content_router(svc: Any) -> APIRouter:
             svc._save_idem(p, op, key, h, 200, result)
             return JSONResponse(status_code=200, content=result)
 
+    def _keep_deliverables(p: Principal, tenant: str, brand: str, approval_id: str) -> None:
+        """Mission 43: after an approval, its finished files go to the media library, and to the managed store when one
+        is selected. It runs after the answer and never changes the decision: a failure is logged and stays visible and
+        retryable in the library."""
+        from brain_nexus.media import deliverables, media_jobs
+
+        try:
+            st = media_jobs.job_store(db=svc.db)
+            if st is not None:
+                deliverables.sync_approved(svc.db, st, tenant, brand, actor_id=p.actor_id, actor_human=p.human,
+                                           approval_id=approval_id)
+        except Exception as e:  # noqa: BLE001
+            log.warning("approved deliverables were not collected (%s)", getattr(e, "code", type(e).__name__))
+
     # ---- reads -------------------------------------------------------------------------------------------------
     @r.get("/content/items", response_model=ContentItemList)
     def items(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
@@ -691,8 +822,17 @@ def build_content_router(svc: Any) -> APIRouter:
         p = reader(authorization)
         return call(center.get, p, content_id, tenant_id=tenant_id, version=version)
 
-    def _bytes(request: Request, p: Principal, content_id: str, sha: str, tenant_id: str | None,
-               inline: bool) -> Response:
+    @r.get("/content/lifecycle/{item_id}", response_model=ContentLifecycle)
+    def lifecycle(item_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),
+                  authorization: str | None = Header(default=None)):
+        """The one lifecycle of a content item (``pr-…``, ``ar-…``) or of a content request (``rq-<request id>``)."""
+        p = reader(authorization)
+        if item_id.startswith("rq-"):
+            return call(ContentRequests(center).lifecycle, p, item_id[3:], tenant_id=tenant_id)
+        return call(center.lifecycle, p, item_id, tenant_id=tenant_id, version=version)
+
+    def _read(p: Principal, content_id: str, sha: str, tenant_id: str | None, *, audit: bool
+              ) -> tuple[bytes, str, bool]:
         """Object ownership first (the asset must belong to an item in the caller's scope), then the registered
         lifecycle (deleted / expired / held assets are refused), then the bytes: the configured media store, else
         the production run's own artifact file. Either way the bytes must hash to ``sha`` before one is served."""
@@ -700,11 +840,9 @@ def build_content_router(svc: Any) -> APIRouter:
         from brain_nexus.media import artifacts as art
         from brain_nexus.media.lifecycle import MediaAssetRegistry
         from brain_nexus.media.store import AssetCorrupted, AssetNotFound
-        from brain_nexus.sandbox.media_router import _EXT, _download_mime, _ranged
+        from brain_nexus.sandbox.media_router import _download_mime
 
-        rng = request.headers.get("range") or ""
-        src = call(center.media_asset, p, content_id, sha, tenant_id=tenant_id,
-                   audit=not rng or rng.replace(" ", "").startswith("bytes=0-"))
+        src = call(center.media_asset, p, content_id, sha, tenant_id=tenant_id, audit=audit)
         tid, brand, asset = src["tenant_id"], src["brand_id"], src["asset"]
         registered = MediaAssetRegistry(svc.db).get(tid, brand, sha) is not None
 
@@ -752,7 +890,15 @@ def build_content_router(svc: Any) -> APIRouter:
         if data is None:
             raise SandboxError(404, "NOT_STORED", "the asset is recorded on the run but its bytes are in neither the "
                                                   "media store nor the run's artifacts")
-        mime = mime or "application/octet-stream"
+        return data, mime or "application/octet-stream", synthetic
+
+    def _bytes(request: Request, p: Principal, content_id: str, sha: str, tenant_id: str | None,
+               inline: bool) -> Response:
+        from brain_nexus.sandbox.media_router import _EXT, _ranged
+
+        rng = request.headers.get("range") or ""
+        data, mime, synthetic = _read(p, content_id, sha, tenant_id,
+                                      audit=not rng or rng.replace(" ", "").startswith("bytes=0-"))
         headers = {"X-Content-SHA256": sha, "X-Synthetic": "true" if synthetic else "false",
                    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
         if inline:
@@ -783,6 +929,61 @@ def build_content_router(svc: Any) -> APIRouter:
     def download(content_id: str, sha: str, request: Request, tenant_id: str | None = None,
                  authorization: str | None = Header(default=None)) -> Response:
         return _bytes(request, reader(authorization), content_id, sha, tenant_id, inline=False)
+
+    @r.get("/content/items/{content_id}/media/{sha}/text", response_model=ContentTextPreview)
+    def text_preview(content_id: str, sha: str, tenant_id: str | None = None,
+                     authorization: str | None = Header(default=None)):
+        """The first part of a text file (captions, manifest, storyboard text, article) as plain text."""
+        data, mime, synthetic = _read(reader(authorization), content_id, sha, tenant_id, audit=True)
+        base = mime.split(";")[0].strip().lower()
+        if not (base.startswith("text/") or base in ("application/json", "application/x-subrip")):
+            raise SandboxError(415, "NOT_PREVIEWABLE", f"{base} is not a text file")
+        return {"sha256": sha, "mime_type": base, "text": data[:MAX_TEXT].decode("utf-8", "replace"),
+                "truncated": len(data) > MAX_TEXT, "synthetic": synthetic}
+
+    @r.get("/content/items/{content_id}/package/download", response_class=Response, responses={
+        200: {"description": "a zip archive of one version", "content": {"application/zip": {}}}})
+    def package(content_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),
+                authorization: str | None = Header(default=None)) -> Response:
+        """One version as a zip: its files, its script and captions, and ``contents.json`` with every file's hash. A file
+        that cannot be read (deleted, expired, on hold, missing) is left out and named there with the reason."""
+        from brain_nexus.sandbox.media_router import _EXT
+
+        p = reader(authorization)
+        item = call(center.get, p, content_id, tenant_id=tenant_id, version=version)
+        n = item["selected_version"]
+        files, left_out, total = [], [], 0
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            for i, a in enumerate((x for x in item["assets"] if x["version"] == n), 1):
+                try:
+                    data, mime, synthetic = _read(p, content_id, a["sha256"], tenant_id, audit=True)
+                except SandboxError as e:
+                    left_out.append({"sha256": a["sha256"], "role": a["role"], "reason": e.error_code})
+                    continue
+                total += len(data)
+                if total > MAX_PACKAGE:
+                    raise SandboxError(413, "PACKAGE_TOO_LARGE", f"the files of this version are larger than "
+                                                                 f"{MAX_PACKAGE // 1024 ** 2} MB; download them one by one")
+                role = re.sub(r"[^A-Za-z0-9_-]+", "_", a["role"] or a["kind"])[:40]
+                name = f"{i:02d}-{role}-{a['sha256'][:8]}.{_EXT.get(mime, 'bin')}"
+                z.writestr(name, data)
+                files.append({"file": name, "sha256": a["sha256"], "role": a["role"], "mime_type": mime,
+                              "synthetic": synthetic})
+            s = item["script"]
+            if s:
+                z.writestr("script.txt", s["text"])
+                if s["caption"]:
+                    z.writestr("caption.txt", s["caption"])
+            if not files and not s:
+                raise SandboxError(404, "NOT_STORED", "this version has no file to download")
+            z.writestr("contents.json", json.dumps(
+                {"content_id": content_id, "version": n, "title": item["title"], "status": item["selected_status"],
+                 "synthetic": item["synthetic"], "published": False if item["selected_status"] != "published" else True,
+                 "files": files, "left_out": left_out}, ensure_ascii=False, indent=2))
+        return Response(buf.getvalue(), media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{content_id[:11]}-v{n}.zip"', "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff"})
 
     @r.get("/content/published", response_model=PublishedList)
     def published(tenant_id: str | None = None, limit: int = Query(default=25, ge=1, le=100),
@@ -832,13 +1033,19 @@ def build_content_router(svc: Any) -> APIRouter:
     def approve(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,
                 authorization: str | None = Header(default=None)):
         p = actor(authorization)
+        done: list[tuple[str, str, str]] = []
 
         def run() -> dict[str, Any]:
-            _, _, _, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
-                                   body.content_version, body.expected_version, body.note)
+            d, _, ap, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
+                                    body.content_version, body.expected_version, body.note)
+            if out["decision"] == "GO":
+                done.append((d.tid, ap["brand_id"], str(ap["approval_id"])))
             return _result(p, content_id, tenant_id, "approve", out["decision"], out["decision"], None, None)
 
-        return idempotent(p, request, f"content_approve:{content_id}", body, run)
+        answer = idempotent(p, request, f"content_approve:{content_id}", body, run)
+        if done:
+            answer.background = BackgroundTask(_keep_deliverables, p, *done[0])
+        return answer
 
     @r.post("/content/items/{content_id}/reject", response_model=ContentActionOut)
     def reject(content_id: str, body: ContentDecisionIn, request: Request, tenant_id: str | None = None,

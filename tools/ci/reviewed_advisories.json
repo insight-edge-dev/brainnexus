@@ -1,0 +1,15 @@
+{
+  "npm": [
+    {"id": "GHSA-c475-qrg2-pj4r", "review_by": "2027-03-31", "reason": "basic-ftp is only loaded by puppeteer's proxy agent for ftp:// PAC files while downloading a browser; the gateway never downloads one (PUPPETEER_SKIP_DOWNLOAD, operator-installed Chromium)"},
+    {"id": "GHSA-jmr9-qjv8-65gv", "review_by": "2027-03-31", "reason": "extract-zip is only used to unpack a browser download, which the gateway never performs; no fixed version exists"},
+    {"id": "GHSA-7pqw-9j4j-h8q3", "review_by": "2027-03-31", "reason": "extract-zip is only used to unpack a browser download, which the gateway never performs; no fixed version exists"},
+    {"id": "GHSA-mrhx-c7xc-m3w5", "review_by": "2027-03-31", "reason": "zod here validates WebDriver BiDi messages inside chromium-bidi; the gateway drives Chromium over CDP, never BiDi, and the engine is disabled by default"}
+  ],
+  "pip": [
+    {"id": "GHSA-gxwc-9pfr-x84p", "review_by": "2027-01-31", "reason": "orjson is only imported by the LangGraph server client and LangSmith tracing; neither is used (external tracing is refused at start) and no request is parsed or answered with it; no fixed version exists"},
+    {"id": "GHSA-xx49-6mph-j9xm", "review_by": "2027-01-31", "reason": "see GHSA-gxwc-9pfr-x84p: orjson is not on any request path; no fixed version exists"},
+    {"id": "GHSA-8w9h-qcf8-jg86", "review_by": "2027-01-31", "reason": "see GHSA-gxwc-9pfr-x84p: orjson is not on any request path; no fixed version exists"},
+    {"id": "GHSA-x24x-6cph-g679", "review_by": "2027-01-31", "reason": "see GHSA-gxwc-9pfr-x84p: orjson is not on any request path; no fixed version exists"},
+    {"id": "GHSA-rr9w-vmjp-9cg9", "review_by": "2027-01-31", "reason": "Pillow ImageMath is never used by the application; no fixed version exists"}
+  ]
+}

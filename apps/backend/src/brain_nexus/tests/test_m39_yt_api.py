@@ -716,3 +716,57 @@ def test_publication_workflow_waits_and_reconciles_on_temporal(env, admin_engine
     assert out["history"][0]["state"] == "RECONCILE_REQUIRED" and mock.inserted == before + 1
     assert datetime.now(timezone.utc) >= nb
 
+
+
+# ---- Mission 43: caption tracks and visibility checks ---------------------------------------------------------------
+SRT = b"1\n00:00:00,000 --> 00:00:02,000\nA stop-loss limits a planned loss.\n"
+YT_SCOPE = "https://www.googleapis.com/auth/youtube"
+WITH_CAPTIONS = [f"{YT_SCOPE}.upload", f"{YT_SCOPE}.readonly", f"{YT_SCOPE}.force-ssl"]
+
+
+def _run(c, account, content):
+    r = _submit(c, account, content=content)
+    assert r.status_code == 201, r.text
+    ex = c.post(f"/sandbox/v1/publishing/jobs/{r.json()['job_id']}/execute", headers=H)
+    assert ex.status_code == 200, ex.text
+    return ex.json()
+
+
+def test_a_caption_track_is_added_only_with_the_granted_permission(env, admin_engine):
+    c, mock = env["client"], env["mock"]
+    sha = env["assets"].add(SRT)
+    ok, plain = _account(admin_engine, "m43yt-cap"), _account(admin_engine, "m43yt-nocap")
+    assert _connect(c, mock, ok, scopes=WITH_CAPTIONS)[1].status_code == 200
+    assert _connect(c, mock, plain)[1].status_code == 200
+    content = _content(captions_sha256=sha, captions_language="hi", captions_name="Hindi")
+    j = _run(c, ok, content)
+    assert j["state"] == "PUBLISHED" and j["receipt"]["captions"] == "SET"
+    assert mock.captions[j["platform_ref"]] == [{"language": "hi", "name": "Hindi", "sha256": sha}]
+    with admin_engine.connect() as a:
+        assert 400 in a.execute(text("SELECT units FROM youtube_quota_ledger WHERE job_id=:j AND method='captions.insert'"),
+                                {"j": j["job_id"]}).scalars().all()
+    k = _run(c, plain, content)  # the video is published; the missing permission is stated, nothing is attempted
+    assert k["state"] == "PUBLISHED" and k["receipt"]["captions"] == "NOT_SET:SCOPE_NOT_GRANTED"
+    assert k["platform_ref"] not in mock.captions
+
+
+def test_a_wrong_subtitle_file_stops_the_job_before_any_upload(env, admin_engine):
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m43yt-badcap")
+    assert _connect(c, mock, aid, scopes=WITH_CAPTIONS)[1].status_code == 200
+    before = mock.inserted
+    j = _run(c, aid, _content(captions_sha256=THUMB_SHA, captions_language="en"))
+    assert j["state"] == "FAILED_TERMINAL" and mock.inserted == before
+
+
+def test_a_video_more_visible_than_approved_is_never_a_clean_publication(env, admin_engine):
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m43yt-privacy")
+    assert _connect(c, mock, aid)[1].status_code == 200
+    mock.force_privacy = "public"
+    try:
+        j = _run(c, aid, _content())
+    finally:
+        mock.force_privacy = None
+    assert j["state"] == "RECONCILE_REQUIRED"
+    assert "PRIVACY_MORE_OPEN_THAN_APPROVED" in str(j)

@@ -23,6 +23,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
@@ -275,7 +276,13 @@ class SandboxService:
         note_authenticated()
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
-        return p
+        from brain_nexus.core.client_read import narrow
+        from brain_nexus.core.clients import ClientError
+
+        try:  # Mission 43: a platform administrator reading one client (only on routers that declare client_scope)
+            return narrow(self.db, self.settings, p)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:

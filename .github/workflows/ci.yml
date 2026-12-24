@@ -135,13 +135,19 @@ jobs:
       - name: npm audit (runtime dependencies)
         working-directory: apps/frontend
         run: npm audit --omit=dev --audit-level=high
+      - name: npm audit of the WhatsApp gateway (Mission 43; fails on an advisory without a current review)
+        working-directory: apps/whatsapp-gateway
+        run: |
+          npm audit --omit=dev --json > "$RUNNER_TEMP/wa-audit.json" || true
+          python -I ../../tools/ci/audit_gate.py npm "$RUNNER_TEMP/wa-audit.json"
       - name: pip-audit of the locked Python set (tool version from repository variable BN_PIP_AUDIT_VERSION)
         if: ${{ vars.BN_PIP_AUDIT_VERSION != '' }}
         working-directory: apps/backend
         run: |
           python -m pip install "uv==${UV_VERSION}" "pip-audit==${{ vars.BN_PIP_AUDIT_VERSION }}"
           uv export --frozen --no-dev --no-hashes --format requirements-txt > "$RUNNER_TEMP/requirements.txt"
-          pip-audit --strict -r "$RUNNER_TEMP/requirements.txt"
+          pip-audit --strict -r "$RUNNER_TEMP/requirements.txt" -f json -o "$RUNNER_TEMP/pip-audit.json" || true
+          python -I ../../tools/ci/audit_gate.py pip "$RUNNER_TEMP/pip-audit.json"
       - name: SBOMs (CycloneDX, uv.lock + package-lock.json) and licence policy (Mission 39 lane I; fails on a flagged runtime licence)
         working-directory: apps/backend
         run: |

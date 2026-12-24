@@ -39,10 +39,23 @@ SOURCES = ("https://developers.google.com/youtube/v3/docs/videos/insert",
            "https://developers.google.com/youtube/v3/docs/videos",
            "https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol",
            "https://developers.google.com/youtube/v3/docs/thumbnails/set",
+           "https://developers.google.com/youtube/v3/docs/captions/insert",
            "https://developers.google.com/youtube/v3/determine_quota_cost")
 MAX_INTERRUPTIONS = 3
+MAX_THUMBNAIL_BYTES = 50 * 1024 * 1024   # thumbnails.set, documented limit since 2026-09 (read 2026-12-25)
+MAX_CAPTION_BYTES = 100 * 1024 * 1024    # captions.insert, documented limit
+CAPTION_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+OPENNESS = {"private": 0, "unlisted": 1, "public": 2}
 BAD_UPLOAD = frozenset({"failed", "rejected", "deleted"})
 RETRYABLE = frozenset({"RATE_LIMITED", "TEMPORARY_UNAVAILABLE", "QUOTA_EXCEEDED"})
+
+
+def caption_track_ok(b: bytes) -> bool:
+    """A text subtitle file (SRT or WebVTT) with at least one timed cue."""
+    try:
+        return 0 < len(b) <= MAX_CAPTION_BYTES and "-->" in b.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return False
 
 
 class AssetSource(Protocol):
@@ -138,6 +151,7 @@ class YouTubeAdapter:
         if u["videos.insert"] + 1 > self._cfg.daily_uploads:
             return "QUOTA_EXHAUSTED"
         need = 2 + (quota.COST["thumbnails.set"] if ctx.content.get("thumbnail_sha256") else 0)
+        need += quota.COST["captions.insert"] if ctx.content.get("captions_sha256") else 0
         if u["default"] + need > self._cfg.daily_units:
             return "QUOTA_EXHAUSTED"
         return None
@@ -198,13 +212,14 @@ class YouTubeAdapter:
                          args)
 
     def _receipt(self, ctx: DeliveryContext, video: dict[str, Any], channel_id: str, total: int,
-                 thumbnail: str | None) -> dict[str, Any]:
+                 thumbnail: str | None, captions: str | None = None) -> dict[str, Any]:
         st = video.get("status") or {}
         return {"delivery_ref": f"youtube:{video.get('id')}", "platform": "youtube", "video_id": video.get("id"),
                 "channel_id": channel_id, "upload_status": st.get("uploadStatus"),
                 "privacy_status": st.get("privacyStatus"), "publish_at": st.get("publishAt"),
                 "processing_status": (video.get("processingDetails") or {}).get("processingStatus"),
                 "bytes_uploaded": total, "asset_sha256": ctx.asset_sha256, "thumbnail": thumbnail,
+                "captions": captions, "requested_privacy": ctx.content.get("privacy_status") or "private",
                 "url": f"https://www.youtube.com/watch?v={video.get('id')}",
                 "transport": self.connections.transport.name, "synthetic": self.connections.transport.synthetic,
                 "source": "SYNTHETIC" if self.connections.transport.synthetic else "PROVIDER"}
@@ -247,6 +262,18 @@ class YouTubeAdapter:
                 return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_UNAVAILABLE")
             if hashlib.sha256(thumb).hexdigest() != m.thumbnail_sha256:
                 return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_HASH_MISMATCH")
+            if not 0 < len(thumb) <= MAX_THUMBNAIL_BYTES:
+                return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_TOO_LARGE")
+        track = None
+        if m.captions_sha256:  # checked before the upload: a wrong subtitle file never leaves a half-finished video
+            try:
+                track = self.assets.get(ctx.tenant_id, ctx.brand_id, m.captions_sha256)
+            except Exception:  # noqa: BLE001
+                return DeliveryResult("FAILED_TERMINAL", "CAPTIONS_UNAVAILABLE")
+            if hashlib.sha256(track).hexdigest() != m.captions_sha256:
+                return DeliveryResult("FAILED_TERMINAL", "CAPTIONS_HASH_MISMATCH")
+            if not caption_track_ok(track):
+                return DeliveryResult("FAILED_TERMINAL", "CAPTIONS_NOT_A_SUBTITLE_FILE")
         token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id)
         channel_id = conn_row["youtube_channel_id"]
         up = ResumableUploader(self.connections.api(), self._cfg.chunk_bytes)
@@ -321,13 +348,24 @@ class YouTubeAdapter:
                 thumb_state = "SET"
             except (quota.QuotaExceeded, GoogleApiError) as e:  # the video exists: never fail the publication
                 thumb_state = f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
+        cap_state = None
+        if track is not None:
+            if CAPTION_SCOPE not in (conn_row.get("granted_scopes") or []):
+                cap_state = "NOT_SET:SCOPE_NOT_GRANTED"  # the owner reconnects with the caption permission
+            else:
+                try:
+                    self._reserve(ctx, "captions.insert")
+                    self.connections.api().insert_caption(token, vid, m.captions_language or "", m.captions_name, track)
+                    cap_state = "SET"
+                except (quota.QuotaExceeded, GoogleApiError) as e:
+                    cap_state = f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
         try:
             self._reserve(ctx, "videos.list")
             polled = self._poll(token, vid) or video
         except (quota.QuotaExceeded, GoogleApiError):
             polled = video
         return DeliveryResult("SUCCEEDED", "OK", platform_ref=vid,
-                              receipt=self._receipt(ctx, polled, channel_id, total, thumb_state))
+                              receipt=self._receipt(ctx, polled, channel_id, total, thumb_state, cap_state))
 
     # ---- receipts / reconciliation ----------------------------------------------------------------------
     def verify_receipt(self, ctx: DeliveryContext, receipt: dict[str, Any]) -> tuple[bool, str]:
@@ -347,6 +385,12 @@ class YouTubeAdapter:
             return False, "VIDEO_ON_ANOTHER_CHANNEL"
         if (v.get("status") or {}).get("uploadStatus") in BAD_UPLOAD:
             return False, f"UPLOAD_{str(v['status']['uploadStatus']).upper()}"
+        # Mission 43: a video that is more visible than approved is never reported as a clean publication
+        want, at = ctx.content.get("privacy_status") or "private", ctx.content.get("publish_at")
+        due = at is not None and datetime.fromisoformat(str(at).replace("Z", "+00:00")) <= self.clock()
+        got = (v.get("status") or {}).get("privacyStatus")
+        if not due and OPENNESS.get(got, 2) > OPENNESS.get(want, 0):
+            return False, "PRIVACY_MORE_OPEN_THAN_APPROVED"
         return True, "VERIFIED"
 
     def reconcile(self, ctx: DeliveryContext, *, platform_ref: str | None = None) -> ReconcileResult:

@@ -93,6 +93,33 @@ def test_an_accepted_request_queues_exactly_one_run_for_its_topic(c, db):
     assert len(M.runs(c, W, A, aid)) == 1 and M.runs(c, W, A, draft) == []  # no refusal left a run
 
 
+def test_a_clients_request_accepted_with_an_automation_is_one_item_in_both_portals(c):
+    """The inbox (lanes C/D) and the automation engine (lane G) together: the client asks, an editor accepts with an
+    automation, and the client follows the run it became."""
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Inbox", event="content_request")
+    url, ed, viewer = "/sandbox/v1/content/requests", W.h(f"{BR}:editor"), W.h(f"{BR}:viewer")
+    body = {"brand_id": BR, "topic": "Why bread goes stale", "format": "whatsapp", "language": "en"}
+    q = ok(c.post(url, headers=W.h(f"{BR}:viewer", idem=True), json=body), 201)
+    accept = f"{url}/{q['request_id']}/accept"
+    v = ok(c.post(accept, headers=ed, json={"automation_id": aid}))
+    (run,) = M.runs(c, W, A, aid)
+    assert (v["state"], v["automation_run_id"], v["content_id"]) == ("ACCEPTED", run["run_id"], f"ar-{run['run_id']}")
+    assert run["detail"]["plan"]["topic_hint"] == "Why bread goes stale"
+    assert ok(c.post(accept, headers=ed, json={"automation_id": aid}))["content_id"] == v["content_id"]
+    for who in (ed, viewer):
+        g = ok(c.get(f"/sandbox/v1/executions/automation/{run['run_id']}/graph", headers=who))
+        assert g["state"] == "queued" and g["content_id"] == v["content_id"]
+        assert ok(c.get(f"/sandbox/v1/content/lifecycle/{v['content_id']}", headers=who))["stages"]
+    other = W.h(f"{B}-one:editor")
+    err(c.get(f"/sandbox/v1/executions/automation/{run['run_id']}/graph", headers=other), 404, "EXECUTION_NOT_FOUND")
+    # a kind of output this automation does not make: refused, and the request stays open for another answer
+    q2 = ok(c.post(url, headers=W.h(f"{BR}:viewer", idem=True), json={**body, "topic": "Shaping a loaf", "format": "shorts"}),
+            201)
+    err(c.post(f"{url}/{q2['request_id']}/accept", headers=ed, json={"automation_id": aid}), 409, "REQUEST_FORMAT_UNSUPPORTED")
+    assert ok(c.post(f"{url}/{q2['request_id']}/decline", headers=ed, json={"reason": "not planned"}))["state"] == "DECLINED"
+    assert len(M.runs(c, W, A, aid)) == 1
+
+
 def test_a_request_format_is_routed_or_refused_and_the_budget_holds(c, monkeypatch):
     ed = f"{BR}:editor"
     aid = M.automation(c, W, A, "static_graphic", name="Requests with formats", event="content_request", routing_rules=[

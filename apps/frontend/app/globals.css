@@ -220,7 +220,7 @@ main { flex: 1; padding: 1.75rem; outline: none; width: 100%; max-width: 1480px;
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
 /* ---------- Tables ---------- */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }
 table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 caption { text-align: left; font-weight: 600; padding: 0 0 0.6rem; color: var(--text-2); font-size: 0.82rem; }
 .table-wrap caption { padding: 0.9rem 1.25rem 0.6rem; }
@@ -267,7 +267,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
 .tab { border: none; background: transparent; color: var(--text-3); padding: 0.35rem 0.75rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: inline-flex; gap: 0.4rem; align-items: center; }
 .tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.tab[aria-selected="true"], .tab[aria-pressed="true"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 .tab-count { font-size: 0.68rem; background: var(--neutral-soft); padding: 0 0.4rem; border-radius: 999px; }
 
 /* ---------- Lists ---------- */
@@ -415,3 +415,49 @@ a.tab { text-decoration: none; }
 .media-thumb img, .media-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .media-meta { padding: 0.5rem 0.6rem; font-size: 0.74rem; display: grid; gap: 0.15rem; }
 .unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--primary); margin-right: 0.35rem; vertical-align: middle; }
+
+/* Mission 43: previews, players, lightbox, contact sheet, lifecycle */
+.viewer-image { display: flex; justify-content: center; width: 100%; padding: 0; border: 0; border-radius: 10px; background: var(--bg); color: inherit; }
+button.viewer-image { cursor: zoom-in; }
+.viewer-image img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
+.viewer-image:focus-visible, .contact-sheet button:focus-visible, .lifecycle button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.viewer-video { width: 100%; max-height: 70vh; background: #000; border-radius: 10px; }
+.viewer-none { aspect-ratio: 16 / 9; padding: 1rem; text-align: center; border-radius: 10px; }
+.viewer-text { max-height: 60vh; overflow: auto; margin: 0; padding: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; background: var(--bg); border-radius: 8px; }
+ul.plain { margin: 0.35rem 0 0; padding-left: 1rem; overflow-wrap: anywhere; }
+.contact-sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 0.5rem; }
+.contact-sheet button { width: 100%; padding: 4px; display: grid; gap: 4px; justify-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); cursor: pointer; }
+.contact-sheet button[aria-current="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.contact-sheet img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--bg); border-radius: 5px; }
+dialog.lightbox { width: calc(100vw - 2rem); max-width: none; height: calc(100vh - 2rem); max-height: none; overflow: hidden; }
+dialog.lightbox[open] { display: flex; flex-direction: column; }
+dialog.lightbox:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
+.lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); }
+.lightbox-body { flex: 1; min-height: 0; display: grid; align-items: center; padding: 0.75rem; overflow: auto; }
+.lightbox-body .viewer-image img, .lightbox-body .viewer-video { max-height: calc(100vh - 8rem); }
+.lifecycle { list-style: none; margin: 0; padding: 0 0 0.25rem; display: flex; overflow-x: auto; }
+.lifecycle li { flex: 1 0 0; min-width: 70px; position: relative; }
+.lifecycle li + li::before { content: ""; position: absolute; top: 12px; right: 50%; left: -50%; height: 2px; background: var(--border-strong); }
+.lifecycle li[data-state="done"] + li::before { background: var(--success); }
+.lifecycle button { position: relative; width: 100%; padding: 5px 4px; display: grid; gap: 4px; justify-items: center; border: 0; border-radius: 8px; background: none; color: var(--text-2); font-size: 0.72rem; cursor: pointer; }
+.lifecycle button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.lifecycle button[aria-current="step"] { font-weight: 700; color: var(--text); }
+.lifecycle-dot { width: 14px; height: 14px; border-radius: 999px; border: 2px solid var(--border-strong); background: var(--surface); }
+.lifecycle li[data-state="done"] .lifecycle-dot { background: var(--success); border-color: var(--success); }
+.lifecycle li[data-state="current"] .lifecycle-dot { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.lifecycle li:is([data-state="held"], [data-state="rejected"]) .lifecycle-dot { background: var(--warning); border-color: var(--warning); }
+.lifecycle li[data-state="failed"] .lifecycle-dot { background: var(--danger); border-color: var(--danger); }
+.lifecycle li[data-state="not_needed"] .lifecycle-dot { border-style: dashed; }
+.lifecycle-detail { display: grid; gap: 0.4rem; padding: 0.6rem 0.75rem; border-radius: 8px; background: var(--surface-2); }
+dialog.quick-view { width: min(980px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; }
+.media-tile button.media-thumb { width: 100%; padding: 0; border: 0; cursor: pointer; }
+.thumb-button { width: 64px; min-width: 64px; height: 40px; aspect-ratio: auto; padding: 0; border: 0; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.thumb-button:focus-visible, .media-tile .media-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+@media (max-width: 760px) {
+  dialog.lightbox { width: 100vw; height: 100vh; border-radius: 0; }
+  .viewer-image img, .viewer-video { max-height: 60vh; }
+  .stack, .grid { grid-template-columns: minmax(0, 1fr); }
+  .stack > *, .grid > * { min-width: 0; }
+  .grid-kpi { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  main .pill { max-width: 100%; white-space: normal; }
+}

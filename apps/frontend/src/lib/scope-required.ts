@@ -1,18 +1,17 @@
 /**
  * Mission 42: "no client / no brand selected" as the backend reports it.
  *
- * The backend has no dedicated error code for this: every brand-scoped route answers a tenant-wide principal without a
- * brand with HTTP 422 VALIDATION_FAILED "brand_id is required for a multi-brand principal", and the tenant-addressed
- * routes answer a platform administrator without a client with "tenant_id is required for a platform administrator".
- * VALIDATION_FAILED is shared with every other rejected body, so status, code and the start of the message are all
- * required. Anything else stays an ordinary rejected request. A dedicated backend code would replace the message test.
+ * Mission 43: HTTP 422 with a dedicated code. BRAND_REQUIRED: a tenant-wide principal named no brand. CLIENT_REQUIRED: a
+ * platform administrator named no client. The message text is not read. One exception: the research routes still answer
+ * the missing brand with the shared code VALIDATION_FAILED, so there (and only there) the start of the message decides.
  */
 export type MissingScope = "client" | "brand";
 
 export function missingScope(e: { status: number; error_code: string; message: string } | null | undefined): MissingScope | null {
-  if (!e || e.status !== 422 || e.error_code !== "VALIDATION_FAILED") return null;
-  if (/^brand_id is required for a multi-brand principal\b/.test(e.message)) return "brand";
-  if (/^tenant_id is required for a platform administrator\b/.test(e.message)) return "client";
+  if (!e || e.status !== 422) return null;
+  if (e.error_code === "BRAND_REQUIRED") return "brand";
+  if (e.error_code === "CLIENT_REQUIRED") return "client";
+  if (e.error_code === "VALIDATION_FAILED" && /^brand_id is required for a multi-brand principal\b/.test(e.message)) return "brand";
   return null;
 }
 

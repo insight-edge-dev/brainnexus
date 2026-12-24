@@ -75,6 +75,8 @@ class MockGoogleTransport:
     sessions: dict[str, _Session] = field(default_factory=dict)
     videos: dict[str, dict[str, Any]] = field(default_factory=dict)
     thumbnails: dict[str, int] = field(default_factory=dict)
+    captions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    force_privacy: str | None = None  # simulate a platform that stores another visibility than requested
     reporting_jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
     inserted: int = 0
     # fault injection
@@ -138,6 +140,8 @@ class MockGoogleTransport:
                 return self._videos_list(who, q)
             if path == "www.googleapis.com/upload/youtube/v3/thumbnails/set":
                 return self._thumb(who, q, body or b"")
+            if path == "www.googleapis.com/upload/youtube/v3/captions" and method == "POST":
+                return self._caption(who, hdr, body or b"")
             if path == "youtubeanalytics.googleapis.com/v2/reports":
                 return self._analytics(who, q)
             if path.startswith("youtubereporting.googleapis.com/v1/"):
@@ -231,6 +235,8 @@ class MockGoogleTransport:
             vid = mock_video_id(sid)
             ch = self.access_tokens.get(s.access_token, {}).get("channel") or {}
             st = dict((s.meta or {}).get("status") or {})
+            # docs, revision 2026-11-02: an insert without privacyStatus is public
+            st["privacyStatus"] = self.force_privacy or st.get("privacyStatus") or "public"
             self.videos[vid] = {"kind": "youtube#video", "id": vid, "snippet": {**(s.meta or {}).get("snippet", {}),
                                 "channelId": ch.get("id")},
                                 "status": {"uploadStatus": "uploaded", **st},
@@ -298,10 +304,29 @@ class MockGoogleTransport:
         vid = q.get("videoId", "")
         if vid not in self.videos:
             return self._err(404, "videoNotFound")
-        if not body or len(body) > 2 * 1024 * 1024:
+        if not body or len(body) > 50 * 1024 * 1024:  # docs: 50 MB since 2026-09
             return self._err(400, "mediaBodyRequired" if not body else "uploadLimitExceeded")
         self.thumbnails[vid] = self.thumbnails.get(vid, 0) + 1
         return self._ok({"kind": "youtube#thumbnailSetResponse", "items": [{"default": {"url": "synthetic"}}]})
+
+    def _caption(self, who, hdr: dict[str, str], body: bytes) -> TransportResponse:
+        if who is None:
+            return self._err(401, "authError")
+        if U + "youtube.force-ssl" not in who["scopes"]:
+            return self._err(403, "insufficientPermissions")
+        m = re.fullmatch(r"multipart/related; boundary=(\S+)", hdr.get("content-type", ""))
+        parts = body.split(b"--" + m.group(1).encode()) if m else []
+        if len(parts) != 4:
+            return self._err(400, "contentRequired")
+        sn = json.loads(parts[1].split(b"\r\n\r\n", 1)[1])["snippet"]
+        track = parts[2].split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
+        if sn["videoId"] not in self.videos:
+            return self._err(404, "videoNotFound")
+        have = self.captions.setdefault(sn["videoId"], [])
+        if any((c["language"], c["name"]) == (sn["language"], sn["name"]) for c in have):
+            return self._err(409, "captionExists")
+        have.append({"language": sn["language"], "name": sn["name"], "sha256": hashlib.sha256(track).hexdigest()})
+        return self._ok({"kind": "youtube#caption", "id": "mock-caption", "snippet": sn})
 
     def _analytics(self, who, q) -> TransportResponse:
         if who is None:

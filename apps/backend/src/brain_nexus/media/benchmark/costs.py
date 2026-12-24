@@ -43,21 +43,16 @@ PLANNING = {
 # Mission 40 validation plan caps (docs/sandbox/M40_REAL_PROVIDER_VALIDATION_PLAN.md, cost table): USD per session.
 M40_PLAN_CAPS_USD = {"openai_text": Decimal("1.00"), "openai_image": Decimal("0.50"), "tts": Decimal("0.50"),
                      "avatar": Decimal("5.00"), "total": Decimal("7.01")}
-# Objects a live run of a stage stores on a brand that holds none of them yet. With Cloudinary selected each is ONE
-# upload, i.e. one request of the Cloudinary GO (``cloudinary_ops.DbGovernor.begin_upload``, which also refuses every
-# upload beyond the GO; content addressed, so an object the brand already holds is not uploaded again).
-# MEASURED on the mock first stage, fresh brand, 2026-12-24 (test_m41_le_benchmark_api): 53 objects when no item was
-# repaired, 58 when D01 used all of its repair attempts as component repairs; D01 stored 7 assets and D10 20 (samples,
-# the composed video's outputs, every layer, keyframe and manifest). The mock D10 is always HELD by the mock narration
-# and presenter blockers, so it was never repaired; a live D10 can be. ESTIMATED upper bound for a live first stage
-# (an assumption, not a measurement): the no-repair objects + every repairable item using all of its repair attempts
-# as full regenerations that each store its whole asset set again + the provider image of a live L1 (the mock L1
-# answers with a reference only). The full stage has no live definition.
-MOCK_FIRST_STAGE_OBJECTS = (53, 58)          # measured: (no repair, D01 repaired 3 times)
-FIRST_STAGE_ITEM_ASSETS = {"D01": 7, "D10": 20}  # measured on the same runs
-STAGE_STORE_UPLOADS: dict[str, int | None] = {
-    "first": MOCK_FIRST_STAGE_OBJECTS[0] + REPAIR_MAX_ATTEMPTS * sum(FIRST_STAGE_ITEM_ASSETS.values()) + 1,
-    "full": None}
+# Uploads of a live stage when Cloudinary is the managed store. Mission 43 (decision D5): only finished files go there
+# (``media/asset_roles``); samples, layers, keyframes, manifests, captions, posters and replaced repair attempts stay on
+# local storage. The runner uploads the finished files of the outputs that passed ONCE, after the stage, so repairs and
+# the live L1 image add none. Each upload is one request of the Cloudinary GO (``cloudinary_ops.DbGovernor.begin_upload``,
+# which also refuses every upload beyond the GO; content addressed, so a file the brand already holds is not sent again).
+# FIRST_STAGE_FINALS is the number of finished files per output, checked against the mock first stage by
+# test_m41_le_benchmark_api. It is an upper bound: an output that is held uploads nothing. A FAILED upload that a person
+# retries is a further GO request. The full stage has no live definition.
+FIRST_STAGE_FINALS = {"D01": 1, "D10": 2, "L4": 2}
+STAGE_STORE_UPLOADS: dict[str, int | None] = {"first": sum(FIRST_STAGE_FINALS.values()), "full": None}
 
 
 class CostLine(BaseModel):
@@ -140,10 +135,11 @@ def artwork_line(item: str, provider_id: str | None) -> CostLine:
                                "OWNER_VERIFIED per-image ceiling; none exists, and AI-read prices are not admissible")
 
 
-def store_line(item: str, backend: str, objects: int | None) -> CostLine:
+def store_line(item: str, backend: str) -> CostLine:
     if backend == "cloudinary":
         return CostLine(item=item, step="store", provider_id="cloudinary", label="PENDING_OWNER",
-                        units={"uploads": objects},
+                        # a sample is an input of a deliverable; outside the first stage the number is not known
+                        units={"uploads": FIRST_STAGE_FINALS.get(item, 0 if item.startswith("L") else None)},
                         derivation="Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate "
                                    "card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)")
     return CostLine(item=item, step="store", provider_id=None, label="NONE",
@@ -170,21 +166,21 @@ def deliverable_lines(d: BenchmarkDeliverable, providers: dict[str, str], backen
         elif s.step == "qc":
             out.append(_free(d.deliverable_id, "qc", "deterministic rubric; the AI advisory is the mock provider"))
         elif s.step == "store":
-            out.append(store_line(d.deliverable_id, backend, None))
+            out.append(store_line(d.deliverable_id, backend))
     return out
 
 
 def sample_lines(s: BenchmarkSample, providers: dict[str, str], backend: str) -> list[CostLine]:
     if s.op == "artwork_image":
-        return [artwork_line(s.sample_id, providers.get("text")), store_line(s.sample_id, backend, 1)]
+        return [artwork_line(s.sample_id, providers.get("text")), store_line(s.sample_id, backend)]
     if s.op == "narration":
         return [narration_line(s.sample_id, providers.get("narration"), s.max_chars),
-                store_line(s.sample_id, backend, 1)]
+                store_line(s.sample_id, backend)]
     if s.op == "presenter":
         return [presenter_line(s.sample_id, providers.get("presenter"), s.max_chars),
-                store_line(s.sample_id, backend, None)]
+                store_line(s.sample_id, backend)]
     return [_free(s.sample_id, "composition", "composer presenter_short (local FFmpeg)"),
-            store_line(s.sample_id, backend, None)]
+            store_line(s.sample_id, backend)]
 
 
 def _sum(lines: list[CostLine], attr: str) -> Decimal:
@@ -239,11 +235,10 @@ def store_uploads(stage: str, backend: str) -> dict[str, Any] | None:
     n = STAGE_STORE_UPLOADS.get(stage)
     return {"planned_uploads": n, "go_max_requests": GO_MAX_REQUESTS,
             "fits_one_go": None if n is None else n <= GO_MAX_REQUESTS,
-            "basis": (f"ESTIMATED upper bound: {MOCK_FIRST_STAGE_OBJECTS[0]} objects the mock first stage stored "
-                      f"with no repair + {REPAIR_MAX_ATTEMPTS} full-regeneration repair attempts of D01 and D10 "
-                      f"({sum(FIRST_STAGE_ITEM_ASSETS.values())} assets) + the live L1 image (measured: "
-                      f"{MOCK_FIRST_STAGE_OBJECTS[0]} and {MOCK_FIRST_STAGE_OBJECTS[1]} objects on two mock runs); "
-                      "one upload = one Cloudinary GO request") if n is not None
+            "basis": ("ESTIMATED upper bound: the finished files of "
+                      + ", ".join(f"{k} ({v})" for k, v in FIRST_STAGE_FINALS.items())
+                      + "; samples, layers, keyframes, manifests and repair attempts stay on local storage; one upload "
+                        "= one Cloudinary GO request") if n is not None
             else "no live definition for this stage"}
 
 
@@ -253,7 +248,7 @@ def store_conflicts(stage: str, backend: str) -> list[dict[str, Any]]:
         return []
     return [{"code": "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS", "item": "stage", "step": "store",
              "provider_id": "cloudinary",
-             "detail": f"the {stage} stage stores up to {s['planned_uploads']} objects (one Cloudinary upload = one GO "
+             "detail": f"the {stage} stage uploads up to {s['planned_uploads']} finished files (one GO "
                        f"request each); one GO allows at most {s['go_max_requests']} requests "
                        "(activation_b91.GO_MAX_REQUESTS): the live preflight refuses "
                        "CLOUDINARY_GO_UPLOADS_INSUFFICIENT until a reviewed L00 decision"}]
@@ -307,7 +302,7 @@ def bound_summary() -> dict[str, Any]:
                               " at USD 6 / min", "typical_seconds": math.ceil(M / 14)}
 
 
-__all__ = ["CostLine", "FIRST_STAGE_ITEM_ASSETS", "M40_PLAN_CAPS_USD", "MOCK_FIRST_STAGE_OBJECTS", "PLANNING",
+__all__ = ["CostLine", "FIRST_STAGE_FINALS", "M40_PLAN_CAPS_USD", "PLANNING",
            "REPAIR_MAX_ATTEMPTS", "STAGE_STORE_UPLOADS",
            "USD_PER_MICROCREDIT", "artwork_line", "bound_summary", "conflicts", "deliverable_lines", "microcredits",
            "narration_line", "presenter_bound_s", "presenter_line", "sample_lines", "stage_plan", "store_conflicts",

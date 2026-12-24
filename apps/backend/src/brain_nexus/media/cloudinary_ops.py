@@ -23,8 +23,11 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Mapping
@@ -137,7 +140,7 @@ class DbGovernor:
 # ---- grants for database-less workers --------------------------------------------------------------------------------
 def issue_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSettings, path: str | os.PathLike[str],
                 *, tenants: Mapping[str, int], hours: float, actor_id: str, synthetic: bool = False,
-                now: float | None = None) -> dict[str, Any]:
+                now: float | None = None, index_root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     """Check the live records per tenant, pre-reserve ``tenants[t]`` upload tickets against the GO (RESERVED rows)
     and write the HMAC-bound grant. Bounded by every record's expiry, the GO's and ``hours`` (<= 24)."""
     if not 0 < hours <= cs.GRANT_MAX_S / 3600:
@@ -173,10 +176,67 @@ def issue_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSett
                 entry.update(write_until=min(until, _epoch(go["expires_at"])), write_tickets=tickets)
         payload["tenants"][t] = entry
     cs.write_grant(path, creds, payload)
+    root = cs.index_root_for_grant(path) if index_root is None else index_root
+    d = Path(root) / "_grants" / gid
+    d.mkdir(parents=True, exist_ok=True)
+    cs.write_json_atomic(d / "tenants.json", {"grant_id": gid, "tenants": sorted(payload["tenants"])})
+    pulse_grants(db, settings, root, now=now)
     return {"event": "cloudinary-grant-issued", "grant_id": gid, "network_calls": 0,
             "tenants": {t: {"read_until": _iso(e["read_until"]), "write_until": _iso(e["write_until"]) if
                             e["write_until"] else None, "write_tickets": e["write_tickets"]}
                         for t, e in payload["tenants"].items()}}
+
+
+def pulse_grants(db: Any, settings: cs.StoreSettings, index_root: str | os.PathLike[str], *,
+                 now: float | None = None) -> dict[str, list[str]]:
+    """Confirm (or withdraw) every issued grant from the live records: the same checks as at issuance, kill switches,
+    owner switches and the staging shutdown included. Runs in the core worker, which has the database and no provider
+    credential. Returns the refusal codes per ``grant/tenant``."""
+    now = time.time() if now is None else now
+    gov, out = DbGovernor(db, settings), {}
+    for meta in sorted((Path(index_root) / "_grants").glob("*/tenants.json")):
+        try:
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+            gid, tenants = str(doc["grant_id"]), [str(t) for t in doc["tenants"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if gid != meta.parent.name:
+            continue
+        state: dict[str, dict[str, list[str]]] = {}
+        for t in tenants:
+            with db.scoped(t) as conn:
+                # the grant's own tickets are reserved against the GO: "exhausted" is its normal state, not a refusal
+                write = [c for c in gov.problems(conn, t, "write") if c not in ("GO_EXHAUSTED", "GO_BUDGET_EXHAUSTED")]
+                state[t] = {"read": gov.problems(conn, t, "read"), "write": write}
+            out[f"{gid}/{t}"] = write
+        cs.write_pulse(index_root, gid, now, state)
+    return out
+
+
+def start_pulse(db: Any, env: Mapping[str, str], stop: threading.Event) -> threading.Thread | None:
+    """The core worker's loop around ``pulse_grants`` (Cloudinary store selected only). A failed round writes nothing:
+    the last pulse ages out and the media workers stop by themselves."""
+    from brain_nexus.media.s3_store import selected_backend
+
+    if selected_backend(env) != cs.BACKEND:
+        return None
+    try:
+        root, settings = cs.index_root_from(env), cs.StoreSettings.load(cs.default_config_path(env))
+    except cs.CloudinaryNotConfigured as e:  # nothing to confirm: the media workers stay refused
+        logging.getLogger(__name__).warning("grant confirmation is off: %s", e.code if hasattr(e, "code") else e)
+        return None
+
+    def loop() -> None:
+        while not stop.is_set():
+            try:
+                pulse_grants(db, settings, root)
+            except Exception as e:  # noqa: BLE001 - the loop must survive a database restart; silence is fail-closed
+                logging.getLogger(__name__).warning("grant confirmation failed: %s", type(e).__name__)
+            stop.wait(cs.PULSE_EVERY_S)
+
+    t = threading.Thread(target=loop, name="cloudinary-grant-pulse", daemon=True)
+    t.start()
+    return t
 
 
 def release_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSettings,
@@ -197,6 +257,8 @@ def release_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSe
                         reason="grant released: ticket unused")) is not None:
                     released += 1
     Path(path).unlink(missing_ok=True)
+    for name in ("tenants.json", "pulse.json"):  # a worker that still holds the grant in memory is refused at once
+        (Path(index_root) / "_grants" / gid / name).unlink(missing_ok=True)
     return {"event": "cloudinary-grant-released", "grant_id": gid, "released_tickets": released,
             "ingested": ingested["ingested"], "network_calls": 0}
 
@@ -217,6 +279,10 @@ def ingest_usage(db: Any, settings: cs.StoreSettings, index_root: str | os.PathL
 def storage_identity(store: Any, tenant_id: str, brand_id: str, sha: str) -> tuple[str, str, dict[str, Any] | None]:
     """``(backend, storage_key, provider object)`` to record in ``media_assets`` / ``media_storage_objects``."""
     backend = getattr(store, "backend", "local")
+    working = getattr(store, "working", None)
+    if backend == cs.BACKEND and working is not None and store.provider_object(tenant_id, brand_id, sha) is None:
+        store.head(tenant_id, brand_id, sha)  # Mission 43 (D5): a working file, kept on local storage only
+        return "local", working.storage_key(tenant_id, brand_id, sha), None
     if backend == cs.BACKEND:
         obj = store.provider_object(tenant_id, brand_id, sha)
         if obj is None:
@@ -246,7 +312,11 @@ def purge(db: Any, app_settings: Any, store: Any, tenant_id: str, brand_id: str,
     obj = a.get("storage_object")
     if not obj or obj.get("provider") != cs.PROVIDER_ID:
         raise LifecycleError(409, "NOT_A_CLOUDINARY_ASSET", "the asset has no Cloudinary storage object")
+    if reg.on_hold(tenant_id, brand_id, sha):  # before the provider delete; the database guard is the backstop
+        raise LifecycleError(409, "LEGAL_HOLD", "the asset is on legal hold")
     result = store.purge_object(tenant_id, brand_id, sha, obj)
+    if getattr(store, "working", None) is not None:  # the working copy of a purged asset goes too
+        store.working.delete(tenant_id, brand_id, sha)
     out = reg.record_purged(tenant_id, brand_id, sha, actor_id=actor_id, reason=reason)
     with db.scoped(tenant_id, brand_id) as conn:
         env = audit.audit_envelope(tenant_id=tenant_id, brand_id=brand_id, property_id=None, actor_id=actor_id[:128],

@@ -4,7 +4,9 @@
 .flow-bar .input { width: 200px; padding: 0.32rem 0.6rem; font-size: 0.8rem; }
 .flow-bar .select { width: auto; padding: 0.32rem 0.6rem; font-size: 0.8rem; }
 .flow-bar .grow { flex: 1; }
-.flow-stage { width: 100%; min-height: 260px; }
+.flow-stage { position: relative; width: 100%; height: var(--flow-h, 520px); min-height: 260px; }
+.flow-aside { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(420px, 46%); overflow-y: auto; border-left: 1px solid var(--border-strong); background: var(--surface); }
+.flow-aside > .card { border: 0; border-radius: 0; background: transparent; }
 .flow-stage .react-flow { --xy-background-color: transparent; --xy-background-pattern-color: var(--border); --xy-edge-stroke: var(--border-strong); --xy-edge-stroke-width: 1.8; --xy-connectionline-stroke: var(--cyan); }
 
 .flow-node { --accent: var(--text-3); position: relative; display: flex; align-items: center; gap: 0.6rem; width: 100%; height: 100%; padding: 0.45rem 0.65rem; border: 1px solid var(--border-strong); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--surface-2); color: var(--text); text-align: left; transition: opacity 0.15s, box-shadow 0.15s; }
@@ -68,3 +70,4 @@
 .flow-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; list-style: none; margin: 0; padding: 0; font-size: 0.75rem; color: var(--text-2); }
 .flow-legend .tone-ok span { color: #6ee7b7; } .flow-legend .tone-bad span { color: #fca5a5; } .flow-legend .tone-wait span { color: #fcd34d; } .flow-legend .tone-live span { color: #67e8f9; }
 @media (max-width: 720px) { .flow-bar .input { width: 100%; } .flow-stage .react-flow__minimap { display: none; } }
+@media (max-width: 900px) { .flow-stage.has-aside { height: auto; } .flow-stage.has-aside .react-flow { height: min(56vh, var(--flow-h, 520px)) !important; } .flow-aside { position: static; width: 100%; border-left: 0; border-top: 1px solid var(--border-strong); } }

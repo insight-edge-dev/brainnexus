@@ -20,8 +20,10 @@ import tempfile
 import threading
 import time
 import wave
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -263,6 +265,29 @@ def _identity() -> str:
     return f"media:{os.getpid()}@{socket.gethostname()}"
 
 
+@contextmanager
+def _beating(every: float, details: Callable[[], dict[str, Any]]) -> Iterator[None]:
+    """Heartbeat from a side thread while the activity thread is busy with storage. Saving a long video and reading it
+    back can take longer than the heartbeat timeout; without this Temporal declares the healthy worker dead, cancels it
+    and starts a second attempt. The activity's start-to-close timeout still bounds a storage call that hangs."""
+    import contextvars
+
+    stop = threading.Event()
+
+    def run() -> None:
+        while not stop.wait(every):
+            activity.heartbeat(details())
+
+    t = threading.Thread(target=contextvars.copy_context().run, args=(run,), name="media-heartbeat", daemon=True)
+    activity.heartbeat(details())
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(5)
+
+
 def _test_inject(inp: MediaJobExecInput, attempt: int) -> dict[str, Any]:
     inj = inp.inject or {}
     if not inj or (os.environ.get("BN_ENV") or "").strip().lower() != "test":
@@ -333,7 +358,8 @@ def media_job_execute(inp: MediaJobExecInput) -> MediaJobExecResult:
                                   worker_role="media", worker_pid=os.getpid(), worker_identity=ident,
                                   ffmpeg_processes=n_ffmpeg)
 
-    prior = X.load_commit(real, inp.tenant_id, inp.brand_id, inp.job_id, inp.attempt)
+    with _beating(hb, prog.details):  # verifies the hash of every stored output
+        prior = X.load_commit(real, inp.tenant_id, inp.brand_id, inp.job_id, inp.attempt)
     if prior is not None:  # a previous activity attempt (possibly on a worker that died) already committed this job
         activity.heartbeat(prog.details(stage="reused"))
         return result(prior, True)
@@ -423,8 +449,8 @@ def media_job_execute(inp: MediaJobExecInput) -> MediaJobExecResult:
             _hold(float(inj["hold_before_commit_s"]), hb, lambda: prog.details(stage="pre-commit"),
                   marker_dir / f"{inp.job_id}.precommit", {"attempt": info.attempt})
         prog("committing", 95)
-        activity.heartbeat(prog.details())
-        with activity.shield_thread_cancel_exception():  # commit is short and must not be torn
+        # the commit must not be torn, and on a remote store it can outlast the heartbeat timeout
+        with _beating(hb, prog.details), activity.shield_thread_cancel_exception():
             outputs = store.commit(inp.tenant_id, inp.brand_id)
             rec = {"job_id": inp.job_id, "attempt": inp.attempt, "job_type": inp.job_type, "output_sha256": primary,
                    "outputs": outputs, "result": out, "result_sha256": X.output_digest(out),

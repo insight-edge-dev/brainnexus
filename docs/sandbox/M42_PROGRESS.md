@@ -37,7 +37,7 @@ The complete backend run (4,426 passed, 0 failed) was at `0111629`. Later change
 - Provider media was tested with files stored through the real import path and a fake transport. Real voice, lip-sync
   and picture quality are unknown until an authorized run.
 - A worker without database access that received its permission before an emergency stop keeps it until it expires
-  (at most 24 hours).
+  (at most 24 hours). Mission 43 shortened this to about a minute.
 - The Content Command Center reads the newest 5,000 production runs and 5,000 automation runs per client and pages them
   in memory; it says so when older ones are left out.
 - A Super Admin opens another client's media, connections and analytics through the client workspace; the brand pages

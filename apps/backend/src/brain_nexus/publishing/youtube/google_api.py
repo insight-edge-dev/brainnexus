@@ -11,12 +11,15 @@ Endpoints, parameters and fields are taken from the official documentation (acce
 * resumable upload: https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol
 * videos.list / video resource: https://developers.google.com/youtube/v3/docs/videos
 * thumbnails.set: https://developers.google.com/youtube/v3/docs/thumbnails/set
+* captions.insert (needs ``youtube.force-ssl``): https://developers.google.com/youtube/v3/docs/captions/insert
 
 Errors never carry a token, a code, a client secret or a response body (only a status and Google's error code).
 """
 
 from __future__ import annotations
 
+import json
+import secrets
 from dataclasses import dataclass
 from typing import Any
 
@@ -151,6 +154,18 @@ class GoogleApi:
     def set_thumbnail(self, access_token: str, video_id: str, image: bytes, mime: str) -> dict[str, Any]:
         return self._json("POST", f"{UPLOAD}/thumbnails/set", access_token, params={"videoId": video_id},
                           headers={"Content-Type": mime}, body=image)
+
+    def insert_caption(self, access_token: str, video_id: str, language: str, name: str, track: bytes) -> dict[str, Any]:
+        """One caption track, as the documented multipart upload (JSON snippet + the subtitle file)."""
+        meta = json.dumps({"snippet": {"videoId": video_id, "language": language, "name": name, "isDraft": False}})
+        while (mark := secrets.token_hex(16).encode()) in track:  # pragma: no cover - 128 random bits
+            pass
+        body = (b"--" + mark + b"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + meta.encode("utf-8")
+                + b"\r\n--" + mark + b"\r\nContent-Type: application/octet-stream\r\n\r\n" + track
+                + b"\r\n--" + mark + b"--\r\n")
+        return self._json("POST", f"{UPLOAD}/captions", access_token,
+                          params={"uploadType": "multipart", "part": "snippet"},
+                          headers={"Content-Type": f"multipart/related; boundary={mark.decode()}"}, body=body)
 
 
 __all__ = ["GoogleApi", "GoogleApiError", "TokenSet", "classify", "TOKEN_URL", "REVOKE_URL", "API", "UPLOAD",

@@ -6,12 +6,14 @@
  * is no brand in scope, so they do not send requests that can only be refused.
  *
  * The selector is the application's organization/brand selector (ScopeBar, real memberships and clients only). What a
- * selection does depends on the route: a tenant-addressed page reloads in place, while the brand-scoped routes read
- * the signed-in account's own organization only, so another client's brand is opened in the client workspace.
+ * selection does depends on the route: a tenant-addressed page reloads in place, and the media, connections, analytics
+ * and cockpit pages open the client's brand read-only (Mission 43, lib/client-read.ts). The other brand-scoped routes
+ * read the signed-in account's own organization only, so the client is opened in the client workspace.
  */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { SandboxErrorInfo } from "../lib/use-sandbox";
+import { clientReadHref, isClientReadPage } from "../lib/client-read";
 import { workspaceHref, type MissingScope } from "../lib/scope-required";
 import { ScopeBar, useWorkspaceScope } from "./m37/common";
 import { Icon } from "./ui/Icon";
@@ -23,6 +25,7 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
   const failed = scope.ctx.state.error ?? scope.clientsError ?? scope.client.state.error;
   const picked = scope.tenantParam;
   const noBrand = !!scope.client.state.data && scope.brands.length === 0;
+  const readHref = picked && scope.brandId && pathname && isClientReadPage(pathname) ? clientReadHref(pathname, { tenant_id: picked, brand_id: scope.brandId }) : null;
   return (
     <section data-testid="scope-required" data-state="SCOPE_REQUIRED" data-missing={missing} className="connection-error scope-required">
       <div role="alert">
@@ -52,7 +55,21 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
       ) : null}
       {scope.settled && !failed ? (
         <div className="stack" style={{ gap: "0.5rem" }} data-testid="scope-required-next">
-          {picked && ownOrgOnly ? (
+          {readHref ? (
+            <>
+              <p className="small" style={{ margin: 0 }}>
+                Open this page for the selected client and brand. It is read-only, and each read is recorded in the audit trail.
+              </p>
+              <div className="btn-row">
+                <Link href={readHref} className="btn btn-primary" data-testid="scope-required-read">
+                  Open this brand (read-only)
+                </Link>
+                <Link href={workspaceHref(pathname)} className="btn" data-testid="scope-required-open">
+                  Open the client workspace
+                </Link>
+              </div>
+            </>
+          ) : picked && ownOrgOnly ? (
             <>
               <p className="small" style={{ margin: 0 }}>
                 This page reads only the brands of your own organization. Continue with the selected client in the client workspace.

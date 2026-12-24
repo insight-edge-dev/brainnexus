@@ -1,4 +1,4 @@
-"""Layered HTML pages for the eight layout families (Mission 41 Lane C, operator-approved beyond RC4; sandbox, pre-T00).
+"""Layered HTML pages (the families are in ``layouts``) (Mission 41 Lane C, operator-approved beyond RC4; sandbox, pre-T00).
 
 Every page is one self-contained document: CSS inline, fonts as data URIs (``fonts``), artwork and charts as inline SVG,
 all caller text HTML-escaped (``html.escape``), no script but the page API below, no URL of any kind. Every visual
@@ -16,6 +16,7 @@ fallbacks give different widths only when the embedded font lacks the glyph).
 from __future__ import annotations
 
 import html as _html
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -66,7 +67,13 @@ class PageSpec:
     fact: str = ""
     milestones: list[tuple[str, str]] = field(default_factory=list)  # (x label, verified value text)
     chart_svg: str = ""
+    chart_draw: Callable[[int, int], str] | None = None  # the same verified chart at the size of its box
     artwork_svg: str = ""
+    scene: str | None = None  # concept illustration (``illustration.SCENES``); None: provider image or stand-in
+    cell_scenes: list[str | None] = field(default_factory=list)
+    side_scenes: list[str | None] = field(default_factory=list)
+    milestone_ratio: list[float] = field(default_factory=list)  # each value / the largest one, from the calculation
+    flip: bool = False  # mirrored arrangement
     artwork_tones: tuple[str, ...] = ()  # provider image: its measured colours (default: the palette's artwork tones)
     disclaimer: str = ""
     source_line: str = ""
@@ -98,12 +105,21 @@ function fit(){for(const box of document.querySelectorAll('[data-fit-box]')){con
   const linesOk=items.every(n=>lines(n)<=parseInt(n.dataset.maxLines||'99'));
   const fits=!extent(box).over&&box.scrollWidth<=box.clientWidth+1&&items.every(n=>n.scrollWidth<=n.clientWidth+1);
   if(linesOk&&fits){ok=true;break;} if(s*0.94<0.6)break; s*=0.94;}
- items.forEach(n=>{n.dataset.fitScale=s.toFixed(3);n.dataset.fitOk=ok?'1':'0';});box.dataset.fitScale=s.toFixed(3);box.dataset.fitOk=ok?'1':'0';}}
+ items.forEach(n=>{n.dataset.fitScale=s.toFixed(3);n.dataset.fitOk=ok?'1':'0';});box.dataset.fitScale=s.toFixed(3);box.dataset.fitOk=ok?'1':'0';box.__b=base;}
+ // equal parts of one design (rows, cells, sides) share the smallest size any of them needed
+ const gs={};document.querySelectorAll('[data-fit-group]').forEach(b=>{(gs[b.dataset.fitGroup]=gs[b.dataset.fitGroup]||[]).push(b);});
+ for(const g of Object.values(gs)){const m=Math.min(...g.map(b=>parseFloat(b.dataset.fitScale)));g.forEach(b=>{b.dataset.fitScale=m.toFixed(3);
+  Array.from(b.querySelectorAll('[data-fit]')).forEach((n,i)=>{n.style.fontSize=(b.__b[i]*m)+'px';n.dataset.fitScale=m.toFixed(3);});});}}
 function progress(p){const q=Math.max(0,Math.min(1,p));document.documentElement.style.setProperty('--p',q);
  document.querySelectorAll('[data-anim="reveal"]').forEach(n=>{n.setAttribute('width',String(parseFloat(n.dataset.full)*q));});
+ document.querySelectorAll('[data-anim="grow"]').forEach(n=>{const w=parseFloat(n.dataset.full)*Math.min(1,q/0.92);
+  n.setAttribute('width',String(w));if(n.dataset.neg==='1')n.setAttribute('x',String(parseFloat(n.dataset.zero)-w));});
  document.querySelectorAll('[data-anim="bar"]').forEach(n=>{const f=parseFloat(n.dataset.full),b=parseFloat(n.dataset.base);
   const t=Math.max(0,Math.min(1,(q-parseFloat(n.dataset.delay||'0'))/Math.max(0.05,1-parseFloat(n.dataset.delay||'0'))));
   const e=1-Math.pow(1-t,3);n.setAttribute('height',String(f*e));n.setAttribute('y',String(b-f*e));});
+ document.querySelectorAll('[data-anim="rise"]').forEach(n=>{const a=parseFloat(n.dataset.at||'0')*0.7;
+  const t=Math.max(0,Math.min(1,(q-a)/0.3));if(t>=1){n.style.transform='';n.style.opacity='';return;}
+  const e=1-Math.pow(1-t,3);n.style.opacity=String(Math.min(1,t*2.5));n.style.transform='translateY('+((1-e)*46)+'px) scale('+(0.72+0.28*e)+')';});
  document.querySelectorAll('[data-anim="appear"]').forEach(n=>{n.style.opacity=(q>=parseFloat(n.dataset.at||'1')-1e-6)?'1':'0';});}
 window.__bn={
  async prepare(){const all=document.body.innerText;for(const w of [300,400,500,600,700,800,900]){try{await document.fonts.load(w+" 48px 'BN Sans'",all);}catch(e){}}
@@ -126,7 +142,10 @@ window.__bn={
     return r.bottom>q.bottom+1||r.top<q.top-1||r.right>q.right+1||r.left<q.left-1;}a=a.parentElement;}return false;}).map(n=>n.dataset.el);
   const outside=tn.filter(n=>{const r=n.getBoundingClientRect();return r.left<-1||r.top<-1||r.right>innerWidth+1||r.bottom>innerHeight+1;}).map(n=>n.dataset.el);
   const art=Array.from(document.querySelectorAll('[data-layer="artwork"]')).map(n=>{const r=n.getBoundingClientRect();return {id:n.dataset.el,box:{x:r.x,y:r.y,w:r.width,h:r.height},opacity:parseFloat(getComputedStyle(n).opacity)};});
-  return {elements:out,fit_boxes:boxes,collisions:coll,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
+  const pics=[];document.querySelectorAll('[data-layer="artwork"] svg[data-scene]').forEach(v=>{const f=v.closest('[data-layer]').getBoundingClientRect();
+   v.querySelectorAll('[data-anim="rise"]').forEach((n,i)=>{if(i===0)return;const r=(n.closest('[clip-path]')?v.querySelector('[data-anim="rise"]'):n).getBoundingClientRect();const x=Math.max(r.x,f.x),y=Math.max(r.y,f.y);
+    pics.push({scene:v.dataset.scene,x:x,y:y,w:Math.min(r.right,f.right)-x,h:Math.min(r.bottom,f.bottom)-y});});});
+  return {elements:out,pictures:pics,fit_boxes:boxes,collisions:coll,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
  show(shot){const root=document.documentElement;root.classList.toggle('transparent',!!shot.transparent);
   const nodes=Array.from(document.querySelectorAll('[data-layer]'));
   if(shot.element){const t=document.querySelector('[data-el="'+shot.element+'"]');nodes.forEach(n=>{n.style.visibility='hidden';});
@@ -160,9 +179,11 @@ def _size(s: PageSpec, lv: Any) -> float:
     k = {"9:16": 1.12, "4:5": 1.04, "1:1": 1.0, "16:9": 0.96}[_aspect(s)] if lv.role in (
         "display", "headline", "figure") else 1.0
     if s.thumb and lv.role in ("display", "headline", "figure"):
-        k *= 1.45  # read at thumbnail size in a feed
+        k *= 1.5  # read at thumbnail size in a feed
     if s.video and lv.role in ("body", "caption"):
         k *= 1.12  # video text is read at speed: bigger supporting copy
+    elif lv.role == "caption":
+        k *= 1.14  # support copy on cards
     return lv.size_px * _u(s) * k
 
 
@@ -236,7 +257,8 @@ def overlay_opacity(p: Palette, *, tones: tuple[str, ...] = (), display_min: flo
 def _chart(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
     if not s.chart_svg:
         return ""
-    return f'<div class="chart" data-layer="chart" data-el="chart" style="{_box(x, y, w, h)}">{s.chart_svg}</div>'
+    svg = s.chart_draw(round(w), round(h)) if s.chart_draw is not None else s.chart_svg  # drawn for its own box
+    return f'<div class="chart" data-layer="chart" data-el="chart" style="{_box(x, y, w, h)}">{svg}</div>'
 
 
 def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
@@ -307,93 +329,6 @@ def _foot_top(s: PageSpec, z: dict[str, float], w: float) -> float:
     return z["y1"] - z["fh"] * k - 28 * _u(s)
 
 
-def _head_h(s: PageSpec, *, w: float = 0.0, room: float = 0.0) -> float:
-    """Head box height. A thumbnail's headline is boosted (one message, read at feed size): its box is sized from
-    the copy (estimated lines, see ``_est_lines``), capped at half the ``room`` below the head so the rest keeps its
-    space."""
-    base = {"9:16": 300, "4:5": 236, "1:1": 214, "16:9": 200}[_aspect(s)] * _u(s)
-    if not s.thumb or w <= 0 or room <= 0:
-        return base
-    n = min(_est_lines(s.headline, _size(s, s.scale.level("headline")), w), s.max_lines.get("headline", 3))
-    need = ((_line_px(s, "label") + 16 * _u(s)) if s.kicker else 0.0) + n * _line_px(s, "headline")
-    return max(base, min(need * 1.08, room * 0.5))
-
-
-def _head(s: PageSpec, x: float, y: float, w: float, h: float, *, role: str = "headline", lines: int = 3) -> str:
-    u = _u(s)
-    return (f'<div class="col" data-fit-box="head" style="{_box(x, y, w, h)}justify-content:flex-start;'
-            f'gap:{_px(16 * u)}">{_kicker(s)}'
-            f'{_t("headline", role, s.headline, max_lines=s.max_lines.get("headline", lines), inner=_headline_html(s.headline, s.highlight))}'
-            f'</div>')
-
-
-def _editorial(s: PageSpec, z: dict[str, float]) -> str:
-    u, W, H = _u(s), s.width, s.height
-    comp = s.composition
-    if _aspect(s) == "9:16":
-        comp = "art_top"
-    if comp == "art_top":
-        ah = H * (0.38 if _aspect(s) == "9:16" else 0.34)
-        art = _artwork(s, 0, 0, W, ah)
-        tx, tw = z["x0"], z["w"]
-        ty = max(z["y0"], ah + z["gap"])
-    else:
-        aw = W * (0.40 if _aspect(s) != "16:9" else 0.42)
-        art = _artwork(s, W - aw if comp == "art_right" else 0, 0, aw, _foot_top(s, z, z["w"]))
-        tx = z["x0"] if comp == "art_right" else aw + z["gap"] * 1.4
-        tw = (W - aw - z["gap"] * 1.4 - z["x0"]) if comp == "art_right" else (z["x1"] - tx)
-        ty = z["y0"]
-    fy = _foot_top(s, z, z["w"])
-    pts = _points(s, s.points[:3], "point", max_lines=3) if s.points else ""
-    text = (f'<div class="col" data-fit-box="text" style="{_box(tx, ty, tw, fy - ty)}justify-content:space-between;'
-            f'gap:{_px(28 * u)}"><div class="grp" style="gap:{_px(24 * u)}">{_kicker(s)}'
-            f'{_t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", 4), inner=_headline_html(s.headline, s.highlight))}'
-            f'{_t("body", "body", s.body, cls="muted", max_lines=4)}</div>{pts}</div>')
-    return art + text + _foot(s, z, z["x0"], z["w"])
-
-
-def _data_hero(s: PageSpec, z: dict[str, float]) -> str:
-    u, W, H = _u(s), s.width, s.height
-    comp = s.composition
-    asp = _aspect(s)
-    if comp == "figure_left" and asp in ("9:16", "4:5"):
-        comp = "figure_top"
-    mirror = False
-    if asp == "16:9":
-        mirror = comp == "chart_first"
-        comp = "figure_left"
-    fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block">'
-           f'{_t("figure", "figure", s.figure, max_lines=1, fit=True)}'
-           f'{_t("figure_label", "subhead", s.figure_label, max_lines=2)}</div>')
-    head = _t("headline", "headline", s.headline, max_lines=3, inner=_headline_html(s.headline, s.highlight))
-    cap = _t("figure_caption", "body", s.figure_caption, cls="muted", max_lines=3)
-    fy = _foot_top(s, z, z["w"])
-    if comp == "figure_left":
-        spine = (_artwork(s, W - max(8.0, z["x0"] - 18 * u), 0, max(8.0, z["x0"] - 18 * u), H) if mirror
-                 else _artwork(s, 0, 0, max(8.0, z["x0"] - 18 * u), H))
-        lw = z["w"] * 0.42
-        cw = z["w"] - lw - z["gap"] * 1.5
-        lx, cx = (z["x0"] + cw + z["gap"] * 1.5, z["x0"]) if mirror else (z["x0"], z["x0"] + lw + z["gap"] * 1.5)
-        col = (f'<div class="col" data-fit-box="text" style="{_box(lx, z["y0"], lw, fy - z["y0"])}'
-               f'justify-content:center;gap:{_px(22 * u)}">{_kicker(s)}{head}{fig}{cap}</div>')
-        ch = _chart(s, cx, z["y0"] + 40 * u, cw, fy - z["y0"] - 60 * u)
-        return spine + col + ch + _foot(s, z, z["x0"], z["w"])
-    band = H * (0.10 if asp != "16:9" else 0.14)
-    art = _artwork(s, 0, 0, W, band)
-    top = max(z["y0"], band + 34 * u)
-    total = fy - top
-    th = total * (0.50 if asp != "16:9" else 0.56)
-    if comp == "chart_first":
-        ch = _chart(s, z["x0"], top, z["w"], total - th - z["gap"])
-        col = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], fy - th, z["w"], th)}'
-               f'justify-content:flex-end;gap:{_px(18 * u)}">{_kicker(s)}{head}{fig}{cap}</div>')
-    else:
-        col = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], top, z["w"], th)}'
-               f'justify-content:flex-start;gap:{_px(18 * u)}">{_kicker(s)}{head}{fig}{cap}</div>')
-        ch = _chart(s, z["x0"], top + th + z["gap"], z["w"], total - th - z["gap"])
-    return art + col + ch + _foot(s, z, z["x0"], z["w"])
-
-
 def _est_lines(text: str, font_px: float, width: float, em: float = 0.56) -> int:
     """Estimated wrapped line count of ``text`` at ``font_px`` in ``width`` (greedy word wrap at a conservative
     average glyph advance). Only sizes a layout box: the page's fit pass still measures the real lines."""
@@ -424,290 +359,10 @@ def _poster_need(s: PageSpec, w: float, big: float) -> float:
     return need * 1.08  # measured lines run a little taller than the estimate
 
 
-def _poster(s: PageSpec, z: dict[str, float]) -> str:
-    u, W, H = _u(s), s.width, s.height
-    comp = s.composition
-    asp = _aspect(s)
-    m = min(W, H)
-    op = overlay_opacity(s.palette, tones=s.artwork_tones)
-    big = s.scale.level("display").size_px * u * (1.3 if asp == "9:16" else 1.18)
-    ty_od = 0.0
-    if comp == "centered_axis":
-        d = W * 1.25
-        art = (f'<div class="art arch" data-layer="artwork" data-el="artwork" style="{_box((W - d) / 2, H - d * 0.42, d, d)}'
-               f'border-radius:50%;opacity:{op}">{s.artwork_svg}</div>') if s.artwork_svg else ""
-    elif comp == "offset_diagonal":  # wide and square frames: a shorter art block leaves the headline its room
-        # the text column is sized from its copy: a 9:16 video's safe zone (platform UI at the top and bottom) leaves
-        # too little height under a fixed art block, so the column moves up and the art block ends one gap above it
-        # (the art may run into the unsafe top margin: it carries no information)
-        ty0 = z["y0"] + H * (0.42 if asp in ("9:16", "4:5") else 0.28)
-        ty_od = max(z["y0"], min(ty0, _foot_top(s, z, z["w"]) - _poster_need(s, z["w"], big)))
-        art_h = H * (0.5 if asp in ("9:16", "4:5") else 0.36)
-        if ty_od < ty0:
-            art_h = min(art_h, ty_od - z["gap"] + H * 0.06)
-        art = _artwork(s, W * 0.52, -H * 0.06, W * 0.62, art_h, radius=m * 0.06)
-    else:
-        ftop = _foot_top(s, z, z["w"])
-        d = min(m * 0.9, ftop * 0.92)
-        art = (f'<div class="art" data-layer="artwork" data-el="artwork" style="{_box(W - d * 0.74, ftop - d - 12 * u, d, d)}'
-               f'border-radius:50%;opacity:{op}">{s.artwork_svg}</div>') if s.artwork_svg else ""
-    align = "center" if comp == "centered_axis" else "flex-start"
-    talign = "center" if comp == "centered_axis" else "left"
-    head = _t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", 5),
-              inner=_headline_html(s.headline, s.highlight), style=f"text-align:{talign};font-size:{_px(big)}")
-    sub = _t("body", "subhead", s.body, max_lines=3, style=f"text-align:{talign}")
-    if comp == "offset_diagonal":
-        ty, th = ty_od, _foot_top(s, z, z["w"]) - ty_od
-        just = "flex-end"
-    elif comp == "centered_axis":
-        ty, th = z["y0"] + 20 * u, H * 0.52 - z["y0"]
-        just = "center"
-    else:
-        ty, th = z["y0"], H * (0.58 if asp != "16:9" else 0.66) - z["y0"]
-        just = "flex-start"
-    tw = z["w"] if comp != "stacked_left" or asp == "9:16" else z["w"] * 0.92
-    col = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], ty, tw, th)}'
-           f'justify-content:{just};align-items:{align};gap:{_px(30 * u)}">{_kicker(s)}{head}'
-           f'<div class="accentrule" data-layer="surface" data-el="poster_rule"></div>{sub}</div>')
-    return art + col + _foot(s, z, z["x0"], z["w"])
-
-
-def _framework(s: PageSpec, z: dict[str, float]) -> str:
-    u, W, H = _u(s), s.width, s.height
-    comp = s.composition
-    asp = _aspect(s)
-    cells = s.cells[:4] or [Cell(title=p) for p in s.points[:4]]
-    n = len(cells)
-    band = H * (0.10 if asp == "1:1" else 0.15 if asp != "16:9" else 0.2)
-    art = _artwork(s, 0, 0, W, band)
-    hy = max(z["y0"], band + 30 * u)
-    hh = _head_h(s, w=z["w"], room=_foot_top(s, z, z["w"]) - hy)
-    head = _head(s, z["x0"], hy, z["w"], hh)
-    gy = hy + hh + 18 * u
-    gh = _foot_top(s, z, z["w"]) - gy
-    if comp == "steps_horizontal" and (asp in ("9:16", "4:5") or (asp == "1:1" and n > 3)):
-        comp = "steps_vertical" if asp != "1:1" else "grid_2x2"
-    if comp == "grid_2x2" and (n == 3 or asp == "9:16"):
-        comp = "steps_vertical"
-    if comp == "steps_vertical" and asp == "16:9" and n > 2:  # a wide frame is too low for three or four stacked rows
-        comp = "grid_2x2" if n == 4 else "steps_horizontal"
-    if comp == "grid_2x2":
-        cols, rows = 2, (n + 1) // 2
-    elif comp == "steps_horizontal":
-        cols, rows = n, 1
-    else:
-        cols, rows = 1, n
-    g = 22 * u
-    cw, chh = (z["w"] - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
-    out = []
-    tl = 2 if (cols > 1 and asp in ("1:1", "16:9")) else 3  # grid cells in wide frames: two lines of support
-    for i, c in enumerate(cells):
-        cx, cy = z["x0"] + (i % cols) * (cw + g), gy + (i // cols) * (chh + g)
-        row = cols == 1
-        num = f'<div class="cellnum label" data-layer="typography" data-el="cell_{i + 1}_num">{i + 1:02d}</div>'
-        title = _t(f"cell_{i + 1}_title", "subhead", c.title, max_lines=2)
-        if row:
-            inner = (f'<div class="cellin" data-fit-box="cell_{i + 1}" style="justify-content:center;'
-                     f'flex-direction:row;align-items:center">{num}<div class="grp" style="gap:{_px(6 * u)};'
-                     f'flex:1 1 auto;min-width:0">{title}'
-                     f'{_t(f"cell_{i + 1}_text", "caption", c.text, cls="sinkc", max_lines=2)}</div></div>')
-        else:  # the step number sits on the title line, so the copy keeps its size in a compact grid
-            inner = (f'<div class="cellin" data-fit-box="cell_{i + 1}" style="justify-content:flex-start;'
-                     f'flex-direction:column;align-items:stretch"><div class="grp" style="gap:{_px(10 * u)}">'
-                     f'<div class="ctl" style="display:flex;gap:{_px(14 * u)};align-items:baseline">{num}{title}</div>'
-                     f'{_t(f"cell_{i + 1}_text", "caption", c.text, cls="sinkc", max_lines=tl)}</div></div>')
-        out.append(f'<div class="cell{" cellrow" if row else ""}" data-layer="surface" data-el="cell_{i + 1}" '
-                   f'style="{_box(cx, cy, cw, chh)}">{inner}</div>')
-    return art + head + "".join(out) + _foot(s, z, z["x0"], z["w"])
-
-
-def _corner_art(s: PageSpec, w_frac: float, h_frac: float) -> tuple[str, float, float]:
-    """Top-right artwork block; returns (html, its left edge, its bottom edge) so text can avoid it."""
-    W, H = s.width, s.height
-    ax, ah = W * (1 - w_frac), H * h_frac
-    if s.presenter and ah <= s.safe["top_px"]:  # above the content zone (behind the presenter window): no text clash
-        return _artwork(s, ax, 0, W * w_frac, ah, radius=0), W, ah
-    return _artwork(s, ax, 0, W * w_frac, ah, radius=0), ax, ah
-
-
-def _comparison(s: PageSpec, z: dict[str, float]) -> str:
-    u, W = _u(s), s.width
-    comp = s.composition
-    asp = _aspect(s)
-    if comp == "columns" and asp == "9:16":
-        comp = "rows"
-    art, ax, ab = _corner_art(s, 0.26, 0.17 if asp != "16:9" else 0.24)
-    hw = min(z["w"], ax - z["gap"] - z["x0"])
-    hh = max(ab - z["y0"], _head_h(s, w=hw, room=_foot_top(s, z, z["w"]) - z["y0"]))
-    head = _head(s, z["x0"], z["y0"], hw, hh)
-    top = z["y0"] + hh + 24 * u
-    fy = _foot_top(s, z, z["w"])
-    vlines = 3 if len(s.body) > 90 else 2
-    vbox = (_line_px(s, "body") * vlines + 10 * u) if s.body else 0.0
-    vh = (fy - top) - (vbox + 18 * u if s.body else 0)
-    sides = s.sides[:2]
-    out = []
-    g = 26 * u
-    # balance: the larger side gets the wider column (58/42), so the weight of the comparison is visible
-    wa = 0.5
-    if comp == "balance" and len(sides) == 2:
-        ra, rb = (sides[0].ratio or 1.0), (sides[1].ratio or 1.0)
-        wa = 0.58 if ra >= rb else 0.42
-    for i, sd in enumerate(sides):
-        if comp == "rows":
-            bx, by, bw, bh = z["x0"], top + i * (vh / 2 + g / 2), z["w"], vh / 2 - g / 2
-        else:
-            share = wa if i == 0 else 1 - wa
-            bw = (z["w"] - g) * share
-            bx, by, bh = (z["x0"] if i == 0 else z["x0"] + (z["w"] - g) * wa + g), top, vh
-        cls = "side sideA" if i == 0 else "side sideB"
-        prole = "caption" if sd.figure else "body"
-        pts = "".join(f'<div class="{prole} sinkc sidept" data-layer="typography" data-el="side{i + 1}_p{k + 1}" '
-                      f'data-text="1" data-fit data-max-lines="2">{E(p)}</div>' for k, p in enumerate(sd.points[:3]))
-        bar = ""
-        if sd.ratio is not None and 0 < sd.ratio <= 1:
-            horiz = comp == "rows"
-            dim = (f"width:calc(var(--p) * {sd.ratio * 100:.2f}%);height:100%" if horiz
-                   else f"height:calc(var(--p) * {sd.ratio * 100:.2f}%);width:100%")
-            bar = (f'<div class="sbarwrap{" h" if horiz else ""}" data-layer="chart" data-el="side{i + 1}_bar">'
-                   f'<div class="sbar{" sbarB" if i else ""}" style="{dim}"></div></div>')
-        just = "space-between" if bar else "flex-start"
-        out.append(f'<div class="{cls}" data-layer="surface" data-el="side_{i + 1}" style="{_box(bx, by, bw, bh)}">'
-                   f'<div class="cellin" data-fit-box="side_{i + 1}" style="justify-content:{just};gap:{_px(18 * u)}">'
-                   f'{_t(f"side{i + 1}_label", "label", sd.label, max_lines=2)}{bar}'
-                   f'<div class="grp" style="gap:{_px(10 * u)}">'
-                   f'{_t(f"side{i + 1}_figure", "headline", sd.figure, cls="sidefig", max_lines=1)}'
-                   f'{_t(f"side{i + 1}_caption", "caption", sd.caption, cls="sinkc", max_lines=3)}{pts}</div></div></div>')
-    vs = ""
-    if len(sides) == 2:
-        d = 92 * u
-        cx = z["x0"] + z["w"] / 2 if comp == "rows" else z["x0"] + (z["w"] - g) * wa + g / 2
-        vx, vy = cx - d / 2, top + vh / 2 - d / 2
-        vs = (f'<div class="vs" data-layer="surface" data-el="vs" style="{_box(vx, vy, d, d)}">'
-              f'<span class="label" data-layer="typography" data-el="vs_t">vs</span></div>')
-    verdict = ""
-    if s.body:
-        verdict = (f'<div class="col" data-fit-box="verdict" style="{_box(z["x0"], fy - vbox, z["w"], vbox)}'
-                   f'justify-content:center">{_t("body", "body", s.body, max_lines=vlines)}</div>')
-    return art + head + "".join(out) + vs + verdict + _foot(s, z, z["x0"], z["w"])
-
-
-def _myth_fact(s: PageSpec, z: dict[str, float]) -> str:
+def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
+    """Below the presenter window: the kicker, the headline and ONE supporting element of the unit (the presenter
+    speaks the explanation)."""
     u = _u(s)
-    comp = s.composition
-    asp = _aspect(s)
-    if comp == "side_by_side" and asp in ("9:16", "4:5"):
-        comp = "stacked"
-    art, ax, ab = _corner_art(s, 0.24, 0.16 if asp != "16:9" else 0.22)
-    hw = min(z["w"], ax - z["gap"] - z["x0"])
-    hh = max(ab - z["y0"], _head_h(s, w=hw, room=_foot_top(s, z, z["w"]) - z["y0"]))
-    head = _head(s, z["x0"], z["y0"], hw, hh, lines=3)
-    top = z["y0"] + hh + 24 * u
-    avail = _foot_top(s, z, z["w"]) - top
-    g = 24 * u
-    if comp == "stacked":
-        mb = (z["x0"], top, z["w"], avail * 0.34)
-        fb = (z["x0"], top + avail * 0.34 + g, z["w"], avail * 0.66 - g)
-    else:
-        mb = (z["x0"], top, z["w"] * 0.42, avail)
-        fb = (z["x0"] + z["w"] * 0.42 + g, top, z["w"] * 0.58 - g, avail)
-    myth = (f'<div class="myth" data-layer="surface" data-el="myth_box" style="{_box(*mb)}">'
-            f'<div class="cellin" data-fit-box="myth" style="justify-content:center">'
-            f'{_t("myth_label", "label", "Myth", max_lines=1)}'
-            f'{_t("myth", "subhead", s.myth, cls="struck", max_lines=4)}</div></div>')
-    fact = (f'<div class="fact" data-layer="surface" data-el="fact_box" style="{_box(*fb)}">'
-            f'<div class="cellin" data-fit-box="fact" style="justify-content:center">'
-            f'{_t("fact_label", "label", "Fact", max_lines=1)}'
-            f'{_t("fact", "headline", s.fact, cls="sinkh", max_lines=5)}'
-            f'{_t("body", "body", s.body, cls="sinkc", max_lines=4)}</div></div>')
-    return art + head + myth + fact + _foot(s, z, z["x0"], z["w"])
-
-
-def _checklist(s: PageSpec, z: dict[str, float]) -> str:
-    u, W, H = _u(s), s.width, s.height
-    comp = s.composition
-    asp = _aspect(s)
-    items = s.points[:6]
-    side = comp == "rail_left" and asp != "9:16"
-    if side:
-        aw = W * 0.30
-        art = _artwork(s, W - aw, 0, aw, _foot_top(s, z, z["w"]))
-        x0, w, y0 = z["x0"], W - aw - z["gap"] * 1.4 - z["x0"], z["y0"]
-    else:
-        art = _artwork(s, 0, 0, W, H * 0.18)
-        x0, w, y0 = z["x0"], z["w"], max(z["y0"], H * 0.18 + 30 * u)
-    cs = 44 * u
-    rows = "".join(
-        f'<div class="crow body" data-layer="typography" data-el="item_{i + 1}" data-text="1" data-fit '
-        f'data-max-lines="2"><span class="cmark" data-layer="surface">{_check_svg(cs)}</span><span>{E(t)}</span></div>'
-        for i, t in enumerate(items))
-    fy = _foot_top(s, z, z["w"])
-    spread = "space-between" if len(items) > 3 else "flex-start"  # a short list follows its headline
-    col = (f'<div class="col" data-fit-box="text" style="{_box(x0, y0, w, fy - y0)}justify-content:{spread};'
-           f'gap:{_px((26 if len(items) > 3 else 56) * u)}"><div class="grp" style="gap:{_px(16 * u)}">{_kicker(s)}'
-           f'{_t("headline", "headline", s.headline, max_lines=3, inner=_headline_html(s.headline, s.highlight))}</div>'
-           f'<div class="clist" data-layer="surface" data-el="checklist">{rows}</div>'
-           f'{_t("body", "caption", s.body, cls="muted", max_lines=2)}</div>')
-    return art + col + _foot(s, z, z["x0"], z["w"])
-
-
-def _timeline(s: PageSpec, z: dict[str, float]) -> str:
-    u = _u(s)
-    asp = _aspect(s)
-    comp = "horizontal_track" if asp in ("16:9", "1:1") and s.composition == "horizontal_track" else "vertical_track"
-    art, ax, ab = _corner_art(s, 0.26, 0.16 if asp != "16:9" else 0.22)
-    hw = min(z["w"], ax - z["gap"] - z["x0"])
-    hh = max(ab - z["y0"], _head_h(s, w=hw, room=_foot_top(s, z, z["w"]) - z["y0"]))
-    head = _head(s, z["x0"], z["y0"], hw, hh)
-    ms = s.milestones[:5 if comp == "horizontal_track" else 6]
-    n = max(1, len(ms))
-    top = z["y0"] + hh + 40 * u
-    fy = _foot_top(s, z, z["w"])
-    bottom = fy - (96 * u if s.body else 0)
-    out = []
-    nd = 28 * u
-    if comp == "horizontal_track":
-        ty = top + (bottom - top) * 0.5
-        out.append(f'<div class="track" data-layer="surface" data-el="track" '
-                   f'style="{_box(z["x0"], ty - 3 * u, z["w"], 6 * u)}"></div>')
-        bw = min(z["w"] / 2, 1.7 * z["w"] / n)
-        for i, (lab, val) in enumerate(ms):
-            cx = z["x0"] + nd / 2 + (z["w"] - nd) * (i / (n - 1) if n > 1 else 0.5)
-            out.append(f'<div class="node{" nodeEnd" if i == n - 1 else ""}" data-layer="surface" '
-                       f'data-el="node_{i + 1}" style="{_box(cx - nd / 2, ty - nd / 2, nd, nd)}"></div>')
-            bx = min(max(z["x0"], cx - bw / 2), z["x1"] - bw)
-            up = i % 2 == 0
-            by = ty - 150 * u if up else ty + 36 * u
-            out.append(f'<div class="ms" data-fit-box="ms_{i + 1}" style="{_box(bx, by, bw, 114 * u)}'
-                       f'justify-content:{"flex-end" if up else "flex-start"}">'
-                       f'{_t(f"ms{i + 1}_val", "headline", val, cls="msval", max_lines=1)}'
-                       f'{_t(f"ms{i + 1}_lab", "label", lab, max_lines=1)}</div>')
-    else:
-        tx = z["x0"] + 18 * u
-        out.append(f'<div class="track" data-layer="surface" data-el="track" '
-                   f'style="{_box(tx - 3 * u, top, 6 * u, bottom - top)}"></div>')
-        rh = min(110 * u, (bottom - top) / max(1, n))
-        for i, (lab, val) in enumerate(ms):
-            cy = top + rh / 2 + (bottom - top - rh) * (i / (n - 1) if n > 1 else 0.5)
-            out.append(f'<div class="node{" nodeEnd" if i == n - 1 else ""}" data-layer="surface" '
-                       f'data-el="node_{i + 1}" style="{_box(tx - nd / 2, cy - nd / 2, nd, nd)}"></div>')
-            out.append(f'<div class="ms row" data-fit-box="ms_{i + 1}" '
-                       f'style="{_box(tx + 56 * u, cy - rh / 2, z["w"] - 80 * u, rh)}">'
-                       f'{_t(f"ms{i + 1}_lab", "label", lab, max_lines=1, style="min-width:24%")}'
-                       f'{_t(f"ms{i + 1}_val", "headline", val, cls="msval", max_lines=1)}</div>')
-    verdict = ""
-    if s.body:
-        verdict = (f'<div class="col" data-fit-box="verdict" style="{_box(z["x0"], bottom + 12 * u, z["w"], 84 * u)}'
-                   f'justify-content:center">{_t("body", "body", s.body, cls="muted", max_lines=2)}</div>')
-    return art + head + "".join(out) + verdict + _foot(s, z, z["x0"], z["w"])
-
-
-def _presenter_card(s: PageSpec, z: dict[str, float]) -> str:
-    """A vertical presenter scene: the presenter window sits on an artwork stage at the top; one card below it carries
-    the kicker, the headline and ONE supporting element of the unit (the presenter speaks the explanation)."""
-    u, W = _u(s), s.width
-    p = s.presenter or {"x": 0, "y": 0, "w": 0, "h": 0}
-    art = _artwork(s, 0, 0, W, p["y"] + p["h"] * 0.62, opacity=0.9)
     fy = _foot_top(s, z, z["w"])
     parts = [_kicker(s), _t("headline", "headline", s.headline, max_lines=s.max_lines.get("headline", 3),
                             inner=_headline_html(s.headline, s.highlight))]
@@ -744,12 +399,7 @@ def _presenter_card(s: PageSpec, z: dict[str, float]) -> str:
         parts.append(_t("body", "body", s.body, cls="muted", max_lines=3))
     col = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], z["y0"], z["w"], fy - z["y0"])}'
            f'justify-content:flex-start;gap:{_px(26 * u)}">{"".join(parts)}</div>')
-    return art + col + _foot(s, z, z["x0"], z["w"])
-
-
-_FAMILY = {"editorial_split": _editorial, "data_hero": _data_hero, "typographic_poster": _poster,
-           "framework_grid": _framework, "comparison_split": _comparison, "myth_fact": _myth_fact,
-           "checklist_card": _checklist, "timeline_flow": _timeline}
+    return col + _foot(s, z, z["x0"], z["w"])
 
 
 def _video_extras(s: PageSpec) -> str:
@@ -774,17 +424,20 @@ def _video_extras(s: PageSpec) -> str:
 
 
 def page_html(s: PageSpec) -> str:
-    if s.family not in _FAMILY:
+    from brain_nexus.media.creative import layouts as L
+
+    if s.family not in L.FAMILY:
         raise ValueError(f"unknown layout family {s.family}")
     u = _u(s)
     p = s.palette
     css_vars = ";".join(f"{k}:{v}" for k, v in p.css_vars().items())
     z = _zones(s)
-    family = _presenter_card if (s.video and s.presenter and _aspect(s) != "16:9") else _FAMILY[s.family]
+    family = (L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
+              else L.thumbnail if s.thumb else L.FAMILY[s.family])
     body = family(s, z) + (_video_extras(s) if s.video else "")
-    if not s.video and s.artwork_svg and s.safe["bottom_px"] > 0.15 * s.height:
-        bh = s.safe["bottom_px"] * 0.72
-        body += _artwork(s, 0, s.height - bh, s.width, bh, opacity=0.9, el="artwork_base")
+    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and 'data-el="artwork_base"' not in body:
+        # the platform's own controls cover this strip (and a video's captions sit in it): a quiet colour, no content
+        body = L.base_strip(s, s.safe["bottom_px"] - 22 * u) + body
     radius = 26 * u
     css = f"""
 {s.fonts.css()}
@@ -861,6 +514,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}
 .ltin{{display:flex;flex-direction:column;gap:{_px(4 * u)}}} .lt .subhead,.lt .caption{{color:var(--surface-ink)}}
+{L.css(s)}
 {_type_css(s)}
 """
     return ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"

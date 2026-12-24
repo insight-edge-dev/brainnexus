@@ -85,7 +85,8 @@ class StagedStore:
         out = []
         for rec in self.staging.list(tenant_id, brand_id):
             data = self.staging.get(tenant_id, brand_id, rec.sha256)  # hash-verified
-            self.real.put(tenant_id, brand_id, data, rec.provenance, label=rec.label)  # atomic, idempotent
+            # atomic, idempotent; with Cloudinary selected this writes the local working tier (Mission 43, D5)
+            self.real.put(tenant_id, brand_id, data, rec.provenance, label=rec.label)
             out.append(rec.sha256)
         for sha in out:
             self.real.get(tenant_id, brand_id, sha)  # raises AssetCorrupted on a mismatch

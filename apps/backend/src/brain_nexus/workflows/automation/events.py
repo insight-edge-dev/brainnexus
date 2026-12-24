@@ -90,4 +90,21 @@ def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
         return run
 
 
-__all__ = ["listeners", "next_attempt", "queue_event", "retry_delay"]
+def content_request_starter(svc: Any) -> Any:
+    """What the content-request inbox calls when a person accepts a request with an automation. A request names a kind
+    of output (a pipeline); the automation decides which of its formats that is, and refuses one it does not make."""
+    from brain_nexus.workflows.automation.definition import FORMAT_PIPELINE
+    from brain_nexus.workflows.automation.store import AutomationStore
+
+    store = AutomationStore(svc.db, svc.settings)
+
+    def start(p: Any, tenant_id: str, brand_id: str, automation_id: str, topic: str, language: str | None, fmt: str,
+              key: str) -> str:
+        wanted = fmt if fmt in FORMAT_PIPELINE else next((f for f, pipe in FORMAT_PIPELINE.items() if pipe == fmt), fmt)
+        return store.queue_requested_run(p, None, brand_id, automation_id, topic, idempotency_key=key, language=language,
+                                         content_format=wanted)
+
+    return start
+
+
+__all__ = ["content_request_starter", "listeners", "next_attempt", "queue_event", "retry_delay"]

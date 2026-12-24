@@ -37,6 +37,7 @@ from sqlalchemy import text
 
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.media import cloudinary_store as cs
+from brain_nexus.media import rights_records
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.sandbox.media_router import STORE_ENV
 from brain_nexus.scenarios import inprocess
@@ -44,7 +45,7 @@ from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests.cloudinary_fake import CLOUD, ENV, KEY, SECRET, FakeCloudinary
 from brain_nexus.tests.test_m38_e2e_three_clients import _activate
 from brain_nexus.tests.test_m41_lb_0041_migration import drop_cloudinary_rows
-from brain_nexus.tests.test_m41_lb_cloudinary_db import _people, activate, store_settings
+from brain_nexus.tests.test_m41_lb_cloudinary_db import _people, activate, principal, store_settings
 from brain_nexus.tests.test_m41_lb_cloudinary_store import png
 from brain_nexus.workflows import knowledge_schedules as KS
 from brain_nexus.workflows import research_schedules as R
@@ -785,6 +786,18 @@ def cloudinary(db, settings, world, monkeypatch, tmp_path):
         act.revoke(db, settings, _people(A)[0], provider_id=cs.PROVIDER_ID, what="ALL", reason="m41 lf teardown")
 
 
+def _keep_managed(c, db, sha: str, editor: dict, root) -> None:
+    """Mission 43 (D5): an upload stays on local storage. A person keeps it as a reusable asset (cleared rights): that is
+    one upload to the managed store. The local copy is then removed, so that reads must come from the managed store."""
+    approver = principal(actor=f"m43-approver-{A}", roles=("sandbox_approver",), tenant=A, brand=f"{A}-one", prop=None,
+                         human=True)
+    rights_records.decide(db, approver, f"{A}-one", sha, decision="CLEARED", uses=["youtube"],
+                          evidence_ref="licence:m43-matrix", licensor="Test", expires_at=None, reason="own artwork")
+    r = c.post(f"/sandbox/v1/media/library/assets/{sha}/reusable", headers=editor, json={})
+    assert r.status_code == 200 and r.json()["tier"] == "MANAGED", r.text
+    (root / A / f"{A}-one" / "objects" / sha[:2] / sha).unlink()
+
+
 def test_media_cloudinary_another_clients_hash_is_refused_before_any_provider_request(c, world, db, admin_engine,
                                                                                        cloudinary):
     fake, root = cloudinary["fake"], cloudinary["root"]
@@ -793,6 +806,8 @@ def test_media_cloudinary_another_clients_hash_is_refused_before_any_provider_re
     data = png(f"{MARK[A]} cloud", 4, 4)
     up = c.post(f"{CREATIVE}/assets", headers=ea, content=data, params={"label": f"{MARK[A]} cloudinary upload"})
     sha = _ok(up, 201)["sha256"]
+    assert fake.calls == [], fake.calls  # a plain upload is a working file: it stays on local storage
+    _keep_managed(c, db, sha, ea, root)
     assert any(x[0] == "POST" for x in fake.calls), fake.calls  # the upload went to the fake, nowhere else
     lc = _ok(c.get(f"{CREATIVE}/assets/{sha}/lifecycle", headers=ea))  # registered: PostgreSQL is authoritative
     so = lc["asset"]["storage_object"]
@@ -886,6 +901,7 @@ def test_media_cloudinary_owner_preview_is_governed_by_the_live_activation_recor
     box["activated"] = True
     up = c.post(f"{CREATIVE}/assets", headers=ea, content=data, params={"label": "LG content asset in Cloudinary"})
     assert _ok(up, 201)["sha256"] == a["sha"]
+    _keep_managed(c, db, a["sha"], ea, root)
     assert [x[0] for x in fake.calls] == ["POST"], fake.calls  # the upload went to the fake, nowhere else
     shutil.rmtree(root / "_cloudinary" / A / f"{A}-one" / "cache", ignore_errors=True)  # force a provider read
     n = len(fake.calls)

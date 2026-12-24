@@ -74,7 +74,11 @@ def _settings(env: Any):
 def _store(env: Any, db: Any, io: dict[str, Any]):
     from brain_nexus.media import cloudinary_store as cs
 
-    return cs.store_from_env(env, db=db, transport=io.get("transport"))
+    from brain_nexus.media import s3_store
+
+    # with the working tier, so that a purge also removes the local working copy
+    root = (env.get(cs.STORE_DIR_ENV) or "").strip() or None
+    return s3_store.tiered(cs.store_from_env(env, db=db, transport=io.get("transport")), root)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -178,8 +182,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
             creds = cs.CloudinaryCredentials.from_env(env)
             path = cs.grant_path_from(env, root)
             if args.cmd == "grant":
-                emit(ops.issue_grant(db, creds, s, path, tenants={args.tenant: args.write_tickets}, hours=args.hours,
-                                     actor_id=args.actor_id), out)
+                emit(ops.issue_grant(db, creds, s, path, index_root=root, tenants={args.tenant: args.write_tickets},
+                                     hours=args.hours, actor_id=args.actor_id), out)
             else:
                 emit(ops.release_grant(db, creds, s, path, root, actor_id=args.actor_id), out)
             return EXIT_OK

@@ -207,6 +207,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # its literal paths win over GET /sandbox/v1/media/{asset_id} (asset ids are UUIDs, never "jobs" / "workers").
     from brain_nexus.sandbox.media_jobs_router import build_media_jobs_router
     app.include_router(build_media_jobs_router(sandbox))
+    from brain_nexus.sandbox.media_library_router import build_media_library_router
+
+    app.include_router(build_media_library_router(sandbox))  # Mission 43: /sandbox/v1/media/library
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
@@ -244,6 +247,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_benchmark_router(sandbox))
     # ---- end Mission 41 Lane E ----
+    from brain_nexus.sandbox.provider_selection_router import build_provider_selection_router  # Mission 43
+
+    app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
@@ -275,6 +281,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
+    from brain_nexus.workflows.automation.events import content_request_starter
+    app.include_router(build_content_requests_router(sandbox, content_request_starter(sandbox)))  # …/content/requests
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
@@ -282,6 +291,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
+    from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)
+    app.include_router(build_executions_router(sandbox))  # /sandbox/v1/executions: history + visual graphs (read-only)
     from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks

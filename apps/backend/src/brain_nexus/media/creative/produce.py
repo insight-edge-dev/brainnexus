@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,10 +34,11 @@ from typing import Any
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import artwork as art
 from brain_nexus.media.creative import charts as ch
-from brain_nexus.media.creative import finance as fin
+from brain_nexus.media.creative import dataset as dset
 from brain_nexus.media.creative import fonts as fnt
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import provider_media as PM
+from brain_nexus.media.creative import illustration as ill
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative.brief import (
     NARRATION_WPS,
@@ -47,11 +49,13 @@ from brain_nexus.media.creative.brief import (
 )
 from brain_nexus.media.creative.design import TYPE_SCALES
 from brain_nexus.media.creative.formats import FRAMES, THUMB_FRAMES, safe_zone
+from brain_nexus.media.creative.layouts import LAYOUT_VERSION
 
 LAYERS = ("background", "artwork", "surface", "chart", "typography")
 LAYER_SHOT = {"background": ["background"], "artwork": ["artwork"], "surface": ["surface"], "chart": ["chart"],
               "typography": ["typography", "furniture"]}
 CHART_FRAMES = 12  # chart reveal: 12 progress frames at 15 fps (0.8 s), then held
+BUILD_FRAMES, BUILD_FPS = 14, 15  # the picture's build-up (about one second), then held
 VIDEO_KINDS = {k: {"voice": k in VOICED_FORMATS, "captions": k in VOICED_FORMATS, "wps": NARRATION_WPS[k]}
                for k in ("motion_graphic", "faceless_short", "presenter_short", "hybrid_short", "longform_education")}
 MOTION = {"measured": {"in_s": 0.5, "slide": 36}, "kinetic": {"in_s": 0.3, "slide": 64},
@@ -104,6 +108,39 @@ def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) 
     return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.325)}
 
 
+def unit_scenes(brief: StructuredCreativeBrief) -> list[str | None]:
+    """The concept illustration of every unit, from the brief's own words (a pure function: nothing is stored)."""
+    if brief.topic_key == "supplied_data":  # a row name ("Health") is not the subject: only the title counts
+        title = f"{brief.topic}. {brief.messaging.hook}"
+        lead = ill.match_scene(title)
+        lead = lead if lead and lead not in ill.DIAGRAMS else "magnifier"
+        rest = [s for s in ("magnifier", "scale", "calendar", "compass", "globe", "bulb") if s != lead]
+        return [([lead, *rest] * 5)[u.index] for u in brief.units]
+    own = [(u.role, " ".join((u.headline, u.body, *u.points[:2], u.fact))) for u in brief.units]
+    return ill.scenes_for(brief.topic, own, topic_key=brief.topic_key,
+                          hint=f"{brief.messaging.hook} {brief.messaging.key_message}")
+
+
+THUMB_CHARS = 36
+
+
+def thumb_line(brief: StructuredCreativeBrief) -> str:
+    """The thumbnail's line: a short one, never a cut sentence. A number-led hook keeps its verified figure; a supplied
+    script offers its own whole sentences or clauses, then the topic's name."""
+    from brain_nexus.media.creative.playbook import TOPICS
+
+    lead = brief.units[0].headline.strip()
+    if len(lead) <= THUMB_CHARS or (brief.messaging.hook_pattern == "number_led" and len(lead) <= 54):
+        return lead
+    topic = TOPICS.get(brief.topic_key)
+    if topic is not None and topic.shorts and brief.messaging.copy_source == "sandbox_playbook":
+        return topic.shorts[int(brief.brief_sha256[:4] or "0", 16) % len(topic.shorts)]
+    parts = [p.strip() for x in (lead, brief.messaging.hook, brief.messaging.takeaway)
+             for p in re.split(r"(?<=[.?!:;])\s+", x) if p.strip()]
+    fits = [p.rstrip(":;") for p in parts if len(p) <= THUMB_CHARS and len(p.split()) >= 3]
+    return next(iter(fits), None) or (brief.topic if len(brief.topic) < len(lead) else lead)
+
+
 def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, frame: tuple[int, int], *,
               video: bool = False, thumbnail: bool = False, counter: str = "", overrides: dict[str, Any] | None = None,
               media: PM.ProviderMedia | None = None, reserve_bottom_px: int = 0) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
@@ -125,23 +162,42 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     scale = TYPE_SCALES[ov.get("type_scale") or brief.visual.design.type_scale]
     calc = brief.calculation
     chart = None
+    draw = None
     u = min(w, h) / 1080.0
     if unit.chart and calc is not None and not pres_v:  # beside a presenter the figure is the hero, not a chart
         chart = ch.chart_for(calc, pal, int(936 * u) or 2, int(520 * u) or 2, unit_px=u)
+        def draw(bw: int, bh: int) -> str:
+            return ch.chart_for(calc, pal, max(bw, 2), max(bh, 2), unit_px=u).svg
     seed = f"{brief.brief_id}|{unit.unit_id}|{aspect}|{ov.get('art_seed', 0)}"
     image = media.artwork if media is not None else None
     svg = (image.svg(anchor_for(unit, int(ov.get("art_seed", 0)))) if image is not None else
            art.stand_in_svg(brief.visual.artwork.style, pal, max(2, w // 2), max(2, h // 2), seed=seed))
+    scenes = [] if image is not None else unit_scenes(brief)
+    scene = ill.another(scenes[unit.index], int(ov.get("art_seed", 0)), topic_key=brief.topic_key) \
+        if unit.index < len(scenes) else None
+    ratios: dict[tuple[str, str], float] = {}
+    if calc is not None and calc.series:
+        top = max((abs(v) for _x, v in calc.series[0].points), default=0) or 1.0
+        ratios = {(str(x), dset.point_text(calc, v)): v / top
+                  for x, v in calc.series[0].points}
     who = AI_PRESENTER if media is not None and unit.unit_id in media.of("presenter") else PRESENTER
-    shows_fig = bool(unit.figure or unit.milestones or unit.chart or any(s.figure for s in unit.sides))
+    # supplied data is quoted in the words too: its source and date stand on every page
+    shows_fig = isinstance(calc, dset.SourcedDataset) or bool(unit.figure or unit.milestones or unit.chart or any(s.figure for s in unit.sides))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "") if shows_fig else ""
-    finance_d = next(d.text for d in brief.disclaimers if d.kind == "finance")
+    finance_d = next(d.text for d in brief.disclaimers if d.kind in ("finance", "category"))
+    if not disclosure and not thumbnail:
+        disclosure = next((d.text for d in brief.disclaimers if d.kind == "source"), "")
+    if not disclosure and not thumbnail and scene in ill.DIAGRAMS:
+        disclosure = ill.DIAGRAM_NOTE
     thin = thumbnail  # a thumbnail carries one message: kicker, headline, the hero figure and step titles only
     # a presenter scene in a vertical frame: the presenter speaks the explanation, so the card below the window keeps
     # the headline and ONE supporting element (no kicker or body copy, three items, four milestones, cell titles)
     points, cells, miles = list(unit.points), [H.Cell(a, b) for a, b in unit.cells], list(unit.milestones)
     sides = [H.Side(sd.label, sd.figure, sd.caption, list(sd.points), sd.ratio) for sd in unit.sides]
     body = "" if thin else unit.body
+    headline, highlight = (thumb_line(brief), "") if thin and unit.index == 0 else (unit.headline, unit.highlight)
+    if headline == unit.headline:
+        highlight = unit.highlight
     if thin:
         cells = [H.Cell(c.title, "") for c in cells]
     if pres_v:
@@ -154,12 +210,16 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     spec = H.PageSpec(
         unit_id=unit.unit_id, width=w, height=h, safe=safe, palette=pal, scale=scale,
         fonts=fnt.resolve(brief.brand_id), family=unit.layout_family, composition=unit.composition,
-        kicker="" if pres_v else unit.kicker, headline=unit.headline, highlight=unit.highlight, body=body,
+        kicker="" if pres_v else unit.kicker, headline=headline, highlight=highlight, body=body,
         points=[] if thin else points, cells=cells,
         figure=unit.figure, figure_label=unit.figure_label,
         figure_caption="" if (thin or pres_v) else unit.figure_caption, sides=sides,
         myth=unit.myth, fact=unit.fact, milestones=[tuple(m) for m in miles],  # type: ignore[misc]
-        chart_svg=chart.svg if chart else "", artwork_svg=svg, artwork_tones=image.tones if image is not None
+        chart_svg=chart.svg if chart else "", chart_draw=draw, artwork_svg=svg, scene=scene,
+        cell_scenes=ill.spots_for([f"{a}. {b}" for a, b in unit.cells], topic_key=brief.topic_key) if scene else [],
+        side_scenes=[ill.match_scene(f"{sd.label}. {' '.join(sd.points)}") for sd in unit.sides] if scene else [],
+        milestone_ratio=[ratios[tuple(m)] for m in miles] if all(tuple(m) in ratios for m in miles) else [],
+        flip=(unit.index + int(ov.get("art_seed", 0)) + int(brief.brief_sha256[:2] or "0", 16)) % 2 == 1, artwork_tones=image.tones if image is not None
         else (), badge=AI_BADGE if media is not None and media.inputs else H.PageSpec.badge, disclaimer=finance_d,
         source_line=disclosure,
         counter=counter, video=video, presenter=window,
@@ -233,6 +293,32 @@ def _overlaps(a: dict[str, float], b: dict[str, float], tol: float = 2.0) -> boo
             and b["y"] + tol < a["y"] + a["h"])
 
 
+def empty_share(png: bytes, frame: tuple[int, int], safe: dict[str, int]) -> float:
+    """The largest empty rectangle inside the platform-safe area, as a share of that area (measured on the finished
+    picture: a cell is empty when it holds one flat colour)."""
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(png)).convert("L")
+    im = im.crop((safe["left_px"], safe["top_px"], frame[0] - safe["right_px"], frame[1] - safe["bottom_px"]))
+    cols = 24
+    rows = max(8, round(cols * im.height / im.width))
+    im = im.resize((cols * 6, rows * 6), Image.Resampling.BOX)
+    px = im.load()
+    heights, best = [0] * cols, 0
+    for r in range(rows):
+        for c in range(cols):
+            v = [px[c * 6 + i, r * 6 + j] for i in range(6) for j in range(6)]
+            heights[c] = heights[c] + 1 if max(v) - min(v) <= 6 else 0
+        for c in range(cols):
+            low = heights[c]
+            for k in range(c, cols):
+                low = min(low, heights[k])
+                if not low:
+                    break
+                best = max(best, low * (k - c + 1))
+    return round(best / (rows * cols), 3)
+
+
 def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict[str, int],
                      frame: tuple[int, int], window: dict[str, int] | None = None) -> dict[str, Any]:
     """``safe``: the PLATFORM safe zone (UI overlays) every text must stay inside; ``window``: a presenter window no
@@ -247,6 +333,9 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
         e["box"]["x"] < x0 - 2 or e["box"]["y"] < y0 - 2 or e["box"]["x"] + e["box"]["w"] > x1 + 2
         or e["box"]["y"] + e["box"]["h"] > y1 + 2) and e.get("layer") != "artwork"]
     svg = next((e for e in els if e.get("role") == "svg_text"), None)
+    pics = m.get("pictures") or []
+    on_pic = sorted({e["id"] for e in text_els if e.get("box") and e["id"] != "lower_third"
+                     for p in pics if _overlaps(e["box"], p, 6.0)})
     return {
         "texts": [{"id": e["id"], "role": e.get("role"), "layer": e.get("layer"), "font_px": e.get("font_px"),
                    "lines": e.get("lines"), "max_lines": e.get("max_lines"), "fit_scale": e.get("fit_scale"),
@@ -255,7 +344,8 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
         "svg_text": (svg or {}).get("text", ""), "svg_fallback": (svg or {}).get("fallback", []),
         "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
-        "presenter_overlap": over, "artwork": m.get("artwork", []),
+        "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
+        "artwork": m.get("artwork", []),
         "fonts_ready": m.get("fonts_ready"), "safe": safe, "frame": list(frame),
         "chart": None if chart is None else {"kind": chart.kind, "series": chart.series,
                                              "axis_labels": chart.axis_labels, "end_labels": chart.end_labels,
@@ -317,7 +407,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                         "asset_sha256": rec["asset_sha256"], "layers": layer_assets, "rendered_layers": rendered,
                         "layer_consistency": diff, "layer_strong_diff_pct": strong, "dhash": dhash(final),
                         "validation": val,
-                        "metrics": _metrics_summary(pr.metrics, chart, safe, fr)})
+                        "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr),
+                                    "empty_share": empty_share(final, fr, safe)}})
     return outputs
 
 
@@ -497,7 +588,7 @@ def _music_bed(duration_ms: int, work: Path) -> Path:
 
 def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path,
                 chart_dir: Path | None, presenter: Path | None, window: dict[str, int] | None, motion: str,
-                work: Path, real_presenter: bool = False) -> Path:
+                work: Path, real_presenter: bool = False, build_dir: Path | None = None) -> Path:
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -505,11 +596,15 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
     dur = nf / fps
     m = MOTION.get(motion, MOTION["measured"])
     u = min(w, h) / 1080.0
-    args = ["-y", "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", plate.name,
+    plate_in = (["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", plate.name] if build_dir is None
+                else ["-framerate", str(BUILD_FPS), "-i", str(build_dir / "b_%03d.png")])
+    zoom = 1.06 if build_dir is None else 1.03  # a drawn picture keeps its distance to the words while it drifts
+    hold = "" if build_dir is None else f"fps={fps},tpad=stop_mode=clone:stop_duration={dur:.3f},"
+    args = ["-y", *plate_in,
             "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", surface.name,
             "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", typo.name]
     k = 3
-    fg = [f"[0:v]scale={_even(w * 1.06)}:{_even(h * 1.06)},crop={w}:{h}:x='(iw-{w})*min(1,t/{dur:.3f})':"
+    fg = [f"[0:v]{hold}scale={_even(w * zoom)}:{_even(h * zoom)},crop={w}:{h}:x='(iw-{w})*min(1,t/{dur:.3f})':"
           f"y='(ih-{h})/2',setsar=1,format=rgba[bg]",
           "[1:v]format=rgba,fade=t=in:st=0:d=0.35:alpha=1[sf]", "[bg][sf]overlay=0:0:format=auto[b1]"]
     cur = "[b1]"
@@ -581,12 +676,18 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"]),
                  R.Shot(id="surface", layers=["surface"], transparent=True),
                  R.Shot(id="typography", layers=["typography", "furniture"], transparent=True)]
-        if chart is not None:
+        html = H.page_html(spec_p)
+        has_chart = 'data-layer="chart"' in html  # a chart, or bars in true proportion
+        builds = 'data-anim="rise"' in html and 'data-scene=' in html
+        if builds:  # the picture is built up piece by piece
+            shots += [R.Shot(id=f"b_{k:03d}", layers=["background", "artwork"],
+                             progress=round((k + 1) / (BUILD_FRAMES + 1), 4)) for k in range(BUILD_FRAMES)]
+        if has_chart:
             shots += [R.Shot(id=f"c_{k:03d}", layers=["chart"], transparent=True,
                              progress=round(k / (CHART_FRAMES - 1), 4)) for k in range(CHART_FRAMES)]
         pid = f"{unit.unit_id}_{aspect.replace(':', 'x')}"
-        pages.append(R.Page(id=pid, html=H.page_html(spec_p), width=fr[0], height=fr[1], shots=shots))
-        meta[unit.unit_id] = (pid, chart, window, page_safe)
+        pages.append(R.Page(id=pid, html=html, width=fr[0], height=fr[1], shots=shots))
+        meta[unit.unit_id] = (pid, chart, window, page_safe, has_chart, builds)
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
@@ -606,14 +707,21 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     clips, units_out = [], []
     for sc, nf in zip(sb.scenes, counts, strict=True):
         unit = brief.units[sc.section_index]
-        pid, chart, window, safe = meta[unit.unit_id]
+        pid, chart, window, safe, has_chart, builds = meta[unit.unit_id]
         pr = res[pid]
         d = work / sc.scene_id
         d.mkdir(exist_ok=True)
         for name in ("plate", "surface", "typography"):
             (d / f"{name}.png").write_bytes(pr.png(name))
+        build_dir = None
+        if builds:
+            build_dir = d / "build"
+            build_dir.mkdir(exist_ok=True)
+            for k in range(BUILD_FRAMES):
+                (build_dir / f"b_{k:03d}.png").write_bytes(pr.png(f"b_{k:03d}"))
+            (build_dir / f"b_{BUILD_FRAMES:03d}.png").write_bytes(pr.png("plate"))
         chart_dir = None
-        if chart is not None:
+        if has_chart:
             chart_dir = d / "chart"
             chart_dir.mkdir(exist_ok=True)
             for k in range(CHART_FRAMES):
@@ -625,7 +733,8 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             pc.write_bytes(real if real is not None else presenter_clip.read_bytes())  # type: ignore[union-attr]
         clips.append(_scene_clip(sc, nf, fps, fr, d / "plate.png", d / "surface.png", d / "typography.png",
                                  chart_dir, pc, window if unit.presenter else None,
-                                 brief.visual.design.motion_language, d, real_presenter=real is not None))
+                                 brief.visual.design.motion_language, d, real_presenter=real is not None,
+                                 build_dir=build_dir))
         at = int(nf / fps * 1000 * 0.7)
         key_png = rvideo.poster_frame(clips[-1], at_ms=at, out_name=f"{sc.scene_id}_key.png").read_bytes()
         key = out.put("scene_keyframe", key_png, label=f"{brief.brief_id} {sc.scene_id} key frame at {at} ms "
@@ -636,9 +745,11 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                           else unit.layout_family,
                           "presenter": unit.presenter, "start_ms": sc.start_ms, "duration_ms": sc.duration_ms,
                           "transition_in": sc.transition_in, "keyframe_sha256": key["asset_sha256"],
-                          "dhash": dhash(key_png), "chart_frames": CHART_FRAMES if chart is not None else 0,
-                          "keyframe_at_ms": at, "metrics": _metrics_summary(pr.metrics, chart, safe, fr,
-                                                                            window if unit.presenter else None)})
+                          "dhash": dhash(key_png), "chart_frames": CHART_FRAMES if has_chart else 0,
+                          "build_frames": BUILD_FRAMES if builds else 0,
+                          "keyframe_at_ms": at, "metrics": {
+                              **_metrics_summary(pr.metrics, chart, safe, fr, window if unit.presenter else None),
+                              "empty_share": empty_share(pr.png("full"), fr, safe)}})
     joined, transitions = compose.join_clips(sb, clips, work)
     joined_asset = out.put("video_joined", joined.read_bytes(), label=f"{brief.brief_id} joined scenes (no audio)",
                            kind="mp4", derived=(sb_asset["asset_sha256"],))
@@ -846,7 +957,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     if not R.available():
         raise CreativeProductionError("RENDERER_UNAVAILABLE", "Node.js with Playwright/Chromium is not available")
     if brief.calculation is not None:
-        fin.verify(brief.calculation)  # numbers on screen only from a verified calculation (recomputed here)
+        dset.verify_any(brief.calculation)  # numbers on screen only from a verified calculation (recomputed here)
     asp = tuple(a for a in (aspects or brief.visual.aspects[:1]) if a in brief.visual.aspects)
     if not asp:
         raise CreativeProductionError("ASPECT_NOT_SUPPORTED", f"{brief.format_key} renders {brief.visual.aspects}")
@@ -873,9 +984,11 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
                               "artwork": {"stand_in": None if art_in is not None else art.STAND_IN,
                                           "style": brief.visual.artwork.style,
+                                          "scenes": [] if art_in is not None else unit_scenes(brief),
                                           "gateway": artwork_results or {"decision": "NOT_SENT",
                                                                          "reason": "no gateway answer replayed"},
                                           "used_in_render": art_in is not None},
+                              "layout_version": LAYOUT_VERSION,
                               "fonts": fnt.resolve(brief.brand_id).record()}
     if brief.format_kind in ("static", "carousel", "thumbnail"):
         result["pages"] = render_statics(ctx, out, brief, aspects=asp, scale=scale,

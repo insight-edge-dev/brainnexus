@@ -133,12 +133,11 @@ def test_a_component_repair_rerenders_only_the_failed_layers(infographic):
     base = qc.evaluate(br, res, tenant_id=T, brand_id=BR)
     rep = base.model_copy(update={"checks": (check,), "verdict": "REPAIR_REQUIRED"})
     plan = rp.plan(br, res, rep, attempt=1, history=[])
-    assert plan.strategy == "component" and plan.render["only_layers"][pid] == ["surface", "typography"]
+    assert plan.strategy == "component" and plan.render["only_layers"][pid] == ["artwork", "chart", "surface", "typography"]
     again = P.produce_brief(ctx, br, artwork_results=ART, **plan.render)
     pg0, pg1 = res["pages"][0], again["pages"][0]
-    assert sorted(pg1["rendered_layers"]) == ["surface", "typography"]
-    for name in ("background", "artwork", "chart"):
-        assert pg1["layers"][name] == pg0["layers"][name]  # the stored layer bytes, not a re-render
+    assert sorted(pg1["rendered_layers"]) == ["artwork", "chart", "surface", "typography"]
+    assert pg1["layers"]["background"] == pg0["layers"]["background"]  # the stored layer bytes, not a re-render
     assert pg1["layers"]["typography"] != pg0["layers"]["typography"]  # the compact type scale was applied
     assert pg1["layer_strong_diff_pct"] <= qc.LAYER_STRONG_PCT
 

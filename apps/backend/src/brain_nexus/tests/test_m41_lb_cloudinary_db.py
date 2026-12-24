@@ -31,6 +31,7 @@ from brain_nexus.media import artifacts
 from brain_nexus.media import cloudinary_ops as co
 from brain_nexus.media import cloudinary_store as cs
 from brain_nexus.media import media_jobs as mj
+from brain_nexus.media import rights_records
 from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import AssetNotFound
@@ -317,7 +318,7 @@ def test_reads_check_db_ownership_and_lifecycle_before_any_cloudinary_request(db
 
 # ---- media worker (no database) + core registration ------------------------------------------------------------------
 def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_them(db, settings, admin_engine, clean,
-                                                                                 brand, tmp_path, monkeypatch):
+                                                                                 brand, tmp_path, monkeypatch, kill_switch):
     s, fake, b = store_settings(), FakeCloudinary(now=time.time), brand("grant")
     activate(db, settings, s, go=3)
     cfg = tmp_path / "cloudinary_store.json"
@@ -340,11 +341,20 @@ def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_the
         co.issue_grant(db, creds, s, tmp_path / "g3.json", tenants={TN2: 0}, hours=1, actor_id=f"operator-{TN}")
     monkeypatch.setattr(cs, "_shared_transport", fake.transport)  # the worker's "real" transport is the fake
     worker = mj.job_store(env.get)  # BN_MEDIA_STORE_BACKEND=cloudinary, no db: governed by the grant
-    assert isinstance(worker, cs.CloudinaryAssetStore) and worker.gov.source == "GRANT"
+    assert isinstance(worker.managed, cs.CloudinaryAssetStore) and worker.gov.source == "GRANT"
     rec = worker.put(TN, b, png("from-worker"), SYN, label="job output")
+    assert fake.calls == []  # Mission 43 (D5): storing a job output writes local storage; nothing is uploaded
+    worker.promote(TN, b, rec.sha256)  # an explicit upload under the grant's ticket
     assert len(cs.UsageJournal(index_root).lines()) == 1  # usage journaled (the worker has no database)
+    # Mission 43: a kill switch stops the worker that already holds the grant, within one confirmation interval
+    with kill_switch("provider", "cloudinary"):
+        assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": ["KILL_SWITCH"]}
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
+            worker.put(TN, b, png("after-the-stop"), SYN, label="job output")
+        assert e.value.codes == ("KILL_SWITCH",)
+    assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": []}  # the used-up GO is its normal state
     core = mj.job_store(env.get, db=db, index_only=True)  # the core worker: index view, no credentials used
-    assert type(core) is cs.CloudinaryIndexView
+    assert type(core.managed) is cs.CloudinaryIndexView
     with pytest.raises(cs.CloudinaryNotConfigured):
         core.put(TN, b, png("core"), SYN)
     assert mj.register_outputs(db, core, TN, b, [rec.sha256], actor_id="system:media-job") == 1
@@ -357,6 +367,9 @@ def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_the
     with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # released: the worker is refused again
         mj.job_store(env.get)
     assert e.value.codes == ("GRANT_MISSING",)
+    with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # and so is a worker with the grant still in memory
+        worker.gov.require(TN, "write")
+    assert e.value.codes == ("GRANT_NOT_CONFIRMED",)
     with admin_engine.connect() as c:
         kinds = [r[0] for r in c.execute(text(
             "SELECT kind FROM staging_usage_records WHERE tenant_id=:t AND provider_id='cloudinary' AND request_key"
@@ -469,8 +482,20 @@ def test_media_api_registers_streams_and_refuses_by_database_state(client, api_b
     assert r.status_code == 201, r.text
     sha = r.json()["sha256"]
     lc = client.get(f"{M}/assets/{sha}/lifecycle", headers=h).json()  # registered at once: PostgreSQL authoritative
+    assert lc["asset"]["backend"] == "local" and lc["asset"]["storage_object"] is None and fake.calls == []
+    keep = f"/sandbox/v1/media/library/assets/{sha}/reusable"
+    no = client.post(keep, headers=h, json={})  # an uploaded file has no cleared rights: it stays local
+    assert no.status_code == 409 and no.json()["error_code"] == "RIGHTS_NOT_CLEARED" and fake.calls == []
+    rights_records.decide(db, principal(actor="m41lb-approver", roles=("sandbox_approver",), tenant=TN, brand=api_brand,
+                                        prop=None, human=True), api_brand, sha, decision="CLEARED", uses=["youtube"],
+                          evidence_ref="licence:m41lb-test", licensor="Test", expires_at=None, reason="own artwork")
+    kept = client.post(keep, headers=h, json={})  # a person's decision, with cleared rights
+    assert kept.status_code == 200 and kept.json()["tier"] == "MANAGED", kept.text
+    assert kept.json()["upload"]["state"] == "STORED" and kept.json()["upload"]["reason"] == "REUSABLE_ASSET"
+    (tmp_path / "store" / TN / api_brand / "objects" / sha[:2] / sha).unlink()  # only the managed copy is left
+    lc = client.get(f"{M}/assets/{sha}/lifecycle", headers=h).json()
     so = lc["asset"]["storage_object"]
-    assert lc["asset"]["backend"] == "cloudinary" and so["provider"] == "cloudinary" and so["synthetic"] is True
+    assert so["provider"] == "cloudinary" and so["synthetic"] is True
     assert so["public_id"] == f"bn/test/{TN}/{api_brand}/{sha}" and so["version"] > 0
     lst = client.get(f"{M}/lifecycle", headers=h).json()
     assert lst["store_backend"] == "cloudinary" and lst["storage_usage"]["uploads"] == 1

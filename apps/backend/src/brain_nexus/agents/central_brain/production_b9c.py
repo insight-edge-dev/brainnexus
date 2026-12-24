@@ -1444,7 +1444,13 @@ class _Ctx:
         # Mission 39 lane E: configurable narration provider (automation > brand > default); mock runs stay mock
         from brain_nexus.media import provider_pipeline
 
-        sel, sel_problem = provider_pipeline.resolve_safe(self.runner.brand_id, self.req.get("automation_id"))
+        # Mission 43: also by client, language, content type and length, and from the Super Admin's selections
+        sel, sel_problem = provider_pipeline.resolve_safe(
+            self.runner.brand_id, self.req.get("automation_id"), tenant_id=self.p.scope.tenant_id, db=self.co.svc.db,
+            language=self.req.get("narration_language"), content_type=self.spec.key,
+            seconds=sb.get("duration_s"))
+        if real and sel_problem:  # never fall back to another paid provider than the one configured
+            raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
         sel = sel.for_mode("real" if real else "mock")
         self.st["provider_pipeline"] = {**sel.model_dump(mode="json"), "problem": sel_problem,
                                         "lip_sync": sel.lip_sync()}

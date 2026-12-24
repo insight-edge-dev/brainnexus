@@ -14,9 +14,12 @@ No provider request and no publication happens.
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import re
 import secrets
 import uuid
+import zipfile
 from datetime import date, timedelta
 
 import pytest
@@ -192,20 +195,21 @@ def test_production_runs_are_content_items_with_a_derived_status(env, runs):
 
 
 def test_a_capped_read_says_that_its_totals_are_not_complete(env, runs, monkeypatch):
-    """Mission 42: the newest records are kept, and list and overview both say that older ones were left out."""
-    from brain_nexus.core import content_items as ci
+    """Mission 42, 43: while the search index has a backlog, list and overview both say that records are missing."""
+    from brain_nexus.core import content_index as ci
 
     c = env
     full = _list(c, "a_admin")
     ov = lambda: c.get(U("/content/overview"), headers=H("a_admin")).json()  # noqa: E731
     assert full["truncated"] is False and ov()["truncated"] is False
-    monkeypatch.setattr(ci, "MAX_RECORDS", full["total"])  # exactly at the limit nothing is left out
-    assert _list(c, "a_admin")["truncated"] is False
-    monkeypatch.setattr(ci, "MAX_RECORDS", 1)
+    monkeypatch.setattr(ci, "MAX_BATCHES", 0)  # nothing is brought up to date by these reads
+    assert _list(c, "a_admin")["truncated"] is False  # and nothing has changed
+    with env.app.state.sandbox.db.scoped(T1) as conn:
+        conn.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"),
+                     {"t": T1, "r": runs["a"]["run"]["run_id"]})
     cut = _list(c, "a_admin")
     assert cut["truncated"] is True and ov()["truncated"] is True
-    newest = max(full["items"], key=lambda i: i["created_at"])
-    assert [i["content_id"] for i in cut["items"]] == [newest["content_id"]]
+    assert cut["total"] == full["total"]
     assert _item(c, "a_admin", runs["a"]["cid"])["content_id"] == runs["a"]["cid"]  # an item is read by its own id
 
 
@@ -322,6 +326,98 @@ def test_media_preview_and_download_serve_hash_verified_bytes_with_ranges(env, r
     assert dl.headers["content-disposition"].startswith('attachment; filename="')
     assert c.get(U(f"/content/items/{cid}/media/{'0' * 64}/preview"), headers=H("a_author")).status_code == 404
     assert c.get(U(f"/content/items/{cid}/media/not-a-hash/preview"), headers=H("a_author")).status_code == 404
+
+
+# ---- lifecycle, facts, text and package (Mission 43) ------------------------------------------------------------------
+def _life(c, who: str, item: str, **params) -> dict:
+    r = c.get(U(f"/content/lifecycle/{item}"), headers=H(who), params=params)
+    assert r.status_code == 200, r.text
+    _wire(r.json())
+    return r.json()
+
+
+def test_the_lifecycle_says_where_an_item_is_and_opens_its_outputs(env, runs):
+    c, cid = env, runs["a"]["cid"]
+    v = _life(c, "a_author", cid)
+    by = {p["key"]: p for p in v["phases"]}
+    item = _item(c, "a_author", cid)
+    assert v["status"] == item["status"] == "awaiting_approval" == v["current"] and v["stopped"] is None
+    assert by["requested"]["state"] == "done" and by["awaiting_approval"]["state"] == "current"
+    assert all(by[k]["state"] == "not_started" for k in ("approved", "publishing", "published", "performance", "learning"))
+    shas = {x["sha256"] for x in item["assets"]}
+    opened = {s for p in v["phases"] for o in p["outputs"] for s in o["assets"]}
+    assert opened and opened <= shas
+    assert {"script"} <= {o["kind"] for o in by["generating"]["outputs"]}
+    assert {o["kind"] for o in by["quality_review"]["outputs"]} >= {"quality"}
+    held = _life(c, "a_author", runs["held"]["cid"])
+    assert held["stopped"] == "held" and held["reason"]
+    assert next(p for p in held["phases"] if p["key"] == held["current"])["state"] == "held"
+    viewer = _life(c, "a_viewer", cid)
+    assert viewer["current"] == v["current"]
+    assert "research" not in {o["kind"] for p in viewer["phases"] for o in p["outputs"]}
+
+
+def test_about_reports_only_what_the_records_say(env, runs):
+    c, cid = env, runs["a"]["cid"]
+    d = _item(c, "a_author", cid)
+    a = d["about"]
+    assert a["category"] is None  # the brand chose none: not reported
+    assert a["generation"] == "simulated" and a["internal"]["providers"]
+    assert not any(x["kind"] == "real" for x in a["internal"]["providers"])
+    assert a["internal"]["agents"] and all(x["role_id"] for x in a["internal"]["agents"])
+    n = sum(x["files"] for x in a["rights"]["by_status"]) + a["rights"]["not_in_library"]
+    assert n == len([x for x in d["assets"] if x["version"] == 1])
+    assert d["links"]["execution"] == f"/executions/production/{runs['a']['run']['run_id']}"
+    v = _item(c, "a_viewer", cid)
+    assert v["about"]["internal"] is None and v["about"]["generation"] == "simulated"
+    assert v["links"]["execution"] is None
+
+
+def test_a_text_file_opens_as_text_and_a_version_downloads_as_one_archive(env, runs):
+    c, cid = env, runs["a"]["cid"]
+    d = _item(c, "a_author", cid)
+    kinds = {x["sha256"]: x["mime_type"] or "" for x in d["assets"]}
+    texts = [s for s, m in kinds.items() if m.startswith("text/") or m == "application/json"]
+    image = next(s for s, m in kinds.items() if m.startswith("image/"))
+    r = c.get(U(f"/content/items/{cid}/media/{image}/text"), headers=H("a_author"))
+    assert r.status_code == 415 and r.json()["error_code"] == "NOT_PREVIEWABLE"
+    for s in texts:
+        r = c.get(U(f"/content/items/{cid}/media/{s}/text"), headers=H("a_author"))
+        assert r.status_code == 200 and r.json()["text"] and r.json()["truncated"] is False, r.text
+    for who in ("a_author", "a_viewer"):
+        r = c.get(U(f"/content/items/{cid}/package/download"), headers=H(who))
+        assert r.status_code == 200 and r.headers["content-type"] == "application/zip", r.text
+        assert r.headers["content-disposition"].startswith("attachment")
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            listed = json.loads(z.read("contents.json"))
+            assert {x["sha256"] for x in listed["files"]} | {x["sha256"] for x in listed["left_out"]} == set(kinds)
+            assert listed["files"] and listed["published"] is False
+            for x in listed["files"]:
+                assert hashlib.sha256(z.read(x["file"])).hexdigest() == x["sha256"]
+            assert z.read("script.txt").decode() == d["script"]["text"]
+    assert c.get(U(f"/content/items/{cid}/package/download"), headers=H("a_author"),
+                 params={"version": 9}).status_code == 404
+
+
+def test_another_client_gets_none_of_it(env, runs, db):
+    c, cid = env, runs["a"]["cid"]
+    sha = _item(c, "a_author", cid)["assets"][0]["sha256"]
+    paths = (f"/content/lifecycle/{cid}", f"/content/items/{cid}/package/download", f"/content/items/{cid}/media/{sha}/text")
+    for path in paths:
+        for who in ("b_author", "a2_editor"):  # another client; another brand of the same client
+            r = c.get(U(path), headers=H(who))
+            assert r.status_code == 404 and r.json()["error_code"] == "NOT_FOUND", (who, path, r.text)
+        assert c.get(U(path), headers=H("b_author"), params={"tenant_id": T1}).status_code == 403, path
+        assert c.get(U(path), headers=H("padmin")).status_code == 422, path
+        assert c.get(U(path)).status_code == 401, path
+    for bad in ("pr-1", f"pr-{uuid.uuid4()}", "rq-1", f"rq-{uuid.uuid4()}", "zz"):
+        assert c.get(U(f"/content/lifecycle/{bad}"), headers=H("a_author")).status_code == 404, bad
+    viewed, media = _audits(db, "platform.content.viewed"), _audits(db, "platform.content.media_accessed")
+    assert _life(c, "padmin", cid, tenant_id=T1)["tenant_id"] == T1
+    assert c.get(U(f"/content/items/{cid}/package/download"), headers=H("padmin"), params={"tenant_id": T1}
+                 ).status_code == 200
+    assert _audits(db, "platform.content.viewed") >= viewed + 2
+    assert _audits(db, "platform.content.media_accessed") > media
 
 
 # ---- platform administrator ---------------------------------------------------------------------------------------

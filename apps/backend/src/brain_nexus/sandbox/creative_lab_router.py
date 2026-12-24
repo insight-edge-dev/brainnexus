@@ -38,14 +38,17 @@ import re
 import threading
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
+from brain_nexus.media import asset_roles
+from brain_nexus.media.creative.dataset import DataRequest
 from brain_nexus.media.creative.qc import CreativeQcReport
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 LABEL = "Mission 41 Lane C (operator-approved beyond RC4)"
@@ -69,6 +72,8 @@ class CreativeLabCopy(BaseModel):
     myth: str = Field(default="", max_length=160)
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
+    sources: list[str] = Field(default_factory=list, max_length=3,
+                               description="names of the sources the script rests on (shown on the page)")
 
 
 class CreativeLabItem(BaseModel):
@@ -83,6 +88,9 @@ class CreativeLabItem(BaseModel):
     calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
     copy_override: CreativeLabCopy | None = None
     artwork_led: bool = Field(default=False, description="use a layout that shows the picture large")
+    category: Literal["finance", "education", "technology", "healthcare", "real_estate", "general"] = Field(
+        default="finance", description="decides the notice on every page; financial words bring the finance rules back")
+    dataset: DataRequest | None = Field(default=None, description="supplied figures with their source and date")
 
 
 class CreativeLabBatchBody(BaseModel):
@@ -317,7 +325,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
     from brain_nexus.media import artifacts as art_access
     from brain_nexus.media import media_jobs as mj
 
-    r = APIRouter(prefix="/sandbox/v1/creative/lab")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/creative/lab", dependencies=[Depends(client_scope)])
     locks: dict[str, threading.Lock] = {}
     locks_guard = threading.Lock()
 
@@ -329,7 +338,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -533,7 +542,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         if isinstance(job, dict):
             res["media_job"] = {k: (str(v) if v is not None and k == "job_id" else v) for k, v in job.items()}
         shas = [a["asset_sha256"] for a in res.get("assets", []) if a.get("asset_sha256")]
-        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human)
+        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human,
+                                roles=asset_roles.roles_of(res.get("assets", [])))
         return res, n
 
     # ---- endpoints ----------------------------------------------------------------------------------------------

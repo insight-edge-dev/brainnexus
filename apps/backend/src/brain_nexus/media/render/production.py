@@ -156,7 +156,8 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
     from brain_nexus.media import provider_pipeline, voice_tasks
 
     cfg = voice_tasks._config()
-    sel, _prob = provider_pipeline.resolve_safe(ctx.brand_id, getattr(ctx, "automation_id", None))
+    sel, _prob = provider_pipeline.resolve_safe(ctx.brand_id, getattr(ctx, "automation_id", None), language=language,
+                                                tenant_id=ctx.tenant_id, db=ctx.db)
     consents = voice_tasks.load_consents_safe()
     as_of = _date.fromisoformat(ctx.as_of[:10]) if ctx.as_of else None
     limit = (cfg.char_limit() if cfg is not None else None) or provider_tasks.MAX_REALTIME_SCRIPT_CHARS

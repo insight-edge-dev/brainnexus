@@ -160,7 +160,7 @@ def test_analytics_missing_metrics_are_null_never_zero():
 
 def test_quota_costs_match_the_documented_values():
     assert quota.COST == {"videos.insert": 1, "videos.list": 1, "channels.list": 1, "videos.update": 50,
-                          "thumbnails.set": 50}
+                          "thumbnails.set": 50, "captions.insert": 400}
     assert quota.SOURCE_URL.startswith("https://developers.google.com/youtube/v3/")
 
 

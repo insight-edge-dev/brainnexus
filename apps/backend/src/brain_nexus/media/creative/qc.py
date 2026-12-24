@@ -50,6 +50,8 @@ MIN_PX = {"display": 40.0, "headline": 30.0, "figure": 56.0, "subhead": 24.0, "b
 MIN_FINE_PX = 15.0  # disclaimers, sources, badges, counters
 LAYER_TOLERANCE = 8.0  # mean RGB difference of the layer composite vs the one-pass render (soft artwork moves it)
 LAYER_STRONG_PCT = 0.05  # % of pixels allowed to differ strongly (a missing or misplaced element exceeds it)
+EMPTY_MAX = 0.24  # largest flat rectangle inside the safe area: more reads as an unfinished design
+EMPTY_MAX_WIDE = 0.32  # scenes and thumbnails are read at a glance and hold less
 DHASH_MIN_DISTANCE = 10  # of 64 bits: closer than this to another item of the batch = near-duplicate visual
 Verdict = Literal["QC_PASSED_PENDING_HUMAN_REVIEW", "REPAIR_REQUIRED", "HELD"]
 Component = Literal["typography", "chart", "artwork", "layout", "subtitle", "audio", "render", "copy", "calculation",
@@ -182,7 +184,8 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
             peer_hashes: dict[str, str], dna_profiles: list[Any], batch_duplicates: set[str]) -> list[Check]:
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER, claim_ledger, content_policy, \
         split_sentences
-    from brain_nexus.media.creative.brief import _allowed_numbers, _allowed_percents
+    from brain_nexus.media.creative import dataset as dset
+    from brain_nexus.media.creative.brief import CATEGORY_NOTICE, _allowed_numbers, _allowed_percents, is_financial
 
     out: list[Check] = []
 
@@ -194,6 +197,12 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
 
     calc = brief.calculation
     allowed = _allowed_numbers(calc)
+    for d in brief.disclaimers:  # a named source may carry its year or issue number
+        if d.kind == "source":
+            allowed |= set(_NUM.findall(d.text))
+    notice = next((d for d in brief.disclaimers if d.kind in ("finance", "category")), None)
+    finance = notice is None or notice.kind == "finance"
+    required = FINANCE_DISCLAIMER if finance else notice.text if notice.text in CATEGORY_NOTICE.values() else ""
     percents = _allowed_percents(calc)
     expected = None  # the chart recomputed from the verified calculation: its scale marks are not claims
     if calc is not None:
@@ -233,6 +242,17 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
             add(f"V-LAYERS:{tid}", "visual_design", ok, "minor", "render",
                 f"layer composite vs one-pass render: mean difference {lc}, strongly different pixels {sp}%",
                 target=tid, repairable=True)
+        pic = m.get("picture") or {}
+        if pic.get("scene"):
+            hit = pic.get("text_over") or []
+            add(f"V-PICTURE:{tid}", "visual_design", not hit, "major", "layout",
+                "no text over the illustration" if not hit else f"text over the illustration: {hit[:4]}", target=tid)
+        empty = m.get("empty_share")
+        if empty is not None:
+            limit = EMPTY_MAX if kind == "page" and brief.format_kind != "thumbnail" else EMPTY_MAX_WIDE
+            add(f"V-EMPTY:{tid}", "visual_design", float(empty) <= limit, "major" if float(empty) > limit * 1.4 else
+                "minor", "layout", f"largest empty area {float(empty):.0%} of the usable frame (limit {limit:.0%})",
+                target=tid)
         over = m.get("presenter_overlap") or []
         if over:
             add(f"V-PRESENTER:{tid}", "visual_design", False, "major", "layout",
@@ -282,11 +302,13 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
                 else "chart differs from its recomputation from the verified calculation", target=tid)
         # compliance (mandatory): the disclaimer on every page/scene, the calculation disclosure next to figures
         dis = texts.get("disclaimer", {}).get("text", "")
-        add(f"C-DISCLAIMER:{tid}", "compliance", dis.strip() == FINANCE_DISCLAIMER, "blocker", "compliance",
-            "finance disclaimer shown" if dis.strip() == FINANCE_DISCLAIMER else "finance disclaimer missing or changed",
-            target=tid)
+        shown = bool(required) and dis.strip() == required
+        what = "finance disclaimer" if finance else "category notice"
+        add(f"C-DISCLAIMER:{tid}", "compliance", shown, "blocker", "compliance",
+            f"{what} shown" if shown else f"{what} missing or changed", target=tid)
         shows = any(t in texts for t in ("figure",)) or any(k.startswith(("ms", "side")) for k in texts) or chart
-        if shows and disclosure and kind != "thumbnail":
+        supplied = isinstance(calc, dset.SourcedDataset)
+        if disclosure and (supplied or (shows and kind != "thumbnail")):
             src = texts.get("source", {}).get("text", "")
             add(f"C-DISCLOSURE:{tid}", "compliance", src.strip() == disclosure.strip(), "blocker", "compliance",
                 "calculation disclosure shown next to the figures" if src.strip() == disclosure.strip()
@@ -299,7 +321,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     # financial accuracy: the calculation itself
     if calc is not None:
         try:
-            fin.verify(calc)
+            dset.verify_any(calc)
             add("F-RECOMPUTE", "financial_accuracy", True, "blocker", "calculation",
                 f"{calc.kind} {calc.calc_id} recomputed and identical")
         except fin.CalculationRefused as e:
@@ -308,7 +330,11 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         add("F-RECOMPUTE", "financial_accuracy", True, "info", "calculation",
             "no calculation: the item carries no figures (numbers on screen are refused)")
     # compliance over everything rendered
-    findings = [f for f in content_policy(text + "\n" + FINANCE_DISCLAIMER, financial=True, max_chars=10**6)
+    if not finance:
+        add("C-CATEGORY", "compliance", not is_financial(f"{brief.topic}\n{text}"), "blocker", "compliance",
+            "no financial statement under a non-financial notice" if not is_financial(f"{brief.topic}\n{text}")
+            else "financial statements need the finance disclaimer")
+    findings = [f for f in content_policy(text + "\n" + FINANCE_DISCLAIMER, financial=finance, max_chars=10**6)
                 if f.severity in ("BLOCK", "HOLD")]
     add("C-POLICY", "compliance", not findings, "blocker", "compliance",
         "deterministic compliance rules pass on the rendered text" if not findings
@@ -399,6 +425,12 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     add("O-INTERNAL", "originality", not inner, "minor", "artwork",
         "units differ visually from each other" if not inner else f"near-identical units: {inner[:3]}",
         repairable=True)
+    if "scenes" in art:  # does the picture show the subject (a drawn concept, or a provider image made for this brief)?
+        blank = [u.unit_id for u, s in zip(brief.units, art.get("scenes") or [], strict=False) if s is None]
+        add("V-RELEVANT", "visual_design", not blank, "major" if len(blank) == len(brief.units) else "minor", "artwork",
+            "the picture is a provider image made for this brief" if art.get("used_in_render") else
+            "every unit has a picture of its idea" if not blank else
+            f"abstract artwork, unrelated to the subject: {blank[:6]}")
     # brand
     pal = brief.visual.palette
     add("B-PALETTE", "brand", bool(pal.ok), "major", "plan",

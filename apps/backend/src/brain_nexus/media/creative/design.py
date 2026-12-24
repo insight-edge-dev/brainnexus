@@ -33,7 +33,7 @@ TypeScaleId = Literal["editorial", "bold_display", "technical", "humanist"]
 TYPE_SCALE_IDS: tuple[TypeScaleId, ...] = ("editorial", "bold_display", "technical", "humanist")
 MotionLanguage = Literal["measured", "kinetic", "editorial"]
 MOTION_LANGUAGES: tuple[MotionLanguage, ...] = ("measured", "kinetic", "editorial")
-Need = Literal["figure", "series", "comparison", "points", "myth_fact"]
+Need = Literal["figure", "series", "sequence", "comparison", "points", "myth_fact"]  # sequence: a series in time
 NEAR_DUPLICATE_THRESHOLD = 0.75
 WEIGHTS: dict[str, float] = {"layout_family": 0.30, "composition": 0.10, "palette_scheme": 0.15, "hue": 0.05,
                              "type_scale": 0.10, "artwork_style": 0.15, "hero": 0.10, "density": 0.05}
@@ -76,7 +76,7 @@ LAYOUTS: dict[str, LayoutDef] = {d.family: d for d in (
               compositions=("rail_left", "card_center"), needs=("points",), density="high", min_points=3,
               max_points=6, reading_path="headline -> checked items top to bottom -> keep-this note"),
     LayoutDef(family="timeline_flow", label="Timeline flow", hero="timeline",
-              compositions=("horizontal_track", "vertical_track"), needs=("series",), density="medium", max_points=2,
+              compositions=("horizontal_track", "vertical_track"), needs=("series", "sequence"), density="medium", max_points=2,
               reading_path="headline -> milestones along the track (verified values) -> assumption line"),
 )}
 

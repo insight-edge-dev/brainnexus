@@ -19,7 +19,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -27,8 +27,9 @@ from brain_nexus.agents.central_brain import cockpit_pipeline
 from brain_nexus.agents.central_brain.contracts import CockpitParams
 from brain_nexus.agents.central_brain.skills_cockpit import audience_for
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope, is_reader
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 RUN_ROLES = frozenset({"founder", "publisher", "brand_editor"})
 
@@ -52,13 +53,14 @@ def report_summary(view: dict[str, Any], decision: str | None = None) -> dict[st
 
 
 def build_cockpit_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/cockpit")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/cockpit", dependencies=[Depends(client_scope)])
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
 
     def audience(p: Principal) -> str:
-        a = audience_for(p.roles)
+        a = "team" if is_reader(p) else audience_for(p.roles)  # a platform administrator sees the team's view
         if a is None:
             raise SandboxError(403, "FORBIDDEN", "no cockpit view for the authenticated roles (deny by default)")
         return a
@@ -68,7 +70,7 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:

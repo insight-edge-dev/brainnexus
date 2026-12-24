@@ -103,6 +103,9 @@ and human acceptance is PENDING for every item.
 
 ## Cloudinary uploads versus the GO ceiling
 
+> Superseded by Mission 43: only finished files are uploaded, at most 5 for the first stage (checklist, D5). The text
+> below records the state of 2026-12-24.
+
 Each stored object is one Cloudinary upload, and each upload is one request of the Cloudinary GO
 (`cloudinary_ops.DbGovernor.begin_upload`). The store is content addressed, so an object the brand already holds is
 not uploaded again. A GO allows at most `GO_MAX_REQUESTS` = 10.

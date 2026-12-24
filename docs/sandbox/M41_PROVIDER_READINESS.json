@@ -62,9 +62,9 @@
     }
   ],
   "counts": {
-    "HELD": 6,
+    "HELD": 5,
     "IMPLEMENTED": 24,
-    "MISSING": 8,
+    "MISSING": 9,
     "NOT_APPLICABLE": 12,
     "PENDING_OWNER": 19,
     "READY": 6
@@ -149,13 +149,6 @@
         "item": "stage",
         "provider_id": "heygen",
         "step": "heygen"
-      },
-      {
-        "code": "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS",
-        "detail": "the first stage stores up to 135 objects (one Cloudinary upload = one GO request each); one GO allows at most 10 requests (activation_b91.GO_MAX_REQUESTS): the live preflight refuses CLOUDINARY_GO_UPLOADS_INSUFFICIENT until a reviewed L00 decision",
-        "item": "stage",
-        "provider_id": "cloudinary",
-        "step": "store"
       }
     ],
     "estimated_known_usd_high": "6.0480",
@@ -230,7 +223,7 @@
       "provider_id": "cloudinary",
       "step": "store",
       "units": {
-        "uploads": 1
+        "uploads": 0
       }
     },
     {
@@ -256,7 +249,7 @@
       "provider_id": "cloudinary",
       "step": "store",
       "units": {
-        "uploads": 1
+        "uploads": 0
       }
     },
     {
@@ -284,7 +277,7 @@
       "provider_id": "cloudinary",
       "step": "store",
       "units": {
-        "uploads": null
+        "uploads": 0
       }
     },
     {
@@ -308,7 +301,7 @@
       "provider_id": "cloudinary",
       "step": "store",
       "units": {
-        "uploads": null
+        "uploads": 2
       }
     }
   ],
@@ -857,13 +850,12 @@
           "check": "budget_configuration",
           "codes": [
             "BILLING_APPROVAL_MISSING",
-            "HUMAN_GO_MISSING",
-            "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"
+            "HUMAN_GO_MISSING"
           ],
-          "detail": "CONFLICT: each upload reserves one GO request and one GO allows at most 10 (24 h); the live first stage stores up to 135 objects (ESTIMATED upper bound; the mock first stage stored 53 and 58 on a fresh brand). The preflight refuses CLOUDINARY_GO_UPLOADS_INSUFFICIENT: a reviewed L00 decision (see the checklist)",
+          "detail": "no BILLING_APPROVE record and no GO. Each upload reserves one GO request and one GO allows at most 10 (24 h); the live first stage uploads up to 5 finished files (ESTIMATED upper bound; working files stay on local storage)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py GO_MAX_REQUESTS; apps/backend/src/brain_nexus/media/cloudinary_ops.py; apps/backend/src/brain_nexus/media/benchmark/costs.py STAGE_STORE_UPLOADS",
-          "status": "HELD"
+          "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",

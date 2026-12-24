@@ -34,6 +34,7 @@ export const MEDIA_SOURCE_KINDS: MediaSourceKind[] = ["manual_upload", "provider
 export const MEDIA_LICENSE_STATUSES: MediaLicenseStatus[] = ["UNKNOWN", "PENDING", "CLEARED", "EXPIRED", "RESTRICTED", "SYNTHETIC"];
 import type { RightsBody as RightsCheckRequest, SubtitleCheckBody as SubtitleCheckRequest } from "../contracts/generated";
 import { absentReason, optionalGet, type Optional } from "./optional";
+import { clientPath } from "./client-read";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const STORE_NOT_CONFIGURED = "MEDIA_STORE_NOT_CONFIGURED";
@@ -121,13 +122,13 @@ export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav"]);
 /** Same-origin BFF URL of an asset's inline preview (Batch 8 lane C: image/video/audio/caption types only). */
 export function assetPreviewUrl(brandId: string, sha: string): string | null {
   if (!SHA.test(sha) || !brandId) return null;
-  return `/api/sandbox/creative/assets/${sha}/preview?${b(brandId)}`;
+  return `/api/sandbox/${clientPath(`creative/assets/${sha}/preview?${b(brandId)}`)}`;
 }
 
 /** Same-origin BFF URL of an asset's bytes (never a backend URL or a credential). */
 export function assetDownloadUrl(brandId: string, sha: string): string | null {
   if (!SHA.test(sha) || !brandId) return null;
-  return `/api/sandbox/creative/assets/${sha}/download?${b(brandId)}`;
+  return `/api/sandbox/${clientPath(`creative/assets/${sha}/download?${b(brandId)}`)}`;
 }
 
 export type DownloadProbe =

@@ -1,0 +1,822 @@
+"use client";
+
+/**
+ * Mission 43 (operator OP-12/OP-13, beyond RC4): the stored media of a client: where each file is, how much is stored,
+ * which files are the same content in several brands, versions, retention, legal holds and open or failed uploads.
+ *
+ * Only finished files and approved reusable assets go to the managed store; working files stay on local storage. A size
+ * nobody recorded reads "not reported", never 0. The client's own team changes the library (the backend checks the
+ * role of every change); a Super Admin reads it, and each read is recorded.
+ */
+import Link from "next/link";
+import { useCallback, useId, useState, type FormEvent, type ReactNode } from "react";
+import { creativeApi } from "../../lib/creative-client";
+import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
+import {
+  LIBRARY_ERROR_TEXT,
+  bytesText,
+  libraryFileUrl,
+  mediaLibraryApi,
+  tierText,
+  type LibraryAsset,
+  type LibraryAssetDetail,
+  type LibraryDuplicates,
+  type LibraryList,
+  type LibraryReconcile,
+  type LibraryScope,
+  type LibraryStoreHealth,
+  type LibraryUploads,
+  type LibraryUsage,
+} from "../../lib/media-library-client";
+import type { ApiMode } from "../../lib/mode";
+import { intentKey, registerErrorText } from "../../lib/multiclient-client";
+import { useSandbox } from "../../lib/use-sandbox";
+import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
+import { Kv, SectionGate } from "../m41/common";
+import { ScopeRequired } from "../ScopeRequired";
+import { Icon } from "../ui/Icon";
+import { EmptyState, KpiCard, LoadingState, PageHeader } from "../ui/primitives";
+import { ViewSwitch, type ItemsView } from "./ContentItems";
+import { FileView, Lightbox, type ViewerItem } from "./MediaViewer";
+
+registerErrorText(LIBRARY_ERROR_TEXT);
+const LIMIT = 24;
+type Tab = "files" | "usage" | "duplicates" | "uploads";
+const TABS: [Tab, string][] = [
+  ["files", "Files"],
+  ["usage", "Usage by brand"],
+  ["duplicates", "Duplicates"],
+  ["uploads", "Uploads and checks"],
+];
+const STATE_LABEL: Record<LibraryAsset["state"], string> = { ACTIVE: "Active", SOFT_DELETED: "Deleted (can be restored)", EXPIRED: "Expired", PURGE_PENDING: "Waiting for purge", PURGED: "Purged" };
+const UPLOAD_LABEL: Record<string, string> = { QUEUED: "Queued", STORED: "Stored", FAILED: "Failed", UNCERTAIN: "Outcome not known" };
+const UPLOAD_BADGE: Record<string, string> = { QUEUED: "badge-warn", STORED: "badge-ok", FAILED: "badge-bad", UNCERTAIN: "badge-hold" };
+
+interface Rights {
+  write: boolean;
+  hold: boolean;
+  purge: boolean;
+}
+
+function Header() {
+  return (
+    <PageHeader
+      eyebrow="Media"
+      title="Media storage"
+      subtitle="Every stored file of a brand: where it is, how much space it uses, its versions, retention and legal holds. Finished files and approved reusable assets go to the managed store; working files stay on local storage."
+      actions={
+        <Link className="btn" href="/media">
+          <Icon name="box" size={15} /> Media tools
+        </Link>
+      }
+    />
+  );
+}
+
+export function MediaLibraryView({ mode }: { mode: ApiMode }) {
+  if (mode !== "connected-sandbox")
+    return (
+      <>
+        <Header />
+        <ConnectedOnly what="The media library" />
+      </>
+    );
+  return <Connected mode={mode} />;
+}
+
+function Connected({ mode }: { mode: ApiMode }) {
+  const scope = useWorkspaceScope(mode);
+  const [tab, setTab] = useState<Tab>("files");
+  const known = scope.settled && (!!scope.client.state.data || !!scope.client.state.error);
+  const reading = scope.admin && !!scope.tenantParam;
+  const human = !scope.admin;
+  const has = (...r: string[]) => human && r.some((x) => scope.roles?.includes(x));
+  const rights: Rights = { write: has("publisher", "brand_editor"), hold: has("tenant_admin", "sandbox_approver"), purge: has("tenant_admin") };
+  const at: LibraryScope | null = scope.brandId ? { tenant: scope.tenantParam, brand: scope.brandId } : null;
+  const key = `${scope.tenantId}/${scope.brandId}`;
+  let body: ReactNode;
+  if (scope.ctx.state.error) body = <SectionGate state={scope.ctx.state} retry={scope.ctx.retry} what="Your account" testId="library-account">{() => null}</SectionGate>;
+  else if (!known) body = <LoadingState label="Loading organizations and brands…" rows={2} />;
+  else if (scope.admin && !reading) body = <ScopeRequired missing="client" />;
+  else if (!at)
+    body = (
+      <EmptyState title="This organization has no brand yet" testId="library-no-brand">
+        Media belongs to a brand. Add a brand first.
+      </EmptyState>
+    );
+  else
+    body = (
+      <>
+        <ScopeBar scope={scope} testId="library-scope" />
+        {reading ? (
+          <div className="notice info" data-testid="library-reading">
+            <Icon name="lock" size={16} />
+            <div>You are reading a client&apos;s library. Only the client&apos;s own team changes it. Each read is recorded in the audit trail.</div>
+          </div>
+        ) : null}
+        <Summary mode={mode} tenant={at.tenant} />
+        <div className="tabs" role="tablist" aria-label="Media library sections">
+          {TABS.map(([k, label]) => (
+            <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} data-testid={`library-tab-${k}`} onClick={() => setTab(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" key={`${key}/${tab}`} data-testid={`library-panel-${tab}`}>
+          {tab === "files" ? <Files mode={mode} at={at} rights={rights} /> : null}
+          {tab === "usage" ? <Usage mode={mode} tenant={at.tenant} /> : null}
+          {tab === "duplicates" ? <Duplicates mode={mode} tenant={at.tenant} /> : null}
+          {tab === "uploads" ? <Uploads mode={mode} at={at} rights={rights} /> : null}
+        </div>
+      </>
+    );
+  return (
+    <div className="stack" data-testid="media-library-page">
+      <Header />
+      {body}
+      <ScopeOnNotFound scope={scope} error={scope.client.state.error} />
+    </div>
+  );
+}
+
+// ---- totals and the store --------------------------------------------------------------------------------------------
+const SERVICE: Record<string, string> = { AUTHORIZED: "authorized", REFUSED: "refused", NOT_SELECTED: "not selected" };
+
+function Summary({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
+  const loadUsage = useCallback(() => mediaLibraryApi.usage(tenant), [tenant]);
+  const loadStore = useCallback(() => mediaLibraryApi.store(tenant), [tenant]);
+  const usage = useSandbox<LibraryUsage>(mode, loadUsage);
+  const store = useSandbox<LibraryStoreHealth>(mode, loadStore);
+  return (
+    <>
+      <SectionGate state={usage.state} retry={usage.retry} what="Storage totals" testId="library-usage-state" rows={1}>
+        {(u) => (
+          <div className="grid grid-kpi" data-testid="library-totals">
+            <KpiCard icon="box" label="Files stored" value={formatInt(u.total.files)} note={bytesText(u.total.bytes)} testId="library-total" />
+            <KpiCard icon="globe" label="In the managed store" value={formatInt(u.managed.files)} note={bytesText(u.managed.bytes)} testId="library-managed" />
+            <KpiCard icon="database" label="On local storage" value={formatInt(u.working.files)} note={bytesText(u.working.bytes)} testId="library-working" />
+            <KpiCard icon="alert" label="Uploads to look at" value={formatInt(u.brands.reduce((n, b) => n + b.uploads_open + b.uploads_failed, 0))} note={`${formatInt(u.brands.reduce((n, b) => n + b.uploads_failed, 0))} failed`} testId="library-open-uploads" />
+          </div>
+        )}
+      </SectionGate>
+      <SectionGate state={store.state} retry={store.retry} what="Media store" testId="library-store-state" rows={1}>
+        {(h) => (
+          <p className="small" data-testid="library-store" data-working={h.working_state} data-managed={h.managed_state} style={{ margin: 0 }}>
+            Local storage: <strong>{h.working_state === "AVAILABLE" ? "available" : h.working_state === "NOT_CREATED" ? "no file stored yet" : "not available"}</strong>
+            {h.free_bytes === null ? "" : ` (${bytesText(h.free_bytes)} free)`}. Managed store:{" "}
+            <strong>
+              {h.managed_provider ? `${humanize(h.managed_provider)}, ` : ""}
+              {SERVICE[h.managed_state]}
+            </strong>
+            {h.managed_state === "AUTHORIZED" && h.managed_uploads !== "AUTHORIZED" ? "; uploads are refused" : ""}
+            {h.codes.length ? (
+              <>
+                {" "}(<code>{h.codes.join(", ")}</code>)
+              </>
+            ) : null}
+            . This check reads the authorization records; it does not contact the provider.
+          </p>
+        )}
+      </SectionGate>
+    </>
+  );
+}
+
+// ---- files -----------------------------------------------------------------------------------------------------------
+function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: Rights }) {
+  const ids = { kind: useId(), state: useId(), tier: useId(), sort: useId(), q: useId() };
+  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "newest", q: "", final: "", held: "" });
+  const [draft, setDraft] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<ItemsView>("list");
+  const [large, setLarge] = useState<string | null>(null);
+  const { tenant, brand } = at;
+  const load = useCallback(() => mediaLibraryApi.list({ tenant, brand }, { ...f, limit: LIMIT, offset }), [tenant, brand, f, offset]);
+  const list = useSandbox<LibraryList>(mode, load);
+  const set = (p: Partial<typeof f>) => (setOffset(0), setF((c) => ({ ...c, ...p })));
+  const filtered = !!(f.kind || f.state || f.tier || f.q || f.final || f.held);
+  const pick = (id: string, label: string, k: "kind" | "state" | "tier" | "sort", opts: [string, string][]) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="select" value={f[k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`library-filter-${k}`}>
+        {opts.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  if (open) return <Detail mode={mode} at={at} sha={open} rights={rights} onOpen={setOpen} onBack={() => (setOpen(null), list.refresh())} />;
+  return (
+    <section className="card" aria-label="Stored files">
+      <div className="toolbar" style={{ flexWrap: "wrap" }} data-testid="library-filters">
+        {pick(ids.kind, "Type", "kind", [["", "All"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"], ["document", "Documents"]])}
+        {pick(ids.tier, "Stored in", "tier", [["", "Anywhere"], ["MANAGED", "Managed store"], ["WORKING", "Local storage"]])}
+        {pick(ids.state, "State", "state", [["", "All"], ...(Object.entries(STATE_LABEL) as [string, string][])])}
+        {pick(ids.sort, "Order", "sort", [["newest", "Newest first"], ["largest", "Largest first"], ["expiring", "Expiring first"]])}
+        <label className="row small" style={{ alignSelf: "end", gap: "0.35rem" }}>
+          <input type="checkbox" checked={f.final === "true"} onChange={(e) => set({ final: e.target.checked ? "true" : "" })} data-testid="library-filter-final" /> Finished files only
+        </label>
+        <label className="row small" style={{ alignSelf: "end", gap: "0.35rem" }}>
+          <input type="checkbox" checked={f.held === "true"} onChange={(e) => set({ held: e.target.checked ? "true" : "" })} data-testid="library-filter-held" /> On legal hold
+        </label>
+        <form
+          className="field"
+          role="search"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            set({ q: draft.trim() });
+          }}
+        >
+          <label htmlFor={ids.q}>Name or hash</label>
+          <span className="row" style={{ gap: "0.35rem" }}>
+            <input id={ids.q} className="input" maxLength={200} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="library-filter-q" />
+            <button type="submit" className="btn btn-sm">
+              <Icon name="search" size={14} /> Search
+            </button>
+          </span>
+        </form>
+        <span style={{ alignSelf: "end" }}>
+          <ViewSwitch view={view} onChange={setView} />
+        </span>
+      </div>
+      <SectionGate state={list.state} retry={list.retry} what="Stored files" testId="library-files-state">
+        {(d) =>
+          d.items.length === 0 ? (
+            <EmptyState title={filtered ? "No file matches these filters" : "No file stored yet"} testId="library-empty">
+              {filtered ? "Change or clear the filters." : "Files appear here when content is produced for this brand or a file is added."}
+            </EmptyState>
+          ) : (
+            <>
+              {view === "grid" ? (
+                <ul className="media-grid" style={{ listStyle: "none", margin: 0 }} data-testid="library-grid">
+                  {d.items.map((a) => (
+                    <li key={a.asset_id} className="media-tile" data-testid="library-row" data-sha={a.sha256} data-tier={a.tier} data-state={a.state}>
+                      <button type="button" className="media-thumb" onClick={() => (playable(a) ? setLarge(a.sha256) : setOpen(a.sha256))} aria-label={`Open ${a.label || shortId(a.sha256, 12)}`} data-testid="library-tile">
+                        <Thumb a={a} at={at} fill />
+                      </button>
+                      <div className="media-meta">
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left" }} onClick={() => setOpen(a.sha256)} data-testid="library-open">
+                          {a.label || shortId(a.sha256, 12)}
+                        </button>
+                        <span className="muted">
+                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
+                        </span>
+                        {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+              <div className="table-wrap">
+                <table data-testid="library-table">
+                  <caption>Stored files of this brand</caption>
+                  <thead>
+                    <tr>
+                      {["File", "Stored in", "Size", "Rights", "Retention", "State"].map((h) => (
+                        <th key={h} scope="col">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.items.map((a) => (
+                      <tr key={a.asset_id} data-testid="library-row" data-sha={a.sha256} data-tier={a.tier} data-state={a.state}>
+                        <th scope="row">
+                          <span className="row" style={{ gap: "0.6rem", alignItems: "flex-start" }}>
+                            <Thumb a={a} at={at} />
+                            <span>
+                              <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left" }} onClick={() => setOpen(a.sha256)} data-testid="library-open">
+                                {a.label || shortId(a.sha256, 12)}
+                              </button>
+                              <span className="cell-sub" style={{ display: "block" }}>
+                                {humanize(a.kind)}
+                                {a.asset_role ? ` · ${humanize(a.asset_role)}` : ""}
+                                {a.synthetic ? " · synthetic" : ""}
+                              </span>
+                            </span>
+                          </span>
+                        </th>
+                        <td>{tierText(a)}</td>
+                        <td className="nowrap">{bytesText(a.byte_size)}</td>
+                        <td>{humanize(a.rights_status)}</td>
+                        <td className="nowrap">
+                          {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : a.expires_at ? <>until {a.expires_at.slice(0, 10)}</> : "not reported"}
+                        </td>
+                        <td>
+                          {STATE_LABEL[a.state]}
+                          {a.in_use ? <span className="cell-sub">In use: {a.in_use_reason ?? "current content"}</span> : null}
+                          {a.expired_by_date && a.state === "ACTIVE" ? <span className="cell-sub">Retention time is over</span> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              )}
+              <div style={{ padding: "0.75rem 1.25rem" }}>
+                <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="library-pager" />
+              </div>
+              {large ? <LibraryLightbox items={d.items.filter(playable)} at={at} sha={large} onPick={setLarge} onClose={() => setLarge(null)} /> : null}
+            </>
+          )
+        }
+      </SectionGate>
+    </section>
+  );
+}
+
+const playable = (a: LibraryAsset) => a.state === "ACTIVE" && ["image", "video", "audio"].includes(a.kind);
+
+function libraryItem(a: LibraryAsset, at: LibraryScope): ViewerItem {
+  return {
+    id: a.sha256,
+    label: a.label || shortId(a.sha256, 12),
+    kind: a.kind,
+    mime: a.mime_type,
+    url: playable(a) ? libraryFileUrl(at, a.sha256, "preview") : null,
+    downloadUrl: a.state === "ACTIVE" ? libraryFileUrl(at, a.sha256, "download") : null,
+  };
+}
+
+function LibraryLightbox({ items, at, sha, onPick, onClose }: { items: LibraryAsset[]; at: LibraryScope; sha: string; onPick: (sha: string) => void; onClose: () => void }) {
+  const files = items.map((a) => libraryItem(a, at));
+  const index = files.findIndex((f) => f.id === sha);
+  return index < 0 ? null : <Lightbox items={files} index={index} onIndex={(i) => onPick(files[i].id)} onClose={onClose} />;
+}
+
+function Thumb({ a, at, fill = false }: { a: LibraryAsset; at: LibraryScope; fill?: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const url = a.kind === "image" && a.state === "ACTIVE" && !broken ? libraryFileUrl(at, a.sha256, "preview") : null;
+  return (
+    <span className="media-thumb" style={fill ? { width: "100%" } : { width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per read
+        <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        <Icon name="file" size={16} />
+      )}
+    </span>
+  );
+}
+
+type Ask = "hold" | "release" | "delete" | "request_purge" | "purge";
+
+function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: LibraryScope; sha: string; rights: Rights; onBack: () => void; onOpen: (sha: string) => void }) {
+  const { tenant, brand } = at;
+  const load = useCallback(() => mediaLibraryApi.detail({ tenant, brand }, sha), [tenant, brand, sha]);
+  const one = useSandbox<LibraryAssetDetail>(mode, load);
+  const a = useAction();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [confirm, setConfirm] = useState("");
+  const confirmId = useId();
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    const ok = await a.run(async () => {
+      await fn();
+      return done;
+    });
+    setAsk(null);
+    setConfirm("");
+    if (ok) one.refresh();
+  };
+  const lifecycle = (action: "soft_delete" | "restore" | "request_purge", reason: string | null) => creativeApi.lifecycleChange(sha, { action, brand_id: brand, reason }, intentKey("media-lifecycle"));
+  return (
+    <div className="stack" data-testid="library-detail" data-sha={sha}>
+      <div>
+        <button type="button" className="btn btn-sm" onClick={onBack} data-testid="library-back">
+          <Icon name="arrow" size={14} /> All files
+        </button>
+      </div>
+      <SectionGate state={one.state} retry={one.retry} what="File" testId="library-detail-state">
+        {(d) => {
+          const active = d.state === "ACTIVE";
+          const buttons = [
+            rights.write && d.upload?.retryable && d.upload.state !== "STORED" ? (
+              <button key="retry" type="button" className="btn btn-sm btn-primary" disabled={a.busy} onClick={() => act(() => mediaLibraryApi.retryUpload(brand, sha), "The upload was tried again.")} data-testid="library-retry-upload">
+                Try the upload again
+              </button>
+            ) : null,
+            rights.write && active && d.tier === "WORKING" && !d.upload ? (
+              <button key="reuse" type="button" className="btn btn-sm" disabled={a.busy} onClick={() => act(() => mediaLibraryApi.reusable(brand, sha), "Kept as a reusable asset in the managed store.")} data-testid="library-reusable">
+                Keep as a reusable asset
+              </button>
+            ) : null,
+            rights.hold ? (
+              <button key="hold" type="button" className="btn btn-sm" disabled={a.busy} onClick={() => setAsk(d.on_hold ? "release" : "hold")} data-testid="library-hold">
+                {d.on_hold ? "Release legal hold" : "Place legal hold"}
+              </button>
+            ) : null,
+            rights.write && active && !d.on_hold && !d.in_use ? (
+              <button key="delete" type="button" className="btn btn-sm" disabled={a.busy} onClick={() => setAsk("delete")} data-testid="library-delete">
+                Delete
+              </button>
+            ) : null,
+            rights.write && d.state === "SOFT_DELETED" ? (
+              <button key="restore" type="button" className="btn btn-sm" disabled={a.busy} onClick={() => act(() => lifecycle("restore", null), "Restored.")} data-testid="library-restore">
+                Restore
+              </button>
+            ) : null,
+            rights.write && (d.state === "SOFT_DELETED" || d.state === "EXPIRED") && !d.on_hold && !d.in_use ? (
+              <button key="rp" type="button" className="btn btn-sm" disabled={a.busy} onClick={() => setAsk("request_purge")} data-testid="library-request-purge">
+                Ask for permanent removal
+              </button>
+            ) : null,
+            rights.purge && d.state === "PURGE_PENDING" && d.tier === "WORKING" && !d.on_hold ? (
+              <button key="purge" type="button" className="btn btn-sm btn-danger" disabled={a.busy} onClick={() => setAsk("purge")} data-testid="library-purge">
+                Remove permanently
+              </button>
+            ) : null,
+          ].filter(Boolean);
+          return (
+            <>
+              <section className="card" aria-labelledby={`${confirmId}-h`}>
+                <div className="card-head">
+                  <h2 id={`${confirmId}-h`}>{d.label || shortId(d.sha256, 12)}</h2>
+                </div>
+                <div className="card-body stack">
+                  {active ? <Preview d={d} at={at} /> : <p className="muted">The file cannot be opened: {STATE_LABEL[d.state].toLowerCase()}.</p>}
+                  <dl className="kv">
+                    <Kv label="Stored in" value={tierText(d)} testId="library-detail-tier" />
+                    <Kv label="Purpose" value={d.asset_role ? humanize(d.asset_role) : null} />
+                    <Kv label="Type and size" value={`${d.mime_type ?? d.kind}, ${bytesText(d.byte_size)}${d.width && d.height ? `, ${d.width}×${d.height}` : ""}${d.duration_ms ? `, ${(d.duration_ms / 1000).toFixed(1)} s` : ""}`} />
+                    <Kv label="Added" value={`${formatUtc(d.created_at)} by ${d.registered_by}`} />
+                    <Kv label="Source" value={`${humanize(d.source)}${d.synthetic ? " (synthetic)" : ""}`} />
+                    <Kv label="Rights" value={`${humanize(d.rights.status)}${d.rights.reasons.length ? `: ${d.rights.reasons.join("; ")}` : ""}`} testId="library-detail-rights" />
+                    <Kv label="Allowed uses" value={d.rights.uses.join(", ")} />
+                    <Kv label="State" value={STATE_LABEL[d.state]} testId="library-detail-state-label" />
+                    <Kv label="Retention" value={`${formatInt(d.retention_days)} days${d.expires_at ? `, until ${d.expires_at.slice(0, 10)}` : ""}${d.expired_by_date ? " (over)" : ""}`} testId="library-detail-retention" />
+                    <Kv label="Legal hold" value={d.on_hold ? "Yes: the file cannot be deleted, expired or purged" : "No"} testId="library-detail-hold" />
+                    <Kv label="In use" value={d.used_by.length ? d.used_by.map((u) => u.reason).join("; ") : "No current content uses it"} testId="library-detail-use" />
+                    <Kv label="SHA-256" value={<code style={{ overflowWrap: "anywhere" }}>{d.sha256}</code>} />
+                  </dl>
+                  {d.upload ? (
+                    <p className="small" style={{ margin: 0 }}>
+                      Upload: <span className={`badge ${UPLOAD_BADGE[d.upload.state]}`}>{UPLOAD_LABEL[d.upload.state]}</span> after {d.upload.attempts} attempt(s)
+                      {d.upload.last_code ? (
+                        <>
+                          , last answer <code>{d.upload.last_code}</code>
+                        </>
+                      ) : null}
+                      .
+                    </p>
+                  ) : null}
+                  {buttons.length ? <div className="btn-row">{buttons}</div> : null}
+                  <ActionStatus a={a} testId="library-action" />
+                </div>
+              </section>
+              <Versions d={d} current={sha} onOpen={onOpen} />
+              <section className="card" aria-label="History">
+                <div className="card-head">
+                  <h2>History</h2>
+                </div>
+                <div className="card-body">
+                  <ul className="small" style={{ margin: 0 }} data-testid="library-history">
+                    {d.holds.map((x, i) => (
+                      <li key={`h${i}`}>
+                        {formatUtc(x.created_at)}: legal hold {x.action === "PLACE" ? "placed" : "released"} by {x.actor_id}: {x.reason}
+                      </li>
+                    ))}
+                    {d.history.map((x) => (
+                      <li key={x.event_id}>
+                        {formatUtc(x.created_at)}: {humanize(x.event)} by {x.actor_id}
+                        {x.reason ? `: ${x.reason}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {d.holds.length + d.history.length === 0 ? <p className="muted small">No event recorded.</p> : null}
+                </div>
+              </section>
+            </>
+          );
+        }}
+      </SectionGate>
+      {ask === "hold" || ask === "release" ? (
+        <ReasonDialog title={ask === "hold" ? "Place a legal hold" : "Release the legal hold"} confirmLabel={ask === "hold" ? "Place hold" : "Release hold"} busy={a.busy} onCancel={() => setAsk(null)} onConfirm={(reason) => act(() => mediaLibraryApi.hold(brand, sha, ask === "hold" ? "PLACE" : "RELEASE", reason), ask === "hold" ? "The legal hold is in place." : "The legal hold was released.")} testId="library-hold-dialog">
+          <p className="small">{ask === "hold" ? "While the hold exists, nobody can delete, expire or purge this file." : "The normal retention rules apply to this file again."}</p>
+        </ReasonDialog>
+      ) : null}
+      {ask === "delete" || ask === "request_purge" ? (
+        <ReasonDialog title={ask === "delete" ? "Delete this file" : "Ask for permanent removal"} confirmLabel={ask === "delete" ? "Delete" : "Ask for removal"} tone="danger" busy={a.busy} onCancel={() => setAsk(null)} onConfirm={(reason) => act(() => lifecycle(ask === "delete" ? "soft_delete" : "request_purge", reason), ask === "delete" ? "Deleted. The file can be restored." : "A client administrator can now remove the file permanently.")} testId="library-delete-dialog">
+          <p className="small">{ask === "delete" ? "The file is no longer served. It can be restored." : "The file stays stored until a client administrator removes it."}</p>
+        </ReasonDialog>
+      ) : null}
+      {ask === "purge" ? (
+        <ReasonDialog title="Remove this file permanently" confirmLabel="Remove permanently" tone="danger" busy={a.busy} confirmDisabled={confirm.trim().toLowerCase() !== sha.slice(0, 12)} onCancel={() => (setAsk(null), setConfirm(""))} onConfirm={(reason) => act(() => mediaLibraryApi.purge({ brand_id: brand, confirm: confirm.trim().toLowerCase(), reason }, sha), "The file was removed.")} testId="library-purge-dialog">
+          <p className="small">
+            This cannot be undone. To confirm, type the first 12 characters of the file&apos;s hash: <code>{sha.slice(0, 12)}</code>
+          </p>
+          <div className="field">
+            <label htmlFor={confirmId}>First 12 characters</label>
+            <input id={confirmId} className="input" autoComplete="off" maxLength={12} value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="library-purge-confirm" />
+          </div>
+        </ReasonDialog>
+      ) : null}
+    </div>
+  );
+}
+
+function Preview({ d, at }: { d: LibraryAssetDetail; at: LibraryScope }) {
+  const [large, setLarge] = useState(false);
+  const item = libraryItem(d, at);
+  return (
+    <div className="stack" data-testid="library-preview">
+      <FileView item={item} onOpen={() => setLarge(true)} />
+      {large ? <Lightbox items={[item]} index={0} onIndex={() => undefined} onClose={() => setLarge(false)} /> : null}
+      <p className="small" style={{ margin: 0 }}>
+        <a href={libraryFileUrl(at, d.sha256, "download") ?? undefined} download data-testid="library-download">
+          Download file
+        </a>
+      </p>
+    </div>
+  );
+}
+
+function Versions({ d, current, onOpen }: { d: LibraryAssetDetail; current: string; onOpen: (sha: string) => void }) {
+  const link = (sha: string, text: string) =>
+    sha === current ? (
+      <strong>{text} (this file)</strong>
+    ) : (
+      <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0 }} onClick={() => onOpen(sha)}>
+        {text}
+      </button>
+    );
+  const related = (title: string, items: LibraryAssetDetail["made_from"]) =>
+    items.length ? (
+      <div>
+        <h3>{title}</h3>
+        <ul className="small" style={{ margin: 0 }}>
+          {items.map((x) => (
+            <li key={x.sha256}>
+              {link(x.sha256, x.label || shortId(x.sha256, 12))}
+              {x.asset_role ? ` · ${humanize(x.asset_role)}` : ""}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+  const none = !d.versions.length && !d.made_from.length && !d.made_into.length && !d.made_from_unregistered.length;
+  return (
+    <section className="card" aria-label="Versions">
+      <div className="card-head">
+        <h2>Versions and origin</h2>
+      </div>
+      <div className="card-body stack" data-testid="library-versions">
+        {none ? <p className="muted small">No other version and no source file is recorded.</p> : null}
+        {d.versions.length ? (
+          <ol className="small" style={{ margin: 0 }}>
+            {d.versions.map((v) => (
+              <li key={`${v.production_run_id}/${v.sha256}`} data-testid="library-version">
+                Version {v.version}: {link(v.sha256, shortId(v.sha256, 12))}
+                {v.current ? " · current" : ""} · {formatUtc(v.created_at)}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {related("Made from", d.made_from)}
+        {d.made_from_unregistered.length ? <p className="small muted">{d.made_from_unregistered.length} source file(s) are not in the library.</p> : null}
+        {related("Used to make", d.made_into)}
+      </div>
+    </section>
+  );
+}
+
+// ---- usage, duplicates, uploads -------------------------------------------------------------------------------------
+function Usage({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
+  const load = useCallback(() => mediaLibraryApi.usage(tenant), [tenant]);
+  const u = useSandbox<LibraryUsage>(mode, load);
+  return (
+    <section className="card" aria-label="Usage by brand">
+      <SectionGate state={u.state} retry={u.retry} what="Usage by brand" testId="library-brands-state">
+        {(d) =>
+          d.brands.length === 0 ? (
+            <EmptyState title="No brand" testId="library-usage-empty" />
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="library-brand-usage">
+                <caption>Storage used by each brand</caption>
+                <thead>
+                  <tr>
+                    {["Brand", "Total", "Managed store", "Local storage", "By type", "Legal holds", "Uploads"].map((h) => (
+                      <th key={h} scope="col">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.brands.map((b) => (
+                    <tr key={b.brand_id}>
+                      <th scope="row">{b.brand_name}</th>
+                      {[b.total, b.managed, b.working].map((x, i) => (
+                        <td key={i}>
+                          {formatInt(x.files)} files
+                          <span className="cell-sub">{bytesText(x.bytes)}</span>
+                        </td>
+                      ))}
+                      <td className="small">{b.by_kind.map((k) => `${humanize(k.kind)}: ${k.files} (${bytesText(k.bytes)})`).join(", ") || "none"}</td>
+                      <td>{b.on_hold}</td>
+                      <td>
+                        {b.uploads_open} open, {b.uploads_failed} failed
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </SectionGate>
+    </section>
+  );
+}
+
+function Duplicates({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
+  const [offset, setOffset] = useState(0);
+  const load = useCallback(() => mediaLibraryApi.duplicates(tenant, LIMIT, offset), [tenant, offset]);
+  const u = useSandbox<LibraryDuplicates>(mode, load);
+  return (
+    <section className="card" aria-label="Duplicates">
+      <div className="card-body">
+        <p className="small muted" style={{ margin: 0 }}>
+          The same content (equal SHA-256) stored for more than one brand. Within one brand a file is stored once. Nothing is removed automatically: each brand keeps its own copy, rights and retention.
+        </p>
+      </div>
+      <SectionGate state={u.state} retry={u.retry} what="Duplicates" testId="library-duplicates-state">
+        {(d) =>
+          d.items.length === 0 ? (
+            <EmptyState title="No duplicate content" testId="library-duplicates-empty">
+              {d.brands_compared < 2 ? "Only one brand is in scope, so there is nothing to compare." : `${d.brands_compared} brands were compared.`}
+            </EmptyState>
+          ) : (
+            <div className="card-body stack" data-testid="library-duplicates">
+              <p style={{ margin: 0 }}>
+                {formatInt(d.total)} file(s) are stored more than once. The extra copies use {bytesText(d.extra_bytes)}.
+              </p>
+              <ul className="stack" style={{ margin: 0 }}>
+                {d.items.map((x) => (
+                  <li key={x.sha256}>
+                    <code>{shortId(x.sha256, 12)}</code> · {humanize(x.kind)} · {bytesText(x.byte_size)} each
+                    <ul className="small">
+                      {x.copies.map((c) => (
+                        <li key={c.brand_id}>
+                          {c.brand_name}: {c.label || "no name"} ({formatUtc(c.created_at)})
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+              <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="library-duplicates-pager" />
+            </div>
+          )
+        }
+      </SectionGate>
+    </section>
+  );
+}
+
+function Uploads({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: Rights }) {
+  const { tenant, brand } = at;
+  const [state, setState] = useState("");
+  const [offset, setOffset] = useState(0);
+  const id = useId();
+  const load = useCallback(() => mediaLibraryApi.uploads({ tenant, brand }, state, LIMIT, offset), [tenant, brand, state, offset]);
+  const u = useSandbox<LibraryUploads>(mode, load);
+  const a = useAction();
+  const [check, setCheck] = useState<LibraryReconcile | null>(null);
+  const sync = () =>
+    a.run(async () => {
+      const r = await mediaLibraryApi.runUploads(brand);
+      u.refresh();
+      const parts = [`${r.collected} approved file(s) added to the library`];
+      if (!r.managed_store) parts.push("no managed store is selected, so nothing was uploaded");
+      else parts.push(`${r.stored} uploaded`, `${r.failed.length} failed`);
+      if (r.open_tasks) parts.push(`${r.open_tasks} still open`);
+      if (r.stopped_by) parts.push(`stopped by ${r.stopped_by}`);
+      if (r.missing_files.length) parts.push(`${r.missing_files.length} file(s) are missing on disk`);
+      if (r.unregistered_real.length) parts.push(`${r.unregistered_real.length} real file(s) have no rights record and were left out`);
+      return `${parts.join("; ")}.`;
+    });
+  const reconcile = () =>
+    a.run(async () => {
+      setCheck(await mediaLibraryApi.reconcile({ tenant, brand }));
+      return null;
+    });
+  const register = () =>
+    a.run(async () => {
+      const r = await mediaLibraryApi.registerFound(brand);
+      setCheck(await mediaLibraryApi.reconcile({ tenant, brand }));
+      return `${r.registered} file(s) added to the library.`;
+    });
+  return (
+    <div className="stack">
+      <section className="card" aria-label="Uploads">
+        <div className="toolbar">
+          <div className="field">
+            <label htmlFor={id}>Upload state</label>
+            <select id={id} className="select" value={state} onChange={(e) => (setOffset(0), setState(e.target.value))} data-testid="library-uploads-filter">
+              <option value="">All</option>
+              {Object.entries(UPLOAD_LABEL).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          {rights.write ? (
+            <button type="button" className="btn btn-primary" style={{ alignSelf: "end" }} disabled={a.busy} onClick={sync} data-testid="library-sync">
+              {a.busy ? "Working…" : "Collect approved files and upload"}
+            </button>
+          ) : null}
+          <button type="button" className="btn" style={{ alignSelf: "end" }} disabled={a.busy} onClick={reconcile} data-testid="library-reconcile">
+            Compare records with files
+          </button>
+        </div>
+        <div style={{ padding: "0 1.25rem" }}>
+          <ActionStatus a={a} testId="library-uploads-action" />
+        </div>
+        <SectionGate state={u.state} retry={u.retry} what="Uploads" testId="library-uploads-state">
+          {(d) =>
+            d.items.length === 0 ? (
+              <EmptyState title={state ? "No upload in this state" : "No uploads yet"} testId="library-uploads-empty">
+                Finished files of approved content are uploaded here when a managed store is selected.
+              </EmptyState>
+            ) : (
+              <>
+                <div className="table-wrap">
+                  <table data-testid="library-uploads">
+                    <caption>Uploads to the managed store</caption>
+                    <thead>
+                      <tr>
+                        {["File", "Why", "State", "Attempts", "Last change"].map((h) => (
+                          <th key={h} scope="col">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.items.map((t) => (
+                        <tr key={t.task_id}>
+                          <th scope="row">
+                            <code>{shortId(t.sha256, 12)}</code> {t.asset_role ? humanize(t.asset_role) : ""}
+                          </th>
+                          <td>{t.reason === "FINAL_DELIVERABLE" ? "Finished file" : "Reusable asset"}</td>
+                          <td>
+                            <span className={`badge ${UPLOAD_BADGE[t.state]}`}>{UPLOAD_LABEL[t.state]}</span>
+                            {t.last_code ? (
+                              <span className="cell-sub">
+                                <code>{t.last_code}</code>
+                                {t.retryable ? "" : " (a retry cannot help)"}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td>{t.attempts}</td>
+                          <td>{formatUtc(t.updated_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div style={{ padding: "0.75rem 1.25rem" }}>
+                  <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="library-uploads-pager" />
+                </div>
+              </>
+            )
+          }
+        </SectionGate>
+      </section>
+      {check ? (
+        <section className="card" aria-label="Comparison of records and files" data-testid="library-reconcile-result">
+          <div className="card-body stack">
+            <p style={{ margin: 0 }}>
+              {formatInt(check.records)} record(s) and {formatInt(check.files)} local file(s) were compared. {check.managed_not_checked ? `${formatInt(check.managed_not_checked)} file(s) in the managed store were not checked, because this comparison does not contact the provider.` : ""}
+            </p>
+            <p style={{ margin: 0 }}>
+              <strong>{formatInt(check.missing_files_total)}</strong> recorded file(s) are missing on disk. <strong>{formatInt(check.unregistered_files_total)}</strong> file(s) on disk have no record.
+            </p>
+            {check.missing_files.length ? (
+              <ul className="small" style={{ margin: 0 }}>
+                {check.missing_files.map((x) => (
+                  <li key={x.sha256}>
+                    Missing: {x.label || shortId(x.sha256, 12)} (<code>{shortId(x.sha256, 12)}</code>)
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {check.unregistered_files_total > 0 && rights.write ? (
+              <div>
+                <button type="button" className="btn" disabled={a.busy} onClick={register} data-testid="library-register-found">
+                  Add the files without a record
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -17,6 +17,7 @@ import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatInt, formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { BrandSelect } from "../forms/shared";
 import { Icon, type IconName } from "../ui/Icon";
@@ -436,7 +437,9 @@ function ConnectedCockpit() {
             <WorkflowStatus measure={snap.measures.find((m) => m.measure_id === "executions_by_workflow_status")} />
             {snap.activity_stream && <ActivityStream stream={snap.activity_stream} />}
             {/* Mission 41 lane H: internal audiences only; the backend refuses client principals anyway */}
-            <OwnerTogglesPanel brandId={snap.brand_id} />
+            <OwnRecordsOnly>
+              <OwnerTogglesPanel brandId={snap.brand_id} />
+            </OwnRecordsOnly>
           </>
         )}
         <ClientView view={snap.client_view} status={snap.client_view_status} />
@@ -452,7 +455,9 @@ function ConnectedCockpit() {
               </div>
             </div>
             <div className="card-body">
-              <PrepareReport key={snap.brand_id} windowDays={windowDays} brandId={snap.brand_id} onDone={refresh} />
+              <OwnRecordsOnly>
+                <PrepareReport key={snap.brand_id} windowDays={windowDays} brandId={snap.brand_id} onDone={refresh} />
+              </OwnRecordsOnly>
             </div>
           </section>
         )}

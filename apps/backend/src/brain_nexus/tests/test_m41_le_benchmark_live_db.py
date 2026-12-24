@@ -457,10 +457,10 @@ def test_the_cloudinary_go_must_cover_every_upload_before_anything_is_sent(db, s
     pre = preflight(gw, op, prepared, store_uploads=3)
     assert by_provider(pre, "CLOUDINARY_GO_UPLOADS_INSUFFICIENT") == {"cloudinary"}
     assert pre["store"]["go_requests_left"] == 2 and pre["network_calls"] == 0
-    # the planned uploads of the live first stage exceed what one GO may ever allow: refused, never squeezed through
-    assert costs.STAGE_STORE_UPLOADS["first"] > act.GO_MAX_REQUESTS
+    # only finished files are uploaded (Mission 43, D5): the live first stage fits one GO, whose ceiling is unchanged
+    assert act.GO_MAX_REQUESTS == 10 and costs.STAGE_STORE_UPLOADS["first"] <= act.GO_MAX_REQUESTS
     with pytest.raises(act.ActivationError, match="GO_INVALID"):
-        activate(db, settings, tn, "cloudinary", go_requests=costs.STAGE_STORE_UPLOADS["first"])
+        activate(db, settings, tn, "cloudinary", go_requests=act.GO_MAX_REQUESTS + 1)
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 0) and gw.real_adapter_constructions == 0
 
 

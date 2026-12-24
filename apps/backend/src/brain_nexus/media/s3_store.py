@@ -301,12 +301,22 @@ def selected_backend(env: Any = None) -> str:
     return ((e.get(BACKEND_ENV) if hasattr(e, "get") else None) or "local").strip().lower()
 
 
+def tiered(managed: Any, local_root: str | None, *, read_only: bool = False) -> Any:
+    """Mission 43 (D5): the managed store with the local working tier in front of it. Storing an asset writes the shared
+    local volume; only ``promote`` uploads (``media.deliverables``: final deliverables and approved reusable assets)."""
+    from brain_nexus.media.store import LocalAssetStore
+    from brain_nexus.media.tiered_store import TieredStore
+
+    root = (local_root or "").strip() or str(managed.index_root / "_working")
+    return TieredStore(managed, LocalAssetStore(root), read_only=read_only)
+
+
 def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *, db: Any = None,
                    index_only: bool = False, owner_check: Any = None) -> Any:
     """The configured media store: ``local`` (default; needs a root), ``s3`` (needs every BN_MEDIA_S3_* name) or,
     Mission 41 lane B, ``cloudinary`` (credentials + owner-verified config + a live human activation, checked in the
     database when ``db`` is given and through a database-issued grant otherwise; ``index_only`` returns the
-    credential-free metadata view). A refusal raises a ``MediaStoreError``; there is never a silent fallback."""
+    credential-free metadata view; both with the local working tier, see ``tiered``). A refusal raises a ``MediaStoreError``; there is never a silent fallback."""
     from brain_nexus.media.store import LocalAssetStore
 
     e = os.environ if env is None else env
@@ -316,8 +326,8 @@ def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *,
     if backend == "cloudinary":
         from brain_nexus.media import cloudinary_store
 
-        return cloudinary_store.store_from_env(e, db=db, local_root=local_root, index_only=index_only,
-                                               owner_check=owner_check)
+        return tiered(cloudinary_store.store_from_env(e, db=db, local_root=local_root, index_only=index_only,
+                                                      owner_check=owner_check), local_root, read_only=index_only)
     if backend != "local":
         raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3 | cloudinary)")
     if not local_root:
@@ -326,4 +336,4 @@ def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *,
 
 
 __all__ = ["BACKENDS", "BACKEND_ENV", "ENV", "S3AssetStore", "S3Config", "S3StoreError", "selected_backend",
-           "sigv4_headers", "store_from_env"]
+           "sigv4_headers", "store_from_env", "tiered"]

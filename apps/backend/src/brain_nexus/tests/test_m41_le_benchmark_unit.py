@@ -154,21 +154,23 @@ def test_first_stage_live_plan_states_every_maximum_and_the_conflicts():
             "ESTIMATE_ABOVE_M40_PLAN_CAP"} <= codes  # the HeyGen worst case vs the proposal: never hidden
     # at the planning ceiling even ONE second of HeyGen output exceeds the proposed per-request limit
     assert act.PROPOSED_BUDGET.per_request_max_microcredits < h["max_microcredits"] // 60
-    # every stored object is one Cloudinary GO request: the stage's planned uploads exceed one GO (stated, never hidden)
+    # Mission 43 (D5): only finished files are uploaded, one GO request each, and the stage fits one GO
     assert p["store_uploads"] == {"planned_uploads": costs.STAGE_STORE_UPLOADS["first"],
-                                  "go_max_requests": act.GO_MAX_REQUESTS, "fits_one_go": False,
+                                  "go_max_requests": act.GO_MAX_REQUESTS, "fits_one_go": True,
                                   "basis": p["store_uploads"]["basis"]}
-    # an ESTIMATED upper bound built from measured values: the no-repair objects + every repair attempt of the two
-    # deliverables as a full regeneration (the creative lab's own MAX_ATTEMPTS) + the live L1 image
-    from brain_nexus.media.creative import repair
-
-    assert costs.REPAIR_MAX_ATTEMPTS == repair.MAX_ATTEMPTS == 3
-    assert sorted(costs.FIRST_STAGE_ITEM_ASSETS) == sorted(definition().stage("first").deliverables) == ["D01", "D10"]
-    assert costs.STAGE_STORE_UPLOADS["first"] == 53 + 3 * (7 + 20) + 1 == 135
+    stage = definition().stage("first")
+    assert sorted(costs.FIRST_STAGE_FINALS) == sorted([*stage.deliverables, "L4"])  # L1-L3 are inputs: never uploaded
+    assert costs.STAGE_STORE_UPLOADS["first"] == sum(costs.FIRST_STAGE_FINALS.values()) <= act.GO_MAX_REQUESTS == 10
     assert "ESTIMATED" in p["store_uploads"]["basis"]
-    store = [c for c in p["conflicts"] if c["code"] == "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"]
-    assert len(store) == 1 and store[0]["provider_id"] == "cloudinary"
-    assert "CLOUDINARY_GO_UPLOADS_INSUFFICIENT" in store[0]["detail"]
+    assert {i: lines[(i, "store")]["units"]["uploads"] for i in ("L1", "L2", "L3", "L4")} == {
+        "L1": 0, "L2": 0, "L3": 0, "L4": costs.FIRST_STAGE_FINALS["L4"]}
+    assert not [c for c in p["conflicts"] if c["code"] == "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"]
+    # a stage that would not fit is still stated, never hidden
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(costs.STAGE_STORE_UPLOADS, "first", act.GO_MAX_REQUESTS + 1)
+        store = costs.store_conflicts("first", "cloudinary")
+        assert [c["code"] for c in store] == ["STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"]
+        assert store[0]["provider_id"] == "cloudinary" and "CLOUDINARY_GO_UPLOADS_INSUFFICIENT" in store[0]["detail"]
     # a local store has no upload ceiling; the full stage has no live definition
     assert costs.stage_plan("first", LIVE, backend="local", live_scope=True)["store_uploads"] is None
     assert costs.store_uploads("full", "cloudinary")["planned_uploads"] is None
