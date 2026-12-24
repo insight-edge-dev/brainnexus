@@ -4,7 +4,7 @@
  */
 import type { MonitorAgent, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview } from "../contracts/generated";
 import { qs, seg } from "./category-intel";
-import { foldedLayout, type FlowEdgeData, type FlowNodeData } from "./flow-graph";
+import type { FlowEdgeData, FlowNodeData } from "./flow-graph";
 import { sandboxGet } from "./sandbox-client";
 
 export const brainMonitorApi = {
@@ -46,6 +46,5 @@ export function lineageGraph(l: MonitorLineage): { nodes: FlowNodeData[]; edges:
   const nodes = l.nodes.map(
     (n): FlowNodeData => ({ id: n.id, label: n.label, kind: KINDS[n.id] ?? "agent", state: n.state ?? undefined, sub: n.recorded ? `${n.count} record${n.count === 1 ? "" : "s"}` : "Not recorded" }),
   );
-  const at = foldedLayout(nodes, edges);
-  return { nodes: nodes.map((n) => ({ ...n, position: at[n.id] })), edges };
+  return { nodes, edges };
 }

@@ -7,7 +7,8 @@
  * It shows decision summaries, evidence references and reason codes from stored records; prompts, reasoning and drafts
  * are never sent by the backend. A stage without a record says "Not recorded".
  */
-import { useCallback, useId, useState } from "react";
+import Link from "next/link";
+import { Fragment, useCallback, useId, useState } from "react";
 import type { MonitorExecution, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview } from "../../contracts/generated";
 import { PATH_TEXT, brainMonitorApi, filterAgents, lineageGraph, type AgentFilter } from "../../lib/brain-monitor";
 import { UUID_RE } from "../../lib/category-intel";
@@ -16,7 +17,7 @@ import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas } from "../flow/FlowCanvas";
-import { ConnectedOnly, useWorkspaceScope } from "../m37/common";
+import { ConnectedOnly, rememberScope, useWorkspaceScope } from "../m37/common";
 import { LdHeader, LdTabs, LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -375,6 +376,14 @@ function Decision({ x, onOpen }: { x: MonitorExplanation; onOpen: (id: string) =
           </p>
         </div>
         <div className="chip-row">
+          <Link
+            className="btn btn-sm"
+            href={`/executions/${x.execution.kind === "production_run" ? "production" : "workflow"}/${x.execution.execution_id}`}
+            onClick={() => rememberScope(x.execution.tenant_id, x.execution.brand_id)}
+            data-testid="brain-open-run"
+          >
+            Open the run
+          </Link>
           <ToneBadge tone={toneOf(x.execution.state)}>{flowState(x.execution.state).label}</ToneBadge>
           <SyntheticMark synthetic={x.synthetic} />
         </div>
@@ -390,10 +399,10 @@ function Decision({ x, onOpen }: { x: MonitorExplanation; onOpen: (id: string) =
         ) : null}
         <dl className="kv">
           {facts.map(([k, v]) => (
-            <div key={k}>
-              <dt className="small muted">{k}</dt>
-              <dd style={{ margin: 0 }}>{v}</dd>
-            </div>
+            <Fragment key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </Fragment>
           ))}
         </dl>
         {x.family.length > 1 ? (
@@ -423,17 +432,17 @@ function Lineage({ l }: { l: MonitorLineage }) {
           <p className="small muted">Choose a stage to see the records behind it. {l.missing.length ? `${l.missing.length} stage(s) have no record.` : "Every stage has a record."}</p>
         </div>
       </div>
-      <div className="card-body grid grid-main" style={{ alignItems: "start" }}>
-        <FlowCanvas label="Lineage from source to learning" nodes={g.nodes} edges={g.edges} selected={sel} onSelect={(s) => s && setSel(s)} height={400} />
+      <div className="card-body">
+        <FlowCanvas label="Lineage from source to learning" nodes={g.nodes} edges={g.edges} selected={sel} onSelect={(s) => s && setSel(s)} height={520} />
         {n ? (
-          <div className="stack" data-testid="lineage-panel" data-stage={n.id}>
+          <div className="stack" style={{ marginTop: 16 }} data-testid="lineage-panel" data-stage={n.id}>
             <h3 style={{ margin: 0 }}>{n.label}</h3>
             <div>
               {n.recorded ? <ToneBadge tone={toneOf(n.state)}>{flowState(n.state).label}</ToneBadge> : <ToneBadge tone="idle">Not recorded</ToneBadge>}
             </div>
             <p className="small">{n.summary}</p>
             {n.evidence.length ? (
-              <ul className="list" style={{ maxHeight: 260, overflow: "auto" }}>
+              <ul className="list">
                 {n.evidence.map((e) => (
                   <li key={`${e.type}:${e.id}`} className="list-row small" data-testid="lineage-evidence">
                     <span className="grow">
