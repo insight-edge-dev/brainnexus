@@ -308,9 +308,15 @@ QL: dict[str, tuple] = {
                      [T + "test_fm5_platforms_unit.py"], "-", "-", "", "", ""),
     "QA501-Q03-02": (IT, [B + "publishing/calendar.py", CB + "skills_schedule.py"],
                      [T + "test_calendar_pipeline.py", T + "test_cb_schedule_skills.py"], "-", "-", "", "", ""),
-    "QA501-Q03-03": (PA, [CB + "cockpit_pipeline.py", "apps/frontend/app/cockpit"], [T + "test_cockpit_api.py"],
-                     "surface requested vs approved vs staged vs live per scope; OFF cancels queued automation work",
-                     "-", "", "D", ""),
+    "QA501-Q03-03": (NLV, [B + "core/owner_toggles.py", B + "core/owner_toggle_service.py",
+                           B + "sandbox/owner_toggles_router.py", "apps/frontend/src/components/m41lh/OwnerTogglesPanel.tsx"],
+                     [T + "test_m41lh_owner_toggles.py", T + "test_m41lh_0045_migration.py"],
+                     "an owner OFF of a real route while real work is in flight (M41 lane H: four states per scope; OFF "
+                     "cancels queued work, releases reservations and refuses in-flight work at the gateway, publish gate, "
+                     "run start and Cloudinary governor; sandbox, mock routes)",
+                     "no real provider or platform route is live: nothing real to switch off",
+                     "provider activation records / publication gate for real routes; named L06 verifier (H0)",
+                     "M41-LH", ""),
     "QA501-Q03-04": (IT, [B + "publishing/accounts.py", B + "publishing/registries/store.py"],
                      [T + "test_b7e_registries.py"], "-", "-", "", "", ""),
     "QA501-Q03-05": (GB, ["apps/frontend/app/workspace", "docs/decisions/ADR-0019-client-studio-integration.md"], [],
@@ -365,9 +371,10 @@ QL: dict[str, tuple] = {
                      "M39 lane J: AI-run poison matrix (HTML/XML document, tool-output JSON, uploaded text, cross-brand "
                      "shared memory): flagged, stored quarantined, never retrieved; independent observation pending",
                      "-", "independent observed results (L06 second reviewer)", "J", ""),
-    "QA501-Q07-05": (PA, [CB + "skills_prompt.py", CB + "skills_factory.py"], [T + "test_cb_prompt_skills.py",
-                          T + "test_cb_factory_skills.py"], "post-launch mutation proposals: sandbox-only recheck "
-                     "path not demonstrated end to end", "-", "", "", ""),
+    "QA501-Q07-05": (IT, [B + "memory/change_control.py", B + "memory/learning_center.py",
+                          "apps/frontend/src/components/m41lh/ChangeControl.tsx"],
+                     [T + "test_m41lh_change_control.py", T + "test_m41lh_0045_migration.py"], "-", "-", "", "M41-LH",
+                     ""),
     "QA501-Q07-06": (IT, [B + "memory/revocation.py", B + "memory/retrieval.py", B + "memory/embeddings.py"],
                      [T + "test_m38i_revocation.py", T + "test_memory_b6_embeddings.py"],
                      "M38 lane I: revocation reaches embeddings and retrieval (revoked chunks and same-hash copies)",
@@ -391,9 +398,9 @@ QL: dict[str, tuple] = {
                      "-", "-", "", "", ""),
     "QA501-Q09-01": (GB, [CB + "evidence_pipeline.py"], [T + "test_evidence_api.py"], "-", "-",
                      "A44 challenger with a named independent reviewer", "", ""),
-    "QA501-Q09-02": (PA, [CB + "recovery_pipeline.py", CB + "engine.py"], [T + "test_m37_a1_bounded_repair.py"],
-                     "repair proposals isolated from live authority: bounded repair is opt-in and unused",
-                     "-", "", "C", ""),
+    "QA501-Q09-02": (IT, [B + "memory/change_control.py", B + "memory/learning_center.py", CB + "recovery_pipeline.py"],
+                     [T + "test_m41lh_change_control.py", T + "test_m37_a1_bounded_repair.py"], "-", "-", "", "M41-LH",
+                     ""),
     "QA501-Q09-03": (GB, [], [], "-", "only two developers (B-04)", "one non-developer independent reviewer", "", ""),
     "QA501-Q09-04": (NLV, [B + "analytics/watchdog/incident.py", B + "analytics/watchdog/freeze.py"],
                      [T + "test_watchdog.py", T + "test_watchdog_state.py"], "independent host + notification channel",
@@ -477,8 +484,10 @@ TASKS: dict[str, tuple] = {
     "T17": (GB, ["apps/frontend/app/workspace", B + "sandbox/multiclient_router.py"], [T + "test_m37_multiclient.py"],
             "client portal exists; Client Studio receipt bridge not built", "-",
             "ADR-0019 decision (L00 + owner)", "E", "pending"),
-    "T18": (PA, [CB + "prompt_pipeline.py", CB + "factory_pipeline.py"], [T + "test_prompt_api.py", T + "test_factory_api.py"],
-            "post-launch challenge/replay and self-heal isolation not demonstrated end to end (QA501-Q07-05, Q09-02)",
+    "T18": (PA, [CB + "prompt_pipeline.py", CB + "factory_pipeline.py", B + "memory/change_control.py"],
+            [T + "test_prompt_api.py", T + "test_factory_api.py", T + "test_m41lh_change_control.py"],
+            "canary, drift alarms and the shadow comparison on held-out data, load and conversions are not built "
+            "(challenge/replay and self-heal isolation done in M41 lane H: QA501-Q07-05, QA501-Q09-02)",
             "-", "", "", ""),
     "T19": (GB, ["tools/ci/recovery_evidence.py", CB + "skills_b7e_w25.py"], [T + "test_b7e_w25.py"], "-",
             "staging servers", "T19 (L06 + second independent reviewer)", "", ""),
@@ -674,7 +683,9 @@ TECH_GAPS = [
      "independent L06 observation and red team pending)"),
     ("Owner toggles: requested vs approved vs staged vs live per scope; OFF cancels queued automation work",
      "QA501-Q03-03 QA501-Q03-06", "cockpit + workflows/automation", "expose the four states and cancel on OFF",
-     "IN PROGRESS M41 lane H (worktree bn-worktrees/m41-rc4-governance)"),
+     "DONE M41 lane H (AI-run, sandbox, mock routes: core/owner_toggles.py, owner_toggle_service.py, "
+     "/sandbox/v1/owner-toggles, migration 0045; test_m41lh_owner_toggles.py; not live-validated: no real route is "
+     "live; QA501-Q03-06 unchanged; L06 verifier pending)"),
     ("Disabled real YouTube upload client + receipt reconciliation (ships disabled; never called)",
      "D47-08 D47-06 T042", "publishing/platforms", "resumable upload client behind require_enabled + gateway; "
      "reconcile provider-accepted/timeout via a synthetic fake only", "DONE M39 lane YT (AI-run, fake transport only: "
@@ -683,7 +694,9 @@ TECH_GAPS = [
     ("Post-launch challenge/replay and self-heal proposals stay sandboxed until independent recheck",
      "QA501-Q07-05 QA501-Q09-02 T18", "agents/central_brain (prompt/factory pipelines)",
      "end-to-end path: proposal -> sandbox replay -> independent recheck record -> no silent trust change",
-     "IN PROGRESS M41 lane H (worktree bn-worktrees/m41-rc4-governance)"),
+     "DONE M41 lane H (AI-run, sandbox: memory/change_control.py + Learning Center change control and "
+     "/learning/health-check, migration 0045; test_m41lh_change_control.py; T18 canary, drift alarms and shadow "
+     "comparison not built; L06 verifier pending)"),
     ("Distributed-render API route (proposed POST /sandbox/v1/media/distributed-renders)", "T08",
      "sandbox media router + packages/contracts", "contract change through L00, then route", "SUPERSEDED M38 lane B: generic /sandbox/v1/media/jobs API"),
 ]

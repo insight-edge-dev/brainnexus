@@ -211,9 +211,8 @@
    "k/n related capabilities executable in the sandbox": 364,
    "technical part: externally blocked (tools/sandbox/rc4_requirements_m38.py QL)": 2,
    "technical part: governance-blocked (tools/sandbox/rc4_requirements_m38.py QL)": 4,
-   "technical part: implemented+tested (sandbox) (tools/sandbox/rc4_requirements_m38.py QL)": 4,
-   "technical part: not live-validated (tools/sandbox/rc4_requirements_m38.py QL)": 1,
-   "technical part: partial (tools/sandbox/rc4_requirements_m38.py QL)": 2
+   "technical part: implemented+tested (sandbox) (tools/sandbox/rc4_requirements_m38.py QL)": 6,
+   "technical part: not live-validated (tools/sandbox/rc4_requirements_m38.py QL)": 1
   },
   "total": 377
  },
