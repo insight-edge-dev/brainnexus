@@ -731,7 +731,7 @@ FOUNDATIONS = [
     ("Live publishing (OFF until T47/T50/T51)", [
         ("prepare-only request builders + WhatsApp manual work order", "exists", B + "publishing/platforms/adapters.py"),
         ("synthetic-receipt mock adapter for tests", "exists", B + "publishing/platforms/adapters.py"),
-        ("real YouTube upload client shipped disabled", "missing", "-"),
+        ("real YouTube upload client shipped disabled", "exists (fake transport only)", B + "publishing/youtube/upload.py"),
     ]),
     ("Commercial activation (prices PENDING_OWNER)", [
         ("plan catalogue without prices; entitlements/limits", "exists", B + "core/clients.py"),
@@ -741,7 +741,7 @@ FOUNDATIONS = [
     ("Real data connectors and platform analytics (entitlement unknown)", [
         ("refusing real-adapter stubs + manual/synthetic adapters", "exists", B + "connectors/source_connectors.py"),
         ("native analytics: disabled/synthetic sources, real placeholder refuses", "exists", B + "analytics/native_b8e.py"),
-        ("egress-validating fetcher / sandboxed parser", "missing (QA501-Q08-03)", "-"),
+        ("egress-validating fetcher / sandboxed parser", "exists (no real connector uses it yet)", B + "connectors/egress.py"),
     ]),
     ("Paid providers (OpenAI, HeyGen; cap 0)", [
         ("adapters shipped disabled + readiness checks", "exists", B + "connectors/adapters/openai_adapter.py"),

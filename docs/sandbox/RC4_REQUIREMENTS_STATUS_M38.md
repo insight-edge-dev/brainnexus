@@ -101,13 +101,13 @@ Reference not supplied: counts above are from docs/h0 only.
 | Client Studio (ADR-0019 PROPOSED) | draft-only receipt importer (recompute estimate, atomic tenant/receipt uniqueness, lifecycle states) | missing (only if L00 picks option B) | - |
 | Live publishing (OFF until T47/T50/T51) | prepare-only request builders + WhatsApp manual work order | exists | `apps/backend/src/brain_nexus/publishing/platforms/adapters.py` |
 | Live publishing (OFF until T47/T50/T51) | synthetic-receipt mock adapter for tests | exists | `apps/backend/src/brain_nexus/publishing/platforms/adapters.py` |
-| Live publishing (OFF until T47/T50/T51) | real YouTube upload client shipped disabled | missing | - |
+| Live publishing (OFF until T47/T50/T51) | real YouTube upload client shipped disabled | exists (fake transport only) | `apps/backend/src/brain_nexus/publishing/youtube/upload.py` |
 | Commercial activation (prices PENDING_OWNER) | plan catalogue without prices; entitlements/limits | exists | `apps/backend/src/brain_nexus/core/clients.py` |
 | Commercial activation (prices PENDING_OWNER) | credit ledger, wallet reservations, settlement | exists | `apps/backend/src/brain_nexus/agents/central_brain/credit_ledger.py` |
 | Commercial activation (prices PENDING_OWNER) | payment-gateway webhook boundary (skill) | exists (no gateway chosen) | `apps/backend/src/brain_nexus/agents/central_brain/skills_b6f_commercial.py` |
 | Real data connectors and platform analytics (entitlement unknown) | refusing real-adapter stubs + manual/synthetic adapters | exists | `apps/backend/src/brain_nexus/connectors/source_connectors.py` |
 | Real data connectors and platform analytics (entitlement unknown) | native analytics: disabled/synthetic sources, real placeholder refuses | exists | `apps/backend/src/brain_nexus/analytics/native_b8e.py` |
-| Real data connectors and platform analytics (entitlement unknown) | egress-validating fetcher / sandboxed parser | missing (QA501-Q08-03) | - |
+| Real data connectors and platform analytics (entitlement unknown) | egress-validating fetcher / sandboxed parser | exists (no real connector uses it yet) | `apps/backend/src/brain_nexus/connectors/egress.py` |
 | Paid providers (OpenAI, HeyGen; cap 0) | adapters shipped disabled + readiness checks | exists | `apps/backend/src/brain_nexus/connectors/adapters/openai_adapter.py` |
 | Paid providers (OpenAI, HeyGen; cap 0) | HeyGen webhook verification + task reconciliation | exists | `apps/backend/src/brain_nexus/connectors/heygen_webhook.py` |
 
