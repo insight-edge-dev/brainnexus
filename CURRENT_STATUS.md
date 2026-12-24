@@ -1,11 +1,23 @@
-# Current Status — updated 2026-12-24 (laptop: Mission 40 recovery + Mission 41 product implementation — IN PROGRESS)
+# Current Status — updated 2026-12-24 (laptop: Mission 40 recovery + Mission 41 product implementation — IN PROGRESS; checkpointed 07:50 UTC for laptop transport, services stopped)
 
 > Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 complete, 2026-12-23).
 > Mission 40 recovery / Mission 41 resume file (single progress document): `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
+>
+> **Laptop checkpoint 2026-12-24 07:50 UTC (13:20 IST):**
+> - Every development service and infra container is stopped cleanly.
+> - Nothing is pushed. No provider or paid call was made. No data was deleted or reset.
+> - Persistent DB: `0045_rc4_governance`, with verified checkpoint backup `.local/backups/20261224T074950Z`.
+> - Lane G is saved but not integrated (`feat/M41-LG-journey-fixes` @ `8410a39`).
+>
+> Resume steps, pending tests and worktrees: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`, section
+> "Laptop checkpoint (resume here)".
 
 - **Mission 40 recovery + Mission 41 (2026-12-24, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local commits only, nothing pushed).
-  - Persistent DB `bn_sandbox_dev` is at **`0044_creative_production`**, the single code head. It was migrated from 0039 after verified backup `.local/backups/20261224T033428Z`.
-  - The stack runs in queue mode (core, scheduler and media pollers).
+  - Persistent DB `bn_sandbox_dev` is at **`0045_rc4_governance`**, the single code head.
+    - It was migrated 0039 → 0044 after verified backup `.local/backups/20261224T033428Z`.
+    - It was migrated 0044 → 0045 after verified backup `.local/backups/20261224T062958Z`.
+    - Checkpoint backup `.local/backups/20261224T074950Z` (sha256 OK, `pg_restore --list` 1629 entries) was taken before the services stopped.
+  - The stack ran in queue mode (core, scheduler and media pollers). It is **stopped** at the laptop checkpoint (`./dev.sh workers stop all`, `./dev.sh stop`, `./dev.sh infra stop` = `compose stop`; volumes kept).
   - **0 provider requests of any kind, 0 real spend, 0 uploads, 0 publications.** No provider activation record exists (`./dev.sh <openai|heygen|elevenlabs|cloudinary> status`: all null).
   - **Recovery defects A–E:** fixed or verified:
     - A: the three-client E2E intermittent, reproduced on the merged tree; two test races fixed in `834a528`, with no product change;
@@ -23,9 +35,14 @@
     - S7 RC4 placements, LC creative production (0044), S8 PROPOSED RC4 contract schemas;
     - LF three-client journey + isolation matrix.
 
-    Running: LE real-provider benchmark path (mock until a human authorizes real providers), LG journey-finding fixes, LH RC4 owner toggles + challenge/replay/self-heal isolation.
+    Also merged:
+    - LI Super Admin / Client portal sign-in (`0f22e7f`);
+    - LE real-provider benchmark path, mock until a human authorizes real providers (`a6b4abb`);
+    - LH RC4 owner toggles + challenge/replay/self-heal isolation, migration 0045 (`fbf2507`). Its own targeted tests on the merged tree are PENDING.
+
+    **Not integrated:** LG journey-finding fixes (`feat/M41-LG-journey-fixes` @ `8410a39`, WIP checkpoint commit). Its verification run r8 was stopped at the checkpoint after 28 passes; it must be rerun and the lane reviewed before merging.
   - **Connected suite on the merged stack:** 119 passed / 0 failed / 1 skipped, after fixing a launcher defect: the queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`).
-  - **RC4 (regenerated `aed0b3e`, `tools/sandbox/rc4_requirements_m38.py`):** 627 requirements = 299 implemented+tested (sandbox), 113 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 100 governance-blocked. Capabilities 185 = 78 implemented+tested, 23 partial, 23 governance-blocked, 12 not live-validated, 2 externally blocked, 47 disabled by scope.
+  - **RC4 (regenerated `902c2c0`, `tools/sandbox/rc4_requirements_m38.py`):** 627 requirements = 301 implemented+tested (sandbox), 110 partial, 34 not live-validated, 69 disabled by scope, 13 externally blocked, 100 governance-blocked. Capabilities 185 = 78 implemented+tested, 23 partial, 23 governance-blocked, 12 not live-validated, 2 externally blocked, 47 disabled by scope.
   - **Corrections to the Mission 40 entry below:** "44 non-executable capabilities all blocked externally" and "34 partial capabilities remain externally blocked" were not accurate. On the regenerated audit only 2 capabilities are externally blocked; the 23 partial ones have workflows without an RC4 placement (29 unplaced triples, mostly owner/L00 decisions recorded in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json`) or wait on the publication gate (17 post-publication triples).
 
 - **Mission 40 (2026-12-23, laptop, COMPLETE; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0038_intelligence_hub`** (applied to running stack). **0 non-mock provider requests, 0 real spend, 0 publications.**

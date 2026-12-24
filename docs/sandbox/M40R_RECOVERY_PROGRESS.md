@@ -4,6 +4,87 @@ Started 2026-12-23 from `development/dec21-home` @ `2d74922`. Durable resume fil
 Evidence: [`evidence/m40_recovery_verification.md`](evidence/m40_recovery_verification.md). Logs: `.run/m40r/` (git-ignored).
 Production HOLD. Live/paid OFF. No provider call, publication or scraping happened in this recovery.
 
+## Laptop checkpoint (resume here), 2026-12-24 07:50 UTC (13:20 IST)
+
+Operator directive: make a safe, resumable checkpoint before the laptop is transported. No full regression was
+started. Nothing was pushed. No provider or paid call was made. No data was deleted and nothing was reset.
+
+**State**
+- The main checkout is clean: `development/dec21-home`, with this checkpoint's docs commit on top of `5859c68`. Local
+  commits only.
+- The persistent DB `bn_sandbox_dev` is at `0045_rc4_governance`, the single head. Verified backups (sha256 and
+  `pg_restore --list`):
+  - `.local/backups/20261224T033428Z`, taken before 0040–0044;
+  - `.local/backups/20261224T062958Z`, taken before 0045 (1606 entries);
+  - `.local/backups/20261224T074950Z`, this checkpoint (1629 entries); it is `LATEST`.
+- The services were stopped in this order:
+  1. `./dev.sh workers stop all`: core and media workers.
+  2. `./dev.sh stop`: backend, dev IdP, frontend, WA gateway and watchdog. No PID file is left, and nothing listens on
+     3100, 8000, 8090, 8091, 8092, 8189 or 47811.
+  3. `./dev.sh infra stop`, which runs `compose stop`. It keeps the containers and the volumes
+     `brain-nexus-dev_pgdata`, `_temporaldata`, `_garagedata` and `_garagemeta`.
+- Postgres shut down cleanly and wrote its shutdown checkpoint.
+- Temporal exited 137 about 1 s after the stop signal, with no error in its log. Its SQLite state is on the kept
+  `temporaldata` volume; check its health first at resume.
+- Logs: `.run/m41/checkpoint/` (git-ignored).
+- Left running because it is not part of this project: a native Windows PostgreSQL service (`postgres.exe`) on host
+  port 5432.
+- Session tooling was copied from the temporary scratchpad to `.run/m41/session-scratchpad/` (git-ignored, local only):
+  the prepared scripts (including `final_regression.sh`), the Mission 41 directive text and the lane briefs. Files over
+  1 MB were not copied.
+
+**Worktrees** (all clean)
+
+| Worktree | Branch @ commit | State |
+|---|---|---|
+| `brainnexus` (main checkout) | `development/dec21-home` | Integration branch |
+| `bn-worktrees/m41-journey-fixes` | `feat/M41-LG-journey-fixes` @ `8410a39` | Lane G WIP checkpoint commit; **not integrated** |
+| `bn-worktrees/b9-5-frontend` | `batch9/b9-5-frontend` @ `1942bd5` | Batch 9 lane, already merged. `1942bd5` keeps stray regenerated contract files found uncommitted (dated 2026-12-20). **Do not merge it.** To restore the earlier state: `git reset --mixed HEAD~1` |
+| `.claude/worktrees/agent-a4bd405d3d0418872` | `m39/e2e-scenarios` @ `4387f16` | Mission 39, untouched |
+| `.claude/worktrees/agent-ac47f06b362ac8618` | `m39/lane-j-rc4-gaps` @ `64c933b` | Mission 39, untouched |
+
+**Lane G: journey-finding fixes** (worktree above; test ports 55781 and 57581)
+- Branch commits:
+  - `7c7a808`, `f7e7b24`, `438bde9`, `1ac2d0d`;
+  - the merge `7288fb5`, which brought in development with lanes E and H;
+  - `1f5d041`;
+  - the WIP commit `8410a39`. It holds finding 11: the finance-only policy rules follow the run's own classification,
+    and an unknown classification still counts as financial.
+- Verification:
+  - r7 (production runs): 126 passed.
+  - r8 (the LG module and the three-client journey) was stopped at the checkpoint after 28 passes and no failures. It
+    must be rerun. Its log does not record the exact command.
+  - Lane logs: `<worktree>/.run/m41-lg/` (r1–r8, t1–t15, sec1–sec6, `ramgate.log`).
+- The lane changed existing tests: `test_m37_knowledge`, `test_m38_e2e_three_clients`, `test_m38_scheduler_db`,
+  `test_m41_e2e_three_client_journey` and `test_m41_isolation_matrix`. Review each change and its reason before the
+  merge; no justification report arrived before the checkpoint.
+
+**Pending tests** (none is running)
+1. Lane G: rerun r8, then review, merge, regenerate the contracts and run targeted tests on the merged tree.
+2. Lane H's own targeted tests on the merged tree (`test_m41lh_0045_migration`, `test_m41lh_change_control`,
+   `test_m41lh_owner_toggles`). They were deferred because memory was low.
+3. The final integrated regression: `bash .run/m41/session-scratchpad/final_regression.sh full`, with logs in
+   `.run/m41/final/`. It is prepared and has never been run.
+
+**Resume, in order** (redirect every command to a file; never pipe startup into tail)
+1. `./dev.sh infra up`. It starts the stopped containers and never recreates them or deletes volumes. Then check the
+   Postgres and Temporal health.
+2. Start the services:
+   - `./dev.sh idp up`;
+   - `env BN_TEMPORAL_DISPATCH=queue ./dev.sh up` (in queue mode, `up` starts both workers itself);
+   - `./dev.sh wa up`.
+
+   Then check them with `./dev.sh health`, `./dev.sh status` and `./dev.sh workers status`.
+3. Rerun Lane G's r8 in its worktree, with at least 2.5 GB of memory free:
+   `BN_CI_PG_PORT=55781 BN_CI_TEMPORAL_PORT=57581 ./dev.sh test backend src/brain_nexus/tests/test_m41_lg_journey_fixes.py src/brain_nexus/tests/test_m41_e2e_three_client_journey.py`.
+   Then review and merge the lane as described above.
+4. Run Lane H's targeted tests from the main checkout, on ports 55651 and 57451.
+5. Run the final integrated regression (pending test 3).
+6. Regenerate RC4 if anything changed, then write the final report (§32 A–F, with the §31 URLs).
+
+Real providers stay human-only, and no activation record exists. The owner and L00 must first take decisions D1–D7
+in `docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`.
+
 ## Environment (as recovered)
 
 - Persistent DB `bn_sandbox_dev`: revision `0039_competitor_sources_rls` (single head). It was not migrated or reset in
