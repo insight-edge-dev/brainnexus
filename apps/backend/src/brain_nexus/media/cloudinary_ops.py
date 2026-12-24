@@ -35,6 +35,7 @@ from sqlalchemy import text
 
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.connectors import staging_usage as su
+from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.media import cloudinary_store as cs
 
 ACTOR = "system:cloudinary-media-store"
@@ -62,10 +63,13 @@ class DbGovernor:
         self.db, self.settings, self.actor_id, self.environ = db, settings, actor_id[:128], environ
 
     # -- decisions (deterministic; every missing pre-condition listed)
-    def problems(self, conn: Any, tenant_id: str, op: str) -> list[str]:
+    def problems(self, conn: Any, tenant_id: str, op: str, brand_id: str | None = None) -> list[str]:
         probs = act.activation_problems(conn, tenant_id, cs.PROVIDER_ID, config_sha256=self.settings.config_sha256(),
                                         model_ids=[cs.CAPABILITY])
         codes = {p["code"] for p in probs}
+        # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client (or of this brand) or of the Cloudinary route
+        if OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
+            codes.add(OT.OFF_CODE)
         if su.shutdown_active(conn, tenant_id, self.environ):
             codes.add("STAGING_SHUTDOWN")
         if tenant_id not in self.settings.allowed_tenants:
@@ -100,7 +104,7 @@ class DbGovernor:
         key = f"cld:up:{uuid.uuid4().hex}"
         with self.db.scoped(tenant_id) as conn:
             _lock(conn, tenant_id)  # serializes reservations: the GO's request count can never be exceeded
-            codes = self.problems(conn, tenant_id, "write")
+            codes = self.problems(conn, tenant_id, "write", brand_id)
             if codes:
                 raise cs.CloudinaryNotAuthorized(codes)
             su.record(conn, tenant_id, self.event(cs.UsageLine(tenant_id, brand_id, key, "RESERVED", "upload",

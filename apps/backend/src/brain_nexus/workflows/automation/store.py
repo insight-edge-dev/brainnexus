@@ -36,6 +36,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
+from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, row, target_tenant
@@ -55,6 +56,8 @@ EXECUTED_OK = ("awaiting_approval", "held", "succeeded")
 SCHEDULE_FIELDS = ("kind", "spec", "timezone", "missed_policy", "overlap_policy", "account_id")
 # Mission 38: plain-language explanation of failure / skip codes for the run detail and fire history views.
 EXPLAIN = {
+    "OWNER_TOGGLE_OFF": "an owner switched this client, brand or automation OFF: queued work was cancelled and new "
+                        "work is refused until a human switches it back ON and resumes it (ON never resumes by itself)",
     "CLIENT_SUSPENDED": "the client organization is suspended: new execution is refused until it is reactivated",
     "CLIENT_ARCHIVED": "the client organization is archived: nothing new can run",
     "CLIENT_ONBOARDING": "the client is still onboarding: only synthetic test runs are allowed",
@@ -253,6 +256,46 @@ class AutomationStore:
         return {r["account_id"]: dict(r) for r in conn.execute(text(
             "SELECT account_id, platform, status, budget_microcredits, approved_formats FROM social_accounts"
             " WHERE tenant_id=:t AND brand_id=:b"), {"t": tenant, "b": brand}).mappings()}
+
+    @staticmethod
+    def _toggle_guard(conn: Connection, tid: str, brand: str, automation_id: Any) -> None:
+        """Mission 41 lane H (QA501-Q03-03): refuse when an owner OFF applies to the client, the brand, every
+        automation or this automation."""
+        if (off := OT.off_ref(conn, tid, brand, "automation", str(automation_id))) is not None:
+            raise ClientError(409, OT.OFF_CODE, OT.refusal(off), {"toggle": off["event_id"], "scope": off["scope"]})
+
+    def owner_toggle_off(self, conn: Connection, tid: str, brand: str | None, automation_id: str | None,
+                         toggle: dict[str, Any], actor: str) -> dict[str, Any]:
+        """Mission 41 lane H: an owner OFF in the caller's (toggle) transaction. Queued runs in the scope are
+        cancelled (``OWNER_TOGGLE_OFF``); active schedules, and cascade-paused ones (the owner's pause replaces the
+        cascade cause, so lifting the cascade never resumes them), are paused with ``OWNER_TOGGLE_OFF:<event>``.
+        Running runs are in flight: their next gate (provider gateway, delivery gateway) refuses them. Nothing is
+        deleted. The caller syncs the returned schedules to Temporal after commit (``_sync``)."""
+        self._limits(conn, tid, lock=True)  # serializes with run creation and run start for this client
+        args = {"t": tid, "b": brand, "a": uuid.UUID(automation_id) if automation_id else None}
+        scope = " AND (CAST(:b AS text) IS NULL OR brand_id = :b) AND (CAST(:a AS uuid) IS NULL OR automation_id = :a)"
+        runs = [str(x) for x in conn.execute(text(
+            "UPDATE automation_runs SET status='cancelled', error_code=:c, finished_at=now()"
+            " WHERE tenant_id=:t AND status='queued'" + scope + " RETURNING run_id"),
+            {**args, "c": OT.OFF_CODE}).scalars()]
+        sched = conn.execute(text(
+            "SELECT schedule_id, status, status_reason FROM automation_schedules WHERE tenant_id=:t AND"
+            " (status='active' OR (status='paused' AND status_reason LIKE 'CASCADE:%'))" + scope + " FOR UPDATE"),
+            args).mappings().all()
+        reason = f"{OT.OFF_CODE}:{toggle['event_id']}"
+        for s in sched:
+            conn.execute(text("UPDATE automation_schedules SET status='paused', status_reason=:r, version=version+1,"
+                              " temporal_state='pending', updated_at=now() WHERE schedule_id=:s"),
+                         {"r": reason, "s": s["schedule_id"]})
+        running = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='running'"
+                                    + scope), args).scalar_one()
+        detail = {"toggle": toggle["event_id"], "scope": toggle["scope"], "cancelled_runs": runs,
+                  "paused_schedules": [str(s["schedule_id"]) for s in sched],
+                  "replaced_cascade_causes": [{"schedule_id": str(s["schedule_id"]), "cause": s["status_reason"]}
+                                              for s in sched if s["status"] == "paused"],
+                  "running_runs_left_to_next_gate": int(running)}
+        self._audit(conn, tid, brand, actor, "automation.owner_toggle_off", toggle["event_id"], detail)
+        return detail
 
     def _limits(self, conn: Connection, tenant: str, *, lock: bool = False) -> dict[str, Any]:
         r = conn.execute(text("SELECT * FROM client_entitlements WHERE tenant_id=:t" + (" FOR UPDATE" if lock else "")),
@@ -491,6 +534,7 @@ class AutomationStore:
                 if not a["approved_version"]:
                     raise ClientError(409, "APPROVAL_REQUIRED", "activate needs an approved version")
                 ClientStore.require_executable(conn, tid)
+                self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H
             conn.execute(text("UPDATE automations SET status=:s, version=version+1, updated_at=now()"
                               " WHERE automation_id=:a"), {"s": to, "a": uuid.UUID(aid)})
             if to in ("paused", "archived"):
@@ -788,6 +832,8 @@ class AutomationStore:
                 raise ClientError(409, "SCHEDULE_ARCHIVED", "an archived schedule is terminal")
             nxt = s["next_run_at"]
             resume = to == "active" and s["status"] != "active"
+            if resume:  # Mission 41 lane H: an owner OFF of the scope refuses a resume (ON never resumes by itself)
+                self._toggle_guard(conn, tid, s["brand_id"], str(s["automation_id"]))
             if resume:  # resume: never back-fill the paused period
                 if s["kind"] == "sandbox_interval":
                     self._check_spec(s["kind"], s["spec"], s["timezone"])
@@ -961,6 +1007,7 @@ class AutomationStore:
         if fence["active"]:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
+        self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
         if test:
             version = conn.execute(text("SELECT max(version) FROM automation_versions WHERE automation_id=:a AND"
                                         " state IN ('VALIDATED','APPROVED')"),
@@ -1069,6 +1116,14 @@ class AutomationStore:
                                   " WHERE run_id=:r"), {"e": TK.FENCED, "r": r["run_id"]})
                 self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_fenced", str(r["run_id"]),
                             {"at": "start", "run_fence": TK.run_fence(dict(r))})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
+            if (off := OT.off_ref(conn, tid, r["brand_id"], "automation", str(r["automation_id"]))) is not None:
+                # Mission 41 lane H: queued before an owner OFF (or raced it): never starts
+                conn.execute(text("UPDATE automation_runs SET status='cancelled', error_code=:e, finished_at=now()"
+                                  " WHERE run_id=:r"), {"e": OT.OFF_CODE, "r": r["run_id"]})
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_cancelled", str(r["run_id"]),
+                            {"at": "start", "code": OT.OFF_CODE, "toggle": off["event_id"], "scope": off["scope"]})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
             conn.execute(text("UPDATE automation_runs SET status='running', started_at=now() WHERE run_id=:r"),

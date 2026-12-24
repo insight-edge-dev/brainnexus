@@ -649,7 +649,7 @@ export function proposalActions(p: Pick<LearningProposalOut, "status" | "evaluat
     case "ACTIVE":
       return ["rollback"];
     default:
-      return []; // SUPERSEDED, ROLLED_BACK, REJECTED are final
+      return []; // SUPERSEDED, ROLLED_BACK, REJECTED and (Mission 41 lane H) HELD are final
   }
 }
 
@@ -669,7 +669,8 @@ export function evaluationChecks(ev: Record<string, unknown> | null | undefined)
 }
 
 export function proposalTone(status: string): Tone {
-  return status === "ACTIVE" ? "ok" : status === "APPROVED" || status === "EVALUATED" || status === "PROPOSED" ? "warn" : status === "REJECTED" || status === "ROLLED_BACK" ? "bad" : "idle";
+  // Mission 41 lane H: HELD (stale or poisoned; final) reads as blocked
+  return status === "ACTIVE" ? "ok" : status === "APPROVED" || status === "EVALUATED" || status === "PROPOSED" ? "warn" : status === "REJECTED" || status === "ROLLED_BACK" || status === "HELD" ? "bad" : "idle";
 }
 
 export const ACTION_TEXT: Record<LearningAction, { label: string; tone: "primary" | "success" | "danger"; needsReason: boolean }> = {

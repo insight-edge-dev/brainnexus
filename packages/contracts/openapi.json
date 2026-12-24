@@ -25640,6 +25640,130 @@
         "title": "LearningBenchmark",
         "type": "object"
       },
+      "LearningChangeControl": {
+        "additionalProperties": true,
+        "properties": {
+          "concurrent_change": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concurrent Change"
+          },
+          "corrects_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Proposal Id"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "hold_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hold Codes",
+            "type": "array"
+          },
+          "hold_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Stage"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "live_state_unchanged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live State Unchanged"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "recheck_verifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Verifier"
+          },
+          "rechecked": {
+            "title": "Rechecked",
+            "type": "boolean"
+          },
+          "replay_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Sha256"
+          },
+          "replay_wrote_live_state": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Wrote Live State"
+          },
+          "replayed": {
+            "title": "Replayed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "origin",
+          "replayed",
+          "held",
+          "hold_codes",
+          "rechecked",
+          "next_step",
+          "label"
+        ],
+        "title": "LearningChangeControl",
+        "type": "object"
+      },
       "LearningFromMemoryIn": {
         "additionalProperties": false,
         "properties": {
@@ -25674,7 +25798,7 @@
         "title": "LearningFromMemoryIn",
         "type": "object"
       },
-      "LearningProposalIn": {
+      "LearningHealthIn": {
         "additionalProperties": false,
         "properties": {
           "brand_id": {
@@ -25697,6 +25821,328 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "scope_level": {
+            "default": "brand",
+            "enum": [
+              "brand",
+              "shared"
+            ],
+            "title": "Scope Level",
+            "type": "string"
+          },
+          "target_key": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Key"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LearningHealthIn",
+        "type": "object"
+      },
+      "LearningHealthIsolation": {
+        "additionalProperties": true,
+        "properties": {
+          "authority_sha256": {
+            "title": "Authority Sha256",
+            "type": "string"
+          },
+          "authority_unchanged": {
+            "title": "Authority Unchanged",
+            "type": "boolean"
+          },
+          "concurrent_change": {
+            "title": "Concurrent Change",
+            "type": "boolean"
+          },
+          "live_patch_applied": {
+            "title": "Live Patch Applied",
+            "type": "boolean"
+          },
+          "live_state_sha256": {
+            "title": "Live State Sha256",
+            "type": "string"
+          },
+          "live_state_unchanged": {
+            "title": "Live State Unchanged",
+            "type": "boolean"
+          },
+          "own_writes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Writes"
+          },
+          "writes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Writes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "live_state_unchanged",
+          "authority_unchanged",
+          "concurrent_change",
+          "live_state_sha256",
+          "authority_sha256",
+          "writes",
+          "live_patch_applied"
+        ],
+        "title": "LearningHealthIsolation",
+        "type": "object"
+      },
+      "LearningHealthOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Proposal Id"
+          },
+          "active_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "incident": {
+            "enum": [
+              "NO_ACTIVE_VERSION",
+              "HEALTHY",
+              "OPEN",
+              "REPAIR_PROPOSED",
+              "CLOSED"
+            ],
+            "title": "Incident",
+            "type": "string"
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/LearningHealthIsolation"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/LearningHealthProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LearningProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repair_created": {
+            "title": "Repair Created",
+            "type": "boolean"
+          },
+          "scope_level": {
+            "title": "Scope Level",
+            "type": "string"
+          },
+          "target_key": {
+            "title": "Target Key",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope_level",
+          "tenant_id",
+          "kind",
+          "target_key",
+          "incident",
+          "problems",
+          "repair_created",
+          "isolation",
+          "checked_at",
+          "label"
+        ],
+        "title": "LearningHealthOut",
+        "type": "object"
+      },
+      "LearningHealthProblem": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "LearningHealthProblem",
+        "type": "object"
+      },
+      "LearningLineageRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "memory_item",
+              "client_intelligence_item",
+              "memory_proposal",
+              "learning_proposal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LearningLineageRef",
+        "type": "object"
+      },
+      "LearningProposalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "corrects_proposal_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-fA-F-]{36}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Proposal Id"
+          },
+          "kind": {
+            "enum": [
+              "retrieval_weighting",
+              "prompt_template",
+              "strategy"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LearningLineageRef"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lineage"
           },
           "node_id": {
             "anyOf": [
@@ -25897,6 +26343,17 @@
             "title": "Auto Apply",
             "type": "boolean"
           },
+          "base_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Proposal Id"
+          },
           "brand_id": {
             "anyOf": [
               {
@@ -25907,6 +26364,20 @@
               }
             ],
             "title": "Brand Id"
+          },
+          "change_control": {
+            "$ref": "#/components/schemas/LearningChangeControl"
+          },
+          "corrects_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Proposal Id"
           },
           "counts_as_evidence": {
             "title": "Counts As Evidence",
@@ -25947,9 +26418,51 @@
             "title": "Fine Tuning",
             "type": "boolean"
           },
+          "held_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held At"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held By"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "lineage": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Lineage",
+            "type": "array"
           },
           "node_id": {
             "anyOf": [
@@ -25961,6 +26474,16 @@
               }
             ],
             "title": "Node Id"
+          },
+          "origin": {
+            "default": "human",
+            "enum": [
+              "human",
+              "memory",
+              "self_heal"
+            ],
+            "title": "Origin",
+            "type": "string"
           },
           "payload": {
             "additionalProperties": true,
@@ -26004,6 +26527,18 @@
           "rationale": {
             "title": "Rationale",
             "type": "string"
+          },
+          "recheck": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck"
           },
           "reject_reason": {
             "anyOf": [
@@ -26152,7 +26687,8 @@
           "evaluation_synthetic",
           "counts_as_evidence",
           "auto_apply",
-          "fine_tuning"
+          "fine_tuning",
+          "change_control"
         ],
         "title": "LearningProposalOut",
         "type": "object"
@@ -31115,6 +31651,225 @@
           "reason"
         ],
         "title": "OverviewPerformance",
+        "type": "object"
+      },
+      "OwnerToggleEvent": {
+        "additionalProperties": true,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "effects": {
+            "additionalProperties": true,
+            "title": "Effects",
+            "type": "object"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested": {
+            "enum": [
+              "ON",
+              "OFF"
+            ],
+            "title": "Requested",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "scope_kind": {
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "tenant_id",
+          "scope_kind",
+          "scope_key",
+          "scope",
+          "requested",
+          "reason",
+          "actor_id",
+          "effects"
+        ],
+        "title": "OwnerToggleEvent",
+        "type": "object"
+      },
+      "OwnerToggleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested": {
+            "enum": [
+              "ON",
+              "OFF"
+            ],
+            "title": "Requested",
+            "type": "string"
+          },
+          "scope_key": {
+            "default": "*",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "scope_kind": {
+            "enum": [
+              "all",
+              "provider",
+              "platform",
+              "automation"
+            ],
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "scope_kind",
+          "requested",
+          "reason"
+        ],
+        "title": "OwnerToggleIn",
+        "type": "object"
+      },
+      "OwnerToggleStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "env": {
+            "additionalProperties": true,
+            "title": "Env",
+            "type": "object"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerToggleEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ToggleScopeState"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "generated_at",
+          "env",
+          "scopes",
+          "events",
+          "rules"
+        ],
+        "title": "OwnerToggleStatus",
         "type": "object"
       },
       "PacingRules": {
@@ -53214,6 +53969,221 @@
           "synthetic"
         ],
         "title": "TimelineSegmentOut",
+        "type": "object"
+      },
+      "ToggleLive": {
+        "additionalProperties": true,
+        "properties": {
+          "real_admitted": {
+            "title": "Real Admitted",
+            "type": "boolean"
+          },
+          "real_blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Real Blocked By",
+            "type": "array"
+          },
+          "sandbox_blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sandbox Blocked By",
+            "type": "array"
+          },
+          "sandbox_work": {
+            "enum": [
+              "ADMITTED",
+              "REFUSED",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Sandbox Work",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "LIVE",
+              "SANDBOX_ONLY",
+              "OFF"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "real_admitted",
+          "sandbox_work",
+          "real_blocked_by",
+          "sandbox_blocked_by"
+        ],
+        "title": "ToggleLive",
+        "type": "object"
+      },
+      "ToggleRequested": {
+        "additionalProperties": true,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "effective": {
+            "enum": [
+              "ON",
+              "OFF",
+              "NOT_RECORDED"
+            ],
+            "title": "Effective",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "inherited_off": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Off"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "state": {
+            "enum": [
+              "ON",
+              "OFF",
+              "NOT_RECORDED"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "effective"
+        ],
+        "title": "ToggleRequested",
+        "type": "object"
+      },
+      "ToggleScope": {
+        "additionalProperties": true,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "kind": {
+            "enum": [
+              "client",
+              "brand",
+              "provider",
+              "platform",
+              "automation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "scope_kind": {
+            "title": "Scope Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "scope_kind",
+          "scope_key",
+          "label"
+        ],
+        "title": "ToggleScope",
+        "type": "object"
+      },
+      "ToggleScopeState": {
+        "additionalProperties": true,
+        "properties": {
+          "approved": {
+            "additionalProperties": true,
+            "title": "Approved",
+            "type": "object"
+          },
+          "live": {
+            "$ref": "#/components/schemas/ToggleLive"
+          },
+          "requested": {
+            "$ref": "#/components/schemas/ToggleRequested"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ToggleScope"
+          },
+          "staged": {
+            "additionalProperties": true,
+            "title": "Staged",
+            "type": "object"
+          }
+        },
+        "required": [
+          "scope",
+          "requested",
+          "approved",
+          "staged",
+          "live"
+        ],
+        "title": "ToggleScopeState",
         "type": "object"
       },
       "TopicCount": {
@@ -83294,6 +84264,135 @@
         ]
       }
     },
+    "/sandbox/v1/learning/health-check": {
+      "post": {
+        "operationId": "learning_health_check",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningHealthIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "learning-center"
+        ]
+      }
+    },
     "/sandbox/v1/learning/proposals": {
       "get": {
         "operationId": "list_proposals_sandbox_v1_learning_proposals_get",
@@ -85838,6 +86937,280 @@
           }
         },
         "summary": "Create"
+      }
+    },
+    "/sandbox/v1/owner-toggles": {
+      "get": {
+        "operationId": "owner_toggles_status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerToggleStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (Idempotency-Key missing)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, human, scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit unavailable"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "owner-toggles"
+        ]
+      },
+      "post": {
+        "operationId": "owner_toggles_set",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerToggleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerToggleEvent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (Idempotency-Key missing)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, human, scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit unavailable"
+          }
+        },
+        "summary": "Set Toggle",
+        "tags": [
+          "owner-toggles"
+        ]
       }
     },
     "/sandbox/v1/pipeline/runs": {

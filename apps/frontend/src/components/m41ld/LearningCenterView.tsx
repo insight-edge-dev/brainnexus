@@ -44,6 +44,9 @@ import { ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspac
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { LabelLine, LdHeader, LdStatus, LdTabs, SyntheticMark, ToneBadge } from "./common";
+// Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18): change control (held / recheck / lineage) and self-heal
+import { correctable } from "../../lib/owner-toggles";
+import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
 const PROPOSER = { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" } as const;
 const APPROVER = { anyOf: ["tenant_admin", "sandbox_approver", "platform_admin"], what: "Approving, activating, rolling back or rejecting a learning proposal" } as const;
@@ -134,6 +137,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       blocked={approveBlock}
                       onChanged={refresh}
                     />
+                    <HealthCheckCard scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }} blocked={proposeBlock} onChanged={refresh} />
                     <div className="grid grid-2 section" style={{ alignItems: "start" }}>
                       <CreateProposal
                         key={`${level}|${tenant}|${brand}`}
@@ -141,6 +145,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         tenant={shared ? null : tenant}
                         brand={shared ? null : brand}
                         baseline={l.active_weights ?? bench.state.data?.default_weights ?? null}
+                        held={l.proposals.filter((x) => x.status === "HELD")}
                         blocked={proposeBlock}
                         onCreated={refresh}
                       />
@@ -214,6 +219,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                   <th scope="col">Proposal</th>
                   <th scope="col">Status</th>
                   <th scope="col">Synthetic evaluation</th>
+                  <th scope="col">Change control</th>
                   <th scope="col">Decisions</th>
                   <th scope="col">Actions</th>
                 </tr>
@@ -252,6 +258,9 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                             </div>
                           </>
                         )}
+                      </td>
+                      <td className="small">
+                        <ChangeControlCell p={p} />
                       </td>
                       <td className="small">
                         {p.approved_by ? <div>approved by {p.approved_by} · {formatUtc(p.approved_at)}</div> : null}
@@ -334,7 +343,7 @@ function PayloadLine({ p }: { p: LearningProposalOut }) {
 
 type Kind = "retrieval_weighting" | "prompt_template" | "strategy";
 
-function CreateProposal({ level, tenant, brand, baseline, blocked, onCreated }: { level: ScopeLevel; tenant: string | null; brand: string | null; baseline: Record<string, number> | null; blocked: string | null; onCreated: () => void }) {
+function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreated }: { level: ScopeLevel; tenant: string | null; brand: string | null; baseline: Record<string, number> | null; held: LearningProposalOut[]; blocked: string | null; onCreated: () => void }) {
   const id = useId();
   const [kind, setKind] = useState<Kind>("retrieval_weighting");
   const [weights, setWeights] = useState<Record<WeightKey, string>>(() => Object.fromEntries(WEIGHT_KEYS.map((k) => [k, baseline && typeof baseline[k] === "number" ? String(baseline[k]) : ""])) as Record<WeightKey, string>);
@@ -343,6 +352,7 @@ function CreateProposal({ level, tenant, brand, baseline, blocked, onCreated }: 
   const [mix, setMix] = useState("");
   const [cadence, setCadence] = useState("");
   const [rationale, setRationale] = useState("");
+  const [corrects, setCorrects] = useState("");
   const a = useAction();
   const w = Object.fromEntries(WEIGHT_KEYS.map((k) => [k, weights[k].trim() === "" ? null : Number(weights[k])])) as Record<WeightKey, number | null>;
   const tc = templateCheck(template);
@@ -362,6 +372,9 @@ function CreateProposal({ level, tenant, brand, baseline, blocked, onCreated }: 
     else if (cadence.trim() && (Number(cadence) < 1 || Number(cadence) > 21)) errors.push("Cadence: 1–21 per week.");
   }
   if (rationale.trim().length < 3 || rationale.length > 2000) errors.push("Rationale: 3–2000 characters.");
+  const targetKey = kind === "retrieval_weighting" ? "composer.weights" : target;
+  const fixable = correctable(held, kind, targetKey);
+  const correctsId = fixable.some((x) => x.proposal_id === corrects) ? corrects : null;
   const payload =
     kind === "retrieval_weighting"
       ? { weights: w }
@@ -383,7 +396,7 @@ function CreateProposal({ level, tenant, brand, baseline, blocked, onCreated }: 
           if (errors.length || blocked) return;
           a.run(async () => {
             const r = await learningApi.create(
-              { scope_level: level, tenant_id: tenant, brand_id: brand, kind, target_key: kind === "retrieval_weighting" ? "composer.weights" : target, payload, rationale: rationale.trim() },
+              { scope_level: level, tenant_id: tenant, brand_id: brand, kind, target_key: targetKey, payload, rationale: rationale.trim(), corrects_proposal_id: correctsId },
               ldKey("learning-create"),
             );
             onCreated();
@@ -442,6 +455,19 @@ function CreateProposal({ level, tenant, brand, baseline, blocked, onCreated }: 
               <input id={`${id}-cad`} className="input" inputMode="numeric" value={cadence} onChange={(e) => setCadence(e.target.value)} />
             </div>
           </>
+        ) : null}
+        {fixable.length ? (
+          <div className="field">
+            <label htmlFor={`${id}-c`}>Corrects a HELD proposal (optional)</label>
+            <select id={`${id}-c`} className="select" value={correctsId ?? ""} onChange={(e) => setCorrects(e.target.value)} data-testid="learning-corrects">
+              <option value="">None</option>
+              {fixable.map((x) => (
+                <option key={x.proposal_id} value={x.proposal_id}>
+                  v{x.version} ({x.change_control.hold_codes.join(", ") || "held"})
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
         <div className="field">
           <label htmlFor={`${id}-r`}>Rationale</label>
