@@ -731,7 +731,7 @@ def relevance(n: Normalized) -> float:
 
 # ---- the run -----------------------------------------------------------------------------------------------------
 class CollectionRefused(Exception):
-    """Nothing was attempted and nothing was written (409 / 404 / 422 at the API)."""
+    """Nothing was attempted and nothing was written (409 / 404 / 403 / 422 at the API)."""
 
     def __init__(self, status: int, code: str, message: str):
         super().__init__(message)
@@ -800,6 +800,11 @@ class CollectionRunner:
                 if prior is not None:
                     got = self.get_run(t, b, str(prior)) or {}
                     return {**got, "duplicate": True}
+            # Mission 41 lane F: a suspended / archived client starts no new collection (scheduled or API)
+            client = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": t}).scalar()
+            if client in ("suspended", "archived"):
+                raise CollectionRefused(403, f"CLIENT_{client.upper()}",
+                                        f"client is {client}: new collection is refused")
             status = src["status"]
             if status != "active":
                 code = {"paused": "SOURCE_PAUSED", "revoked": "SOURCE_REVOKED", "error": "SOURCE_IN_ERROR"}.get(

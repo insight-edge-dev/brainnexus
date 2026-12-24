@@ -498,6 +498,10 @@ class KnowledgeAcquisition:
                                    {"t": tenant, "s": sid, "k": idempotency_key}).mappings().first()
                 if dup is not None:
                     return {**row(dup), "duplicate": True}
+            if level == "client":  # Mission 41 lane F: a suspended / archived client starts no new collection
+                st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant}).scalar()
+                if st in ("suspended", "archived"):
+                    raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new collection is refused")
             if src["status"] != "active":
                 raise ClientError(409, "SOURCE_NOT_ACTIVE", f"the source is {src['status']}")
             if src["robots_policy"] == "disallowed":
