@@ -132,9 +132,29 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 
 ## Mission 41 follow-ups (sandbox, pre-T00; operator-approved beyond RC4 unless an RC4 id is named)
 Single progress document: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
-- [x] Merged locally on `development/dec21-home` (nothing pushed): PA Intelligence Hub (0040), PB Automation Studio, LB Cloudinary store (0041), LA Super Admin/Client portals + Content Command Center (0042), LD category intelligence (0043), LC creative production (0044), S6A/S6B/S7 RC4 placements, S8 PROPOSED contract schemas, LF three-client journey + isolation matrix. `bn_sandbox_dev` migrated to `0044_creative_production` (backup `.local/backups/20261224T033428Z`, verified).
-- [x] Central fixes: defect A (three-client E2E test races, `834a528`), stale RC4 rows (W08/W09, T01, T042, TECH_GAPS), queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`).
-- [ ] HUMAN (providers): no activation record exists for OpenAI, ElevenLabs, HeyGen or Cloudinary. A real benchmark run needs the per-provider owner verification, authorization, independent billing approval and GO records, in that order, before anything is submitted. Avatar and voice consent are recorded separately.
+- [x] Merged locally on `development/dec21-home` (nothing pushed): PA Intelligence Hub (0040), PB Automation Studio, LB Cloudinary store (0041), LA Super Admin/Client portals + Content Command Center (0042), LD category intelligence (0043), LC creative production (0044), S6A/S6B/S7 RC4 placements, S8 PROPOSED contract schemas, LF three-client journey + isolation matrix, LI dev sign-in for both portals (`0f22e7f`), LE real-provider benchmark path on mock providers (`a6b4abb`), LH RC4 governance (`fbf2507`, migration 0045). `bn_sandbox_dev` is at `0045_rc4_governance`: backup `.local/backups/20261224T033428Z` before 0044, verified backup `.local/backups/20261224T062958Z` before 0045.
+- [x] Central fixes: defect A (three-client E2E test races, `834a528`), stale RC4 rows (W08/W09, T01, T042, TECH_GAPS), queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`). Later central fixes:
+  - the connected sign-in spec pins the backend's actual refusal (`34198fb`);
+  - opt-in Cloudinary plumbing for queue-mode workers (`42acb64`);
+  - `/benchmark` placed in the Super Admin System group (`7007cb8`);
+  - provider readiness matrix regenerated, names only (`74df166`);
+  - RC4 reclassified from the lane H evidence (`902c2c0`).
+- [ ] HUMAN (providers): no activation record exists for OpenAI, ElevenLabs, HeyGen or Cloudinary. The exact ordered commands, maximum costs (ESTIMATED or PENDING_OWNER; AI-read prices are never admissible) and the live command are in `docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`: prepare-config, owner-verify, authorize, billing-approve (independent approver), go. Consent records `.local/elevenlabs_voices.json` and `.local/heygen_avatars.json` are git-ignored.
+- [ ] Owner/L00 (LE decisions D1–D7, required before the live first stage can pass its own preflight):
+  - D1: a HeyGen per-minute price the owner verifies, plus an L00 proposal covering one clip (worst case USD 6 per clip vs the USD 0.05 per-request proposal; above 5,000,000 µcr also a reviewed migration).
+  - D2: the USD 5.00 avatar cap vs the USD 6.00 worst case.
+  - D3: the OpenAI per-image ceiling (OWNER_VERIFIED).
+  - D4: the brand pipeline must select narration elevenlabs and presenter heygen.
+  - D5: Cloudinary uploads (53 measured, up to 135 ESTIMATED) vs 10 per GO: store only final outputs, or raise the GO ceiling; plus the Cloudinary cost basis.
+  - D6: define and cap the full-stage live run.
+  - D7: policy for an earlier billable key.
+- [ ] Owner/L00 (LH):
+  - H0 owner + named L06 verifier for QA501-Q03-03, Q07-05 and Q09-02; PRIVATE_ACTUAL evidence after T00;
+  - who may toggle (today a tenant-wide tenant_admin or the platform admin; platform-admin only for some routes?);
+  - whether toggle/governance history may ever be exported and dropped (0045 downgrade is refused while rows exist);
+  - add `owner_toggle_events` to the LF isolation matrix `DB_ROWS` (needs a fixture row);
+  - T18 canary, drift alarms and the shadow comparison are not built.
+- [ ] UX (LI): the shell header shows the session's internal user id (a UUID) instead of a display name. A display name from the identity provider needs a `SessionView.user` field (contract change, L00).
 - [ ] HUMAN/owner (LC creative production):
   - Geist font licence confirmation;
   - compliance review of the playbook copy;
@@ -153,7 +173,7 @@ Single progress document: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
   - agents consuming active prompt/strategy versions.
 - [ ] Owner/L00 (LF finding 6): who may advance approved automation content to `scheduled` (today only the requester, i.e. the automation runner).
 - [ ] LB open items:
-  - queue-mode workers need the Cloudinary settings passed by hand;
+  - queue-mode workers: done centrally (`42acb64`, opt-in; key pair from the shell for the media worker only); not live-validated;
   - raw format, redirect and chunk re-send are unverified live.
 - [ ] HUMAN (T01): a named licence review of the REVIEW packages (`tools/ci/license_review.json`).
 - [ ] Independent human review of every Mission 41 lane and central commit (AI review never replaces it).
