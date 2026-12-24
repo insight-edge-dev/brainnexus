@@ -74,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
       { href: "/intelligence/knowledge", label: "Knowledge Levels", icon: "database" },
       { href: "/intelligence/why", label: "Why This Topic", icon: "info" },
+      { href: "/intelligence/brain", label: "Central Brain", icon: "cpu" },
       { href: "/learning", label: "Learning Center", icon: "refresh" },
     ],
   },
