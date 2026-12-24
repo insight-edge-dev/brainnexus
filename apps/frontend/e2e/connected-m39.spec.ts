@@ -647,6 +647,8 @@ test.describe("Brand settings and Studio additions", () => {
     await page.getByTestId("brand-save").click();
     await expect(page.getByTestId("brand-settings")).toContainText("version 3");
     await expect(page.getByTestId("brand-done")).toContainText("version 3");
+    await page.getByTestId("brand-setting-brand_voice").fill("warm");
+    await expect(page.getByTestId("brand-done")).toHaveCount(0); // a new edit is not saved
     await page.goto("/automations/fx-auto-1");
     await page.getByTestId("settings-edit").click();
     await page.getByTestId("settings-topics").fill("Emergency funds\nSIP basics");

@@ -127,6 +127,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
   const update = (next: Definition) => {
     setD(next);
     setDirty(true);
+    if (save.done) save.reset(); // the confirmation describes the saved version, not this edit
   };
 
   // Live validation: debounced POST /automations/validate on every change (the backend is the authority).

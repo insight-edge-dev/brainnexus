@@ -21,7 +21,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdTabs, LevelBadge, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdTabs, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 
 function Header() {
   return (
@@ -69,7 +69,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <Header />
             <ScopeBar scope={scope} testId="why-scope" />
             {!tenant || !brand ? (
-              <EmptyState icon="brand" title="No brand in scope." testId="why-no-brand" />
+              <NoBrandInScope loading={scope.client.state.status === "loading"} testId="why-no-brand" />
             ) : (
               <div className="grid grid-main section" style={{ alignItems: "start" }}>
                 <section className="card" aria-labelledby={`${id}-h`}>

@@ -270,6 +270,7 @@ function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; ro
       className="card card-pad stack"
       data-testid="brand-settings"
       aria-labelledby={`${id}-h`}
+      onChange={() => a.done && a.reset()} // the confirmation describes the saved version, not this edit
       onSubmit={(e) => {
         e.preventDefault();
         if (status === "archived" && b.status !== "archived") setConfirmArchive(true);

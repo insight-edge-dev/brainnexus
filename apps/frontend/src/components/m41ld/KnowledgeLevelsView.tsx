@@ -23,7 +23,7 @@ import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { BrandGrantsPanel, ClientIntelPanel, ClientSharedPanel } from "./ClientKnowledgePanels";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
-import { LabelLine, LdHeader, LdStatus, LdTabs, LevelBadge, ScopeNote, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, LdTabs, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
 
 type Tab = "overview" | "private" | "grants" | "shared" | "sources";
 const TABS: { key: Tab; label: string }[] = [
@@ -74,7 +74,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Header />
           <ScopeBar scope={scope} testId="knowledge-scope" />
           {!tenant || !brand ? (
-            <EmptyState icon="brand" title="No brand in scope." testId="knowledge-no-brand" />
+            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="knowledge-no-brand" />
           ) : (
             <ResourceGate resources={[tax, niches]} header={null} loadingLabel="Loading the brand's category…" rows={2}>
               {() => {

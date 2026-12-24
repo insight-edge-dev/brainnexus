@@ -10,7 +10,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LD_LABEL, ldExplain, levelTitle, type Tone } from "../../lib/category-intel";
 import { Icon } from "../ui/Icon";
-import { Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { SyntheticLabel } from "../SyntheticLabel";
 
 export function LdHeader({ title, subtitle, actions, area }: { title: ReactNode; subtitle: ReactNode; actions?: ReactNode; area: "platform" | "client" }) {
@@ -120,5 +120,15 @@ export function LabelLine() {
     <p className="small muted" data-testid="ld-label" style={{ margin: 0 }}>
       {LD_LABEL} · sandbox, pre-T00 · real collectors, provider calls and publishing stay disabled.
     </p>
+  );
+}
+
+/** No brand to show: still loading the client's brands, or none in scope (never claimed before the client has loaded). */
+export function NoBrandInScope({ loading, testId, children }: { loading: boolean; testId: string; children?: ReactNode }) {
+  if (loading) return <LoadingState label="Loading the client's brands…" rows={1} />;
+  return (
+    <EmptyState icon="brand" title="No brand in scope." testId={testId}>
+      {children}
+    </EmptyState>
   );
 }

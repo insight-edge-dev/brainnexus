@@ -21,7 +21,7 @@ import { ConnectedOnly, RoleNote, ScopeBar, useAction, useWorkspaceScope } from 
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdStatus, LdTabs, ScopeNote, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, LdTabs, NoBrandInScope, ScopeNote, ToneBadge } from "./common";
 
 function Header() {
   return (
@@ -62,9 +62,9 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Header />
           <ScopeBar scope={scope} testId="niches-scope" />
           {!tenant || !brand ? (
-            <EmptyState icon="brand" title="No brand in scope." testId="niches-no-brand">
+            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="niches-no-brand">
               This principal holds no membership with a brand. A client administrator adds brands in the workspace.
-            </EmptyState>
+            </NoBrandInScope>
           ) : (
             <ResourceGate resources={[tax, niches]} header={null} loadingLabel="Loading the brand's niches…" rows={2}>
               {() => {

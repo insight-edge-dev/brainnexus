@@ -449,6 +449,9 @@ test.describe("workflow editor", () => {
     await expect(page.getByTestId("editor-bar")).toContainText("Editing from v3"); // the reload has happened
     await expect(page.getByTestId("editor-dirty")).toHaveCount(0);
     await expect(page.getByTestId("editor-save-done")).toContainText("draft v3");
+    await page.getByTestId("set-budget").fill("31000"); // a new edit is not saved: the old confirmation goes
+    await expect(page.getByTestId("editor-dirty")).toBeVisible();
+    await expect(page.getByTestId("editor-save-done")).toHaveCount(0);
   });
 
   test("a backend MANDATORY_CONTROL_MISSING / VERSION_CONFLICT on save is shown, nothing assumed saved", async ({ page }) => {

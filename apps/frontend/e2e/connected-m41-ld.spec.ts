@@ -317,6 +317,27 @@ test.describe("Lane D · why this topic", () => {
   });
 });
 
+test.describe("Lane D · brand scope", () => {
+  for (const [path, area] of [["/workspace/niches", "niches"], ["/intelligence/knowledge", "knowledge"], ["/intelligence/why", "why"], ["/learning", "learning"]]) {
+    test(`${path} never claims "no brand" while the client is still loading`, async ({ page }) => {
+      await installM37(page, gets(CTX_APPROVER), backend(CTX_APPROVER));
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(`**/api/sandbox/clients/${TEN}`, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto(path);
+      await expect(page.getByTestId(`${area}-scope-tenant`)).toHaveValue(TEN);
+      await expect(page.getByTestId("loading-state").first()).toBeVisible();
+      await expect(page.getByTestId(`${area}-no-brand`)).toHaveCount(0);
+      release();
+      await expect(page.getByTestId(`${area}-scope-brand`)).toHaveValue(BR);
+      await expect(page.getByTestId(`${area}-no-brand`)).toHaveCount(0);
+    });
+  }
+});
+
 test.describe("Lane D · Learning Center", () => {
   test("flags, evaluate / approve / rollback transitions and a new weighting proposal", async ({ page }) => {
     const log = await open(page, "/learning", CTX_APPROVER);
