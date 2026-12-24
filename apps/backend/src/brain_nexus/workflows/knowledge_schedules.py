@@ -12,6 +12,9 @@ The same pattern as ``workflows.research_schedules`` (Mission 40 PA), for ``know
   trigger=schedule)`` with the idempotency key ``sched:<source>:<UTC slot>`` (a retry never collects a slot twice);
 * desired state: ``active`` fixture source -> running; ``paused`` -> paused; revoked, manual or a disabled real
   collector -> no schedule. A stale schedule still cannot collect: the run refuses a source that is not active.
+  Mission 41 Lane G (finding 8): a client-level source of a suspended or archived client is paused too (derived from
+  the client's status), re-applied after every client lifecycle change; reactivation resumes it, archive is terminal;
+  the fire-time refusal stays as defence in depth.
 * ``BN_KNOWLEDGE_TEMPORAL_SYNC`` (default on, except ``BN_ENV=test`` where tests opt in) switches the sync; the
   outcome is recorded on the source (``schedule_state``).
 
@@ -64,9 +67,15 @@ def temporal_schedule_id(tenant_id: str, source_id: str) -> str:
     return f"{PREFIX}-{tenant_id}-{uuid.UUID(str(source_id))}"
 
 
+# Mission 41 Lane G (finding 8): client statuses whose collection schedules never run (fires are refused anyway)
+CLIENT_PAUSED = frozenset({"suspended", "archived"})
+
+
 def desired_state(row: dict[str, Any]) -> str:
     if row.get("status") == "revoked" or row.get("collector") != "fixture":
         return "absent"
+    if row.get("level") == "client" and row.get("client_status") in CLIENT_PAUSED:
+        return "paused"  # a suspended or archived client's own sources (shared sources belong to the platform)
     return "active" if row.get("status") == "active" else "paused"
 
 
@@ -214,7 +223,9 @@ def _run(coro_factory: Callable[[KnowledgeTemporalSync], Any], sync: KnowledgeTe
 
 
 COLUMNS = ("source_id, tenant_id, level, status, collector, fetch_interval_minutes, sandbox_interval_seconds,"
-           " schedule_state, schedule_error, schedule_synced_at")
+           " schedule_state, schedule_error, schedule_synced_at,"
+           # Mission 41 Lane G (finding 8): the owning client's status decides whether a client source may run
+           " (SELECT t.status FROM tenants t WHERE t.tenant_id = knowledge_sources.tenant_id) AS client_status")
 
 
 class KnowledgeSchedules:
