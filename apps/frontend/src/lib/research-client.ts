@@ -32,6 +32,9 @@ export const researchApi = {
 // ---- vocabularies (mirror contracts.ResearchSourceIn / HistoricalRecordIn / TrendSignalIn) ----
 export const W02_TRIGGERS = ["missing_coverage", "new_universe", "scheduled_refresh"] as const;
 export const W03_TRIGGERS = ["manual_observation", "poll", "webhook", "scheduled_release"] as const;
+/** One step of the run done as another registered capability; "" keeps the usual one (Mission 43). */
+export const W02_VARIANTS = ["weekly_trend_synthesis", "monthly_theme_synthesis"] as const;
+export const W03_VARIANTS = ["emerging_signals", "unanswered_questions", "predictive_hypotheses"] as const;
 export const SOURCE_CATEGORIES = ["manual_research", "search_demand", "platform_history", "news", "community", "telegram"] as const;
 /** Only the admitted connectors are offered: real connectors are disabled and cannot be chosen here. */
 export const FORM_CONNECTORS = ["synthetic_fixture", "manual_import"] as const;
@@ -145,6 +148,7 @@ function sourceErrors(rows: Row[]): string[] {
 export interface BackfillDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   demandStart: string;
   demandEnd: string;
   contentStart: string;
@@ -186,6 +190,7 @@ export function backfillBody(d: BackfillDraft): ResearchBackfillCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as ResearchBackfillCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as ResearchBackfillCreate["variant"] } : {}),
     demand_window_start_at: d.demandStart.trim(),
     demand_window_end_at: d.demandEnd.trim(),
     content_window_start_at: d.contentStart.trim() || null,
@@ -225,6 +230,7 @@ function sourceBody(r: Row): Record<string, unknown> {
 export interface SignalsDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   sources: Row[];
   signals: Row[];
   note: string;
@@ -260,6 +266,7 @@ export function signalsBody(d: SignalsDraft): ResearchSignalsCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as ResearchSignalsCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as ResearchSignalsCreate["variant"] } : {}),
     sources: d.sources.map(sourceBody),
     signals: d.signals.map((r) => {
       const ref = str(r, "evidence_ref");

@@ -1,11 +1,13 @@
 /**
  * Mission 43 (operator-approved beyond RC4; sandbox, pre-T00): client of the Central Brain monitor
- * (/sandbox/v1/brain-monitor). Read only. Everything comes from stored records; "not recorded" is never success.
+ * (/sandbox/v1/brain-monitor). Everything shown comes from stored records; "not recorded" is never success. The one
+ * thing it can start is a focused task, through the same endpoints every other Central Brain execution uses.
  */
-import type { MonitorAgent, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview } from "../contracts/generated";
+import type { B6FRunResult, BrainExecutionOut, BrainObjectiveCreate, ChannelItem, FocusedTask, FocusedTaskList, MonitorAgent, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview, ProposedAnnexList, ProposedAnnexRunIn, ProposedAnnexRunOut } from "../contracts/generated";
 import { qs, seg } from "./category-intel";
 import type { FlowEdgeData, FlowNodeData } from "./flow-graph";
-import { sandboxGet } from "./sandbox-client";
+import { humanize } from "./format";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const brainMonitorApi = {
   overview: (tenantId: string | null, days: number) => sandboxGet<MonitorOverview>(`brain-monitor/overview${qs({ tenant_id: tenantId, days })}`),
@@ -13,7 +15,34 @@ export const brainMonitorApi = {
     sandboxGet<MonitorExecutionList>(`brain-monitor/executions${qs({ tenant_id: tenantId, workflow_id: f.workflow_id || undefined, status: f.status || undefined, role_id: f.role_id || undefined, limit: 50 })}`),
   explain: (tenantId: string | null, id: string) => sandboxGet<MonitorExplanation>(`brain-monitor/executions/${seg(id)}${qs({ tenant_id: tenantId })}`),
   lineage: (tenantId: string | null, id: string) => sandboxGet<MonitorLineage>(`brain-monitor/executions/${seg(id)}/lineage${qs({ tenant_id: tenantId })}`),
+  tasks: () => sandboxGet<FocusedTaskList>("brain-monitor/tasks"),
+  annexes: () => sandboxGet<ProposedAnnexList>("brain/proposed-annexes"),
+  runAnnex: (proposalId: string, body: ProposedAnnexRunIn, key: string) => sandboxPost<ProposedAnnexRunOut>(`brain/proposed-annexes/${seg(proposalId)}/runs`, body, key),
+  startObjective: (body: BrainObjectiveCreate, key: string) => sandboxPost<BrainExecutionOut>("brain/executions", body, key),
+  startEvidenceRun: (prefix: string, body: Record<string, unknown>, key: string) => sandboxPost<B6FRunResult>(`${seg(prefix)}/runs`, body, key),
 };
+
+export interface FocusedDraft {
+  topic: string;
+  platform: string;
+  channel: string;
+  intent: "informational" | "navigational" | "commercial";
+  target?: string;
+}
+export const taskTitle = (t: FocusedTask): string => humanize(t.format);
+export function filterTasks(tasks: readonly FocusedTask[], q: string): FocusedTask[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return tasks.filter((t) => {
+    const text = [t.format.replaceAll("_", " "), t.capability_id, t.capability_name, t.role_name, t.workflow_id, t.workflow_name].join(" ").toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+/** The brand's channels a plan may be made for; a channel outside the planning scope is refused by the backend. */
+export const channelsFor = (items: readonly ChannelItem[], brand: string | null, platform: string): ChannelItem[] =>
+  items.filter((c) => c.brand_id === brand && c.platform === platform && c.planning_scope);
+export function evidenceBody(t: FocusedTask, brand: string, d: FocusedDraft): Record<string, unknown> {
+  return { brand_id: brand, variant: t.format, ...(t.workflow_id === "W15" ? { asset_intent: d.intent, target_platform: d.target ?? "whatsapp" } : {}) };
+}
 
 export const PATH_TEXT: Record<MonitorAgent["path"], { label: string; tone: "ok" | "warn" | "bad" | "idle" }> = {
   EXECUTABLE: { label: "Executable", tone: "ok" },
