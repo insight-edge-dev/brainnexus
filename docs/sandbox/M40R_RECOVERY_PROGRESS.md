@@ -4,7 +4,27 @@ Started 2026-12-23 from `development/dec21-home` @ `2d74922`. Durable resume fil
 Evidence: [`evidence/m40_recovery_verification.md`](evidence/m40_recovery_verification.md). Logs: `.run/m40r/` (git-ignored).
 Production HOLD. Live/paid OFF. No provider call, publication or scraping happened in this recovery.
 
-## Laptop checkpoint (resume here), 2026-12-24 07:50 UTC (13:20 IST)
+## Workstation migration (resume here on the new workstation), 2026-12-24
+
+The source laptop is frozen and development moves to a new Windows workstation. Follow
+`RESTORE_INSTRUCTIONS.md` and `NEXT_DEVELOPMENT_TASKS.md` in the migration package
+(`C:\Users\ABHISHEK KUMAR\Desktop\InsideEdge\BN_MIGRATION_20261224\package` on the source laptop).
+
+- Lane G: r8 rerun found a real defect (`from_execution_proposal` without `.mappings()`, 500); fixed in `2d0a4b7`;
+  r8 36 passed; reviewed and merged as `765e909`. Merged-tree targeted (lane H + lane G modules): 136 passed.
+- Final integrated regression at `765e909` (logs `.run/m41/final/`): selftest, security (0 findings), contracts,
+  migrations, config check, deploy check and the WhatsApp gateway (41) passed. **4 failures:** backend 4395 passed /
+  1 failed (`test_m41_le_benchmark_api.py::test_roles_scope_and_isolation`: READY 7, expected 0), frontend 651 / 1
+  (`connected-m41-ld.spec.ts:341`: the proposal body now carries `corrects_proposal_id: null`), connected integration
+  120 / 2 (`automation-studio.spec.ts:102` "draft v2" not shown; `m41-portals-sign-in.spec.ts:159` access-denied
+  panel not shown although the backend refused with 403). Causes not confirmed; details and suspected causes in the
+  migration package's `NEXT_DEVELOPMENT_TASKS.md`.
+- Source state at the freeze: services and infra stopped; DB `0045_rc4_governance` (125 tables, 39944 rows);
+  Temporal namespace `brain-nexus-dev`: 137 workflows (128 completed, 8 open `CentralBrainWorkflow`, 0 failed),
+  0 Temporal schedules; Garage bucket `bn-dev-artifacts`: 0 objects (media is on disk under `.local/media`).
+- The section below (laptop checkpoint) is superseded.
+
+## Laptop checkpoint (superseded), 2026-12-24 07:50 UTC (13:20 IST)
 
 Operator directive: make a safe, resumable checkpoint before the laptop is transported. No full regression was
 started. Nothing was pushed. No provider or paid call was made. No data was deleted and nothing was reset.

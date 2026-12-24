@@ -10,7 +10,22 @@
 > - Lane G is saved but not integrated (`feat/M41-LG-journey-fixes` @ `8410a39`).
 >
 > Resume steps, pending tests and worktrees: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`, section
-> "Laptop checkpoint (resume here)".
+> "Laptop checkpoint (resume here)" (superseded by the workstation migration below).
+>
+> **Workstation migration 2026-12-24 (source laptop frozen):** development moves to a new Windows workstation.
+> - Package: `C:\Users\ABHISHEK KUMAR\Desktop\InsideEdge\BN_MIGRATION_20261224\package` (outside the repo):
+>   Git bundle of every ref, encrypted state archive (DB dumps, Temporal/Garage/Postgres volume copies, `.env`,
+>   `.local`, `.run`, `reference/`), `MIGRATION_MANIFEST.md`, `RESTORE_INSTRUCTIONS.md`, `NEXT_DEVELOPMENT_TASKS.md`.
+> - Lane G is merged (`765e909`); every service and infra container on the source laptop is stopped; DB at
+>   `0045_rc4_governance`; final backup `.local/backups/20261224T105730Z`. Do not restart the source stack once the
+>   destination runs (8 open Central Brain workflows would then exist twice).
+> - Final integrated regression at `765e909` (logs `.run/m41/final/`): selftest, security (0 findings), contracts,
+>   migrations, config check, deploy check and the WhatsApp gateway (41) passed. **4 failures:** backend 4395 passed /
+>   1 failed (`test_m41_le_benchmark_api.py::test_roles_scope_and_isolation`: READY 7, expected 0), frontend 651 / 1
+>   (`connected-m41-ld.spec.ts:341`: the proposal body now carries `corrects_proposal_id: null`), connected integration
+>   120 / 2 (`automation-studio.spec.ts:102` "draft v2" not shown; `m41-portals-sign-in.spec.ts:159` access-denied
+>   panel not shown although the backend refused with 403). Causes not confirmed; details and suspected causes in the
+>   migration package's `NEXT_DEVELOPMENT_TASKS.md`.
 
 - **Mission 40 recovery + Mission 41 (2026-12-24, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local commits only, nothing pushed).
   - Persistent DB `bn_sandbox_dev` is at **`0045_rc4_governance`**, the single code head.
