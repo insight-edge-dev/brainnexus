@@ -181,3 +181,11 @@ def test_filters(c):
     assert len(page["items"]) == 1 and page["more"] is True
     err(c.get(f"{BASE}/executions", headers=W.h("padmin1"), params={"tenant_id": A, "status": "GREAT"}), 422, "VALIDATION_FAILED")
     err(c.get(f"{BASE}/executions/not-an-id", headers=W.h("padmin1"), params={"tenant_id": A}), 422, "VALIDATION_FAILED")
+
+
+def test_the_team_sees_the_focused_tasks_it_can_start(c):
+    items = ok(c.get(f"{BASE}/tasks", headers=W.h(f"{A}-one:editor")))["items"]
+    hook = next(t for t in items if t["format"] == "opening_hook")
+    assert (hook["workflow_id"], hook["start"], hook["platforms"]) == ("W12", "objective", ["whatsapp"])
+    assert next(t for t in items if t["format"] == "sitemap")["prefix"] == "seo-diagnostics"
+    err(c.get(f"{BASE}/tasks", headers=W.h(f"{A}:viewer")), 403, "FORBIDDEN")

@@ -1114,7 +1114,8 @@ class CentralBrain:
         what = {"W02": "Ingest historical sources and backfill demand", "W03": "Monitor and verify live signals"}[
             params.workflow]
         req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
-                               platform="research", channel_id="research", format=params.workflow.lower(),
+                               platform="research", channel_id="research",
+                               format=params.variant or params.workflow.lower(),  # Mission 43: a format variant
                                research=params)
         return self.submit(p, req, f"research-{params.workflow.lower()}:{idem}", correlation_id)
 

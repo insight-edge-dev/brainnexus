@@ -14,6 +14,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -103,6 +104,9 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
   );
 }
 
+/** Mission 43: specific results an article request can ask for (its `variant`). */
+const W11_VARIANTS = ["article_keyword_metadata", "glossary", "claim_ledger"] as const;
+
 function splitList(v: string): string[] {
   return v
     .split(/[\n,]/)
@@ -112,6 +116,7 @@ function splitList(v: string): string[] {
 
 function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: string; offline: boolean; rules: ArticleRulesOut; actorId: string | null; onDone: () => void }) {
   const id = useId();
+  const variant = useVariant(W11_VARIANTS);
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
   const [kind, setKind] = useState<NonNullable<ArticleCreate["resource_kind"]>>("evergreen");
@@ -126,6 +131,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ArticleResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
 
   const sec = splitList(secondary);
   const secs = splitList(sections);
@@ -158,8 +164,10 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         slug: slug || null,
         structured_data_type: schema,
         distribution_platforms: platforms,
+        ...(variant.value ? { variant: variant.value as ArticleCreate["variant"] } : {}),
       };
       setResult(await sandboxApi.createArticle(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -199,6 +207,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             <label htmlFor={`${id}-aud`}>Audience</label>
             <input id={`${id}-aud`} className="input" maxLength={200} value={audience} disabled={dis} onChange={(e) => setAudience(e.target.value)} data-testid="w11-audience" />
           </div>
+          <VariantField id={`${id}-variant`} options={W11_VARIANTS} choice={variant} testId="w11-variant" disabled={dis} />
           <div className="field">
             <label htmlFor={`${id}-kind`}>Resource kind</label>
             <select id={`${id}-kind`} className="select" value={kind} disabled={dis} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -253,6 +262,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         {result && (
           <SubmissionOutcome run={result} actorId={actorId} testId="w11-result" what="whether this article package is accepted">
             {result.hold_code ? <p className="muted">Hold code: {humanize(result.hold_code)}.</p> : null}
+            <VariantOutcome variant={asked} executionId={result.execution_id} />
           </SubmissionOutcome>
         )}
       </div>

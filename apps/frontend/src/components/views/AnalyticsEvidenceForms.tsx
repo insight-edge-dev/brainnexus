@@ -13,7 +13,9 @@ import {
   EVENT_FIELDS,
   OBS_FIELDS,
   W16_TRIGGERS,
+  W16_VARIANTS,
   W17_TRIGGERS,
+  W17_VARIANTS,
   analyticsApi,
   attributionBody,
   attributionErrors,
@@ -27,6 +29,7 @@ import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
 import { KindBadge } from "../ui/workflow";
 import { RowEditor, type Row } from "../forms/RowEditor";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
 
 interface FormProps {
@@ -45,16 +48,18 @@ function Field({ id, label, value, onChange, maxLength = 24 }: { id: string; lab
   );
 }
 
-function useSubmit<B>(call: (body: B, key: string) => Promise<AnalyticsRunResult>, onDone: () => void) {
+function useSubmit<B extends { variant?: string | null }>(call: (body: B, key: string) => Promise<AnalyticsRunResult>, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyticsRunResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null); // the variant of the recorded run, not of the form
   async function submit(body: B) {
     setBusy(true);
     setError(null);
     setResult(null);
     try {
       setResult(await call(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -62,7 +67,7 @@ function useSubmit<B>(call: (body: B, key: string) => Promise<AnalyticsRunResult
       setBusy(false);
     }
   }
-  return { busy, error, result, submit };
+  return { busy, error, result, asked, submit };
 }
 
 const OFFLINE = "Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked.";
@@ -70,12 +75,13 @@ const OFFLINE = "Offline Demo Mode: submitting is disabled (no backend). The fie
 export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("manual_import");
+  const variant = useVariant(W16_VARIANTS);
   const [start, setStart] = useState("2026-12-01T00:00:00.000Z");
   const [end, setEnd] = useState("2026-12-08T00:00:00.000Z");
   const [observations, setObservations] = useState<Row[]>([{ ...obsRow(0), value: "12", channel_id: `${brandId || "brand"}-youtube-1` }]);
   const [note, setNote] = useState("");
   const s = useSubmit(analyticsApi.submitMetrics, onDone);
-  const draft = { brandId, trigger, start, end, observations, note };
+  const draft = { brandId, trigger, variant: variant.value, start, end, observations, note };
   const errors = metricsErrors(draft);
   return (
     <section className="card" data-testid="w16-form">
@@ -99,6 +105,7 @@ export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
               ))}
             </select>
           </div>
+          <VariantField id={`${id}-variant`} options={W16_VARIANTS} choice={variant} testId="w16-variant" />
           <Field id={`${id}-ws`} label="Reporting window start (UTC)" value={start} onChange={setStart} />
           <Field id={`${id}-we`} label="Reporting window end (UTC)" value={end} onChange={setEnd} />
         </div>
@@ -112,7 +119,11 @@ export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
-        {s.result && <SubmissionOutcome run={{ ...s.result, approval_id: s.result.approval_id ?? null }} actorId={actorId} testId="w16-result" what="whether this metric report is verified (approval applies nothing)" />}
+        {s.result && (
+          <SubmissionOutcome run={{ ...s.result, approval_id: s.result.approval_id ?? null }} actorId={actorId} testId="w16-result" what="whether this metric report is verified (approval applies nothing)">
+            <VariantOutcome variant={s.asked} executionId={s.result.execution_id} />
+          </SubmissionOutcome>
+        )}
       </div>
     </section>
   );
@@ -121,6 +132,7 @@ export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
 export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("verified_outcome");
+  const variant = useVariant(W17_VARIANTS);
   const [start, setStart] = useState("2026-12-01T00:00:00.000Z");
   const [end, setEnd] = useState("2026-12-08T00:00:00.000Z");
   const [compStart, setCompStart] = useState("");
@@ -128,7 +140,7 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
   const [events, setEvents] = useState<Row[]>([eventRow(0)]);
   const [note, setNote] = useState("");
   const s = useSubmit(analyticsApi.submitAttribution, onDone);
-  const draft = { brandId, trigger, start, end, compStart, compEnd, events, note };
+  const draft = { brandId, trigger, variant: variant.value, start, end, compStart, compEnd, events, note };
   const errors = attributionErrors(draft);
   return (
     <section className="card" data-testid="w17-form">
@@ -152,6 +164,7 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
               ))}
             </select>
           </div>
+          <VariantField id={`${id}-variant`} options={W17_VARIANTS} choice={variant} testId="w17-variant" />
           <Field id={`${id}-ws`} label="Attribution window start (UTC)" value={start} onChange={setStart} />
           <Field id={`${id}-we`} label="Attribution window end (UTC)" value={end} onChange={setEnd} />
           <Field id={`${id}-cs`} label="Comparison window start (UTC, optional)" value={compStart} onChange={setCompStart} />
@@ -167,7 +180,11 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
-        {s.result && <SubmissionOutcome run={{ ...s.result, approval_id: s.result.approval_id ?? null }} actorId={actorId} testId="w17-result" what="whether this attribution report is verified (approval applies nothing)" />}
+        {s.result && (
+          <SubmissionOutcome run={{ ...s.result, approval_id: s.result.approval_id ?? null }} actorId={actorId} testId="w17-result" what="whether this attribution report is verified (approval applies nothing)">
+            <VariantOutcome variant={s.asked} executionId={s.result.execution_id} />
+          </SubmissionOutcome>
+        )}
       </div>
     </section>
   );

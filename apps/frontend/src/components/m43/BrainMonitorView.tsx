@@ -17,6 +17,7 @@ import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas } from "../flow/FlowCanvas";
+import { FocusedTasks, ProposedChecks } from "./FocusedTasks";
 import { ConnectedOnly, rememberScope, useWorkspaceScope } from "../m37/common";
 import { LdHeader, LdTabs, LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
@@ -105,6 +106,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               key={shown.id}
               mode={mode}
               tenant={shown.tenant}
+              team={!client && !scope.admin}
               executionId={shown.id}
               onOpen={(e) => setOpen({ id: e, tenant: shown.tenant })}
               onBack={() => {
@@ -115,6 +117,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           ) : (
             <>
               {client ? null : <Overview mode={mode} tenant={chosen} role={role} onRole={setRole} />}
+              {client ? null : <FocusedTasks mode={mode} brand={scope.admin ? null : scope.brandId} canStart={!scope.admin} onOpen={(e) => setOpen({ id: e, tenant: null })} />}
               <Executions mode={mode} tenant={chosen} admin={scope.admin} client={client} role={role} onRole={setRole} onOpen={(e) => setOpen({ id: e.execution_id, tenant: scope.admin ? e.tenant_id : null })} />
             </>
           )}
@@ -332,7 +335,7 @@ function Executions({ mode, tenant, admin, client, role, onRole, onOpen }: { mod
 }
 
 // ---- one execution ------------------------------------------------------------------------------------------------------
-function Execution({ mode, tenant, executionId, onOpen, onBack }: { mode: ApiMode; tenant: string | null; executionId: string; onOpen: (id: string) => void; onBack: () => void }) {
+function Execution({ mode, tenant, team, executionId, onOpen, onBack }: { mode: ApiMode; tenant: string | null; team: boolean; executionId: string; onOpen: (id: string) => void; onBack: () => void }) {
   const loadX = useCallback(() => brainMonitorApi.explain(tenant, executionId), [tenant, executionId]);
   const loadL = useCallback(() => brainMonitorApi.lineage(tenant, executionId), [tenant, executionId]);
   const x = useSandbox<MonitorExplanation>(mode, loadX);
@@ -348,6 +351,9 @@ function Execution({ mode, tenant, executionId, onOpen, onBack }: { mode: ApiMod
             <Decision x={x.state.data!} onOpen={onOpen} />
             <Lineage l={l.state.data!} />
             <Records x={x.state.data!} />
+            {team && x.state.data!.decision.workflow_id ? (
+              <ProposedChecks mode={mode} workflowId={x.state.data!.decision.workflow_id} executionId={executionId} brand={x.state.data!.execution.brand_id} />
+            ) : null}
           </>
         )}
       </ResourceGate>

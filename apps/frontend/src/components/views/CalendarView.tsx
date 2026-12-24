@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
   BrandList,
@@ -20,6 +20,7 @@ import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
 
 /** Labels never suggest that anything was published: the furthest state is a *prepared* schedule. */
@@ -188,6 +189,8 @@ const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long
   ],
 };
 
+const ALL_ENTRY_FORMATS = [...new Set(Object.values(ENTRY_FORMATS).flatMap((l) => l.map((f) => f.value as string)))];
+
 /** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
 function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; onDone: () => void }) {
   const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
@@ -195,11 +198,17 @@ function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; st
   const [day, setDay] = useState(start);
   const [slot, setSlot] = useState("10:00");
   const [topic, setTopic] = useState("");
-  const [format, setFormat] = useState("");
+  const linked = useLinkedVariant(ALL_ENTRY_FORMATS); // `?variant=long_video` from the Central Brain page
+  const [format, setFormat] = useState<string>(linked);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (linked) panel.current?.scrollIntoView({ block: "center" });
+  }, [linked]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CalendarEntryOut | null>(null);
-  const channel = config.find((c) => c.channel_id === channelId) ?? config[0] ?? null;
+  const offers = (c: ChannelConfigItem) => (ENTRY_FORMATS[c.platform] ?? []).some((f) => f.value === linked);
+  const channel = config.find((c) => c.channel_id === channelId) ?? config.find(offers) ?? config[0] ?? null;
   const formats = ENTRY_FORMATS[channel?.platform ?? ""] ?? [];
   const fmt = formats.find((f) => f.value === format) ?? formats[0] ?? null;
 
@@ -223,7 +232,7 @@ function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; st
   }
 
   return (
-    <section className="card" data-testid="calendar-add-entry">
+    <section className="card" data-testid="calendar-add-entry" ref={panel}>
       <div className="card-head">
         <div>
           <h2>Add an entry</h2>

@@ -4,8 +4,9 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, installM37, m37Gets } from "./fixtures/m37-backend";
-import { filterAgents, lineageGraph } from "../src/lib/brain-monitor";
-import type { MonitorAgent, MonitorLineage } from "../src/contracts/generated";
+import { evidenceBody, filterAgents, filterTasks, lineageGraph } from "../src/lib/brain-monitor";
+import { backfillBody, signalsBody } from "../src/lib/research-client";
+import type { FocusedTask, MonitorAgent, MonitorLineage } from "../src/contracts/generated";
 
 const T = "2026-12-25T09:00:00.000Z";
 const RUN = "a47f506c-69a3-46cb-ac1c-5bf5a795c41e";
@@ -52,8 +53,19 @@ const lineage = {
   }),
   edges: STAGES.slice(1).map((target, i) => ({ source: STAGES[i], target, recorded: !["publication", "performance"].includes(target) && !["publication", "performance"].includes(STAGES[i]) })),
 };
+const task = (format: string, workflow_id: string, o: Partial<FocusedTask> = {}): FocusedTask => ({
+  format, workflow_id, workflow_name: `${workflow_id} workflow`, step: 1, role_id: "A19", role_name: "Design Agent", capability_id: "C022", capability_name: "Storyboard", start: "objective", platforms: ["whatsapp"], prefix: null, page: null, ...o,
+});
+const TASKS = [
+  task("carousel_storyboard", "W10", { platforms: ["whatsapp", "youtube"] }),
+  task("cta_copy_placement", "W15", { start: "evidence_run", platforms: ["journey"], prefix: "journeys" }),
+  task("weekly_trend_synthesis", "W02", { start: "page", platforms: ["research"], page: "/research" }),
+];
+const channel = (platform: string, i: number, brand = "fx-brand-a") => ({ brand_id: brand, channel_id: `${brand}-${platform}-${i}`, label: `${platform} channel ${i}`, live_enabled: false, planning_scope: true, platform, state: "PLANNING_SCOPE_LIVE_OFF", synthetic: true });
 const gets = (ctx: unknown) => ({
-  ...m37Gets(ctx), "brain-monitor/overview": overview, "brain-monitor/executions": { items: [ex(RUN, "production_run"), ex(GEN, "workflow")], more: false, synthetic: true },
+  ...m37Gets(ctx),
+  "brain-monitor/tasks": { items: TASKS, synthetic: true }, channels: { items: [channel("whatsapp", 1), channel("youtube", 1), channel("youtube", 2), channel("youtube", 1, "fx-brand-z")], synthetic: true },
+  "brain-monitor/overview": overview, "brain-monitor/executions": { items: [ex(RUN, "production_run"), ex(GEN, "workflow")], more: false, synthetic: true },
   [`brain-monitor/executions/${RUN}`]: explanation, [`brain-monitor/executions/${RUN}/lineage`]: lineage,
 });
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -112,6 +124,70 @@ test("a client viewer gets its own content story, no agents, routing or provider
   await expect(page.getByTestId("brain-decision")).toBeVisible();
   await expect(page.getByTestId("brain-routing")).toHaveCount(0);
   await expect(page.getByTestId("brain-providers")).toHaveCount(0);
+});
+
+test("a focused task is started from a topic and opens as an execution; the longer ones lead to their form", async ({ page }) => {
+  const log = await installM37(page, { ...gets(CTX_EDITOR), [`brain-monitor/executions/${GEN}`]: { ...explanation, execution: ex(GEN, "workflow") }, [`brain-monitor/executions/${GEN}/lineage`]: lineage }, (c) => {
+    if (c.path === "brain/executions") return { status: 202, body: { execution_id: GEN, status: "AWAITING_APPROVAL" } };
+    if (c.path === "journeys/runs") return { status: 422, body: { error_code: "VALIDATION_FAILED", message: "not enough evidence", correlation_id: "fx", retryable: false } };
+    return undefined;
+  });
+  await page.goto("/intelligence/brain");
+  const box = page.getByTestId("focused-tasks");
+  await box.locator("> summary").click();
+  await expect(box.getByTestId("focused-task")).toHaveCount(3);
+  await expect(box.getByRole("link", { name: "Open Research" })).toHaveAttribute("href", "/research?variant=weekly_trend_synthesis");
+  await box.locator('[data-format="cta_copy_placement"]').getByRole("button", { name: "Start" }).click();
+  await page.getByTestId("focused-intent").selectOption("commercial");
+  await page.getByTestId("focused-start").click();
+  await expect(page.getByTestId("focused-error")).toContainText("not enough evidence");
+  await page.getByRole("button", { name: "Back to the list" }).click();
+  await page.getByTestId("focused-search").fill("carousel");
+  await box.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByTestId("focused-start")).toBeDisabled();
+  await page.getByTestId("focused-topic").fill("Explain how to feed a starter");
+  await page.getByTestId("focused-platform").selectOption("youtube");
+  await expect(page.getByTestId("focused-channel").locator("option")).toHaveCount(2); // this brand's only
+  await page.getByTestId("focused-start").click();
+  await expect(page.getByTestId("brain-decision")).toBeVisible();
+  const posts = log.calls.filter((c) => c.method === "POST");
+  expect(posts.map((c) => c.body)).toEqual([
+    { brand_id: "fx-brand-a", variant: "cta_copy_placement", asset_intent: "commercial", target_platform: "whatsapp" },
+    { objective: "Explain how to feed a starter", brand_id: "fx-brand-a", platform: "youtube", channel_id: "fx-brand-a-youtube-1", format: "carousel_storyboard" },
+  ]);
+  expect(posts.every((c) => !!c.headers["idempotency-key"])).toBe(true);
+});
+
+test("proposed checks are labelled, and one that is switched off cannot be run", async ({ page }) => {
+  const annex = (proposal_id: string, workflow_id: string, enabled: boolean) => ({ proposal_id, role_id: "A07", capability_id: "C010", workflow_id, source_workflow_id: workflow_id, status: "PROPOSED", enabled });
+  const log = await installM37(page, { ...gets(CTX_EDITOR), "brain/proposed-annexes": { annexes: [annex("PX-1", "W09", true), annex("PX-2", "W09", false), annex("PX-3", "W12", true)] } }, (c) =>
+    c.path === "brain/proposed-annexes/PX-1/runs"
+      ? { status: 201, body: { proposal_id: "PX-1", proposal_status: "PROPOSED", advisory: true, target_execution_id: RUN, target_status: "AWAITING_APPROVAL", source_execution_id: RUN, source_step_id: "s1", run_status: "RECORDED", reason: null, output: null, warnings: ["advice only"], synthetic: true } }
+      : undefined,
+  );
+  await page.goto(`/intelligence/brain?execution_id=${RUN}`);
+  await expect(page.getByTestId("proposed-check")).toHaveCount(2);
+  await expect(page.locator('[data-id="PX-2"]').getByRole("button")).toBeDisabled();
+  await page.locator('[data-id="PX-1"]').getByRole("button").click();
+  await expect(page.getByTestId("proposed-result")).toContainText("advice only");
+  expect(log.calls.find((c) => c.method === "POST")?.body).toEqual({ brand_id: "fx-brand-a", target_execution_id: RUN });
+});
+
+test("an administrator sees the tasks but starts none of them", async ({ page }) => {
+  await installM37(page, gets(CTX_ADMIN));
+  await page.goto("/intelligence/brain");
+  await page.getByTestId("focused-tasks").locator("> summary").click();
+  await expect(page.getByTestId("focused-readonly")).toBeVisible();
+  await expect(page.locator('[data-format="carousel_storyboard"]').getByRole("button")).toBeDisabled();
+});
+
+test("pure helpers: a run body names its variant only when one was chosen", () => {
+  expect(filterTasks(TASKS, "trend w02").map((t) => t.format)).toEqual(["weekly_trend_synthesis"]);
+  expect(evidenceBody(task("sitemap", "W13", { start: "evidence_run", prefix: "seo-diagnostics" }), "b", { topic: "", platform: "seo", channel: "", intent: "informational" })).toEqual({ brand_id: "b", variant: "sitemap" });
+  const w02 = { brandId: "b", trigger: "missing_coverage", demandStart: T, demandEnd: T, contentStart: "", contentEnd: "", sources: [], records: [], note: "" };
+  expect("variant" in backfillBody(w02)).toBe(false);
+  expect(backfillBody({ ...w02, variant: "weekly_trend_synthesis" }).variant).toBe("weekly_trend_synthesis");
+  expect(signalsBody({ brandId: "b", trigger: "poll", variant: "emerging_signals", sources: [], signals: [], note: "" }).variant).toBe("emerging_signals");
 });
 
 test("pure helpers: agent filters and a graph that never turns a missing record into a state", () => {

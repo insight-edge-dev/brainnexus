@@ -383,32 +383,17 @@ dialog.modal::backdrop { background: rgba(3, 6, 15, 0.7); backdrop-filter: blur(
 .stage-legend { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.78rem; color: var(--text-2); margin: 4px 0 0; padding: 0; list-style: none; }
 .stage-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 
-/* Mission 37: link tabs, multi-step forms and the constrained workflow editor */
+/* Mission 37: link tabs, multi-step forms and the node palette of the workflow editor */
 .tab[aria-current="page"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); text-decoration: none; }
 a.tab { text-decoration: none; }
 .stepper { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .stepper li { font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-3); }
 .stepper li[aria-current="step"] { border-color: var(--primary); color: var(--text); background: var(--primary-soft); }
-.editor { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
-@media (max-width: 1100px) { .editor { grid-template-columns: minmax(0, 1fr); } }
 .palette { display: grid; gap: 0.75rem; max-height: 640px; overflow: auto; }
 .palette h3 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); margin: 0 0 0.3rem; }
 .palette button { width: 100%; justify-content: flex-start; }
-.canvas { position: relative; height: 640px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; }
-.canvas-inner { position: relative; }
-.canvas svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.wf-node { position: absolute; width: 180px; padding: 0.5rem 0.6rem; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 0.78rem; cursor: grab; user-select: none; touch-action: none; }
-.wf-node:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.wf-node[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
-.wf-node[data-issue="true"] { border-color: var(--bad, #f87171); }
-.wf-node[data-mandatory="true"] { border-style: double; border-width: 3px; }
-.wf-node .wf-type { color: var(--text-3); font-size: 0.68rem; }
-.wf-port { margin-top: 0.35rem; display: flex; gap: 0.3rem; }
-.wf-port .btn { padding: 0.1rem 0.4rem; font-size: 0.68rem; }
 
-/* Mission 38: on-canvas connection removal, media grid, unread badge */
-.wf-edge-del { position: absolute; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2, var(--surface)); color: var(--text-3); font-size: 0.85rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; opacity: 0.75; z-index: 1; }
-.wf-edge-del:hover, .wf-edge-del:focus-visible { opacity: 1; color: #fca5a5; border-color: rgba(248, 113, 113, 0.6); outline: none; box-shadow: 0 0 0 2px var(--danger-soft); }
+/* Mission 38: media grid, unread badge */
 .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem; padding: 1rem 1.25rem; }
 .media-tile { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
 .media-thumb { aspect-ratio: 16 / 10; background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 0.75rem; }
