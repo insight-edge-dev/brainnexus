@@ -3217,6 +3217,19 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface DecisionSummary {
+  "approval_level": string | null;
+  "approval_reasons": string[];
+  "missing_context": string[];
+  "reason_codes": string[];
+  "strategy_refs": string[];
+  "summary": string;
+  "topic": string | null;
+  "topic_reason": string | null;
+  "workflow_id": string | null;
+  "workflow_name": string | null;
+}
+
 export interface DefinitionCheck {
   "automation_id"?: string | null;
   "brand_id": string;
@@ -3619,6 +3632,22 @@ export interface FactoryRolesOut {
 export interface FactoryTargetCreate {
   "metric": "queue_age_minutes" | "sla_miss_rate" | "throughput_per_hour" | "capability_coverage";
   "value": number;
+}
+
+export interface FamilyMember {
+  "brand_id": string;
+  "created_at": string;
+  "execution_id": string;
+  "kind": "production_run" | "workflow";
+  "pipeline": string | null;
+  "relation": "this" | "production_run" | "generation" | "delegated";
+  "run_status": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "status": string;
+  "tenant_id": string;
+  "topic": string | null;
+  "updated_at": string;
+  "workflow_id": string | null;
 }
 
 export interface FireList {
@@ -4589,6 +4618,31 @@ export interface LifecycleListResponse {
   "synthetic"?: true;
 }
 
+export interface LineageEdge {
+  "recorded": boolean;
+  "source": string;
+  "target": string;
+}
+
+export interface LineageEvidence {
+  "at": string | null;
+  "id": string;
+  "label": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled" | null;
+  "synthetic": boolean | null;
+  "type": string;
+}
+
+export interface LineageNode {
+  "count": number;
+  "evidence": LineageEvidence[];
+  "id": string;
+  "label": string;
+  "recorded": boolean;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled" | null;
+  "summary": string;
+}
+
 export interface LocalizeBody {
   "brand_id"?: string | null;
   "glossary"?: GlossaryTerm[];
@@ -5009,6 +5063,190 @@ export interface ModalityResultOut {
   "request": Record<string, unknown>;
   "status": "PASS" | "FAIL" | "HELD" | "ERROR";
   "synthetic"?: true;
+}
+
+export interface MonitorAgent {
+  "department": string | null;
+  "failed_steps": number;
+  "last_active_at": string | null;
+  "name": string;
+  "owns_steps_in": string[];
+  "path": "EXECUTABLE" | "PROPOSED_ONLY" | "BLOCKED_BY_POLICY" | "DISABLED_BY_SCOPE" | "NO_PATH";
+  "path_reason": string | null;
+  "ran_in": string[];
+  "recently_active": boolean;
+  "role_id": string;
+  "steps": number;
+}
+
+export interface MonitorCheck {
+  "id": string;
+  "name": string | null;
+  "reason": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "status": string;
+}
+
+export interface MonitorContext {
+  "execution_id": string;
+  "key": string | null;
+  "records": number;
+  "source": string | null;
+  "status": string | null;
+  "trust": string | null;
+}
+
+export interface MonitorCounts {
+  "executable": number;
+  "executions": number;
+  "recently_active": number;
+  "registered": number;
+}
+
+export interface MonitorExecution {
+  "brand_id": string;
+  "created_at": string;
+  "execution_id": string;
+  "kind": "production_run" | "workflow";
+  "pipeline": string | null;
+  "run_status": string | null;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "status": string;
+  "tenant_id": string;
+  "topic": string | null;
+  "updated_at": string;
+  "workflow_id": string | null;
+}
+
+export interface MonitorExecutionList {
+  "items": MonitorExecution[];
+  "more": boolean;
+  "synthetic": true;
+}
+
+export interface MonitorExplanation {
+  "checks": MonitorCheck[];
+  "context": MonitorContext[];
+  "costs_visible": boolean;
+  "decision": DecisionSummary;
+  "detail_level": "internal" | "client";
+  "execution": MonitorExecution;
+  "family": FamilyMember[];
+  "knowledge": MonitorKnowledge[];
+  "memory": MonitorMemory;
+  "proposals": MonitorProposal[];
+  "providers": MonitorProvider[];
+  "routing": MonitorRouting[];
+  "sources": MonitorSource[];
+  "synthetic": true;
+  "withheld": string[];
+}
+
+export interface MonitorKnowledge {
+  "capability_id": string | null;
+  "claim_support": boolean;
+  "created_at": string;
+  "execution_id": string;
+  "freshness": string | null;
+  "item_id": string;
+  "item_ref": string;
+  "level": "shared" | "client" | "brand";
+  "node_path": string | null;
+  "permission_basis": string | null;
+  "purpose": string;
+  "role_id": string | null;
+  "score": number | null;
+  "source_label": string | null;
+  "step_id": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "usage": "context" | "provided" | "cited";
+}
+
+export interface MonitorLineage {
+  "edges": LineageEdge[];
+  "execution": MonitorExecution;
+  "missing": string[];
+  "nodes": LineageNode[];
+  "root_execution_id": string;
+  "synthetic": true;
+  "withheld": string[];
+}
+
+export interface MonitorMemory {
+  "brand": number;
+  "category": number;
+  "written": string[];
+}
+
+export interface MonitorOverview {
+  "agents": MonitorAgent[];
+  "clients": number;
+  "counts": MonitorCounts;
+  "note": string;
+  "since": string;
+  "synthetic": true;
+  "window_days": number;
+  "workflows": MonitorWorkflow[];
+}
+
+export interface MonitorProposal {
+  "at": string | null;
+  "id": string | null;
+  "kind": "learning" | "annex" | "supporting";
+  "label": string;
+  "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
+  "status": string | null;
+}
+
+export interface MonitorProvider {
+  "attempts": number;
+  "cost_microcredits": number | null;
+  "created_at": string;
+  "error_kind": string | null;
+  "model_id": string | null;
+  "operation": string;
+  "provider_id": string;
+  "request_id": string;
+  "state": string;
+  "synthetic": boolean;
+}
+
+export interface MonitorRouting {
+  "attempt": number | null;
+  "authorized": boolean;
+  "capability_id": string | null;
+  "execution_id": string;
+  "rejected": RejectedAgent[];
+  "restrictions": string[];
+  "role_id": string;
+  "role_name": string | null;
+  "selected_because": string[];
+  "status": string;
+  "step_id": string | null;
+  "workflow_id": string | null;
+}
+
+export interface MonitorSource {
+  "freshness": string | null;
+  "items": number;
+  "kind": string | null;
+  "label": string | null;
+  "level": "shared" | "client" | "brand" | "research";
+  "permission_basis": string | null;
+  "source_ref": string;
+  "synthetic": boolean;
+}
+
+export interface MonitorWorkflow {
+  "agents": string[];
+  "executable_steps": number;
+  "executions": number;
+  "name": string;
+  "path": "EXECUTABLE" | "PROPOSED_ONLY" | "BLOCKED_BY_POLICY" | "DISABLED_BY_SCOPE" | "NO_PATH";
+  "status_counts": StatusCount[];
+  "steps": number;
+  "workflow_id": string;
 }
 
 export interface MonitoringRunCreate {
@@ -7245,6 +7483,12 @@ export interface RegistryReviewView {
   "reviewer_id": string;
 }
 
+export interface RejectedAgent {
+  "capability_id": string | null;
+  "reason": string | null;
+  "role_id": string | null;
+}
+
 export interface ReleaseIn {
   "expected_fence": number;
 }
@@ -8340,6 +8584,11 @@ export interface StagingUsageSummary {
   "variance_microcredits": number;
   "window_end": string;
   "window_start": string;
+}
+
+export interface StatusCount {
+  "count": number;
+  "status": string;
 }
 
 export interface StatusIn {
