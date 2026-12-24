@@ -1,0 +1,114 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K20 schema generated from brain_nexus.core.rc4_contracts.K20CreditLedgerEntry (thin typed mirror of table credit_ledger_entries); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.",
+  "properties": {
+    "actor_id": {
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "available_delta": {
+      "title": "Available Delta",
+      "type": "integer"
+    },
+    "brand_id": {
+      "title": "Brand Id",
+      "type": "string"
+    },
+    "consumed_delta": {
+      "minimum": 0,
+      "title": "Consumed Delta",
+      "type": "integer"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "execution_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Execution Id"
+    },
+    "granted_delta": {
+      "title": "Granted Delta",
+      "type": "integer"
+    },
+    "idempotency_key": {
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "grant",
+        "reserve",
+        "settle",
+        "release"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "reservation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reservation Id"
+    },
+    "reserved_delta": {
+      "title": "Reserved Delta",
+      "type": "integer"
+    },
+    "synthetic": {
+      "const": true,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "transaction_id": {
+      "title": "Transaction Id",
+      "type": "string"
+    },
+    "wallet_id": {
+      "title": "Wallet Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "transaction_id",
+    "tenant_id",
+    "brand_id",
+    "wallet_id",
+    "reservation_id",
+    "kind",
+    "idempotency_key",
+    "granted_delta",
+    "available_delta",
+    "reserved_delta",
+    "consumed_delta",
+    "reason",
+    "actor_id",
+    "execution_id",
+    "synthetic",
+    "created_at"
+  ],
+  "title": "K20CreditLedgerEntry",
+  "type": "object"
+}

@@ -1,0 +1,359 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K10 schema generated from brain_nexus.core.rc4_contracts.K10SessionRecord (thin typed mirror of brain_nexus.agents.central_brain.skills_thinktank.SessionRecordOutput); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "K10Alternative": {
+      "additionalProperties": false,
+      "properties": {
+        "option_id": {
+          "title": "Option Id",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "option_id",
+        "title",
+        "status",
+        "reason"
+      ],
+      "title": "K10Alternative",
+      "type": "object"
+    },
+    "K10Dissent": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "preference",
+            "reservation",
+            "rejected_position"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lens": {
+          "title": "Lens",
+          "type": "string"
+        },
+        "preferred_option_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Preferred Option Id"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "role_id": {
+          "title": "Role Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "lens",
+        "role_id",
+        "preferred_option_id",
+        "reason"
+      ],
+      "title": "K10Dissent",
+      "type": "object"
+    },
+    "K10Option": {
+      "additionalProperties": false,
+      "properties": {
+        "option_id": {
+          "title": "Option Id",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "option_id",
+        "title",
+        "status"
+      ],
+      "title": "K10Option",
+      "type": "object"
+    },
+    "K10Owner": {
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Identity"
+        },
+        "level": {
+          "title": "Level",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "level",
+        "identity"
+      ],
+      "title": "K10Owner",
+      "type": "object"
+    },
+    "K10Participant": {
+      "additionalProperties": false,
+      "properties": {
+        "lens": {
+          "title": "Lens",
+          "type": "string"
+        },
+        "role_id": {
+          "title": "Role Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lens",
+        "role_id"
+      ],
+      "title": "K10Participant",
+      "type": "object"
+    },
+    "K10Record": {
+      "additionalProperties": false,
+      "properties": {
+        "abstentions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Abstentions",
+          "type": "array"
+        },
+        "closure": {
+          "const": "PENDING_HUMAN_APPROVAL",
+          "title": "Closure",
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/K10Option"
+        },
+        "decision_owner": {
+          "$ref": "#/$defs/K10Owner"
+        },
+        "dissent": {
+          "items": {
+            "$ref": "#/$defs/K10Dissent"
+          },
+          "title": "Dissent",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "max_rounds": {
+          "minimum": 1,
+          "title": "Max Rounds",
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "fast",
+            "collaborative",
+            "think_tank",
+            "executive_council"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/$defs/K10Participant"
+          },
+          "title": "Participants",
+          "type": "array"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "rationale": {
+          "title": "Rationale",
+          "type": "string"
+        },
+        "rejected_alternatives": {
+          "items": {
+            "$ref": "#/$defs/K10Alternative"
+          },
+          "title": "Rejected Alternatives",
+          "type": "array"
+        },
+        "rounds_used": {
+          "minimum": 0,
+          "title": "Rounds Used",
+          "type": "integer"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "question",
+        "mode",
+        "participants",
+        "decision",
+        "rationale",
+        "rejected_alternatives",
+        "dissent",
+        "abstentions",
+        "evidence_ids",
+        "rounds_used",
+        "max_rounds",
+        "decision_owner",
+        "closure"
+      ],
+      "title": "K10Record",
+      "type": "object"
+    },
+    "K10Versions": {
+      "additionalProperties": false,
+      "properties": {
+        "context_version": {
+          "title": "Context Version",
+          "type": "string"
+        },
+        "matrix_sha256": {
+          "title": "Matrix Sha256",
+          "type": "string"
+        },
+        "plan_sha256": {
+          "title": "Plan Sha256",
+          "type": "string"
+        },
+        "records_sha256": {
+          "title": "Records Sha256",
+          "type": "string"
+        },
+        "registry_sha256": {
+          "title": "Registry Sha256",
+          "type": "string"
+        },
+        "review_sha256": {
+          "title": "Review Sha256",
+          "type": "string"
+        },
+        "session_sha256": {
+          "title": "Session Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registry_sha256",
+        "context_version",
+        "session_sha256",
+        "records_sha256",
+        "matrix_sha256",
+        "plan_sha256",
+        "review_sha256"
+      ],
+      "title": "K10Versions",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A bounded Think Tank decision record (no transcript, no private reasoning) pending a named human.",
+  "properties": {
+    "checks": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "title": "Checks",
+      "type": "object"
+    },
+    "decision": {
+      "const": "HOLD_FOR_HUMAN_APPROVAL",
+      "title": "Decision",
+      "type": "string"
+    },
+    "hashes": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Hashes",
+      "type": "object"
+    },
+    "passport_update": {
+      "additionalProperties": true,
+      "title": "Passport Update",
+      "type": "object"
+    },
+    "record": {
+      "$ref": "#/$defs/K10Record"
+    },
+    "record_id": {
+      "title": "Record Id",
+      "type": "string"
+    },
+    "record_sha256": {
+      "title": "Record Sha256",
+      "type": "string"
+    },
+    "version_name": {
+      "title": "Version Name",
+      "type": "string"
+    },
+    "versions": {
+      "$ref": "#/$defs/K10Versions"
+    }
+  },
+  "required": [
+    "record_id",
+    "version_name",
+    "record",
+    "versions",
+    "passport_update",
+    "decision",
+    "checks",
+    "hashes",
+    "record_sha256"
+  ],
+  "title": "K10SessionRecord",
+  "type": "object"
+}

@@ -1,0 +1,160 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K08 schema generated from brain_nexus.agents.central_brain.skills_analytics.MetricFact (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A versioned metric fact (shared by W16 step 3, the W17 funnel and the W18 inputs).",
+  "properties": {
+    "channel_id": {
+      "title": "Channel Id",
+      "type": "string"
+    },
+    "definition_version": {
+      "title": "Definition Version",
+      "type": "integer"
+    },
+    "evidence_class": {
+      "enum": [
+        "recorded",
+        "manual",
+        "synthetic"
+      ],
+      "title": "Evidence Class",
+      "type": "string"
+    },
+    "evidence_ref": {
+      "title": "Evidence Ref",
+      "type": "string"
+    },
+    "fact_id": {
+      "title": "Fact Id",
+      "type": "string"
+    },
+    "measure_class": {
+      "enum": [
+        "native",
+        "first_party",
+        "calculated",
+        "estimated"
+      ],
+      "title": "Measure Class",
+      "type": "string"
+    },
+    "metric": {
+      "title": "Metric",
+      "type": "string"
+    },
+    "missing_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Missing Reason"
+    },
+    "observed_at": {
+      "title": "Observed At",
+      "type": "string"
+    },
+    "platform": {
+      "title": "Platform",
+      "type": "string"
+    },
+    "record_id": {
+      "title": "Record Id",
+      "type": "string"
+    },
+    "segment": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Segment"
+    },
+    "status": {
+      "enum": [
+        "RECORDED",
+        "MISSING"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "supersedes": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "unit": {
+      "title": "Unit",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Value"
+    },
+    "version": {
+      "title": "Version",
+      "type": "integer"
+    },
+    "window_days": {
+      "title": "Window Days",
+      "type": "number"
+    },
+    "window_end_at": {
+      "title": "Window End At",
+      "type": "string"
+    },
+    "window_start_at": {
+      "title": "Window Start At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "fact_id",
+    "version",
+    "platform",
+    "channel_id",
+    "metric",
+    "value",
+    "unit",
+    "status",
+    "measure_class",
+    "evidence_class",
+    "synthetic",
+    "window_start_at",
+    "window_end_at",
+    "window_days",
+    "observed_at",
+    "definition_version",
+    "record_id",
+    "evidence_ref"
+  ],
+  "title": "MetricFact",
+  "type": "object"
+}
