@@ -27,7 +27,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -104,7 +104,7 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:

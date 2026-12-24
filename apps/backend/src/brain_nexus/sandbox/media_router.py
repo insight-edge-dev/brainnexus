@@ -44,7 +44,7 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
 from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
@@ -260,7 +260,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:

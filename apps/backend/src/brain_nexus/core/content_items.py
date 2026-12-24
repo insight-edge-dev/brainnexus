@@ -35,7 +35,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
+from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 
@@ -366,7 +366,7 @@ class ContentCenter:
             if tenant_id:
                 return [(tenant_id, None)]
             if not all_clients:
-                raise ContentError(422, "VALIDATION_FAILED", "tenant_id is required for a platform administrator")
+                raise ContentError(422, CLIENT_REQUIRED, "tenant_id is required for a platform administrator")
             return [(t, None) for t in self.clients.tenant_ids() if t != operator_tenant()]
         tid = target_tenant(p, tenant_id)
         return [(tid, p.scope.brand_id)]

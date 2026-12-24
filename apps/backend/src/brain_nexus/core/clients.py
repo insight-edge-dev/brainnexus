@@ -39,6 +39,9 @@ from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 
 PLATFORM_ADMIN_ROLE = "platform_admin"
+# Mission 43: a missing scope selection has its own codes (it used to share VALIDATION_FAILED with every rejected body)
+CLIENT_REQUIRED = "CLIENT_REQUIRED"  # a platform administrator did not name the client
+BRAND_REQUIRED = "BRAND_REQUIRED"    # a principal of several brands did not name the brand
 CLIENT_ADMIN_ROLE = "tenant_admin"
 STATUSES = ("onboarding", "active", "suspended", "archived")
 TRANSITIONS: dict[str, frozenset[str]] = {
@@ -103,7 +106,7 @@ def target_tenant(p: Principal, tenant_id: str | None) -> str:
     """The client a request addresses: a platform admin must name it; anyone else is pinned to its own tenant."""
     if is_platform_admin(p):
         if not tenant_id:
-            raise ClientError(422, "VALIDATION_FAILED", "tenant_id is required for a platform administrator")
+            raise ClientError(422, CLIENT_REQUIRED, "tenant_id is required for a platform administrator")
         return tenant_id
     if tenant_id not in (None, p.scope.tenant_id):
         raise ClientError(403, "SCOPE_DENIED", "client is outside the authenticated scope")

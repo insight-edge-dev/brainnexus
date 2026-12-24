@@ -17,7 +17,7 @@ const TENANT_MSG = "tenant_id is required for a platform administrator";
 /** The routers that read one brand of the principal's own organization. */
 const BRAND_PINNED = /^(creative|media|cockpit)\/|^platforms\/(?!connectors$|format-limits$)/;
 const pinned = (c: Call): Reply =>
-  BRAND_PINNED.test(c.path) && c.method === "GET" && c.path !== "creative/profiles" && !new URLSearchParams(c.search).get("brand_id") ? err(422, "VALIDATION_FAILED", BRAND_MSG) : undefined;
+  BRAND_PINNED.test(c.path) && c.method === "GET" && c.path !== "creative/profiles" && !new URLSearchParams(c.search).get("brand_id") ? err(422, "BRAND_REQUIRED", BRAND_MSG) : undefined;
 
 /** A Super Admin as the backend sees one: the operator organization, no brand of its own. */
 function adminGets(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -88,7 +88,7 @@ test.describe("client and brand must be selected", () => {
   const automations: Handler = (c) => {
     if (c.method !== "GET" || !/^automations\/(fx-auto-1|runs\/fx-run-queued)$/.test(c.path)) return undefined;
     const t = new URLSearchParams(c.search).get("tenant_id");
-    if (!t) return err(422, "VALIDATION_FAILED", TENANT_MSG);
+    if (!t) return err(422, "CLIENT_REQUIRED", TENANT_MSG);
     return t === "fx-client-a" ? undefined : err(404, "AUTOMATION_NOT_FOUND", "automation not found");
   };
 
@@ -98,7 +98,7 @@ test.describe("client and brand must be selected", () => {
     await page.goto("/automations/fx-auto-1");
     const s = page.getByTestId("scope-required");
     await expect(s).toHaveAttribute("data-missing", "client");
-    await expect(s).toContainText("VALIDATION_FAILED");
+    await expect(s).toContainText("CLIENT_REQUIRED");
     await noOutage(page);
     // the wrong client is "not found", and the selector stays reachable
     await s.getByTestId("scope-required-bar-tenant").selectOption("fx-client-b");
@@ -116,7 +116,7 @@ test.describe("client and brand must be selected", () => {
 
   test("/content/[id] without a client in the link: the chosen client goes into the address", async ({ page }) => {
     await installM37(page, { ...m41Gets("admin"), "clients/platform-operator": OPERATOR, "platform/clients": adminGets()["platform/clients"], [`content/items/${CID}`]: detail() }, (c) =>
-      c.path === `content/items/${CID}` && !c.search.includes("tenant_id=") ? err(422, "VALIDATION_FAILED", TENANT_MSG) : undefined,
+      c.path === `content/items/${CID}` && !c.search.includes("tenant_id=") ? err(422, "CLIENT_REQUIRED", TENANT_MSG) : undefined,
     );
     await page.goto(`/content/${CID}`);
     await expect(page.getByTestId("scope-required")).toBeVisible();
