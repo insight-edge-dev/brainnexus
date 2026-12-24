@@ -682,6 +682,7 @@ class KnowledgeAcquisition:
                 if e.published_at is not None:
                     iso = format_utc(e.published_at)
                     latest = iso if latest is None or iso > latest else latest
+            earlier = enrichment.enrich_missing(conn, level=level, tenant=tenant)  # items stored before enrichment
             after = {**cursor, "position": latest} if latest else cursor
             conn.execute(text("UPDATE knowledge_sources SET cursor=CAST(:c AS jsonb), last_collected_at=:n,"
                               " consecutive_failures=0, next_retry_at=NULL, last_error_code=NULL, updated_at=now()"
@@ -698,7 +699,8 @@ class KnowledgeAcquisition:
                 " detail=CAST(:d AS jsonb) WHERE run_id=:r"),
                 {"ca": json.dumps(after), "nc": counts["new"], "dc": counts["duplicate"], "rc": counts["rejected"],
                  "qc": counts["quarantined"], "d": json.dumps({**fetch_info, "item_ids": new_ids[:200],
-                                                                  "semantic_duplicates": near}),
+                                                                  "semantic_duplicates": near,
+                                                                  "enriched_earlier": earlier}),
                  "r": run_id, "fin": max(self.clock(), now)})
             audit_event(conn, self.settings, tenant=tenant, actor=actor, event_type="knowledge.collection_completed",
                         ref=run_id, detail={"run_id": run_id, "source_id": sid, **counts},
