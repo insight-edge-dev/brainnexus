@@ -3218,6 +3218,7 @@ export interface DataUseIn {
 }
 
 export interface DefinitionCheck {
+  "automation_id"?: string | null;
   "brand_id": string;
   "definition": Record<string, unknown>;
 }
@@ -5035,6 +5036,11 @@ export interface NicheSelection {
   "selection_id": string;
   "unusable_reason"?: string | null;
   "usable": boolean;
+}
+
+export interface NodeChange {
+  "field": string;
+  "kind": "added" | "removed" | "changed";
 }
 
 export interface NotPublications {
@@ -7515,6 +7521,10 @@ export interface ResolvedTemplate {
   "template_id": string;
 }
 
+export interface RestoreIn {
+  "expected_latest_version": number;
+}
+
 export interface RetentionPolicy {
   "auto_request_purge_synthetic"?: boolean;
   "other_days"?: number;
@@ -9345,6 +9355,19 @@ export interface ValidationReport {
   "unverifiable": string[];
   "verdict": "PASS" | "FAIL" | "UNVERIFIABLE";
   "violations": string[];
+}
+
+export interface VersionCompareOut {
+  "automation_id": string;
+  "edges": Record<string, (Record<string, string>)[]>;
+  "from_state": string;
+  "from_version": number;
+  "identical": boolean;
+  "layout_changed": string[];
+  "nodes": Record<string, (Record<string, unknown>)[]>;
+  "settings": NodeChange[];
+  "to_state": string;
+  "to_version": number;
 }
 
 export interface VideoRef {

@@ -21181,6 +21181,18 @@
       "DefinitionCheck": {
         "additionalProperties": false,
         "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
           "brand_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -32969,6 +32981,30 @@
           "usable"
         ],
         "title": "NicheSelection",
+        "type": "object"
+      },
+      "NodeChange": {
+        "additionalProperties": true,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "kind"
+        ],
+        "title": "NodeChange",
         "type": "object"
       },
       "NotPublications": {
@@ -49012,6 +49048,21 @@
         "title": "ResolvedTemplate",
         "type": "object"
       },
+      "RestoreIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_latest_version": {
+            "minimum": 1.0,
+            "title": "Expected Latest Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_latest_version"
+        ],
+        "title": "RestoreIn",
+        "type": "object"
+      },
       "RetentionPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -60605,6 +60656,87 @@
         "title": "ValidationReport",
         "type": "object"
       },
+      "VersionCompareOut": {
+        "additionalProperties": true,
+        "properties": {
+          "automation_id": {
+            "title": "Automation Id",
+            "type": "string"
+          },
+          "edges": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Edges",
+            "type": "object"
+          },
+          "from_state": {
+            "title": "From State",
+            "type": "string"
+          },
+          "from_version": {
+            "title": "From Version",
+            "type": "integer"
+          },
+          "identical": {
+            "title": "Identical",
+            "type": "boolean"
+          },
+          "layout_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layout Changed",
+            "type": "array"
+          },
+          "nodes": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Nodes",
+            "type": "object"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/NodeChange"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "to_state": {
+            "title": "To State",
+            "type": "string"
+          },
+          "to_version": {
+            "title": "To Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "automation_id",
+          "from_version",
+          "to_version",
+          "from_state",
+          "to_state",
+          "identical",
+          "nodes",
+          "edges",
+          "settings",
+          "layout_changed"
+        ],
+        "title": "VersionCompareOut",
+        "type": "object"
+      },
       "VideoRef": {
         "additionalProperties": false,
         "properties": {
@@ -68327,6 +68459,98 @@
         ]
       }
     },
+    "/sandbox/v1/automations/{automation_id}/compare": {
+      "get": {
+        "operationId": "compare_versions_sandbox_v1_automations__automation_id__compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base",
+            "required": true,
+            "schema": {
+              "title": "Base",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "other",
+            "required": true,
+            "schema": {
+              "title": "Other",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionCompareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Versions",
+        "tags": [
+          "automation-studio"
+        ]
+      }
+    },
     "/sandbox/v1/automations/{automation_id}/runs": {
       "post": {
         "operationId": "start_run_sandbox_v1_automations__automation_id__runs_post",
@@ -69132,6 +69356,178 @@
           }
         },
         "summary": "Approve",
+        "tags": [
+          "automation-studio"
+        ]
+      }
+    },
+    "/sandbox/v1/automations/{automation_id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "restore_version_sandbox_v1_automations__automation_id__versions__version__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Version",
+        "tags": [
+          "automation-studio"
+        ]
+      }
+    },
+    "/sandbox/v1/automations/{automation_id}/versions/{version}/test-run": {
+      "post": {
+        "operationId": "test_version_sandbox_v1_automations__automation_id__versions__version__test_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Version",
         "tags": [
           "automation-studio"
         ]
