@@ -409,7 +409,7 @@ export interface ArticleCreate {
   "slug"?: string | null;
   "structured_data_type"?: "Article" | "FAQPage" | "none";
   "title": string;
-  "variant"?: "article_keyword_metadata" | null;
+  "variant"?: "article_keyword_metadata" | "glossary" | "claim_ledger" | null;
 }
 
 export interface ArticleList {
@@ -3913,6 +3913,26 @@ export interface FireList {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface FocusedTask {
+  "capability_id": string;
+  "capability_name": string;
+  "format": string;
+  "page": string | null;
+  "platforms": string[];
+  "prefix": string | null;
+  "role_id": string;
+  "role_name": string;
+  "start": "objective" | "evidence_run" | "page";
+  "step": number;
+  "workflow_id": string;
+  "workflow_name": string;
+}
+
+export interface FocusedTaskList {
+  "items": FocusedTask[];
+  "synthetic": true;
 }
 
 export interface FormatCount {
@@ -8322,6 +8342,7 @@ export interface ResearchBackfillCreate {
   "records"?: (Record<string, unknown>)[];
   "sources": (Record<string, unknown>)[];
   "trigger"?: "new_universe" | "missing_coverage" | "scheduled_refresh";
+  "variant"?: "weekly_trend_synthesis" | "monthly_theme_synthesis" | null;
 }
 
 export interface ResearchConnectorList {
@@ -8438,6 +8459,7 @@ export interface ResearchSignalsCreate {
   "signals"?: (Record<string, unknown>)[];
   "sources": (Record<string, unknown>)[];
   "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
+  "variant"?: "emerging_signals" | "unanswered_questions" | "predictive_hypotheses" | null;
 }
 
 export interface ResolvedTemplate {
