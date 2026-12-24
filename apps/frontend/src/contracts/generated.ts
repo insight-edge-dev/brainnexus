@@ -670,6 +670,207 @@ export interface B6FStepSummary {
   "step": number;
 }
 
+export interface BenchmarkActivationPresence {
+  "billing_approve": boolean;
+  "go": boolean;
+  "owner_verify": boolean;
+  "provider_approve": boolean;
+  "provider_id": string;
+}
+
+export interface BenchmarkBriefInput {
+  "aspect": "1:1" | "4:5" | "9:16" | "16:9";
+  "calc_inputs"?: Record<string, number> | null;
+  "calc_kind"?: string | null;
+  "copy_override"?: Record<string, unknown> | null;
+  "format_key": string;
+  "platform": "youtube" | "whatsapp";
+  "topic": string;
+  "topic_key"?: string | null;
+  "units"?: number | null;
+}
+
+export interface BenchmarkDefinition {
+  "composed_script": Record<string, unknown>;
+  "definition_sha256"?: string;
+  "deliverables": BenchmarkDeliverable[];
+  "label"?: string;
+  "niche": Record<string, string>;
+  "rules": string[];
+  "samples": BenchmarkSample[];
+  "schema_id"?: "bn.benchmark.m41.v1";
+  "stages": BenchmarkStage[];
+  "version"?: string;
+}
+
+export interface BenchmarkDeliverable {
+  "aspect": string;
+  "brief": BenchmarkBriefInput;
+  "category": "static_graphic" | "financial_infographic" | "carousel" | "youtube_thumbnail" | "motion_graphic" | "faceless_short" | "presenter_short" | "hybrid_short" | "longform";
+  "compliance": Record<string, unknown>;
+  "content_of"?: string | null;
+  "deliverable_id": string;
+  "format_key": string;
+  "kind": "static" | "carousel" | "thumbnail" | "video";
+  "knowledge_refs": string[];
+  "max_duration_ms"?: number | null;
+  "min_duration_ms"?: number | null;
+  "narration_max_chars"?: number | null;
+  "platform": "youtube" | "whatsapp";
+  "presenter_max_chars"?: number | null;
+  "production_pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "production_topic": string;
+  "stages": ("first" | "full")[];
+  "steps": BenchmarkStep[];
+  "title": string;
+  "variant": string;
+  "workflow_id": string;
+}
+
+export interface BenchmarkEvidenceOut {
+  "human_acceptance"?: "PENDING";
+  "items": (Record<string, unknown>)[];
+  "label": string;
+  "mode": string | null;
+  "not_reported": string;
+  "publish"?: "BLOCKED";
+  "run_id": string;
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+}
+
+export interface BenchmarkPlanOut {
+  "brand_id": string | null;
+  "conflicts": (Record<string, unknown>)[];
+  "label": string;
+  "lines": (Record<string, unknown>)[];
+  "live_command"?: string | null;
+  "media_store": string;
+  "mode": string;
+  "pending_owner": string[];
+  "presenter_bound": Record<string, unknown>;
+  "providers": Record<string, string>;
+  "stage": string;
+  "stage_maximum": string;
+  "store_uploads"?: Record<string, unknown> | null;
+  "synthetic"?: boolean;
+}
+
+export interface BenchmarkReadinessCount {
+  "count": number;
+  "status": string;
+}
+
+export interface BenchmarkReadinessOut {
+  "activation_records": BenchmarkActivationPresence[];
+  "available": boolean;
+  "checks": (Record<string, unknown>)[];
+  "counts": BenchmarkReadinessCount[];
+  "generated_on": string | null;
+  "held": string[];
+  "label": string;
+  "network_calls"?: number;
+  "pending_owner": string[];
+  "providers": string[];
+  "ready_for_live_first_stage": boolean;
+  "rows": (Record<string, unknown>)[];
+}
+
+export interface BenchmarkRunCreate {
+  "avatar_id"?: string | null;
+  "brand_id": string;
+  "confirm_spend"?: boolean;
+  /** optional subset of the stage's deliverables (D01..D12) */
+  "deliverables"?: string[] | null;
+  "max_microcredits"?: number | null;
+  "mode"?: "mock" | "live";
+  "narration_voice_id"?: string | null;
+  "planned_offset_days"?: number;
+  "presenter_voice_id"?: string | null;
+  "property_id"?: string | null;
+  /** one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item) */
+  "repair"?: boolean;
+  /** run the stage's provider samples and the composed video */
+  "samples"?: boolean;
+  /** 1 = platform size; 2..4 = previews (QC holds a preview as not deliverable) */
+  "scale"?: number;
+  "stage"?: "first" | "full";
+}
+
+export interface BenchmarkRunList {
+  "items": BenchmarkRunSummary[];
+  "label"?: string;
+  "synthetic"?: boolean;
+}
+
+export interface BenchmarkRunOut {
+  "approval_effect"?: "NONE";
+  "brand_id": string;
+  "created_at": string;
+  "definition_sha256": string | null;
+  "definition_version": string | null;
+  "deliverables": (Record<string, unknown>)[];
+  "failure": Record<string, unknown> | null;
+  "human_acceptance"?: "PENDING";
+  "label": string;
+  "mode": string | null;
+  "plan": Record<string, unknown>;
+  "property_id": string | null;
+  "publish"?: "BLOCKED";
+  "requested_by": string;
+  "result": Record<string, unknown>;
+  "run_id": string;
+  "samples": (Record<string, unknown>)[];
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "updated_at": string;
+}
+
+export interface BenchmarkRunSummary {
+  "brand_id": string;
+  "completed": number;
+  "created_at": string;
+  "deliverables": number;
+  "mode": string | null;
+  "run_id": string;
+  "stage": string | null;
+  "status": string;
+  "synthetic": boolean;
+  "updated_at": string;
+}
+
+export interface BenchmarkSample {
+  "aspect"?: string | null;
+  "deliverable_id": string;
+  "height"?: number | null;
+  "live_provider"?: "openai" | "elevenlabs" | "heygen" | null;
+  "max_chars"?: number | null;
+  "note"?: string;
+  "op": "artwork_image" | "narration" | "presenter" | "composed_video";
+  "role": "copy" | "text" | "narration" | "presenter" | "local" | "store" | "qc";
+  "sample_id": "L1" | "L2" | "L3" | "L4";
+  "section_index"?: number | null;
+  "text"?: string;
+  "width"?: number | null;
+}
+
+export interface BenchmarkStage {
+  "deliverables": string[];
+  "live": "DEFINED" | "NOT_DEFINED";
+  "note": string;
+  "samples": string[];
+  "stage": "first" | "full";
+}
+
+export interface BenchmarkStep {
+  "note"?: string;
+  "role": "copy" | "text" | "narration" | "presenter" | "local" | "store" | "qc";
+  "step": "copy" | "artwork" | "narration" | "presenter" | "composition" | "qc" | "store";
+}
+
 export interface Box {
   "h": number;
   "w": number;

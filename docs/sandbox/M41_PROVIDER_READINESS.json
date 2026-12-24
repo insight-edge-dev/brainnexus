@@ -1,0 +1,1397 @@
+{
+  "checks": [
+    {
+      "check": "credential_presence",
+      "label": "Credential presence (names only)"
+    },
+    {
+      "check": "endpoints",
+      "label": "Endpoints"
+    },
+    {
+      "check": "models",
+      "label": "Models / engines"
+    },
+    {
+      "check": "current_pricing",
+      "label": "Current pricing (AI-read = ESTIMATED)"
+    },
+    {
+      "check": "account_limits",
+      "label": "Account limits"
+    },
+    {
+      "check": "permissions",
+      "label": "Permissions / activation records"
+    },
+    {
+      "check": "avatar_voice_consent",
+      "label": "Avatar / voice consent"
+    },
+    {
+      "check": "external_audio_compatibility",
+      "label": "External-audio compatibility"
+    },
+    {
+      "check": "budget_configuration",
+      "label": "Budget configuration"
+    },
+    {
+      "check": "maximum_possible_charge",
+      "label": "Maximum possible charge"
+    },
+    {
+      "check": "idempotency",
+      "label": "Idempotency"
+    },
+    {
+      "check": "reconciliation",
+      "label": "Reconciliation"
+    },
+    {
+      "check": "kill_switch",
+      "label": "Kill switch"
+    },
+    {
+      "check": "output_validation",
+      "label": "Output validation"
+    },
+    {
+      "check": "storage_integration",
+      "label": "Storage integration"
+    }
+  ],
+  "counts": {
+    "HELD": 6,
+    "IMPLEMENTED": 24,
+    "MISSING": 14,
+    "NOT_APPLICABLE": 12,
+    "PENDING_OWNER": 19,
+    "READY": 0
+  },
+  "definition": {
+    "definition_sha256": "58ea55bd2690c9ee4494f3c198fd854381bf219c3e94de51fe82c778b7d3b247",
+    "version": "2026-12-24.2"
+  },
+  "first_stage_blocking": [
+    "openai:credential_presence",
+    "openai:endpoints",
+    "openai:models",
+    "openai:current_pricing",
+    "openai:account_limits",
+    "openai:permissions",
+    "openai:avatar_voice_consent",
+    "openai:budget_configuration",
+    "openai:maximum_possible_charge",
+    "elevenlabs:credential_presence",
+    "elevenlabs:endpoints",
+    "elevenlabs:models",
+    "elevenlabs:current_pricing",
+    "elevenlabs:account_limits",
+    "elevenlabs:permissions",
+    "elevenlabs:avatar_voice_consent",
+    "elevenlabs:external_audio_compatibility",
+    "elevenlabs:budget_configuration",
+    "elevenlabs:maximum_possible_charge",
+    "heygen:credential_presence",
+    "heygen:endpoints",
+    "heygen:models",
+    "heygen:current_pricing",
+    "heygen:account_limits",
+    "heygen:permissions",
+    "heygen:avatar_voice_consent",
+    "heygen:external_audio_compatibility",
+    "heygen:budget_configuration",
+    "heygen:maximum_possible_charge",
+    "cloudinary:credential_presence",
+    "cloudinary:current_pricing",
+    "cloudinary:account_limits",
+    "cloudinary:permissions",
+    "cloudinary:budget_configuration",
+    "cloudinary:maximum_possible_charge"
+  ],
+  "first_stage_plan": {
+    "conflicts": [
+      {
+        "code": "ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT",
+        "detail": "L3 presenter: worst case USD 6.0000 > the proposed per-request limit USD 0.0500",
+        "item": "L3",
+        "limit_microcredits": 50000,
+        "max_microcredits": 6000000,
+        "provider_id": "heygen",
+        "step": "presenter"
+      },
+      {
+        "code": "ESTIMATE_ABOVE_PROPOSED_PER_RUN_LIMIT",
+        "detail": "heygen: stage worst case USD 6.0000 > the proposed per-run limit USD 0.5000",
+        "item": "stage",
+        "limit_microcredits": 500000,
+        "max_microcredits": 6000000,
+        "provider_id": "heygen",
+        "step": "sum"
+      },
+      {
+        "code": "ESTIMATE_ABOVE_PROPOSED_DAILY_LIMIT",
+        "detail": "heygen: stage worst case USD 6.0000 > the proposed daily limit USD 1.0000",
+        "item": "stage",
+        "limit_microcredits": 1000000,
+        "max_microcredits": 6000000,
+        "provider_id": "heygen",
+        "step": "sum"
+      },
+      {
+        "code": "ESTIMATE_ABOVE_PROPOSED_TOTAL_LIMIT",
+        "detail": "heygen: stage worst case USD 6.0000 > the proposed total limit USD 5.0000 (also above the provider_activation_records CHECK of 5,000,000 microcredits: needs a reviewed migration)",
+        "item": "stage",
+        "limit_microcredits": 5000000,
+        "max_microcredits": 6000000,
+        "provider_id": "heygen",
+        "step": "sum"
+      },
+      {
+        "code": "ESTIMATE_ABOVE_M40_PLAN_CAP",
+        "detail": "heygen: worst case per clip USD 6.0000 > the Mission 40 plan's avatar video cap USD 5.00",
+        "item": "stage",
+        "provider_id": "heygen",
+        "step": "heygen"
+      },
+      {
+        "code": "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS",
+        "detail": "the first stage stores up to 135 objects (one Cloudinary upload = one GO request each); one GO allows at most 10 requests (activation_b91.GO_MAX_REQUESTS): the live preflight refuses CLOUDINARY_GO_UPLOADS_INSUFFICIENT until a reviewed L00 decision",
+        "item": "stage",
+        "provider_id": "cloudinary",
+        "step": "store"
+      }
+    ],
+    "estimated_known_usd_high": "6.0480",
+    "estimated_known_usd_low": "3.0480",
+    "pending_owner": [
+      "L1:artwork:openai",
+      "L1:store:cloudinary",
+      "L2:store:cloudinary",
+      "L3:store:cloudinary",
+      "L4:store:cloudinary"
+    ],
+    "stage_maximum": "PENDING_OWNER (incomplete: L1 artwork, L1 store, L2 store, L3 store, L4 store)"
+  },
+  "generated_on": "2026-12-24",
+  "generator": "apps/backend/scripts/m41_provider_readiness.py (offline: tools without --db)",
+  "held": [
+    "elevenlabs:external_audio_compatibility",
+    "heygen:external_audio_compatibility",
+    "heygen:budget_configuration",
+    "cloudinary:budget_configuration",
+    "youtube:permissions",
+    "youtube:kill_switch"
+  ],
+  "label": "Mission 41 Lane E (operator-approved beyond RC4)",
+  "names_only_record": "docs/sandbox/evidence/m40r_provider_readiness.md",
+  "network_calls": 0,
+  "note": "plan, not an authorization: every cell is a tool output (codes only), a code path, or PENDING_OWNER / HELD; AI-read prices are ESTIMATED and never admissible",
+  "pending_owner": [
+    "openai:models",
+    "openai:current_pricing",
+    "openai:account_limits",
+    "openai:avatar_voice_consent",
+    "openai:maximum_possible_charge",
+    "elevenlabs:models",
+    "elevenlabs:current_pricing",
+    "elevenlabs:account_limits",
+    "elevenlabs:avatar_voice_consent",
+    "elevenlabs:maximum_possible_charge",
+    "heygen:models",
+    "heygen:current_pricing",
+    "heygen:account_limits",
+    "heygen:avatar_voice_consent",
+    "heygen:maximum_possible_charge",
+    "cloudinary:current_pricing",
+    "cloudinary:account_limits",
+    "cloudinary:maximum_possible_charge",
+    "youtube:account_limits"
+  ],
+  "plan_lines": [
+    {
+      "derivation": "image requests are admitted only for an explicit (size, quality) with an OWNER_VERIFIED per-image ceiling; none exists, and AI-read prices are not admissible",
+      "item": "L1",
+      "label": "PENDING_OWNER",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": "openai",
+      "step": "artwork",
+      "units": {
+        "images": 1,
+        "quality": "low",
+        "size": "1024x1024"
+      }
+    },
+    {
+      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
+      "item": "L1",
+      "label": "PENDING_OWNER",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": "cloudinary",
+      "step": "store",
+      "units": {
+        "uploads": 1
+      }
+    },
+    {
+      "derivation": "600 chars (definition bound) x USD 0.08 / 1K chars = USD 0.0480 (AI-read planning price (./dev.sh elevenlabs estimate --usd-per-1k 0.08); owner verification pending, not admissible to the gateway)",
+      "item": "L2",
+      "label": "ESTIMATED",
+      "max_microcredits": 48000,
+      "max_usd_high": "0.0480",
+      "max_usd_low": "0.0480",
+      "provider_id": "elevenlabs",
+      "step": "narration",
+      "units": {
+        "chars_max": 600
+      }
+    },
+    {
+      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
+      "item": "L2",
+      "label": "PENDING_OWNER",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": "cloudinary",
+      "step": "store",
+      "units": {
+        "uploads": 1
+      }
+    },
+    {
+      "derivation": "bound ceil(456 / 8) + 3 s rounded up to the 60 s increment = 60 s; 60 s x USD 3-6 / min = USD 3.0000-6.0000 (planning range USD 3-6 per minute, billed in 60 s increments (docs/sandbox/HEYGEN_INTEGRATION.md section 9; AI-read, owner verification pending))",
+      "item": "L3",
+      "label": "ESTIMATED",
+      "max_microcredits": 6000000,
+      "max_usd_high": "6.0000",
+      "max_usd_low": "3.0000",
+      "provider_id": "heygen",
+      "step": "presenter",
+      "units": {
+        "billing_increment_s": 60,
+        "bound_seconds": 60,
+        "chars_max": 456
+      }
+    },
+    {
+      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
+      "item": "L3",
+      "label": "PENDING_OWNER",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": "cloudinary",
+      "step": "store",
+      "units": {
+        "uploads": null
+      }
+    },
+    {
+      "derivation": "composer presenter_short (local FFmpeg)",
+      "item": "L4",
+      "label": "NONE",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": null,
+      "step": "composition",
+      "units": {}
+    },
+    {
+      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
+      "item": "L4",
+      "label": "PENDING_OWNER",
+      "max_microcredits": null,
+      "max_usd_high": null,
+      "max_usd_low": null,
+      "provider_id": "cloudinary",
+      "step": "store",
+      "units": {
+        "uploads": null
+      }
+    }
+  ],
+  "providers": [
+    "openai",
+    "elevenlabs",
+    "heygen",
+    "cloudinary",
+    "youtube"
+  ],
+  "ready_for_live_first_stage": false,
+  "rows": [
+    {
+      "cells": [
+        {
+          "check": "credential_presence",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "detail": "OPENAI_API_KEY presence (boolean)",
+          "label": "Credential presence (names only)",
+          "recorded_presence": {
+            "absent": [],
+            "present": [
+              "OPENAI_API_KEY"
+            ],
+            "recorded_on": "2026-12-24",
+            "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
+          },
+          "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
+          "status": "MISSING",
+          "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
+        },
+        {
+          "check": "endpoints",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "detail": "SDK default endpoint: Responses, Images, audio speech / Realtime (base_url only when configured)",
+          "label": "Endpoints",
+          "source": "apps/backend/src/brain_nexus/connectors/adapters/openai_adapter.py",
+          "status": "MISSING",
+          "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
+        },
+        {
+          "check": "models",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING",
+            "ROUTE_PENDING_OWNER"
+          ],
+          "detail": "every route is PENDING_OWNER until owner-verify (AI_DOCS_READ model ids are never routable)",
+          "label": "Models / engines",
+          "source": "apps/backend/config/openai_models.example.json",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
+        },
+        {
+          "check": "current_pricing",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "detail": "per-image ceilings need OWNER_VERIFIED (size, quality) rates; docs-read prices are DOCS_READ_UNVERIFIED (ESTIMATED, never admissible)",
+          "label": "Current pricing (AI-read = ESTIMATED)",
+          "source": "apps/backend/scripts/prepare_provider_config.py",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)"
+        },
+        {
+          "check": "account_limits",
+          "detail": "project rate limits / usage tier are not read (no network); the owner checks them in the account",
+          "label": "Account limits",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "permissions",
+          "codes": [
+            "BILLING_APPROVAL_MISSING",
+            "HUMAN_GO_MISSING",
+            "OWNER_VERIFICATION_PENDING",
+            "PROVIDER_APPROVAL_MISSING"
+          ],
+          "detail": "no live activation record (owner-verify, authorize, billing-approve, go)",
+          "label": "Permissions / activation records",
+          "source": "./dev.sh <provider> status for tenant-sandbox on 2026-12-24 (Mission 41 operator brief): OWNER_VERIFY, PROVIDER_APPROVE, BILLING_APPROVE and GO are all absent",
+          "status": "MISSING"
+        },
+        {
+          "check": "avatar_voice_consent",
+          "detail": "no OpenAI voice is approved (provider_tasks.APPROVED_VOICES is empty): an OpenAI narration is HELD VOICE_PENDING_OWNER",
+          "label": "Avatar / voice consent",
+          "source": "apps/backend/src/brain_nexus/media/provider_tasks.py",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "external_audio_compatibility",
+          "detail": "OpenAI audio is not used for presenter lip-sync",
+          "label": "External-audio compatibility",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "budget_configuration",
+          "codes": [
+            "BILLING_APPROVAL_MISSING"
+          ],
+          "detail": "no BILLING_APPROVE record; proposed initial cap USD 5.00 (per request 0.05, per run 0.50, daily 1.00)",
+          "label": "Budget configuration",
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
+          "status": "MISSING"
+        },
+        {
+          "check": "maximum_possible_charge",
+          "detail": "L1 artwork image: PENDING_OWNER (no OWNER_VERIFIED per-image ceiling)",
+          "label": "Maximum possible charge",
+          "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
+          "status": "PENDING_OWNER",
+          "value": {
+            "derivation": "image requests are admitted only for an explicit (size, quality) with an OWNER_VERIFIED per-image ceiling; none exists, and AI-read prices are not admissible",
+            "label": "PENDING_OWNER",
+            "max_microcredits": null,
+            "max_usd_high": null,
+            "max_usd_low": null
+          }
+        },
+        {
+          "check": "idempotency",
+          "detail": "one logical request per idempotency key: a duplicate SUCCEEDED replays the stored answer, a duplicate UNCERTAIN stays HOLD (never re-sent)",
+          "label": "Idempotency",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py (provider_requests UNIQUE (tenant_id, idempotency_key)); tests test_gateway_db.py, test_staging_usage_db.py, test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "reconciliation",
+          "detail": "an UNCERTAIN charge is settled or released only by a billing approver with evidence (never retried)",
+          "label": "Reconciliation",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py ProviderGateway.reconcile; ./dev.sh openai reconcile --request-key K (--actual-microcredits N | --no-charge)",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "kill_switch",
+          "detail": "emergency shutdown + kill switches deny every real request at once; revoke ends the records",
+          "label": "Kill switch",
+          "source": "apps/backend/src/brain_nexus/connectors/staging_usage.py shutdown(); ./dev.sh openai kill --reason R; ./dev.sh openai revoke --what ALL --reason R; test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "output_validation",
+          "detail": "image bytes ingested with hash + size + type re-verified, provider provenance, rights UNKNOWN, publish BLOCKED",
+          "label": "Output validation",
+          "source": "apps/backend/src/brain_nexus/media/provider_assets.py ingest_gateway_asset",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "storage_integration",
+          "detail": "stored in the configured media store (Cloudinary when selected and authorized)",
+          "label": "Storage integration",
+          "source": "apps/backend/src/brain_nexus/media/provider_assets.py; apps/backend/src/brain_nexus/media/cloudinary_store.py",
+          "status": "IMPLEMENTED"
+        }
+      ],
+      "provider_id": "openai",
+      "tool": "./dev.sh openai readiness (apps/backend/scripts/staging_eval.py readiness)",
+      "tool_network_calls": 0,
+      "tool_ready": false
+    },
+    {
+      "cells": [
+        {
+          "check": "credential_presence",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "detail": "ELEVENLABS_API_KEY presence (boolean)",
+          "label": "Credential presence (names only)",
+          "recorded_presence": {
+            "absent": [],
+            "present": [
+              "ELEVENLABS_API_KEY",
+              "ELEVENLABS_MODEL_ID",
+              "ELEVENLABS_VOICE_ID_EN",
+              "ELEVENLABS_VOICE_ID_HI"
+            ],
+            "recorded_on": "2026-12-24",
+            "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
+          },
+          "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
+          "status": "MISSING",
+          "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
+        },
+        {
+          "check": "endpoints",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "detail": "POST /v1/text-to-speech/{voice_id} on a documented base URL (allow-list)",
+          "label": "Endpoints",
+          "source": "apps/backend/src/brain_nexus/connectors/adapters/elevenlabs_adapter.py",
+          "status": "MISSING",
+          "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
+        },
+        {
+          "check": "models",
+          "codes": [
+            "ROUTE_PENDING_OWNER"
+          ],
+          "detail": "speech route model eleven_multilingual_v2 (docs-named) needs owner verification",
+          "label": "Models / engines",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
+        },
+        {
+          "check": "current_pricing",
+          "codes": [
+            "RATE_PENDING_OWNER"
+          ],
+          "detail": "planning price USD 0.08 / 1K chars (AI-read, ESTIMATED; ./dev.sh elevenlabs estimate)",
+          "label": "Current pricing (AI-read = ESTIMATED)",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
+        },
+        {
+          "check": "account_limits",
+          "detail": "the plan's character quota / concurrency are not read (the free voice-check reads are HUMAN ONLY)",
+          "label": "Account limits",
+          "source": "./dev.sh elevenlabs voice-check",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "permissions",
+          "codes": [
+            "BILLING_APPROVAL_MISSING",
+            "HUMAN_GO_MISSING",
+            "OWNER_VERIFICATION_PENDING",
+            "PROVIDER_APPROVAL_MISSING"
+          ],
+          "detail": "no live activation record (owner-verify, authorize, billing-approve, go)",
+          "label": "Permissions / activation records",
+          "source": "./dev.sh <provider> status for tenant-sandbox on 2026-12-24 (Mission 41 operator brief): OWNER_VERIFY, PROVIDER_APPROVE, BILLING_APPROVE and GO are all absent",
+          "status": "MISSING"
+        },
+        {
+          "check": "avatar_voice_consent",
+          "codes": [
+            "VOICE_CHECK_PENDING",
+            "VOICE_CONSENT_MISSING"
+          ],
+          "detail": "voice consent per voice + brand (.local/elevenlabs_voices.json) and the human voice check",
+          "label": "Avatar / voice consent",
+          "source": "apps/backend/config/elevenlabs_voices.example.json",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)"
+        },
+        {
+          "check": "external_audio_compatibility",
+          "detail": "ElevenLabs narration -> HeyGen audio_asset_id lip-sync (external_audio_lipsync) is MOCK ONLY until owner verification; the benchmark preflight refuses it (EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED)",
+          "label": "External-audio compatibility",
+          "source": "apps/backend/src/brain_nexus/media/provider_pipeline.py",
+          "status": "HELD"
+        },
+        {
+          "check": "budget_configuration",
+          "codes": [
+            "BILLING_APPROVAL_MISSING"
+          ],
+          "detail": "no BILLING_APPROVE record; the 600-char sample (USD 0.048, ESTIMATED) fits the proposed per-request limit USD 0.05",
+          "label": "Budget configuration",
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
+          "status": "MISSING"
+        },
+        {
+          "check": "maximum_possible_charge",
+          "detail": "L2 narration: ESTIMATED only (the owner-verified rate is pending)",
+          "label": "Maximum possible charge",
+          "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
+          "status": "PENDING_OWNER",
+          "value": {
+            "derivation": "600 chars (definition bound) x USD 0.08 / 1K chars = USD 0.0480 (AI-read planning price (./dev.sh elevenlabs estimate --usd-per-1k 0.08); owner verification pending, not admissible to the gateway)",
+            "label": "ESTIMATED",
+            "max_microcredits": 48000,
+            "max_usd_high": "0.0480",
+            "max_usd_low": "0.0480"
+          }
+        },
+        {
+          "check": "idempotency",
+          "detail": "one logical request per idempotency key: a duplicate SUCCEEDED replays the stored answer, a duplicate UNCERTAIN stays HOLD (never re-sent)",
+          "label": "Idempotency",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py (provider_requests UNIQUE (tenant_id, idempotency_key)); tests test_gateway_db.py, test_staging_usage_db.py, test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "reconciliation",
+          "detail": "an UNCERTAIN charge is settled or released only by a billing approver with evidence (never retried)",
+          "label": "Reconciliation",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py ProviderGateway.reconcile; ./dev.sh elevenlabs reconcile --request-key K (--actual-microcredits N | --no-charge)",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "kill_switch",
+          "detail": "emergency shutdown + kill switches deny every real request at once; revoke ends the records",
+          "label": "Kill switch",
+          "source": "apps/backend/src/brain_nexus/connectors/staging_usage.py shutdown(); ./dev.sh elevenlabs kill --reason R; ./dev.sh elevenlabs revoke --what ALL --reason R; test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "output_validation",
+          "detail": "audio type and size checked by the adapter; ingest re-verifies hash + size",
+          "label": "Output validation",
+          "source": "apps/backend/src/brain_nexus/media/provider_assets.py ingest_gateway_asset; test_m39_elevenlabs_gateway_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "storage_integration",
+          "detail": "stored in the configured media store; narration cache by billable key",
+          "label": "Storage integration",
+          "source": "apps/backend/src/brain_nexus/media/voice_tasks.py",
+          "status": "IMPLEMENTED"
+        }
+      ],
+      "provider_id": "elevenlabs",
+      "tool": "./dev.sh elevenlabs readiness (apps/backend/scripts/elevenlabs_tool.py readiness)",
+      "tool_network_calls": 0,
+      "tool_ready": false
+    },
+    {
+      "cells": [
+        {
+          "check": "credential_presence",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "detail": "HEYGEN_API_KEY presence (boolean); HEYGEN_WEBHOOK_SECRET absent in the names-only record (status is polled)",
+          "label": "Credential presence (names only)",
+          "recorded_presence": {
+            "absent": [
+              "HEYGEN_WEBHOOK_SECRET"
+            ],
+            "present": [
+              "HEYGEN_API_KEY"
+            ],
+            "recorded_on": "2026-12-24",
+            "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
+          },
+          "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
+          "status": "MISSING",
+          "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
+        },
+        {
+          "check": "endpoints",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "detail": "POST /v3/videos (Idempotency-Key), GET /v3/videos/{id}, POST /v3/assets on https://api.heygen.com",
+          "label": "Endpoints",
+          "source": "apps/backend/src/brain_nexus/connectors/adapters/heygen_adapter.py",
+          "status": "MISSING",
+          "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
+        },
+        {
+          "check": "models",
+          "codes": [
+            "ENGINE_PENDING_OWNER"
+          ],
+          "detail": "one engine with a pinned resolution, chosen and verified by the owner",
+          "label": "Models / engines",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
+        },
+        {
+          "check": "current_pricing",
+          "codes": [
+            "RATE_PENDING_OWNER"
+          ],
+          "detail": "planning range USD 3-6 per minute, billed in 60 s increments (AI-read, ESTIMATED; ./dev.sh heygen estimate)",
+          "label": "Current pricing (AI-read = ESTIMATED)",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
+        },
+        {
+          "check": "account_limits",
+          "codes": [
+            "PURCHASE_PENDING"
+          ],
+          "detail": "prepaid wallet balance and plan limits (wallet check is HUMAN ONLY: ./dev.sh heygen catalog wallet)",
+          "label": "Account limits",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "permissions",
+          "codes": [
+            "BILLING_APPROVAL_MISSING",
+            "HUMAN_GO_MISSING",
+            "OWNER_VERIFICATION_PENDING",
+            "PROVIDER_APPROVAL_MISSING"
+          ],
+          "detail": "no live activation record (owner-verify, authorize, billing-approve, go)",
+          "label": "Permissions / activation records",
+          "source": "./dev.sh <provider> status for tenant-sandbox on 2026-12-24 (Mission 41 operator brief): OWNER_VERIFY, PROVIDER_APPROVE, BILLING_APPROVE and GO are all absent",
+          "status": "MISSING"
+        },
+        {
+          "check": "avatar_voice_consent",
+          "codes": [
+            "CONSENT_MISSING"
+          ],
+          "detail": "avatar consent (+ approved voices) in .local/heygen_avatars.json",
+          "label": "Avatar / voice consent",
+          "source": "apps/backend/config/heygen_avatars.example.json",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
+        },
+        {
+          "check": "external_audio_compatibility",
+          "detail": "audio_asset_id lip-sync with ElevenLabs narration is MOCK ONLY until owner verification; provider_tts (HeyGen voice) is the live route of the benchmark",
+          "label": "External-audio compatibility",
+          "source": "docs/sandbox/HEYGEN_INTEGRATION.md",
+          "status": "HELD"
+        },
+        {
+          "check": "budget_configuration",
+          "codes": [
+            "BILLING_APPROVAL_MISSING",
+            "ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT"
+          ],
+          "detail": "CONFLICT: one 60 s increment costs USD 3-6 (ESTIMATED), above the proposed per-request USD 0.05, per-run USD 0.50 and daily USD 1.00 limits (USD 6 is also above the USD 5.00 total and the provider_activation_records CHECK of 5,000,000 microcredits): no HeyGen clip can be billing-approved under the proposal; a provider-specific proposal is a reviewed code change (plus a migration for a worst case above 5,000,000 microcredits)",
+          "label": "Budget configuration",
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET; apps/backend/migrations/versions/0019_billing_approval.py",
+          "status": "HELD"
+        },
+        {
+          "check": "maximum_possible_charge",
+          "detail": "L3 presenter: script bounded to 456 chars = ONE 60 s increment: ESTIMATED USD 3.00-6.00",
+          "label": "Maximum possible charge",
+          "source": "apps/backend/src/brain_nexus/media/video_tasks.py duration_bound_s",
+          "status": "PENDING_OWNER",
+          "value": {
+            "derivation": "bound ceil(456 / 8) + 3 s rounded up to the 60 s increment = 60 s; 60 s x USD 3-6 / min = USD 3.0000-6.0000 (planning range USD 3-6 per minute, billed in 60 s increments (docs/sandbox/HEYGEN_INTEGRATION.md section 9; AI-read, owner verification pending))",
+            "label": "ESTIMATED",
+            "max_microcredits": 6000000,
+            "max_usd_high": "6.0000",
+            "max_usd_low": "3.0000"
+          }
+        },
+        {
+          "check": "idempotency",
+          "detail": "one logical request per idempotency key: a duplicate SUCCEEDED replays the stored answer, a duplicate UNCERTAIN stays HOLD (never re-sent)",
+          "label": "Idempotency",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py (provider_requests UNIQUE (tenant_id, idempotency_key)); tests test_gateway_db.py, test_staging_usage_db.py, test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "reconciliation",
+          "detail": "an UNCERTAIN charge is settled or released only by a billing approver with evidence (never retried)",
+          "label": "Reconciliation",
+          "source": "apps/backend/src/brain_nexus/connectors/provider_gateway.py ProviderGateway.reconcile; ./dev.sh heygen reconcile --request-key K (--actual-microcredits N | --no-charge)",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "kill_switch",
+          "detail": "emergency shutdown + kill switches deny every real request at once; revoke ends the records",
+          "label": "Kill switch",
+          "source": "apps/backend/src/brain_nexus/connectors/staging_usage.py shutdown(); ./dev.sh heygen kill --reason R; ./dev.sh heygen revoke --what ALL --reason R; test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "output_validation",
+          "detail": "the clip is ingested with hash + size re-verified and probed (MP4, duration)",
+          "label": "Output validation",
+          "source": "apps/backend/src/brain_nexus/media/render/presenter_video.py ingest_real",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "storage_integration",
+          "detail": "clip, thumbnail and captions stored in the configured media store",
+          "label": "Storage integration",
+          "source": "apps/backend/src/brain_nexus/media/provider_assets.py",
+          "status": "IMPLEMENTED"
+        }
+      ],
+      "provider_id": "heygen",
+      "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)",
+      "tool_network_calls": 0,
+      "tool_ready": false
+    },
+    {
+      "cells": [
+        {
+          "check": "credential_presence",
+          "codes": [
+            "CLOUDINARY_API_KEY_ABSENT",
+            "CLOUDINARY_API_SECRET_ABSENT",
+            "CLOUDINARY_CLOUD_NAME_ABSENT"
+          ],
+          "detail": "CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET presence (names only; not listed in the Mission 40 names-only record)",
+          "label": "Credential presence (names only)",
+          "recorded_presence": {
+            "absent": [],
+            "present": [],
+            "recorded_on": "2026-12-24",
+            "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
+            "status": "NOT_RECORDED"
+          },
+          "status": "MISSING",
+          "tool": "./dev.sh cloudinary readiness (apps/backend/scripts/cloudinary_tool.py readiness)"
+        },
+        {
+          "check": "endpoints",
+          "detail": "Upload API (signed, authenticated delivery) and Admin API (HUMAN ONLY check / reconcile / purge) on https://api.cloudinary.com/v1_1",
+          "label": "Endpoints",
+          "source": "apps/backend/src/brain_nexus/media/cloudinary_store.py API_BASE",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "models",
+          "detail": "capability cloudinary-media-store (authorize --models cloudinary-media-store)",
+          "label": "Models / engines",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "current_pricing",
+          "codes": [
+            "COST_BASIS_PENDING_OWNER"
+          ],
+          "detail": "cost_basis PENDING_OWNER (OWNER_ATTESTED_FREE_PLAN only for a free-plan account; a paid plan needs a rate card)",
+          "label": "Current pricing (AI-read = ESTIMATED)",
+          "source": "apps/backend/src/brain_nexus/media/cloudinary_store.py settings_problems",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "account_limits",
+          "codes": [
+            "CONFIG_MISSING"
+          ],
+          "detail": "plan limits (max_bytes) stay PENDING_OWNER defaults until the owner edits .local/cloudinary_store.json",
+          "label": "Account limits",
+          "status": "PENDING_OWNER",
+          "tool": "./dev.sh cloudinary readiness (apps/backend/scripts/cloudinary_tool.py readiness)"
+        },
+        {
+          "check": "permissions",
+          "codes": [
+            "ACTIVATION_NOT_CHECKED",
+            "BACKEND_NOT_SELECTED",
+            "CONFIG_MISSING",
+            "CREDENTIALS_MISSING",
+            "HUMAN_GO_MISSING",
+            "INDEX_ROOT_NOT_CONFIGURED",
+            "OWNER_VERIFICATION_PENDING"
+          ],
+          "detail": "activation records + backend selection (BN_MEDIA_STORE_BACKEND=cloudinary); the API secret is account-wide (dedicated product environment key: PENDING_OWNER)",
+          "label": "Permissions / activation records",
+          "source": "./dev.sh <provider> status for tenant-sandbox on 2026-12-24 (Mission 41 operator brief): OWNER_VERIFY, PROVIDER_APPROVE, BILLING_APPROVE and GO are all absent",
+          "status": "MISSING",
+          "tool": "./dev.sh cloudinary readiness (apps/backend/scripts/cloudinary_tool.py readiness)"
+        },
+        {
+          "check": "avatar_voice_consent",
+          "detail": "a store holds no likeness decision (consent is checked before generation)",
+          "label": "Avatar / voice consent",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "external_audio_compatibility",
+          "detail": "a store does not process audio",
+          "label": "External-audio compatibility",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "budget_configuration",
+          "codes": [
+            "BILLING_APPROVAL_MISSING",
+            "HUMAN_GO_MISSING",
+            "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"
+          ],
+          "detail": "CONFLICT: each upload reserves one GO request and one GO allows at most 10 (24 h); the live first stage stores up to 135 objects (ESTIMATED upper bound; the mock first stage stored 53 and 58 on a fresh brand). The preflight refuses CLOUDINARY_GO_UPLOADS_INSUFFICIENT: a reviewed L00 decision (see the checklist)",
+          "label": "Budget configuration",
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py GO_MAX_REQUESTS; apps/backend/src/brain_nexus/media/cloudinary_ops.py; apps/backend/src/brain_nexus/media/benchmark/costs.py STAGE_STORE_UPLOADS",
+          "status": "HELD"
+        },
+        {
+          "check": "maximum_possible_charge",
+          "detail": "cost basis PENDING_OWNER",
+          "label": "Maximum possible charge",
+          "status": "PENDING_OWNER",
+          "value": {
+            "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
+            "label": "PENDING_OWNER",
+            "max_microcredits": null,
+            "max_usd_high": null,
+            "max_usd_low": null
+          }
+        },
+        {
+          "check": "idempotency",
+          "detail": "public id derived from the content hash; one object per (tenant, brand, provider, sha256)",
+          "label": "Idempotency",
+          "source": "apps/backend/migrations/versions/0041_cloudinary_media_store.py; test_m41_lb_cloudinary_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "reconciliation",
+          "detail": "database records vs the Cloudinary listing (HUMAN ONLY, report only); usage journal ingest",
+          "label": "Reconciliation",
+          "source": "apps/backend/src/brain_nexus/media/cloudinary_ops.py reconcile, ingest_usage; ./dev.sh cloudinary reconcile --tenant T",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "kill_switch",
+          "detail": "emergency shutdown + kill switches deny every real request at once; revoke ends the records",
+          "label": "Kill switch",
+          "source": "apps/backend/src/brain_nexus/connectors/staging_usage.py shutdown(); ./dev.sh cloudinary kill --reason R; ./dev.sh cloudinary revoke --what ALL --reason R; test_m41_le_benchmark_live_db.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "output_validation",
+          "detail": "every read re-verifies the stored hash; short-lived authorized delivery (an expiring URL is never the asset identity)",
+          "label": "Output validation",
+          "source": "apps/backend/src/brain_nexus/media/cloudinary_store.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "storage_integration",
+          "codes": [
+            "BACKEND_NOT_SELECTED"
+          ],
+          "detail": "selected only with BN_MEDIA_STORE_BACKEND=cloudinary AND live records; otherwise 503 CLOUDINARY_NOT_AUTHORIZED, never a fallback",
+          "label": "Storage integration",
+          "source": "apps/backend/src/brain_nexus/media/media_jobs.py job_store; apps/backend/src/brain_nexus/media/cloudinary_ops.py storage_identity",
+          "status": "IMPLEMENTED"
+        }
+      ],
+      "provider_id": "cloudinary",
+      "tool": "./dev.sh cloudinary readiness (apps/backend/scripts/cloudinary_tool.py readiness)",
+      "tool_network_calls": 0,
+      "tool_ready": false
+    },
+    {
+      "cells": [
+        {
+          "check": "credential_presence",
+          "codes": [
+            "BN_YOUTUBE_TOKEN_KEY_ABSENT",
+            "GOOGLE_CLIENT_ID_ABSENT",
+            "GOOGLE_CLIENT_SECRET_ABSENT",
+            "GOOGLE_PROJECT_ID_ABSENT",
+            "GOOGLE_REDIRECT_URI_ABSENT",
+            "YOUTUBE_API_KEY_ABSENT"
+          ],
+          "detail": "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, YOUTUBE_API_KEY, BN_YOUTUBE_TOKEN_KEY presence; the names-only record lists no refresh token (no channel connected)",
+          "label": "Credential presence (names only)",
+          "recorded_presence": {
+            "absent": [
+              "YOUTUBE_CLIENT_SECRET",
+              "YOUTUBE_REFRESH_TOKEN"
+            ],
+            "present": [
+              "GOOGLE_CLIENT_ID",
+              "GOOGLE_CLIENT_SECRET",
+              "GOOGLE_PROJECT_ID",
+              "GOOGLE_REDIRECT_URI",
+              "YOUTUBE_API_KEY"
+            ],
+            "recorded_on": "2026-12-24",
+            "source": "docs/sandbox/evidence/m40r_provider_readiness.md"
+          },
+          "source": "docs/sandbox/evidence/m40r_provider_readiness.md",
+          "status": "MISSING",
+          "tool": "publishing.youtube.config.load_youtube_config().readiness() (presence-only)"
+        },
+        {
+          "check": "endpoints",
+          "detail": "OAuth token endpoint, Data API resumable upload, Analytics / Reporting (sandbox transport; real transport OFF)",
+          "label": "Endpoints",
+          "source": "apps/backend/src/brain_nexus/publishing/youtube/google_api.py, upload.py",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "models",
+          "detail": "no model",
+          "label": "Models / engines",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "current_pricing",
+          "detail": "no charge (quota units only)",
+          "label": "Current pricing (AI-read = ESTIMATED)",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "account_limits",
+          "detail": "the project's daily quota is the configured default until the owner verifies it",
+          "label": "Account limits",
+          "source": "apps/backend/src/brain_nexus/publishing/youtube/config.py (BN_YOUTUBE_DAILY_UNITS)",
+          "status": "PENDING_OWNER"
+        },
+        {
+          "check": "permissions",
+          "codes": [
+            "CHANNEL_NOT_AUTHORIZED"
+          ],
+          "detail": "OAuth consent and channel authorization are owner actions (no OAuth flow by the AI); the benchmark never uploads",
+          "label": "Permissions / activation records",
+          "status": "HELD"
+        },
+        {
+          "check": "avatar_voice_consent",
+          "detail": "not a generation provider",
+          "label": "Avatar / voice consent",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "external_audio_compatibility",
+          "detail": "not a generation provider",
+          "label": "External-audio compatibility",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "budget_configuration",
+          "detail": "no charge",
+          "label": "Budget configuration",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "maximum_possible_charge",
+          "detail": "USD 0: thumbnails are produced, never uploaded",
+          "label": "Maximum possible charge",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "idempotency",
+          "detail": "one publisher per physical account through the sole delivery gateway; a duplicate never double-publishes (sandbox)",
+          "label": "Idempotency",
+          "source": "apps/backend/src/brain_nexus/publishing",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "reconciliation",
+          "detail": "no charge and no upload in the benchmark",
+          "label": "Reconciliation",
+          "status": "NOT_APPLICABLE"
+        },
+        {
+          "check": "kill_switch",
+          "detail": "live publishing OFF; a disabled platform provably denies",
+          "label": "Kill switch",
+          "source": "test_publishing.py",
+          "status": "HELD"
+        },
+        {
+          "check": "output_validation",
+          "detail": "thumbnails validated (16:9 long-form / 9:16 Shorts) by the composer checks and the creative QC",
+          "label": "Output validation",
+          "source": "apps/backend/src/brain_nexus/media/composer/checks.py validate_thumbnail",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "check": "storage_integration",
+          "detail": "no upload: thumbnails stay in the brand's media store",
+          "label": "Storage integration",
+          "status": "NOT_APPLICABLE"
+        }
+      ],
+      "provider_id": "youtube",
+      "tool": "publishing.youtube.config.load_youtube_config().readiness() (presence-only)",
+      "tool_network_calls": 0,
+      "tool_ready": false
+    }
+  ],
+  "schema_id": "bn.benchmark.m41.provider_readiness.v1",
+  "statuses": [
+    "READY",
+    "MISSING",
+    "PENDING_OWNER",
+    "HELD",
+    "IMPLEMENTED",
+    "NOT_APPLICABLE"
+  ],
+  "tools_reduced": {
+    "cloudinary": {
+      "backend_selected": "local",
+      "blockers": [
+        "ACTIVATION_NOT_CHECKED",
+        "BACKEND_NOT_SELECTED",
+        "CONFIG_MISSING",
+        "CREDENTIALS_MISSING",
+        "INDEX_ROOT_NOT_CONFIGURED"
+      ],
+      "credentials": {
+        "CLOUDINARY_API_KEY": false,
+        "CLOUDINARY_API_SECRET": false,
+        "CLOUDINARY_CLOUD_NAME": false
+      },
+      "network_calls": 0,
+      "ready": false
+    },
+    "elevenlabs": {
+      "checks": [
+        {
+          "check": "provider_config",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "api_key",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "route",
+          "codes": [
+            "ROUTE_PENDING_OWNER"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "rate",
+          "codes": [
+            "RATE_PENDING_OWNER"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "adapter_enabled",
+          "codes": [
+            "OWNER_VERIFICATION_PENDING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "voice_consent",
+          "codes": [
+            "VOICE_CONSENT_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "voice_check",
+          "codes": [
+            "VOICE_CHECK_PENDING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "real_execution_flag",
+          "codes": [
+            "REAL_EXECUTION_DISABLED"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "activation_records",
+          "codes": [
+            "DB_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        }
+      ],
+      "missing": [
+        "CREDENTIAL_ABSENT",
+        "DB_NOT_CHECKED",
+        "OWNER_VERIFICATION_PENDING",
+        "PROVIDER_CONFIG_MISSING",
+        "PURCHASE_PENDING",
+        "RATE_PENDING_OWNER",
+        "REAL_EXECUTION_DISABLED",
+        "ROUTE_PENDING_OWNER",
+        "VOICE_CHECK_PENDING",
+        "VOICE_CONSENT_MISSING"
+      ],
+      "network_calls": 0,
+      "ready": false
+    },
+    "heygen": {
+      "checks": [
+        {
+          "check": "provider_config",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "api_key",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "engine",
+          "codes": [
+            "ENGINE_PENDING_OWNER"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "rate",
+          "codes": [
+            "RATE_PENDING_OWNER"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "adapter_enabled",
+          "codes": [
+            "OWNER_VERIFICATION_PENDING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "consent",
+          "codes": [
+            "CONSENT_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "real_execution_flag",
+          "codes": [
+            "REAL_EXECUTION_DISABLED"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "activation_records",
+          "codes": [
+            "DB_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        }
+      ],
+      "missing": [
+        "CONSENT_MISSING",
+        "CREDENTIAL_ABSENT",
+        "DB_NOT_CHECKED",
+        "ENGINE_PENDING_OWNER",
+        "OWNER_VERIFICATION_PENDING",
+        "PROVIDER_CONFIG_MISSING",
+        "PURCHASE_PENDING",
+        "RATE_PENDING_OWNER",
+        "REAL_EXECUTION_DISABLED"
+      ],
+      "network_calls": 0,
+      "ready": false
+    },
+    "openai": {
+      "checks": [
+        {
+          "check": "environment",
+          "codes": [],
+          "status": "PASS"
+        },
+        {
+          "check": "api_key",
+          "codes": [
+            "CREDENTIAL_ABSENT"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "provider_config",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "model_config",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING",
+            "ROUTE_PENDING_OWNER",
+            "ROUTE_PENDING_OWNER"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "pricing",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "owner_verification",
+          "codes": [
+            "PROVIDER_CONFIG_MISSING"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "check": "registry_decision",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "budget_authorization",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "operator_authorization",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "billing_approval",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "human_go",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "kill_switch",
+          "codes": [
+            "DB_GATES_NOT_CHECKED"
+          ],
+          "status": "NOT_CHECKED"
+        },
+        {
+          "check": "real_execution_flag",
+          "codes": [
+            "REAL_EXECUTION_DISABLED"
+          ],
+          "status": "FAIL"
+        }
+      ],
+      "missing": [
+        "CREDENTIAL_ABSENT",
+        "DB_GATES_NOT_CHECKED",
+        "PROVIDER_CONFIG_MISSING",
+        "REAL_EXECUTION_DISABLED",
+        "ROUTE_PENDING_OWNER"
+      ],
+      "network_calls": 0,
+      "ready": false
+    },
+    "youtube": {
+      "credentials": {
+        "BN_YOUTUBE_TOKEN_KEY": "absent",
+        "GOOGLE_CLIENT_ID": "absent",
+        "GOOGLE_CLIENT_SECRET": "absent",
+        "YOUTUBE_API_KEY": "absent"
+      },
+      "network_calls": 0,
+      "ready": false,
+      "reasons": [
+        {
+          "code": "GOOGLE_CLIENT_ID_ABSENT"
+        },
+        {
+          "code": "GOOGLE_CLIENT_SECRET_ABSENT"
+        },
+        {
+          "code": "GOOGLE_REDIRECT_URI_ABSENT"
+        },
+        {
+          "code": "BN_YOUTUBE_TOKEN_KEY_ABSENT"
+        },
+        {
+          "code": "GOOGLE_PROJECT_ID_ABSENT"
+        }
+      ]
+    }
+  }
+}
