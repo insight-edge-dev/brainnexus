@@ -4429,6 +4429,1354 @@
         "title": "B6FStepSummary",
         "type": "object"
       },
+      "BenchmarkActivationPresence": {
+        "additionalProperties": false,
+        "description": "Presence only (never an actor, a limit or a timestamp); the gateway re-checks every record per request.",
+        "properties": {
+          "billing_approve": {
+            "title": "Billing Approve",
+            "type": "boolean"
+          },
+          "go": {
+            "title": "Go",
+            "type": "boolean"
+          },
+          "owner_verify": {
+            "title": "Owner Verify",
+            "type": "boolean"
+          },
+          "provider_approve": {
+            "title": "Provider Approve",
+            "type": "boolean"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "owner_verify",
+          "provider_approve",
+          "billing_approve",
+          "go"
+        ],
+        "title": "BenchmarkActivationPresence",
+        "type": "object"
+      },
+      "BenchmarkBriefInput": {
+        "additionalProperties": false,
+        "description": "Exactly the creative-lab brief item (``/sandbox/v1/creative/lab/briefs``) for this deliverable.",
+        "properties": {
+          "aspect": {
+            "enum": [
+              "1:1",
+              "4:5",
+              "9:16",
+              "16:9"
+            ],
+            "title": "Aspect",
+            "type": "string"
+          },
+          "calc_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Inputs"
+          },
+          "calc_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Kind"
+          },
+          "copy_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Override"
+          },
+          "format_key": {
+            "title": "Format Key",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "whatsapp"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "topic": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Topic",
+            "type": "string"
+          },
+          "topic_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Key"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "topic",
+          "format_key",
+          "platform",
+          "aspect"
+        ],
+        "title": "BenchmarkBriefInput",
+        "type": "object"
+      },
+      "BenchmarkDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "composed_script": {
+            "additionalProperties": true,
+            "title": "Composed Script",
+            "type": "object"
+          },
+          "definition_sha256": {
+            "default": "",
+            "title": "Definition Sha256",
+            "type": "string"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "label": {
+            "default": "Mission 41 Lane E (operator-approved beyond RC4)",
+            "title": "Label",
+            "type": "string"
+          },
+          "niche": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Niche",
+            "type": "object"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "schema_id": {
+            "const": "bn.benchmark.m41.v1",
+            "default": "bn.benchmark.m41.v1",
+            "title": "Schema Id",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "version": {
+            "default": "2026-12-24.2",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "niche",
+          "deliverables",
+          "samples",
+          "stages",
+          "composed_script",
+          "rules"
+        ],
+        "title": "BenchmarkDefinition",
+        "type": "object"
+      },
+      "BenchmarkDeliverable": {
+        "additionalProperties": false,
+        "properties": {
+          "aspect": {
+            "title": "Aspect",
+            "type": "string"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/BenchmarkBriefInput"
+          },
+          "category": {
+            "enum": [
+              "static_graphic",
+              "financial_infographic",
+              "carousel",
+              "youtube_thumbnail",
+              "motion_graphic",
+              "faceless_short",
+              "presenter_short",
+              "hybrid_short",
+              "longform"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "compliance": {
+            "additionalProperties": true,
+            "title": "Compliance",
+            "type": "object"
+          },
+          "content_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Of"
+          },
+          "deliverable_id": {
+            "pattern": "^D(0[1-9]|1[0-2])$",
+            "title": "Deliverable Id",
+            "type": "string"
+          },
+          "format_key": {
+            "title": "Format Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "static",
+              "carousel",
+              "thumbnail",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "knowledge_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Refs",
+            "type": "array"
+          },
+          "max_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration Ms"
+          },
+          "min_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Duration Ms"
+          },
+          "narration_max_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration Max Chars"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "whatsapp"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "presenter_max_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presenter Max Chars"
+          },
+          "production_pipeline": {
+            "enum": [
+              "whatsapp",
+              "shorts",
+              "longform",
+              "static",
+              "carousel"
+            ],
+            "title": "Production Pipeline",
+            "type": "string"
+          },
+          "production_topic": {
+            "title": "Production Topic",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "enum": [
+                "first",
+                "full"
+              ],
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "variant": {
+            "title": "Variant",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deliverable_id",
+          "title",
+          "category",
+          "format_key",
+          "variant",
+          "production_pipeline",
+          "workflow_id",
+          "platform",
+          "aspect",
+          "kind",
+          "steps",
+          "production_topic",
+          "knowledge_refs",
+          "brief",
+          "stages",
+          "compliance"
+        ],
+        "title": "BenchmarkDeliverable",
+        "type": "object"
+      },
+      "BenchmarkEvidenceOut": {
+        "additionalProperties": true,
+        "properties": {
+          "human_acceptance": {
+            "const": "PENDING",
+            "default": "PENDING",
+            "title": "Human Acceptance",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "not_reported": {
+            "title": "Not Reported",
+            "type": "string"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "run_id",
+          "stage",
+          "mode",
+          "status",
+          "items",
+          "not_reported",
+          "synthetic"
+        ],
+        "title": "BenchmarkEvidenceOut",
+        "type": "object"
+      },
+      "BenchmarkPlanOut": {
+        "additionalProperties": true,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "conflicts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "live_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Command"
+          },
+          "media_store": {
+            "title": "Media Store",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "pending_owner": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Owner",
+            "type": "array"
+          },
+          "presenter_bound": {
+            "additionalProperties": true,
+            "title": "Presenter Bound",
+            "type": "object"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "object"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_maximum": {
+            "title": "Stage Maximum",
+            "type": "string"
+          },
+          "store_uploads": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Store Uploads"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "stage",
+          "mode",
+          "brand_id",
+          "providers",
+          "media_store",
+          "stage_maximum",
+          "lines",
+          "conflicts",
+          "pending_owner",
+          "presenter_bound"
+        ],
+        "title": "BenchmarkPlanOut",
+        "type": "object"
+      },
+      "BenchmarkReadinessCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "count"
+        ],
+        "title": "BenchmarkReadinessCount",
+        "type": "object"
+      },
+      "BenchmarkReadinessOut": {
+        "additionalProperties": true,
+        "properties": {
+          "activation_records": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkActivationPresence"
+            },
+            "title": "Activation Records",
+            "type": "array"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkReadinessCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "generated_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated On"
+          },
+          "held": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "network_calls": {
+            "default": 0,
+            "title": "Network Calls",
+            "type": "integer"
+          },
+          "pending_owner": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Owner",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "ready_for_live_first_stage": {
+            "title": "Ready For Live First Stage",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "available",
+          "providers",
+          "checks",
+          "rows",
+          "counts",
+          "pending_owner",
+          "held",
+          "ready_for_live_first_stage",
+          "generated_on",
+          "activation_records"
+        ],
+        "title": "BenchmarkReadinessOut",
+        "type": "object"
+      },
+      "BenchmarkRunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "confirm_spend": {
+            "default": false,
+            "title": "Confirm Spend",
+            "type": "boolean"
+          },
+          "deliverables": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "optional subset of the stage's deliverables (D01..D12)",
+            "title": "Deliverables"
+          },
+          "max_microcredits": {
+            "anyOf": [
+              {
+                "maximum": 5000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Microcredits"
+          },
+          "mode": {
+            "default": "mock",
+            "enum": [
+              "mock",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "narration_voice_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration Voice Id"
+          },
+          "planned_offset_days": {
+            "default": 400,
+            "maximum": 3000.0,
+            "minimum": 30.0,
+            "title": "Planned Offset Days",
+            "type": "integer"
+          },
+          "presenter_voice_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presenter Voice Id"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "repair": {
+            "default": true,
+            "description": "one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item)",
+            "title": "Repair",
+            "type": "boolean"
+          },
+          "samples": {
+            "default": true,
+            "description": "run the stage's provider samples and the composed video",
+            "title": "Samples",
+            "type": "boolean"
+          },
+          "scale": {
+            "default": 1,
+            "description": "1 = platform size; 2..4 = previews (QC holds a preview as not deliverable)",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Scale",
+            "type": "integer"
+          },
+          "stage": {
+            "default": "first",
+            "enum": [
+              "first",
+              "full"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id"
+        ],
+        "title": "BenchmarkRunCreate",
+        "type": "object"
+      },
+      "BenchmarkRunList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkRunSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "default": "Mission 41 Lane E (operator-approved beyond RC4)",
+            "title": "Label",
+            "type": "string"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BenchmarkRunList",
+        "type": "object"
+      },
+      "BenchmarkRunOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Approval Effect",
+            "type": "string"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Sha256"
+          },
+          "definition_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Version"
+          },
+          "deliverables": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
+          },
+          "human_acceptance": {
+            "const": "PENDING",
+            "default": "PENDING",
+            "title": "Human Acceptance",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "publish": {
+            "const": "BLOCKED",
+            "default": "BLOCKED",
+            "title": "Publish",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "run_id",
+          "tenant_id",
+          "brand_id",
+          "property_id",
+          "stage",
+          "mode",
+          "status",
+          "definition_sha256",
+          "definition_version",
+          "requested_by",
+          "plan",
+          "samples",
+          "deliverables",
+          "result",
+          "failure",
+          "synthetic",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BenchmarkRunOut",
+        "type": "object"
+      },
+      "BenchmarkRunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "deliverables": {
+            "title": "Deliverables",
+            "type": "integer"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "brand_id",
+          "stage",
+          "mode",
+          "status",
+          "deliverables",
+          "completed",
+          "synthetic",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BenchmarkRunSummary",
+        "type": "object"
+      },
+      "BenchmarkSample": {
+        "additionalProperties": false,
+        "description": "A provider sample of the ``first`` stage (one gateway request each, except the local composition).",
+        "properties": {
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect"
+          },
+          "deliverable_id": {
+            "title": "Deliverable Id",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "live_provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "elevenlabs",
+                  "heygen"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Provider"
+          },
+          "max_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Chars"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "artwork_image",
+              "narration",
+              "presenter",
+              "composed_video"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "copy",
+              "text",
+              "narration",
+              "presenter",
+              "local",
+              "store",
+              "qc"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "sample_id": {
+            "enum": [
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ],
+            "title": "Sample Id",
+            "type": "string"
+          },
+          "section_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Index"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "sample_id",
+          "deliverable_id",
+          "op",
+          "role"
+        ],
+        "title": "BenchmarkSample",
+        "type": "object"
+      },
+      "BenchmarkStage": {
+        "additionalProperties": false,
+        "properties": {
+          "deliverables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "live": {
+            "enum": [
+              "DEFINED",
+              "NOT_DEFINED"
+            ],
+            "title": "Live",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "first",
+              "full"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "deliverables",
+          "samples",
+          "live",
+          "note"
+        ],
+        "title": "BenchmarkStage",
+        "type": "object"
+      },
+      "BenchmarkStep": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "copy",
+              "text",
+              "narration",
+              "presenter",
+              "local",
+              "store",
+              "qc"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "copy",
+              "artwork",
+              "narration",
+              "presenter",
+              "composition",
+              "qc",
+              "store"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "role"
+        ],
+        "title": "BenchmarkStep",
+        "type": "object"
+      },
       "Box": {
         "additionalProperties": false,
         "properties": {
@@ -64288,6 +65636,415 @@
         "tags": [
           "automation-studio"
         ]
+      }
+    },
+    "/sandbox/v1/benchmark/definition": {
+      "get": {
+        "operationId": "definition_view_sandbox_v1_benchmark_definition_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkDefinition"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Definition View"
+      }
+    },
+    "/sandbox/v1/benchmark/plan": {
+      "get": {
+        "description": "Maximum cost per operation. ``live`` = the providers the live stage is defined for (the brand's provider\npipeline must resolve to them) and the media store Cloudinary; ``mock`` = the brand's mock selection.",
+        "operationId": "plan_sandbox_v1_benchmark_plan_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "default": "first",
+              "enum": [
+                "first",
+                "full"
+              ],
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "live",
+              "enum": [
+                "mock",
+                "live"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan"
+      }
+    },
+    "/sandbox/v1/benchmark/readiness": {
+      "get": {
+        "description": "The committed matrix (``scripts/m41_provider_readiness.py``, offline tools) re-derived with this stack's\nactivation records for the caller's tenant (presence only, read-only). Zero network.",
+        "operationId": "readiness_sandbox_v1_benchmark_readiness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkReadinessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/benchmark/runs": {
+      "get": {
+        "operationId": "runs_sandbox_v1_benchmark_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      },
+      "post": {
+        "operationId": "start_sandbox_v1_benchmark_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BenchmarkRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/sandbox/v1/benchmark/runs/{run_id}": {
+      "get": {
+        "operationId": "get_sandbox_v1_benchmark_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get"
+      }
+    },
+    "/sandbox/v1/benchmark/runs/{run_id}/evidence": {
+      "get": {
+        "operationId": "evidence_sandbox_v1_benchmark_runs__run_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkEvidenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evidence"
       }
     },
     "/sandbox/v1/brain/executions": {

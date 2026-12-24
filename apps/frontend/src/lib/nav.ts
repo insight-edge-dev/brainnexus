@@ -41,6 +41,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   // ---- end Mission 41 Lane C ----
+  // ---- Mission 41 Lane E (operator-approved beyond RC4): real-provider benchmark (mock runs from the console) ----
+  {
+    label: "Benchmark",
+    items: [{ href: "/benchmark", label: "Provider Benchmark", icon: "analytics" }],
+  },
+  // ---- end Mission 41 Lane E ----
   {
     // Mission 37 (PROPOSED beyond RC4): multi-client SaaS foundations, synthetic sandbox only.
     label: "Clients & Automation",
