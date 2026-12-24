@@ -1586,3 +1586,10 @@ CentralBrain._w10_inputs = staticmethod(_s6a_w10_inputs)  # type: ignore[method-
 CentralBrain._media_summary = staticmethod(_s6a_media_summary)  # type: ignore[method-assign,assignment]
 CentralBrain.build_inputs = _s6a_build_inputs  # type: ignore[method-assign]
 # end S6A
+
+# Mission 41 Lane D (operator-approved beyond RC4; OP-08/OP-09): category knowledge in the context, per-execution
+# knowledge references (prepare / build_inputs / execute_step wrappers). See agents/central_brain/category_knowledge.py.
+from brain_nexus.agents.central_brain.category_knowledge import install as _m41ld_install  # noqa: E402
+
+_m41ld_install(CentralBrain)
+# end Mission 41 Lane D

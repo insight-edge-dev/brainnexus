@@ -73,6 +73,10 @@ class ContextEngine:
     # Batch 7 lane F: optional brand-memory retrieval adapter (``memory.retrieval.BrainMemoryRetrieval``). None (the
     # default) or an empty/irrelevant memory leaves the assembled context byte-identical to before.
     memory_retrieval: Any = None
+    # Mission 41 Lane D (operator-approved beyond RC4): optional category-knowledge adapter
+    # (``memory.category_knowledge.CategoryKnowledgeAdapter``). None, or a brand without niches/grants, leaves the
+    # assembled context byte-identical to before.
+    category_knowledge: Any = None
 
     def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
         """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
@@ -218,6 +222,16 @@ class ContextEngine:
                 items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
                                          source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
                                          ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))
+        # --- Mission 41 Lane D (operator-approved beyond RC4): shared + client category knowledge ------------------
+        if self.category_knowledge is not None and obj.platform in PLANNING_PLATFORMS:
+            ck = self.category_knowledge.context_value(mp, scope.brand_id or "", topic=obj.intent.topic,
+                                                       keywords=obj.keywords, objective_text=obj.text)
+            if ck is not None:
+                dropped.extend(ck["screened_ids"])
+                items.append(ContextItem(key="category_knowledge", status=ContextStatus.AVAILABLE, value=ck,
+                                         source="db:shared_knowledge_items+client_intelligence_items",
+                                         trust=Trust.UNTRUSTED, ref_ids=tuple(i["item_ref"] for i in ck["items"])))
+        # --- end Mission 41 Lane D --------------------------------------------------------------------------------
         if dropped:
             items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
                                      value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},

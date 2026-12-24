@@ -26,7 +26,7 @@ from brain_nexus.tests.conftest import B1, B2, B3, T1, T2
 
 I = "/sandbox/v1/intelligence"
 PREV, HEAD = "0038_intelligence_hub", "0039_competitor_sources_rls"
-TIP = SCHEMA_REVISION  # the chain continues past 0039; the suite runs at the tip (Mission 41: 0042)
+TIP = SCHEMA_REVISION  # the chain continues past 0039; the suite runs at the tip (Mission 41: 0043)
 TOK = {k: f"m40r-0039-{k}-{uuid.uuid4().hex}" for k in ("a1", "a2", "b3", "tenant")}
 TABLE = {
     TOK["a1"]: {"actor_id": "m40r-a1", "roles": ["publisher"], "tenant_id": T1, "brand_id": B1},

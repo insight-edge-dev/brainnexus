@@ -240,6 +240,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
     app.include_router(build_staging_eval_router(sandbox))  # Batch 7 lane A: /sandbox/v1/staging-eval
     app.include_router(build_intelligence_router(sandbox))  # Mission 40: /sandbox/v1/intelligence
+    # Mission 41 Lane D (operator-approved beyond RC4): taxonomy, knowledge levels, acquisition, references, learning
+    from brain_nexus.sandbox.category_router import build_category_routers
+    for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
+        app.include_router(_r)
+    # end Mission 41 Lane D
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3

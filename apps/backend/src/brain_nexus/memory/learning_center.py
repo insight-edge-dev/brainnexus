@@ -1,0 +1,497 @@
+"""Mission 41 Lane D (operator-approved beyond RC4; OP-15): the Learning Center (sandbox, pre-T00).
+
+Controlled learning only: versioned proposals, synthetic offline evaluation, independent human promotion, rollback.
+No fine-tuning (``fine_tuning`` is pinned false in the table), no automatic application (``auto_apply`` pinned false),
+no cross-client learning: a brand proposal is stored, evaluated and activated inside its own (tenant, brand) RLS scope;
+a shared (platform) proposal belongs to the operator tenant, is written only by a platform admin and is evaluated on
+the platform's own synthetic benchmark (never on client data).
+
+Kinds (data, never code): ``retrieval_weighting`` (the composer's weights; consumed by ``KnowledgeComposer``),
+``prompt_template`` (template text) and ``strategy`` (topic mix / cadence). The ACTIVE prompt-template and strategy
+versions are recorded and readable, but no agent consumes them yet (agent prompts stay under prompt-registry
+governance): that is reported, not hidden.
+
+Status machine (enforced by code AND the ``learning_proposals_guard`` trigger):
+PROPOSED -> EVALUATED (synthetic benchmark; metrics recorded; ``counts_as_evidence`` pinned false) -> APPROVED
+(a human approver who is not the proposer) -> ACTIVE (supersedes the previous ACTIVE version) -> ROLLED_BACK (the
+previous version becomes ACTIVE again; with none, the code defaults apply). REJECTED is final.
+Existing PROPOSED-only ``memory_proposals`` rows can seed a strategy proposal; the memory row stays as it is.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import string
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from brain_nexus.config.settings import Settings
+from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_platform_admin,
+                                      row)
+from brain_nexus.core.contracts import format_utc
+from brain_nexus.core.redaction import secret_kinds
+from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.taxonomy import LABEL, audit_event, brand_principal, uuid_or_422
+from brain_nexus.infra.db import Database
+from brain_nexus.memory.category_knowledge import DEFAULT_WEIGHTS, LEVELS, check_weights, score
+
+KINDS = ("retrieval_weighting", "prompt_template", "strategy")
+BENCHMARK_ID = "m41-ld-synthetic-v1"
+PROPOSER_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"})
+APPROVER_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
+TEMPLATE_FIELDS = frozenset({"topic", "audience", "platform", "niche"})
+_TARGET = re.compile(r"^[a-z][a-z0-9_.:-]{1,99}$")
+_TOPIC_KEY = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")  # snake_case: topic keys travel on the wire
+COLS = ("proposal_id, tenant_id, scope_level, brand_id, node_id, kind, target_key, version, payload, payload_sha256,"
+        " rationale, status, proposed_by, proposed_at, evaluation, evaluated_by, evaluated_at, evaluation_synthetic,"
+        " counts_as_evidence, approved_by, approved_at, activated_by, activated_at, previous_proposal_id,"
+        " superseded_at, rolled_back_by, rolled_back_at, rollback_reason, rejected_by, rejected_at, reject_reason,"
+        " source_memory_proposal_id, auto_apply, fine_tuning")
+
+# The synthetic offline benchmark (platform-curated, deterministic, never client data). Gold grades 0-3.
+BENCHMARK: dict[str, Any] = {
+    "benchmark_id": BENCHMARK_ID, "synthetic": True,
+    "cases": [
+        {"case_id": "fresh-brand-vs-stale-shared", "candidates": [
+            {"id": "a", "level": "brand", "relevance": 0.82, "freshness": "fresh", "gold": 3},
+            {"id": "b", "level": "shared", "relevance": 0.90, "freshness": "stale", "gold": 1},
+            {"id": "c", "level": "client", "relevance": 0.76, "freshness": "fresh", "gold": 2},
+            {"id": "d", "level": "shared", "relevance": 0.42, "freshness": "fresh", "gold": 0},
+            {"id": "e", "level": "brand", "relevance": 0.31, "freshness": "aging", "gold": 0}]},
+        {"case_id": "niche-shared-best", "candidates": [
+            {"id": "a", "level": "shared", "relevance": 0.88, "freshness": "fresh", "gold": 3},
+            {"id": "b", "level": "brand", "relevance": 0.55, "freshness": "stale", "gold": 1},
+            {"id": "c", "level": "client", "relevance": 0.61, "freshness": "aging", "gold": 2},
+            {"id": "d", "level": "client", "relevance": 0.20, "freshness": "fresh", "gold": 0}]},
+        {"case_id": "client-insight-best", "candidates": [
+            {"id": "a", "level": "client", "relevance": 0.79, "freshness": "fresh", "gold": 3},
+            {"id": "b", "level": "shared", "relevance": 0.81, "freshness": "aging", "gold": 1},
+            {"id": "c", "level": "brand", "relevance": 0.64, "freshness": "fresh", "gold": 2},
+            {"id": "d", "level": "shared", "relevance": 0.35, "freshness": "stale", "gold": 0},
+            {"id": "e", "level": "brand", "relevance": 0.15, "freshness": "unknown", "gold": 0}]},
+    ]}
+PROMPT_SAMPLES = ({"topic": "first 5k training plan", "audience": "beginners", "platform": "youtube",
+                   "niche": "Couch to 5K"},
+                  {"topic": "currency pairs explained", "audience": "new learners", "platform": "whatsapp",
+                   "niche": "Forex education for beginners"},
+                  {"topic": "weekly vegan prep", "audience": "busy parents", "platform": "youtube",
+                   "niche": "Vegan meal prep"})
+
+
+def _sha(obj: Any) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def benchmark_sha256() -> str:
+    return _sha(BENCHMARK)
+
+
+# ---- deterministic evaluation (pure) --------------------------------------------------------------------------------
+def _ranking_metrics(weights: dict[str, float], k: int = 3) -> dict[str, float]:
+    ndcg, prec, mrr = [], [], []
+    for case in BENCHMARK["cases"]:
+        order = {lv: i for i, lv in enumerate(LEVELS)}
+        ranked = sorted(case["candidates"], key=lambda c: (-score(c["level"], c["relevance"], c["freshness"],
+                                                                  weights), order[c["level"]], c["id"]))
+        gains = [c["gold"] for c in ranked]
+        dcg = sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(gains[:k]))
+        ideal = sorted(gains, reverse=True)
+        idcg = sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(ideal[:k]))
+        ndcg.append(dcg / idcg if idcg else 0.0)
+        prec.append(sum(1 for g in gains[:k] if g >= 2) / k)
+        first = next((i for i, g in enumerate(gains) if g >= 2), None)
+        mrr.append(1.0 / (first + 1) if first is not None else 0.0)
+    n = len(BENCHMARK["cases"])
+    return {"ndcg_at_3": round(sum(ndcg) / n, 6), "precision_at_3": round(sum(prec) / n, 6),
+            "mrr": round(sum(mrr) / n, 6)}
+
+
+def validate_payload(kind: str, payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ClientError(422, "VALIDATION_FAILED", "payload must be an object")
+    texts = json.dumps(payload)
+    if secret_kinds(texts):
+        raise ClientError(422, "SECRET_REFUSED", "the payload looks like it contains a credential")
+    if kind == "retrieval_weighting":
+        try:
+            return {"weights": check_weights(payload.get("weights"))}
+        except ValueError as e:
+            raise ClientError(422, "VALIDATION_FAILED", str(e)) from None
+    if kind == "prompt_template":
+        t = payload.get("template")
+        if not isinstance(t, str) or not 20 <= len(t) <= 4000:
+            raise ClientError(422, "VALIDATION_FAILED", "template must be text of 20-4000 characters")
+        return {"template": t}
+    if kind == "strategy":
+        mix = payload.get("topic_mix")
+        if not isinstance(mix, dict) or not 1 <= len(mix) <= 12:
+            raise ClientError(422, "VALIDATION_FAILED", "topic_mix must map 1-12 topic keys to shares")
+        if not all(isinstance(k, str) and len(k) <= 40 and _TOPIC_KEY.match(k) for k in mix):
+            raise ClientError(422, "VALIDATION_FAILED", "topic keys must be snake_case (a-z, 0-9, single underscores)")
+        cadence = payload.get("cadence_per_week")
+        if cadence is not None and (isinstance(cadence, bool) or not isinstance(cadence, int) or not 1 <= cadence <= 21):
+            raise ClientError(422, "VALIDATION_FAILED", "cadence_per_week must be an integer 1-21")
+        notes = payload.get("notes")
+        if notes is not None and (not isinstance(notes, str) or len(notes) > 1000):
+            raise ClientError(422, "VALIDATION_FAILED", "notes must be text of at most 1000 characters")
+        out = {"topic_mix": mix, "cadence_per_week": cadence, "notes": notes}
+        if payload.get("topic_preferences") is not None:
+            out["topic_preferences"] = payload["topic_preferences"]
+        return out
+    raise ClientError(422, "VALIDATION_FAILED", "kind must be one of " + ", ".join(KINDS))
+
+
+def evaluate_payload(kind: str, payload: dict[str, Any], baseline: dict[str, float]) -> dict[str, Any]:
+    """The synthetic offline evaluation. Deterministic; the result is labelled synthetic and never evidence."""
+    from brain_nexus.sandbox.intelligence_collect import instruction_like_text
+
+    checks: list[dict[str, Any]] = []
+    metrics: dict[str, Any] = {}
+    if kind == "retrieval_weighting":
+        base, prop = _ranking_metrics(baseline), _ranking_metrics(payload["weights"])
+        metrics = {"baseline": base, "proposed": prop,
+                   "delta": {k: round(prop[k] - base[k], 6) for k in base}}
+        checks.append({"check": "weights_complete_and_bounded", "passed": True})
+        checks.append({"check": "no_metric_regression", "passed": all(prop[k] >= base[k] - 1e-9 for k in base)})
+    elif kind == "prompt_template":
+        t = payload["template"]
+        fields = {f for _, f, _, _ in string.Formatter().parse(t) if f}
+        checks.append({"check": "has_topic_placeholder", "passed": "topic" in fields})
+        checks.append({"check": "only_known_placeholders", "passed": fields <= TEMPLATE_FIELDS,
+                       "unknown": sorted(fields - TEMPLATE_FIELDS)})
+        checks.append({"check": "not_instruction_like", "passed": not instruction_like_text(t)})
+        rendered = []
+        ok = fields <= TEMPLATE_FIELDS
+        for s in PROMPT_SAMPLES:
+            try:
+                rendered.append(len(t.format(**s)) if ok else None)
+            except (KeyError, ValueError, IndexError):
+                rendered.append(None)
+        checks.append({"check": "renders_on_synthetic_samples", "passed": all(r is not None for r in rendered)})
+        metrics = {"rendered_lengths": rendered, "placeholders": sorted(fields)}
+    else:
+        mix = payload["topic_mix"]
+        vals = list(mix.values())
+        numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in vals)
+        checks.append({"check": "shares_between_0_and_1", "passed": numeric})
+        checks.append({"check": "shares_sum_to_1", "passed": numeric and abs(sum(vals) - 1.0) <= 1e-3})
+        checks.append({"check": "topic_keys", "passed": all(_TOPIC_KEY.match(k or "") for k in mix)})
+        checks.append({"check": "not_instruction_like",
+                       "passed": not instruction_like_text(json.dumps(payload, ensure_ascii=False))})
+        metrics = {"topics": len(mix), "max_share": max(vals) if numeric and vals else None}
+    return {"benchmark_id": BENCHMARK_ID, "benchmark_sha256": benchmark_sha256(), "synthetic": True,
+            "counts_as_evidence": False, "method": "deterministic offline evaluation on a synthetic benchmark",
+            "metrics": metrics, "checks": checks, "passed": all(c["passed"] for c in checks)}
+
+
+# ---- active weights (consumed by the composer) -----------------------------------------------------------------------
+def active_weights(db: Database, tenant_id: str, brand_id: str) -> tuple[dict[str, float], str]:
+    """Brand ACTIVE version, else the platform's shared ACTIVE version, else the code defaults."""
+    with db.scoped(tenant_id, brand_id) as conn:
+        r = conn.execute(text("SELECT proposal_id, version, payload FROM learning_proposals WHERE tenant_id=:t AND"
+                              " brand_id=:b AND scope_level='brand' AND kind='retrieval_weighting' AND"
+                              " target_key='composer.weights' AND status='ACTIVE'"),
+                         {"t": tenant_id, "b": brand_id}).mappings().first()
+    if r is None:
+        with db.scoped(operator_tenant()) as conn:
+            r = conn.execute(text("SELECT proposal_id, version, payload FROM learning_proposals WHERE tenant_id=:t"
+                                  " AND scope_level='shared' AND kind='retrieval_weighting' AND"
+                                  " target_key='composer.weights' AND status='ACTIVE'"),
+                             {"t": operator_tenant()}).mappings().first()
+        scope = "shared"
+    else:
+        scope = "brand"
+    if r is None:
+        return dict(DEFAULT_WEIGHTS), "default"
+    try:
+        return check_weights((r["payload"] or {}).get("weights")), f"learning:{scope}:{r['proposal_id']}:v{r['version']}"
+    except ValueError:  # never trust a malformed stored version: fall back to defaults (reported)
+        return dict(DEFAULT_WEIGHTS), "default (stored version invalid)"
+
+
+@dataclass
+class LearningCenter:
+    db: Database
+    settings: Settings
+
+    # ---- scope ------------------------------------------------------------------------------------------------
+    def _scope(self, p: Principal, scope_level: str, tenant_id: str | None, brand_id: str | None
+               ) -> tuple[str, str | None]:
+        if scope_level == "shared":
+            require_platform_admin(p)
+            return operator_tenant(), None
+        if scope_level != "brand" or not brand_id:
+            raise ClientError(422, "VALIDATION_FAILED", "scope_level is 'brand' (with brand_id) or 'shared'")
+        tid = tenant_id or p.scope.tenant_id
+        if is_platform_admin(p):
+            return tid, brand_id
+        brand_principal(p, tid, brand_id)
+        return tid, brand_id
+
+    @contextmanager
+    def _tx(self, tenant: str, brand: str | None, *, platform: bool = False) -> Iterator[Any]:
+        with self.db.scoped(tenant, brand) as conn:
+            if platform:
+                claim(conn, tenant, brand, platform=True)
+            yield conn
+
+    def _audit(self, conn: Any, p: Principal, tenant: str, brand: str | None, event: str, pid: str,
+               detail: dict[str, Any]) -> None:
+        audit_event(conn, self.settings, tenant=tenant, actor=p.actor_id, event_type=event, ref=pid, detail=detail,
+                    brand=brand)
+
+    def _load(self, conn: Any, pid: str) -> dict[str, Any]:
+        r = conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE proposal_id=:p FOR UPDATE"),
+                         {"p": pid}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "learning proposal not found")
+        return row(r)
+
+    def _approver(self, p: Principal, scope_level: str) -> None:
+        if is_client(p) or not p.human:
+            raise ClientError(403, "HUMAN_REQUIRED", "a human internal approver is required")
+        if scope_level == "shared":
+            require_platform_admin(p)
+        elif not (p.roles & APPROVER_ROLES or is_platform_admin(p)):
+            raise ClientError(403, "APPROVER_REQUIRED", "role 'tenant_admin' or 'sandbox_approver' required")
+
+    # ---- create / read ------------------------------------------------------------------------------------------
+    def create(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        if is_client(p) or not (p.roles & PROPOSER_ROLES):
+            raise ClientError(403, "FORBIDDEN", "an internal proposer role is required")
+        scope_level = body.get("scope_level", "brand")
+        tenant, brand = self._scope(p, scope_level, body.get("tenant_id"), body.get("brand_id"))
+        kind = body["kind"]
+        if kind not in KINDS:
+            raise ClientError(422, "VALIDATION_FAILED", "kind must be one of " + ", ".join(KINDS))
+        target = body.get("target_key") or ("composer.weights" if kind == "retrieval_weighting" else "")
+        if not _TARGET.match(target):
+            raise ClientError(422, "VALIDATION_FAILED", "target_key must be a lowercase key (e.g. prompt:w12.brief)")
+        if kind == "retrieval_weighting" and target != "composer.weights":
+            raise ClientError(422, "VALIDATION_FAILED", "retrieval_weighting targets 'composer.weights'")
+        payload = validate_payload(kind, body.get("payload"))
+        rationale = (body.get("rationale") or "").strip()
+        if not 3 <= len(rationale) <= 2000:
+            raise ClientError(422, "VALIDATION_FAILED", "rationale must be 3-2000 characters")
+        node = uuid_or_422(body["node_id"], "node_id") if body.get("node_id") else None
+        with self._tx(tenant, brand, platform=scope_level == "shared") as conn:
+            if brand is not None and conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                                                  {"b": brand, "t": tenant}).first() is None:
+                raise ClientError(404, "NOT_FOUND", "brand not found")
+            ver = int(conn.execute(text(
+                "SELECT coalesce(max(version), 0) FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT"
+                " DISTINCT FROM :b AND kind=:k AND target_key=:tk"), {"t": tenant, "b": brand, "k": kind,
+                                                                      "tk": target}).scalar_one()) + 1
+            try:
+                with conn.begin_nested():
+                    pid = str(conn.execute(text(
+                        "INSERT INTO learning_proposals (tenant_id, scope_level, brand_id, node_id, kind, target_key,"
+                        " version, payload, payload_sha256, rationale, proposed_by, proposed_by_user,"
+                        " source_memory_proposal_id) VALUES (:t, :sl, :b, :n, :k, :tk, :v, CAST(:pl AS jsonb), :sha,"
+                        " :r, :a, :u, :mp) RETURNING proposal_id"),
+                        {"t": tenant, "sl": scope_level, "b": brand, "n": node, "k": kind, "tk": target, "v": ver,
+                         "pl": json.dumps(payload), "sha": _sha(payload), "r": rationale, "a": p.actor_id,
+                         "u": p.user_id, "mp": body.get("source_memory_proposal_id")}).scalar_one())
+            except IntegrityError:
+                raise ClientError(409, "VERSION_CONFLICT", "another version was created concurrently") from None
+            self._audit(conn, p, tenant, brand, "learning.proposal_created", pid,
+                        {"proposal_id": pid, "kind": kind, "target_key": target, "version": ver,
+                         "scope_level": scope_level})
+            out = self._load(conn, pid)
+        return self._present(out)
+
+    def list(self, p: Principal, *, scope_level: str = "brand", tenant_id: str | None = None,
+             brand_id: str | None = None) -> dict[str, Any]:
+        if is_client(p):
+            raise ClientError(403, "FORBIDDEN", "the Learning Center is internal")
+        tenant, brand = self._scope(p, scope_level, tenant_id, brand_id)
+        with self.db.scoped(tenant, brand) as conn:
+            rows = [row(r) for r in conn.execute(text(
+                f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
+                " ORDER BY kind, target_key, version DESC LIMIT 300"), {"t": tenant, "b": brand}).mappings()]
+        weights, source = active_weights(self.db, tenant, brand) if brand else (None, None)
+        return {"scope_level": scope_level, "tenant_id": tenant, "brand_id": brand,
+                "proposals": [self._present(r) for r in rows], "active_weights": weights,
+                "active_weights_source": source, "benchmark_id": BENCHMARK_ID, "label": LABEL,
+                "fine_tuning": False, "cross_client_learning": False}
+
+    def get(self, p: Principal, proposal_id: str, *, scope_level: str = "brand", tenant_id: str | None = None,
+            brand_id: str | None = None) -> dict[str, Any]:
+        if is_client(p):
+            raise ClientError(403, "FORBIDDEN", "the Learning Center is internal")
+        tenant, brand = self._scope(p, scope_level, tenant_id, brand_id)
+        pid = uuid_or_422(proposal_id, "proposal_id")
+        with self.db.scoped(tenant, brand) as conn:
+            r = conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE proposal_id=:p"),
+                             {"p": pid}).mappings().first()
+        if r is None:  # RLS: another client's or brand's proposal is simply absent
+            raise ClientError(404, "NOT_FOUND", "learning proposal not found")
+        return self._present(row(r))
+
+    @staticmethod
+    def _present(r: dict[str, Any]) -> dict[str, Any]:
+        r = dict(r)
+        r["evaluation_label"] = ("synthetic offline evaluation; not evidence" if r.get("evaluation") else
+                                 "not evaluated")
+        return r
+
+    # ---- transitions ----------------------------------------------------------------------------------------
+    def _transition(self, p: Principal, proposal_id: str, body: dict[str, Any], action: str) -> dict[str, Any]:
+        scope_level = body.get("scope_level", "brand")
+        tenant, brand = self._scope(p, scope_level, body.get("tenant_id"), body.get("brand_id"))
+        pid = uuid_or_422(proposal_id, "proposal_id")
+        with self._tx(tenant, brand, platform=scope_level == "shared") as conn:
+            cur = self._load(conn, pid)
+            out = getattr(self, f"_do_{action}")(conn, p, cur, body, tenant, brand)
+            self._audit(conn, p, tenant, brand, f"learning.proposal_{action}", pid,
+                        {"proposal_id": pid, "status": out["status"], **{k: v for k, v in out.items()
+                                                                         if k in ("restored", "superseded")}})
+            res = self._present(self._load(conn, pid))
+            res.update({k: v for k, v in out.items() if k in ("restored", "superseded")})
+        return res
+
+    def evaluate(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        if is_client(p):
+            raise ClientError(403, "FORBIDDEN", "the Learning Center is internal")
+        return self._transition(p, proposal_id, body, "evaluated")
+
+    def _do_evaluated(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
+                      brand: str | None) -> dict[str, Any]:
+        if cur["status"] not in ("PROPOSED", "EVALUATED"):
+            raise ClientError(409, "INVALID_STATE", f"proposal is {cur['status']}")
+        baseline = (active_weights(self.db, tenant, brand)[0] if brand else self._shared_baseline(conn))
+        ev = evaluate_payload(cur["kind"], cur["payload"], baseline)
+        ev["evaluated_at"] = format_utc(datetime.now(timezone.utc))
+        conn.execute(text("UPDATE learning_proposals SET status='EVALUATED', evaluation=CAST(:e AS jsonb),"
+                          " evaluated_by=:a, evaluated_at=now() WHERE proposal_id=:p"),
+                     {"e": json.dumps(ev), "a": p.actor_id, "p": cur["proposal_id"]})
+        return {"status": "EVALUATED"}
+
+    def _shared_baseline(self, conn: Any) -> dict[str, float]:
+        r = conn.execute(text("SELECT payload FROM learning_proposals WHERE tenant_id=:t AND scope_level='shared' AND"
+                              " kind='retrieval_weighting' AND status='ACTIVE'"), {"t": operator_tenant()}).first()
+        try:
+            return check_weights((r[0] or {}).get("weights")) if r else dict(DEFAULT_WEIGHTS)
+        except ValueError:
+            return dict(DEFAULT_WEIGHTS)
+
+    def approve(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._approver(p, body.get("scope_level", "brand"))
+        return self._transition(p, proposal_id, body, "approved")
+
+    def _do_approved(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
+                     brand: str | None) -> dict[str, Any]:
+        # the human identity is compared too (another actor id of the same person is still the proposer); it is
+        # read here only, never served on the wire
+        proposer_user = conn.execute(text("SELECT proposed_by_user FROM learning_proposals WHERE proposal_id=:p"),
+                                     {"p": cur["proposal_id"]}).scalar()
+        if is_self_decision(cur["proposed_by"], p.actor_id) or (
+                p.user_id is not None and p.user_id == proposer_user):
+            raise ClientError(403, SELF_APPROVAL, "the proposer cannot approve its own proposal")
+        if cur["status"] != "EVALUATED":
+            raise ClientError(409, "EVALUATION_REQUIRED", "only an EVALUATED proposal can be approved")
+        if not (cur.get("evaluation") or {}).get("passed"):
+            raise ClientError(409, "EVALUATION_FAILED", "the synthetic evaluation did not pass every check")
+        conn.execute(text("UPDATE learning_proposals SET status='APPROVED', approved_by=:a, approved_by_user=:u,"
+                          " approved_at=now() WHERE proposal_id=:p"),
+                     {"a": p.actor_id, "u": p.user_id, "p": cur["proposal_id"]})
+        return {"status": "APPROVED"}
+
+    def activate(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._approver(p, body.get("scope_level", "brand"))
+        return self._transition(p, proposal_id, body, "activated")
+
+    def _do_activated(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
+                      brand: str | None) -> dict[str, Any]:
+        if cur["status"] != "APPROVED":
+            raise ClientError(409, "APPROVAL_REQUIRED", "only an APPROVED proposal can be activated")
+        prev = conn.execute(text(
+            "SELECT proposal_id FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b AND"
+            " kind=:k AND target_key=:tk AND status='ACTIVE' FOR UPDATE"),
+            {"t": tenant, "b": brand, "k": cur["kind"], "tk": cur["target_key"]}).first()
+        if prev is not None:
+            conn.execute(text("UPDATE learning_proposals SET status='SUPERSEDED', superseded_at=now()"
+                              " WHERE proposal_id=:p"), {"p": prev[0]})
+        conn.execute(text("UPDATE learning_proposals SET status='ACTIVE', activated_by=:a, activated_at=now(),"
+                          " previous_proposal_id=:prev WHERE proposal_id=:p"),
+                     {"a": p.actor_id, "prev": prev[0] if prev else None, "p": cur["proposal_id"]})
+        return {"status": "ACTIVE", "superseded": str(prev[0]) if prev else None}
+
+    def rollback(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._approver(p, body.get("scope_level", "brand"))
+        return self._transition(p, proposal_id, body, "rolled_back")
+
+    def _do_rolled_back(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
+                        brand: str | None) -> dict[str, Any]:
+        reason = (body.get("reason") or "").strip()
+        if len(reason) < 3:
+            raise ClientError(422, "VALIDATION_FAILED", "a rollback reason (3-500 characters) is required")
+        if cur["status"] != "ACTIVE":
+            raise ClientError(409, "INVALID_STATE", "only the ACTIVE version can be rolled back")
+        conn.execute(text("UPDATE learning_proposals SET status='ROLLED_BACK', rolled_back_by=:a, rolled_back_at=now(),"
+                          " rollback_reason=:r WHERE proposal_id=:p"),
+                     {"a": p.actor_id, "r": reason, "p": cur["proposal_id"]})
+        restored = None
+        if cur.get("previous_proposal_id"):
+            r = conn.execute(text("UPDATE learning_proposals SET status='ACTIVE' WHERE proposal_id=:p AND"
+                                  " status='SUPERSEDED' RETURNING proposal_id"), {"p": cur["previous_proposal_id"]}
+                             ).first()
+            restored = str(r[0]) if r else None
+        return {"status": "ROLLED_BACK", "restored": restored}
+
+    def reject(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._approver(p, body.get("scope_level", "brand"))
+        return self._transition(p, proposal_id, body, "rejected")
+
+    def _do_rejected(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
+                     brand: str | None) -> dict[str, Any]:
+        if cur["status"] not in ("PROPOSED", "EVALUATED", "APPROVED"):
+            raise ClientError(409, "INVALID_STATE", f"proposal is {cur['status']}")
+        conn.execute(text("UPDATE learning_proposals SET status='REJECTED', rejected_by=:a, rejected_at=now(),"
+                          " reject_reason=:r WHERE proposal_id=:p"),
+                     {"a": p.actor_id, "r": (body.get("reason") or "")[:500] or None, "p": cur["proposal_id"]})
+        return {"status": "REJECTED"}
+
+    # ---- reuse the existing PROPOSED-only memory proposals --------------------------------------------------
+    def from_memory_proposal(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        tenant = body.get("tenant_id") or p.scope.tenant_id
+        brand = body["brand_id"]
+        if not is_platform_admin(p):
+            brand_principal(p, tenant, brand)
+        mpid = uuid_or_422(body["memory_proposal_id"], "memory_proposal_id")
+        with self.db.scoped(tenant, brand) as conn:
+            mp = conn.execute(text("SELECT proposal_id, kind, title, evidence, status FROM memory_proposals WHERE"
+                                   " proposal_id=:p AND tenant_id=:t AND brand_id=:b"),
+                              {"p": mpid, "t": tenant, "b": brand}).mappings().first()
+        if mp is None:
+            raise ClientError(404, "NOT_FOUND", "memory proposal not found for this brand")
+        if mp["kind"] not in ("reinforce_topic", "avoid_topic"):
+            raise ClientError(422, "NOT_CONVERTIBLE", "only reinforce_topic / avoid_topic proposals seed a strategy")
+        topic = str((mp["evidence"] or {}).get("topic") or mp["title"])[:120]
+        slug = re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", topic.lower())).strip("_")[:36].strip("_") or "topic"
+        if not slug[0].isalpha():
+            slug = "t_" + slug
+        if slug == "other":
+            slug = "topic_other"
+        share = 0.4 if mp["kind"] == "reinforce_topic" else 0.0
+        payload = {"topic_mix": {slug: share, "other": round(1.0 - share, 6)},
+                   "topic_preferences": {"reinforce" if mp["kind"] == "reinforce_topic" else "avoid": [topic]},
+                   "notes": f"seeded from memory proposal {mpid} ({mp['kind']}); the memory proposal stays PROPOSED"}
+        return self.create(p, {"scope_level": "brand", "tenant_id": tenant, "brand_id": brand, "kind": "strategy",
+                               "target_key": "strategy:topic_preferences", "payload": payload,
+                               "rationale": f"memory proposal: {mp['title']}"[:2000],
+                               "source_memory_proposal_id": mpid})
+
+
+__all__ = ["BENCHMARK", "BENCHMARK_ID", "KINDS", "LearningCenter", "active_weights", "benchmark_sha256",
+           "evaluate_payload", "validate_payload"]

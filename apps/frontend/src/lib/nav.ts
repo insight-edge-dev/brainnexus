@@ -43,6 +43,20 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/automations", label: "Automation Studio", icon: "zap" },
     ],
   },
+  // ---- Mission 41 Lane D (operator-approved beyond RC4): category intelligence. Begin. ----
+  {
+    label: "Category Intelligence",
+    items: [
+      { href: "/platform/taxonomy", label: "Taxonomy (Super Admin)", icon: "layers" },
+      { href: "/platform/taxonomy/authorizations", label: "Client Taxonomy Access", icon: "lock" },
+      { href: "/platform/knowledge", label: "Shared Knowledge Review", icon: "globe" },
+      { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
+      { href: "/intelligence/knowledge", label: "Knowledge Levels", icon: "database" },
+      { href: "/intelligence/why", label: "Why This Topic", icon: "info" },
+      { href: "/learning", label: "Learning Center", icon: "refresh" },
+    ],
+  },
+  // ---- Mission 41 Lane D. End. ----
   {
     label: "Operations",
     items: [

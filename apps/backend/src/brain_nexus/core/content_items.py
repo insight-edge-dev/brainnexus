@@ -39,9 +39,10 @@ from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 
-# Alembic head (Mission 41 central merge: 0041 Cloudinary store -> 0042 content items). Single constant read by the
+# Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
+# Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0042_content_items"
+SCHEMA_REVISION = "0043_category_intelligence"
 
 STATUSES: tuple[str, ...] = ("researching", "planning", "generating", "rendering", "quality_review",
                              "revision_required", "awaiting_approval", "approved", "scheduled", "publishing",
