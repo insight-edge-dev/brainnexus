@@ -104,7 +104,7 @@ function TermRow({ g, onSaved, blocked }: { g: SearchTermGroup; onSaved: () => v
   const a = useAction();
   const save = (active: boolean) =>
     a.run(async () => {
-      await sharedKnowledgeAdminApi.setTerms(g.key, { en: words(en), hi: words(hi), active }, ldKey("terms"));
+      await sharedKnowledgeAdminApi.setTerms(g.key, { en: words(en), hi: words(hi), active });
       onSaved();
       return "Saved. It counts from the next search on.";
     });
@@ -168,7 +168,7 @@ export function SearchTermsPanel({ mode, blocked }: { mode: ApiMode; blocked: st
           onSubmit={(e) => {
             e.preventDefault();
             a.run(async () => {
-              await sharedKnowledgeAdminApi.setTerms(key, { en: words(first).filter((w) => !/[\u0900-\u097F]/.test(w)), hi: words(first).filter((w) => /[\u0900-\u097F]/.test(w)), active: true }, ldKey("terms"));
+              await sharedKnowledgeAdminApi.setTerms(key, { en: words(first).filter((w) => !/[\u0900-\u097F]/.test(w)), hi: words(first).filter((w) => /[\u0900-\u097F]/.test(w)), active: true });
               setName("");
               setFirst("");
               list.refresh();
