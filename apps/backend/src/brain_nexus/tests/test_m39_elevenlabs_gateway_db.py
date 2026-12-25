@@ -298,6 +298,7 @@ def test_voiceover_pipeline_with_elevenlabs_ingests_concatenates_and_reuses(db, 
     limits(admin_engine)
     cfg_file = tmp_path / "providers.json"
     cfg_file.write_text(_json.dumps({"providers": {"elevenlabs": {"enabled": True, "output_format": "wav_22050",
+                                                                  "voice_ids": {"en": EN},
                                                                   "max_chars_per_request": 80}}}), encoding="utf-8")
     voices = tmp_path / "voices.json"
     voices.write_text(_json.dumps({"voices": [{**consents()[EN].model_dump(mode="json")}]}), encoding="utf-8")

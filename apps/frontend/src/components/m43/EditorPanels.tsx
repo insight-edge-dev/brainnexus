@@ -279,7 +279,7 @@ export function NodePanel({
                 <input type="checkbox" checked={v === true} disabled={readOnly} onChange={(e) => setField(f, e.target.checked)} /> {f.label}
               </label>
             ) : (
-              <label htmlFor={fid}>{f.label}</label>
+              <label htmlFor={fid}>{f.key === "max_microcredits" ? "Limit per run, in credits" : f.label}</label>
             )}
             {f.kind === "enum" ? (
               <select id={fid} className="select" data-testid={`cfg-${f.key}`} value={v === undefined || v === null ? "" : String(v)} disabled={readOnly} onChange={(e) => setField(f, e.target.value || undefined)}>

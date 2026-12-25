@@ -3669,6 +3669,12 @@ export interface DesignVersion {
   "version_id": string;
 }
 
+export interface Direction {
+  "delivery"?: "steady" | "natural" | "expressive";
+  "pace"?: "slower" | "normal" | "faster";
+  "say"?: Say[];
+}
+
 export interface DocumentIn {
   "brand_id": string;
   "content": string;
@@ -6750,9 +6756,11 @@ export interface PipelineOverride {
   "avatar"?: string | null;
   "broll"?: "picture" | "auto" | "video_1" | null;
   "client_may"?: Record<string, string[]> | null;
+  "delivery"?: "steady" | "natural" | "expressive" | null;
   "mode"?: "manual" | "automatic" | null;
   "motion"?: "own" | "auto" | "hyperframes" | null;
   "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
+  "pace"?: "slower" | "normal" | "faster" | null;
   "presenter"?: "heygen" | "mock" | "none" | null;
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
@@ -8230,10 +8238,12 @@ export interface ProviderChoice {
   "broll"?: "picture" | "auto" | "video_1" | null;
   /** setting -> options the client may choose itself (see client_options); avatar, voice_en and voice_hi take ids from /presenters */
   "client_may"?: Record<string, string[]> | null;
+  "delivery"?: "steady" | "natural" | "expressive" | null;
   /** who picks avatar and voice: manual or automatic */
   "mode"?: "manual" | "automatic" | null;
   "motion"?: "own" | "auto" | "hyperframes" | null;
   "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
+  "pace"?: "slower" | "normal" | "faster" | null;
   "presenter"?: "heygen" | "mock" | "none" | null;
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
@@ -8280,9 +8290,11 @@ export interface ProviderOption {
 export interface ProviderOptionsChoice {
   "avatar"?: string | null;
   "broll"?: string | null;
+  "delivery"?: string | null;
   "mode"?: string | null;
   "motion"?: string | null;
   "narration"?: string | null;
+  "pace"?: string | null;
   "presenter"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
@@ -8365,10 +8377,12 @@ export interface ProviderSelectionPreview {
   "broll": string;
   "client_may": Record<string, string[]>;
   "decided_by": string[];
+  "delivery": string;
   "mode": string;
   "motion": string;
   "narration": string;
   "note": string;
+  "pace": string;
   "presenter": string;
   "presenter_audio": string;
   "presenter_engine": string;
@@ -9454,6 +9468,11 @@ export interface RunTotals {
   "without_cost": number;
 }
 
+export interface Say {
+  "spoken": string;
+  "written": string;
+}
+
 export interface Scene {
   "asset_sha256"?: string | null;
   "duration_ms": number;
@@ -10445,9 +10464,11 @@ export interface StudioCatalogueState {
 export interface StudioChanges {
   "avatar"?: string | null;
   "broll"?: string | null;
+  "delivery"?: string | null;
   "mode"?: string | null;
   "motion"?: string | null;
   "narration"?: string | null;
+  "pace"?: string | null;
   "presenter"?: string | null;
   "presenter_audio"?: string | null;
   "presenter_engine"?: string | null;
@@ -10802,9 +10823,35 @@ export interface StudioPrice {
   "unit": string | null;
 }
 
+export interface StudioPronunciation {
+  "created_at": UtcTimestamp;
+  "created_by": string;
+  /** null: in every language */
+  "language": "en" | "hi" | null;
+  "pronunciation_id": string;
+  "spoken": string;
+  "written": string;
+}
+
+export interface StudioPronunciationSet {
+  "language"?: "en" | "hi" | null;
+  "spoken": string;
+  "written": string;
+}
+
+export interface StudioPronunciations {
+  "brand_id": string;
+  "items": StudioPronunciation[];
+  "may_change": boolean;
+  "most": number;
+  "tenant_id": string;
+}
+
 export interface StudioProposal {
   "avatar"?: StudioCandidate | null;
   "candidates": Record<string, StudioCandidate[]>;
+  /** how the voice speaks; null: a silent format or an older choice */
+  "direction"?: Direction | null;
   "engine"?: StudioEngineChoice | null;
   "mode": "manual" | "automatic";
   /** why this speech model; null: ElevenLabs does not narrate */
@@ -12122,6 +12169,7 @@ export interface VoiceTask {
 
 export interface VoiceoverBody {
   "brand_id"?: string | null;
+  "direction"?: Direction | null;
   "language"?: string;
   "provider_id"?: string;
   "segments"?: ScriptSegment[];

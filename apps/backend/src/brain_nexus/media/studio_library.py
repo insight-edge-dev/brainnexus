@@ -148,7 +148,8 @@ def standing(db: Any, p: Principal, tenant: str, brand: str | None) -> Standing:
     may = {*col, *(("heygen", "avatar", x) for x in (*sel.client_may.get("avatar", ()), sel.avatar) if x),
            *(("elevenlabs", "voice", x) for x in sel.voices.values()),  # what is in force for the client is open to it
            *(("elevenlabs", "voice", x) for k in ("voice_en", "voice_hi") for x in sel.client_may.get(k, ())),
-           *((r["provider_id"], r["kind"], r["person_id"]) for r in rights if r["status"] == "APPROVED")}
+           *((r["provider_id"], r["kind"], r["person_id"]) for r in rights
+             if r["status"] == "APPROVED" and r["expires_on"] >= date.today())}  # as in ``open_ids``
     faces, sounds = in_force(db, tenant, brand)
     return Standing(tenant, brand, is_platform_admin(p), may, col, rights, fav, faces, sounds, pa.load(), date.today())
 
