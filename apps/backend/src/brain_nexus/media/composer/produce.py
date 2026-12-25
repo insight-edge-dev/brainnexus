@@ -72,15 +72,19 @@ def presenter_route_for(selection: Any) -> dict[str, Any]:
 
 # ---- storage + rights ------------------------------------------------------------------------------------------
 class _Out:
-    def __init__(self, ctx: Any, synthetic: bool, refs: tuple[str, ...], *, parents: tuple[str, ...] = ()):
+    def __init__(self, ctx: Any, synthetic: bool, refs: tuple[str, ...], *, parents: tuple[str, ...] = (),
+                 marks: tuple[str, ...] = ()):
         self.ctx, self.synthetic, self.refs = ctx, synthetic, refs
+        self.marks = marks  # what every output has to carry for good, e.g. a wording nobody has approved
         self.parents = parents  # sha256 of the provider media every output is made from (creative productions)
         self.assets: list[dict[str, Any]] = []
         self.inputs: list[dict[str, Any]] = []
 
     def put(self, role: str, data: bytes, *, label: str, derived: tuple[str, ...] = (), kind: str | None = None,
             extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        derived_all = tuple(dict.fromkeys([*derived, *self.parents, *(f"ref:{r}" for r in self.refs)]))[:120]
+        # a layer may be shared with other pieces (the same bytes): only finished files carry the marks
+        marks = () if role.startswith("layer:") else self.marks
+        derived_all = tuple(dict.fromkeys([*marks, *derived, *self.parents, *(f"ref:{r}" for r in self.refs)]))[:120]
         prov = Provenance(source="synthetic" if self.synthetic else "sandbox_rendered",
                           license_status="SYNTHETIC" if self.synthetic else "UNKNOWN", synthetic=self.synthetic,
                           derived_from=derived_all, recorded_by=str(self.ctx.recorded_by)[:120])

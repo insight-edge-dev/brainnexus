@@ -177,11 +177,12 @@ def _scene_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str 
         if _OWN_VIEW.search(unit.picture_idea):
             view = "from the distance and side described"
     where, free = ("the right third", "the left half") if aspect == "16:9" else ("the upper half", "the lower half")
+    ends = "" if aspect == "16:9" else " and ends above the middle"
     p = brief.visual.palette
     base = (f"{subject[0].upper()}{subject[1:]}. Realistic editorial photography for a financial magazine: real materials, "
             f"natural imperfections, nothing staged or glossy; {view}; {lens}. Natural side light with soft shadows and gentle "
-            f"contrast. The subject stands in {where} of the frame, complete and not cut off, with a little space around "
-            f"it; {free} must stay calm, evenly toned and empty, because words will be placed there. Fine natural detail, "
+            f"contrast. The subject stands in {where} of the frame{ends}, complete and not cut off, with a little space "
+            f"around it; {free} must stay calm, evenly toned and empty, because words will be placed there. Fine natural detail, "
             f"because the picture is also shown closer. Colours: natural, with quiet touches of {colour_name(p.primary)} "
             f"and one small accent of {colour_name(p.accent)}. Every picture of this series shares the same medium, light "
             "and grading, and each one shows another place and another distance.")

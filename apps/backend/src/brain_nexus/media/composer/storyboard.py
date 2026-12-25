@@ -207,7 +207,7 @@ def check_chart(chart: ChartData) -> None:
 
 def build_storyboard(script: ProductionScript, spec: FormatSpec, *, narration_ms: dict[int, int] | None = None,
                      frame: tuple[int, int] | None = None, fps: int | None = None, intro: bool = True,
-                     outro: bool = True) -> ProductionStoryboard:
+                     outro: bool = True, cuts: bool = False) -> ProductionStoryboard:
     """Deterministic storyboard for a video format. ``narration_ms`` maps section index -> MEASURED narration length
     (e.g. ElevenLabs narration durations from lane E, probed with FFmpeg); missing sections are estimated."""
     if spec.kind != "video":
@@ -245,7 +245,7 @@ def build_storyboard(script: ProductionScript, spec: FormatSpec, *, narration_ms
     t, prev = 0, None
     for i, p in enumerate(plan):
         dur = _snap(int(p["budget"]), fr)
-        tr = _transition(prev, p["kind"])
+        tr = "cut" if cuts else _transition(prev, p["kind"])
         trm = 0 if tr == "cut" else min(TRANSITION_MS, dur // 3)
         n_start = (t + LEAD_IN_MS) if p["narration"] else None
         scenes.append(StoryScene(scene_id=f"s{i + 1:02d}-{p['kind']}", index=i, kind=p["kind"], start_ms=t,

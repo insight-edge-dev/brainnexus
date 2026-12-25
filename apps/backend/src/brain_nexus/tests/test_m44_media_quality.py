@@ -208,9 +208,12 @@ def test_a_video_follows_its_speech_and_its_captions_follow_the_words(film):
     b, res, with_times, ctx = film
     v = res["video"]
     rep = _report(b, res)
-    # half size: a preview. And one picture per scene is not enough for scenes of this length (``watch``)
-    assert _ids(rep.blocking_defects) == {"T-SCALE", "V-REPETITION"}, rep.blocking_defects
-    assert v["watched"]["pictures"] >= len(v["scenes"]) and v["watched"]["repeats"] == []
+    assert _ids(rep.blocking_defects) == {"T-SCALE"}, rep.blocking_defects  # half size: a preview
+    shots = [s for sc in v["scenes"] for s in sc["shots"]]
+    # what was watched in the finished file agrees with the plan: a new picture every few seconds
+    assert abs(v["watched"]["pictures"] - len(shots)) <= 2 and v["watched"]["repeats"] == []
+    assert 1500 <= v["watched"]["mean_shot_ms"] <= 4000 and v["watched"]["longest_still_ms"] <= 6000
+    assert shots[0]["start_ms"] == 0 and all(abs(a["end_ms"] - z["start_ms"]) <= 40 for a, z in zip(shots, shots[1:], strict=False))
     src = v["audio"]["provider_voice"]["sources"]
     assert {s["unit_id"]: s["timing"] for s in src}[with_times] == "provider_word_timings"
     assert {s["timing"] for s in src} == {"provider_word_timings", "measured_pauses"}
@@ -223,12 +226,15 @@ def test_a_video_follows_its_speech_and_its_captions_follow_the_words(film):
     loud = v["validation"]["loudness"]
     assert loud["within_target"] and loud["true_peak_dbtp"] <= -1.0
     talk = [s for s in v["scenes"] if s["presenter"]]
-    assert {s["presenter_shown"] for s in talk} == {"full_frame"} and any(s["cutaway_ms"] for s in talk)
-    assert all(s["picture_motion"] for s in v["scenes"])
+    assert {s["presenter_shown"] for s in talk} == {"two_framings"}
+    faces = [s for sc in talk for s in sc["shots"] if s["kind"] in ("wide", "close")]
+    assert {s["kind"] for s in faces} == {"wide", "close"} and len(faces) < sum(len(sc["shots"]) for sc in talk)  # cutaways
+    assert all(s["picture_motion"] for s in shots if s["kind"] in ("picture", "detail", "fact"))
+    assert any(s["line_said_ms"] for s in shots)  # a line shown in full while it is spoken has no caption on top
     assert res["synthetic"] is False and v["presenter"]["synthetic"] is False
     told = res["ai_disclosure"]
     assert told["on_screen"] == "AI-generated presenter and voice" and "not a real person" in told["caption"]
-    assert all(told["on_screen"] in qc.rendered_text(s["metrics"]) for s in v["scenes"])
+    assert all(told["on_screen"] in qc.rendered_text(s["metrics"]) for s in shots)
     assert told["caption"].encode() in ctx.store.get(T, BR, v["primary_sha256"])  # it travels with the file
 
 
@@ -244,8 +250,9 @@ def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tm
     ctx = _ctx(tmp_path)
     b = _brief("carousel", "SIP की समझ", "whatsapp", units=4, language="hi", copy_override=HINDI)
     given = _pictures(ctx, b)
+    monkeypatch.setattr(lang, "_wording", lambda: {"hi": {}})
     rep = _report(b, P.produce_brief(ctx, b, provider_inputs=given))
-    # no approved Hindi wording of the required sentence exists: English is not mixed in silently, the piece waits
+    # without any Hindi wording of the required sentence: English is not mixed in silently, the piece waits
     assert [(d.check_id, d.needs) for d in rep.blocking_defects if d.check_id not in OF_A_FIXTURE] == [
         ("C-WORDING", "decision")], rep.blocking_defects
     assert rep.verdict == "HELD"
@@ -270,7 +277,7 @@ def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
                                  for i, u in enumerate(b.units)]
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=4)
     v = res["video"]
-    assert _own_faults(_report(b, res)) <= {"T-SCALE", "V-REPETITION"}
+    assert _own_faults(_report(b, res)) <= {"T-SCALE"}
     ch = v["chapters"]
     assert len(ch) >= 3 and ch[0]["start_ms"] == 0 and ch[-1]["end_ms"] == v["duration_ms"]
     assert all(c["end_ms"] - c["start_ms"] >= 10_000 for c in ch)
@@ -296,9 +303,9 @@ def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
     ov = {u.unit_id: {"presenter_look": look} for u in b.units} if look == "full" else None
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=2, overrides=ov)
     scenes = res["video"]["scenes"]
-    assert {s["presenter_shown"] for s in scenes if s["presenter"]} == {"framed" if look == "framed" else "full_frame"}
-    rep = _report(b, res)  # one picture held for a whole scene: what the owner rejected
-    assert _own_faults(rep) == {"T-SCALE", "V-REPETITION"} and rep.score <= qc.BLOCKED_SCORE, rep.blocking_defects
+    assert {s["presenter_shown"] for s in scenes if s["presenter"]} == {"two_framings"}
+    rep = _report(b, res)
+    assert _own_faults(rep) == {"T-SCALE"} and rep.score <= qc.BLOCKED_SCORE, rep.blocking_defects
     assert "V-PLACEHOLDER" in _ids(rep.blocking_defects) and any(d.check_id == "V-FLAT-DRAWING" for d in rep.advice)
     for s in scenes:
         assert _marked(ctx.store.get(T, BR, s["keyframe_sha256"]))
@@ -513,11 +520,15 @@ def _drift(r):
 
 
 def _badge(r, **change):
-    next(t for t in r["video"]["scenes"][1]["metrics"]["texts"] if t["id"] == "badge").update(change)
+    next(t for t in r["video"]["scenes"][1]["shots"][0]["metrics"]["texts"] if t["id"] == "badge").update(change)
 
 
 def _scene(r):
-    return next(s for s in r["video"]["scenes"] if s["presenter"])
+    return next(s for s in r["video"]["scenes"] if s["presenter"])["shots"][0]
+
+
+def _photo_shot(r):
+    return next(s for sc in r["video"]["scenes"] for s in sc["shots"] if s["kind"] == "picture" and s["metrics"]["photo"])
 
 
 def _scene_text(r, i):
@@ -541,7 +552,7 @@ FILM_DAMAGE = {
     "a dead block under the content": ({"V-DEAD-BLOCK"}, lambda r: _scene(r)["metrics"].update(fills_frame=False)),
     "the headline stays on the presenter": ({"V-FACE"}, lambda r: _scene(r).update(words_on_presenter_ms=9000)),
     "a ghost face over the picture": ({"V-GHOST"}, lambda r: _scene(r).update(cut_fade_ms=500)),
-    "words over the subject": ({"V-ON-SUBJECT"}, lambda r: _scene(r)["metrics"].update(
+    "words over the subject": ({"V-ON-SUBJECT"}, lambda r: _photo_shot(r)["metrics"].update(
         on_subject=[{"id": "headline", "share": 0.4}])),
     "one picture for eleven seconds": ({"V-REPETITION"}, lambda r: r["video"]["watched"].update(longest_still_ms=11500)),
     "a video nobody watched": ({"V-REPETITION"}, lambda r: r["video"].pop("watched")),

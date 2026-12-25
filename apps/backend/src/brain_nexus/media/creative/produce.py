@@ -35,6 +35,7 @@ from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import artwork as art
 from brain_nexus.media.creative import charts as ch
 from brain_nexus.media.creative import dataset as dset
+from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import fonts as fnt
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import provider_media as PM
@@ -243,7 +244,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     fixture = media is not None and media.fixture
     who = FIXTURE_PRESENTER if fixture else ai_presenter(tongue) if real_clip else PRESENTER
     told = ai_disclosure(brief, media) if media is not None else None
-    spoken = not thumbnail and (told["spoken"] if told is not None else fixture and video)  # a thumbnail has no voice
+    spoken = not thumbnail and (told["spoken"] if told is not None else fixture and video and brief.format_key in VOICED_FORMATS)  # a thumbnail has no voice
     chip = lang.label(tongue, "fixture_spoken" if spoken else "fixture") if fixture else H.PageSpec.badge \
         if told is None else told["on_screen"] if spoken else ai_badge(tongue)
     # supplied data is quoted in the words too: its source and date stand on every page
@@ -255,7 +256,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     if not disclosure and not thumbnail and scene in ill.DIAGRAMS:
         disclosure = ill.DIAGRAM_NOTE
     # required sentences in the approved wording of the piece's language; without one the check holds the piece
-    disclosure, finance_d = lang.approved(tongue, disclosure) or disclosure, lang.approved(tongue, finance_d) or finance_d
+    disclosure, finance_d = lang.shown(tongue, disclosure), lang.shown(tongue, finance_d)
     thin = thumbnail  # a thumbnail carries one message: kicker, headline, the hero figure and step titles only
     # a presenter scene in a vertical frame: the presenter speaks the explanation, so the card below the window keeps
     # the headline and ONE supporting element (no kicker or body copy, three items, four milestones, cell titles)
@@ -608,8 +609,17 @@ def _section_kind(unit: ContentUnit, i: int, n: int) -> str:
     return "cta" if unit.role == "takeaway" else "point"
 
 
+def is_directed(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
+    """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). A draft with
+    stand-ins keeps the plain scene pages."""
+    pres, narr = media.of("presenter"), media.of("narration")
+    return brief.format_kind == "video" and bool(media.of("artwork")) and (
+        not VIDEO_KINDS[brief.format_key]["voice"]
+        or all(u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
+
+
 def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, int], fps: int, *,
-                   voice: dict[int, Voice] | None = None) -> Any:
+                   voice: dict[int, Voice] | None = None, cuts: bool = False) -> Any:
     """``voice``: measured provider speech per unit index; its scene follows the real length, never the estimate."""
     from brain_nexus.media.composer.storyboard import (ProductionScript, ScriptSection, StoryboardError,
                                                        build_storyboard)
@@ -633,7 +643,7 @@ def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, 
                               brand_name="", sections=tuple(secs), words_per_second=vk["wps"], language=brief.audience.language,
                               source_refs=(brief.brief_id,))
     try:
-        return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False,
+        return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False, cuts=cuts,
                                 narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None)
     except StoryboardError as e:
         raise CreativeProductionError(e.code, e.message, e.details) from e
@@ -1047,7 +1057,8 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     media = media or PM.ProviderMedia()
     work.mkdir(parents=True, exist_ok=True)
     voice = provider_voice(brief, media, work)
-    sb = storyboard_for(brief, spec, fr, fps, voice=voice)
+    shot_by_shot = is_directed(brief, media)
+    sb = storyboard_for(brief, spec, fr, fps, voice=voice, cuts=shot_by_shot)
     max_ms = brief.restrictions.platform.max_duration_ms
     if max_ms and sb.duration_ms > max_ms:
         raise CreativeProductionError("SCRIPT_TOO_LONG_FOR_FORMAT", f"{sb.duration_ms} ms exceeds {max_ms} ms "
@@ -1055,6 +1066,19 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     sb_asset = out.put("storyboard", json.dumps(sb.model_dump(mode="json"), sort_keys=True).encode(),
                        label=f"{brief.brief_id} storyboard {sb.storyboard_sha256[:12]}", kind="json")
     platform_safe = _safe(brief, aspect, fr, thumbnail=False)
+    if shot_by_shot:
+        made = ED.render(ctx, out, brief, sb, aspect=aspect, fr=fr, fps=fps, work=work, burn_in=burn_in, media=media,
+                         voice=voice, overrides=overrides or {}, safe=platform_safe)
+        joined_asset = out.put("video_joined", made["joined"].read_bytes(), label=f"{brief.brief_id} joined shots (no audio)",
+                               kind="mp4", derived=(sb_asset["asset_sha256"],))
+        res = _finish_video(ctx, out, brief, sb, made["joined"], joined_asset["asset_sha256"], aspect=aspect, fr=fr,
+                            fps=fps, work=work, band=made["band"], voice=voice_record(out, sb, voice, work),
+                            told=ai_disclosure(brief, media), fixture=media.fixture, scenes=made["scenes"])
+        clips_of = media.of("presenter")
+        return {**res, "storyboard_asset_sha256": sb_asset["asset_sha256"], "scenes": made["scenes"],
+                "transitions": made["transitions"], "presenter": None if not clips_of else _presenter_record(
+                    presenter_route_for({"presenter_audio": "provider_tts", "presenter": next(iter(clips_of.values())).provider_id}),
+                    media, None)}
     band = compose.caption_band(fr, platform_safe, burn_in=burn_in and VIDEO_KINDS[brief.format_key]["captions"])
     reserve = band.reserve_px if band is not None else 0
     page_safe = {**platform_safe, "bottom_px": platform_safe["bottom_px"] + reserve}
@@ -1349,7 +1373,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     comment = stamp.TEXT if fixture else told["caption"] if told else None
     final, burned = compose.final_encode(sb, joined, mix.path, work, cues=cues, band=band, brand_id=brief.brand_id,
                                          language=tongue, timed_words=timed, chapters=chapters,
-                                         comment=comment)
+                                         comment=comment, without=ED.muted(scenes or []))
     val = checks.validate_video(final, frame=fr, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=max_ms, srt=srt or None,
                                 windows=windows or None)
@@ -1395,7 +1419,7 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
                 burn_in: bool = True, told: dict[str, Any] | None = None, fixture: bool = False) -> dict[str, Any]:
     """Component repair of a rendered video: the stored joined scenes and storyboard are reused (no scene is
     re-rendered); only the audio level and/or the caption timing change before the final encode."""
-    from brain_nexus.media.composer import compose
+    from brain_nexus.media.composer import captions
     from brain_nexus.media.composer.storyboard import ProductionStoryboard
     from brain_nexus.media.render import engine
 
@@ -1410,8 +1434,8 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
     joined.write_bytes(ctx.store.get(t, b, prior["joined_sha256"]))
     fr = (int(prior["frame"][0]), int(prior["frame"][1]))
     # only scenes that kept the caption strip free get captions again; an older render needs a full regeneration
-    band = compose.caption_band(fr, _safe(brief, prior["aspect"], fr, thumbnail=False),
-                                burn_in=burn_in and bool(prior.get("caption_band")))
+    was = prior.get("caption_band")
+    band = captions.Band(**was) if burn_in and was and engine.capabilities().subtitle_burn_in else None
     res = _finish_video(ctx, out, brief, sb, joined, prior["joined_sha256"], aspect=prior["aspect"], fr=fr,
                         fps=int(prior["fps"]), work=work, band=band, music_gain_db=music_gain_db,
                         min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"), told=told,
@@ -1508,6 +1532,20 @@ def _load_media(ctx: Any, brief: StructuredCreativeBrief, inputs: list[Any] | No
     return media
 
 
+def draft_wording(brief: StructuredCreativeBrief) -> list[str]:
+    """The required sentences this piece can only show in a wording that nobody has approved yet. Allowed in development
+    and tests; refused in staging and production (``WORDING_NOT_APPROVED``)."""
+    import os
+
+    from brain_nexus.config.environment import DEPLOYED, canonical_env, image_profile
+
+    drafts = [d.text for d in brief.disclaimers if lang.draft(brief.audience.language, d.text)]
+    if drafts and (canonical_env(os.environ.get("BN_ENV")) in DEPLOYED or image_profile() == "production"):
+        raise CreativeProductionError("WORDING_NOT_APPROVED", "a required sentence has no approved wording in the "
+                                      f"language of the piece ({lang.DRAFT_NOTE})", {"sentences": drafts})
+    return drafts
+
+
 def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...] | None = None,
                   scale: int = 1, artwork_results: dict[str, Any] | None = None, burn_in: bool = True,
                   overrides: dict[str, dict[str, Any]] | None = None, reuse: dict[str, dict[str, str]] | None = None,
@@ -1516,7 +1554,9 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     """``require_real``: a real production. A missing or stand-in picture, voice or presenter clip refuses the piece
     (``REAL_ASSET_MISSING``) before anything is rendered or stored; there is no fallback."""
     from brain_nexus.media.composer.produce import _Out, rights_manifest
+    from brain_nexus.media.rights import DRAFT_WORDING_MARK
 
+    unapproved = draft_wording(brief)
     media = _load_media(ctx, brief, provider_inputs, require_real=require_real, reuse=reuse, video_repair=video_repair)
     if not R.available():
         raise CreativeProductionError("RENDERER_UNAVAILABLE", "Node.js with Playwright/Chromium is not available")
@@ -1527,7 +1567,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
         raise CreativeProductionError("ASPECT_NOT_SUPPORTED", f"{brief.format_key} renders {brief.visual.aspects}")
     refs = tuple(dict.fromkeys([brief.brief_id, *(e.ref_id for e in brief.evidence)]))[:40]
     synthetic = placeholders(brief, media)
-    out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs)))
+    out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs)),
+               marks=(DRAFT_WORDING_MARK,) if unapproved else ())
     for i in media.inputs:
         out.add_input(f"provider_{i.role}", i.asset_sha256, media.records[i.asset_sha256],
                       {"status": "TEST_FIXTURE" if media.fixture else "CHECKED_AT_GENERATION_BY_GATEWAY", "receipt": i.receipt})
@@ -1542,7 +1583,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     result: dict[str, Any] = {"label": LANE, "brief_id": brief.brief_id, "brief_sha256": brief.brief_sha256,
                               "format_key": brief.format_key, "format_kind": brief.format_kind,
                               "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": synthetic,
-                              "fixture": media.fixture, "require_real": require_real,
+                              "fixture": media.fixture, "require_real": require_real, "draft_wording": unapproved,
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
                               "artwork": {"stand_in": None if art_in is not None else art.STAND_IN,
@@ -1590,7 +1631,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
         result["script"] = render_script(out, brief)
         result["primary_sha256"] = result["script"]["primary_sha256"]
     manifest = rights_manifest(out, as_of=ctx.as_of, use=brief.platform,
-                               inherited=media.cleared(use=brief.platform, as_of=ctx.as_of))
+                               inherited=not unapproved and media.cleared(use=brief.platform, as_of=ctx.as_of))
     result["rights"] = {"publishable": manifest["publishable"], "records": len(manifest["records"]),
                         "not_cleared": [r["asset_sha256"] for r in manifest["records"]
                                         if not r["synthetic"] and not r["decision"]["publishable"]],
@@ -1613,6 +1654,7 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
     ``produce_brief``; checked here before a job is queued, on the worker again, and in the result."""
     from brain_nexus.media.render import remote
 
+    draft_wording(brief)  # refused here already, before a job is queued
     if not remote.should_dispatch(ctx):
         res = produce_brief(ctx, brief, artwork_results=artwork_results, provider_inputs=provider_inputs,
                             require_real=require_real, **kw)

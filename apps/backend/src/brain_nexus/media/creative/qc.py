@@ -167,7 +167,10 @@ def surfaces(production: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, A
         yield pg["page_id"], "page", pg["metrics"], pg.get("validation"), pg
     video = production.get("video") or {}
     for sc in video.get("scenes") or []:
-        yield sc["scene_id"], "scene", sc["metrics"], None, sc
+        for s in sc.get("shots") or []:  # a scene cut into shots: every shot is a picture of its own
+            yield f"{sc['scene_id']}.{s['key']}", "scene", s["metrics"], None, {**sc, **s}
+        if not sc.get("shots"):
+            yield sc["scene_id"], "scene", sc["metrics"], None, sc
     th = production.get("thumbnail")
     if th:
         yield f"thumbnail_{th['page_id']}", "thumbnail", th["metrics"], th.get("validation"), th
@@ -233,7 +236,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     finance = notice is None or notice.kind == "finance"
     required = FINANCE_DISCLAIMER if finance else notice.text if notice.text in CATEGORY_NOTICE.values() else ""
     tongue = brief.audience.language
-    required = lang.approved(tongue, required) or required
+    required = lang.shown(tongue, required)
     percents = _allowed_percents(calc)
     expected = None  # the chart recomputed from the verified calculation: its scale marks are not claims
     if calc is not None:
@@ -246,7 +249,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     axis_nums = {n for lab in (expected.axis_labels if expected else []) for n in _NUM.findall(lab)}
     surf = list(surfaces(production))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "")
-    disclosure = lang.approved(tongue, disclosure) or disclosure
+    disclosure = lang.shown(tongue, disclosure)
     all_text: list[str] = []
     for tid, kind, m, val, rec in surf:
         texts = {t["id"]: t for t in (m.get("texts") or [])}
@@ -493,8 +496,9 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
                 "caption cues readable" if not warn else f"caption readability: {warn[:3]}", repairable=not measured)
         if video.get("burned_in_captions"):
             b = video.get("caption_band")
-            hit = [f"{s['scene_id']}:{t['id']}" for s in video.get("scenes", []) for t in s["metrics"].get("texts", [])
-                   if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2]
+            hit = [f"{tid}:{t['id']}" for tid, kind, m, _v, rec in surf if kind == "scene" and not rec.get("captions_muted")
+                   for t in m.get("texts", []) if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2
+                   and t["box"]["y"] < b["y"] + b["h"] - 2]
             add("S-CAPTION-COVER", "readability_storytelling", bool(b) and not hit, "major", "layout",
                 "captions have their own strip; no text under them" if b and not hit else
                 "captions were drawn over the design (no reserved strip)" if not b else
@@ -559,10 +563,10 @@ def _defect(c: Check) -> CreativeQcDefect:
 
 
 def sort_out(checks: list[Check]) -> tuple[list[CreativeQcDefect], list[CreativeQcDefect], list[CreativeQcDefect]]:
-    """(blocking defects, rights a person has to clear, advice). Open rights are no defect of the piece, but they hold
-    it all the same."""
+    """(blocking defects, what a person still has to decide, advice). Open rights and a draft wording are no defect of
+    the piece, but they hold it all the same."""
     bad = [c for c in checks if not c.passed]
-    rights = [c for c in bad if c.check_id in ("R-MANIFEST", "R-ARTWORK")]
+    rights = [c for c in bad if c.check_id in ("R-MANIFEST", "R-ARTWORK") or (c.check_id == "C-WORDING" and c.severity == "minor")]
     block = [c for c in bad if c.severity in ("blocker", "major") and c not in rights]
     return ([_defect(c) for c in block], [_defect(c) for c in rights],
             [_defect(c) for c in bad if c not in block and c not in rights])

@@ -66,7 +66,8 @@ def cuts(fs: list[bytes]) -> list[int]:
 
 
 def watch(video: Path, size: tuple[int, int], scenes: list[dict[str, Any]], work: Path) -> dict[str, Any]:
-    """``scenes``: scene_id, start_ms, duration_ms, presenter, rendered_layout."""
+    """``scenes``: scene_id, start_ms, duration_ms, presenter, rendered_layout; a scene cut into shots also has
+    ``layouts`` (one per shot) and ``picture_ms`` (when its own photographs and clips are on screen)."""
     fs, _cols = frames(video, size, work)
     if not fs:
         return {"samples": 0}
@@ -89,16 +90,18 @@ def watch(video: Path, size: tuple[int, int], scenes: list[dict[str, Any]], work
     for sc in scenes:
         a = sc["start_ms"] / ms
         n = sc["duration_ms"] / ms
-        mine = [fs[min(end - 1, int(a + n * f))] for f in (0.35, 0.6, 0.85)]
-        if not sc.get("presenter"):  # coming back to the presenter is normal: ``framing`` limits it
+        at_ms = sc.get("picture_ms")
+        mine = [fs[min(end - 1, int(a + n * f))] for f in (0.35, 0.6, 0.85)] if at_ms is None else [
+            fs[min(end - 1, int(t / ms))] for t in at_ms]
+        # coming back to the presenter is normal: ``framing`` limits it
+        if mine and (at_ms is not None or not sc.get("presenter")):
             twin = next((sid for sid, old in seen if min(differs(x, y) for x in old for y in mine) < SAME_SHARE), None)
             if twin:
                 repeats.append([sc["scene_id"], twin])
             seen.append((sc["scene_id"], mine))
     run = best = 0
     last = None
-    for sc in scenes:
-        kind = sc.get("rendered_layout")
+    for kind in [k for sc in scenes for k in sc.get("layouts") or [sc.get("rendered_layout")]]:
         run = run + 1 if kind == last else 1
         best, last = max(best, run), kind
     total = end * ms

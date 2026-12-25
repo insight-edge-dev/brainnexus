@@ -102,7 +102,32 @@ def approved(language: str, sentence: str) -> str | None:
     if language == "en" or not sentence:
         return sentence
     e = _wording().get(language, {}).get(sentence) or {}
-    return e["text"] if e.get("text") and e.get("approved_by") and e.get("approved_at") else None
+    return e["text"] if e.get("text") and _is_approved(e) else None
+
+
+DRAFT = "draft_testing"
+DRAFT_NOTE = "draft wording: a financial reviewer must approve it before publication"
+
+
+def _is_approved(e: dict[str, str]) -> bool:
+    return bool(e.get("approved_by") and e.get("approved_at"))
+
+
+def draft(language: str, sentence: str) -> str | None:
+    """A wording that may be shown in development and tests only, until a financial reviewer has approved it."""
+    e = _wording().get(language, {}).get(sentence) or {} if language != "en" else {}
+    return e["text"] if e.get("text") and e.get("status") == DRAFT and not _is_approved(e) else None
+
+
+def shown(language: str, sentence: str) -> str:
+    """What a piece shows for a required sentence: the approved wording, else the draft, else the English sentence (the
+    quality check then holds the piece). ``produce_brief`` refuses a draft in staging and production."""
+    return approved(language, sentence) or draft(language, sentence) or sentence
+
+
+def drafts(language: str) -> dict[str, str]:
+    """{draft wording: English sentence} of one language."""
+    return {t: s for s in _wording().get(language, {}) if (t := draft(language, s)) is not None}
 
 
 def label(language: str, key: str, **kw: object) -> str:
@@ -113,5 +138,5 @@ def sentences(text: str) -> list[str]:
     return [x.strip() for x in re.split(r"(?<=[.?!।॥])\s+", text) if x.strip()]
 
 
-__all__ = ["LABELS", "Language", "PROHIBITED_HI", "approved", "ascii_digits", "devanagari_share", "gloss", "is_financial_hi",
-           "label", "matches", "prohibited", "sentences", "visible_len"]
+__all__ = ["DRAFT_NOTE", "LABELS", "Language", "PROHIBITED_HI", "approved", "ascii_digits", "devanagari_share", "draft", "drafts", "gloss", "is_financial_hi",
+           "label", "matches", "prohibited", "sentences", "shown", "visible_len"]
