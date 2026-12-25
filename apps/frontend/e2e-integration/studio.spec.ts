@@ -168,6 +168,8 @@ test("a simulated run shows who presents, every studio step and its files", asyn
   await ed.goto(`/executions/automation/${String(run.run_id)}`);
   await expect(ed.getByTestId("execution")).toHaveAttribute("data-state", /approval|completed|succeeded|held|failed/, { timeout: 330_000 });
   const graph = await read<{ nodes: { id: string; state: string; reason: string | null }[] }>(ed, `/api/sandbox/executions/automation/${String(run.run_id)}/graph`);
+  const planned = graph.nodes.find((n) => (n.reason ?? "").startsWith("TOPIC_ALREADY_PLANNED"));
+  test.skip(!!planned, "an earlier run already planned this topic on the channel (the product refuses a second one): use a fresh database");
   const steps = graph.nodes.filter((n) => /^(select|generate|compose|quality|store|preview)_/.test(n.id));
   expect(steps).toHaveLength(10);
   // the design check may hold a piece (that is its work); anything else that did not finish is a defect
