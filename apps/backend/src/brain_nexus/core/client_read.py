@@ -28,7 +28,7 @@ from typing import Any
 from fastapi import Query, Request
 from sqlalchemy import text
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import BRAND_REQUIRED, CLIENT_ADMIN_ROLE, ClientError, ClientStore, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import Scope
 
@@ -105,11 +105,16 @@ def is_client_owner(p: Principal) -> bool:
     return p.human and p.scope.brand_id is None and CLIENT_ADMIN_ROLE in p.roles
 
 
+def is_whole_client(p: Principal) -> bool:
+    """A person of the client's own team who works for every brand of it (owner, manager); never a read-only client account."""
+    return p.human and p.scope.brand_id is None and not is_client(p)
+
+
 def own_brand(db: Any, p: Principal, brand_id: str | None) -> Principal:
     """``p`` working in one brand of its own organization (Mission 44): the brand-bound rules (exact tenant and brand) then
-    apply unchanged. Only the client's administrator is narrowed, only to an existing brand of that client, and the
-    roles stay the same; everybody else comes back as they were."""
-    if brand_id is None or not is_client_owner(p):
+    apply unchanged. Only a person who works for the whole client is narrowed, only to an existing brand of
+    that client, and the roles stay the same; everybody else comes back as they were."""
+    if brand_id is None or not is_whole_client(p):
         return p
     with db.scoped(p.scope.tenant_id, brand_id) as conn:
         if conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b"),
@@ -119,4 +124,4 @@ def own_brand(db: Any, p: Principal, brand_id: str | None) -> Principal:
     return replace(p, scope=Scope(tenant_id=p.scope.tenant_id, brand_id=brand_id, property_id=None))
 
 
-__all__ = ["READER_ROLE", "client_scope", "is_client_owner", "is_reader", "narrow", "own_brand"]
+__all__ = ["READER_ROLE", "client_scope", "is_client_owner", "is_reader", "is_whole_client", "narrow", "own_brand"]

@@ -423,6 +423,15 @@ class ProviderMedia:
         return UnitArtwork(a, arts[mine].asset_sha256, "own" if own else "whole_piece" if mine is None else "borrowed",
                            (0 if own else again if mine is None else again + 1) + seed)
 
+    stand_ins: bool = False  # the piece is completed with the engine's own drawings, tones or mock presenter
+
+    @property
+    def mark(self) -> str | None:
+        """What is written across a piece that is not all real: every one of them says so in the picture itself."""
+        if self.fixture or (self.stand_ins and not self.inputs):
+            return stamp.TEXT
+        return stamp.PARTLY if self.stand_ins else None
+
     @property
     def fixture(self) -> bool:
         """Made from test fixtures: the result is stamped, synthetic and never disclosed as AI media."""

@@ -35,6 +35,8 @@ FORMAT = {"shorts": ("faceless_short", "youtube", "9:16"), "longform": ("longfor
           "static": ("educational_graphic", "whatsapp", "1:1"), "whatsapp": ("social_static", "whatsapp", "1:1"),
           "carousel": ("carousel", "whatsapp", "1:1")}
 PLACEHOLDER_HOLDS = frozenset({"P-NARRATION", "P-PRESENTER"})  # mock voice / presenter: not repairable, not a defect
+STAND_IN = "V-PLACEHOLDER"  # the piece contains a stand-in: it holds a real run and marks a simulated one
+NEVER = "test fixture, never publishable"
 _KEEP = {"video": "video", "preview": "preview", "srt": "srt", "vtt": "vtt", "poster": "poster", "audio_mix": "audio",
          "storyboard": "storyboard", "static": "static_creative", "thumbnail": "thumbnail", "slide": "slide"}
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt", "text/vtt": "vtt",
@@ -284,13 +286,45 @@ def _drafts(brief: dict[str, Any], lang: str | None) -> list[str]:
             for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
 
 
-def _holds(report: dict[str, Any]) -> list[str]:
-    """What a person must know beyond the sandbox placeholders: the failed blocking checks."""
+def _only_stand_ins(production: dict[str, Any]) -> bool:
+    """Nothing on screen but the engine's own drawings and its mock presenter."""
+    clip = (production.get("video") or {}).get("presenter") or {}
+    return not (production.get("artwork") or {}).get("used_in_render") and clip.get("synthetic") is not False
+
+
+def findings(report: dict[str, Any], *, simulated: bool) -> tuple[list[str], list[str]]:
+    """``(holds, notes)``: the failed blocking checks a person must know, beyond the sandbox's mock voice and presenter.
+
+    A real run is held by every one of them. A simulated run is made of stand-ins on purpose: that is noted, with what it
+    means for publication, and so is a repetition when the same drawings are all there is to see. Every other defect
+    holds a simulated run as well."""
     qc = report.get("qc") or {}
     if str(qc.get("verdict") or "").startswith("QC_PASSED"):
-        return []
-    bad = [c for c in qc.get("checks") or [] if not c.get("passed") and c.get("severity") in ("blocker", "major")]
-    return [f"{c['check_id']}: {c.get('detail')}"[:200] for c in bad if c["check_id"] not in PLACEHOLDER_HOLDS]
+        return [], []
+    holds, notes = [], []
+    drawn = simulated and _only_stand_ins(report.get("production") or {})
+    for c in qc.get("checks") or []:
+        cid = c["check_id"]
+        if c.get("passed") or c.get("severity") not in ("blocker", "major") or cid in PLACEHOLDER_HOLDS:
+            continue
+        if simulated and cid == STAND_IN:
+            notes.append(f"{NEVER}: {c.get('detail')}"[:200])
+        elif drawn and cid.split(":")[0] == "V-REPETITION":
+            notes.append(f"advice, the stand-ins look alike: {cid}: {c.get('detail')}"[:200])
+        else:
+            holds.append(f"{cid}: {c.get('detail')}"[:200])
+    return holds, notes
+
+
+def _holds(report: dict[str, Any]) -> list[str]:
+    """The holds of a real run."""
+    return findings(report, simulated=False)[0]
+
+
+def media_origin(production: dict[str, Any]) -> str:
+    """The one field that says what the finished files are, in the words of the media status: ``TEST_FIXTURE`` (a stand-in
+    is in them; such a piece can never be approved for publication) or ``REAL_AI_GENERATED``. Unclear counts as a fixture."""
+    return "REAL_AI_GENERATED" if production.get("synthetic") is False and not production.get("fixture") else "TEST_FIXTURE"
 
 
 def _files(ctx: Any, assets: list[dict[str, Any]], out_dir: Path, aspect: str) -> list[dict[str, Any]]:
@@ -455,6 +489,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
         raise _Held(f"WORDING_MISSING: {e.message}; add and approve Hindi knowledge on it (nothing was translated)",
                     {**rec.evidence, "language": lang, "design": {"status": "NOT_MADE", "code": e.code,
                                                                   "reason": e.message}}) from e
+    simulated = not must
     brief = _brief(ctx, item, run_id, whole=must)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
@@ -468,7 +503,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
                                             "aspects": [aspect], "request_artwork": False, "ai_advisory": False, **media},
                 key=f"prod-{run_id}-design" + (f"-{_media_key(media)}" if media else ""))
     repaired = None
-    if _holds(rep):  # one bounded repair; a report that still fails stays held for a person
+    if findings(rep, simulated=simulated)[0]:  # one bounded repair; a report that still fails stays held for a person
         try:
             fixed = _call(ctx, f"{lab}/qc/{rep['summary']['report_id']}/repair",
                           {"brand_id": ctx.runner.brand_id, "ai_advisory": False}, key=f"prod-{run_id}-repair")
@@ -476,7 +511,9 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
             rep = fixed["final"]
         except Declined as e:
             repaired = {"refused": e.code}
-    production, holds = rep.get("production") or {}, _holds(rep)
+    production, (holds, notes) = rep.get("production") or {}, findings(rep, simulated=simulated)
+    origin = media_origin(production)
+    fixture = origin == "TEST_FIXTURE"
     if not _covers(item["topic"], item["copy_override"]["points"]):
         holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
                         "approve knowledge on it, or choose another topic")
@@ -491,7 +528,12 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     units = brief.get("units") or []
     design = {"status": "MADE", "engine": "media.creative", "brief_id": brief["brief_id"],
               "format": item["format_key"], "layout": ((brief.get("visual") or {}).get("design") or {}).get("layout_family"),
-              "report_id": rep["summary"]["report_id"], "score": rep["summary"]["score"],
+              "report_id": rep["summary"]["report_id"], "media_origin": origin,
+              # of a fixture only the layout is scored: never a quality for publication, and never shown as one
+              "score": (rep.get("qc") or {}).get("rubric_score") or rep["summary"]["score"] if fixture and simulated
+              else rep["summary"]["score"],
+              "publication_score": None if fixture else rep["summary"]["score"],
+              "score_text": f"not applicable ({NEVER})" if fixture else f"{rep['summary']['score']}/100", "notes": notes,
               "verdict": rep["summary"]["verdict"], "holds": holds,
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
@@ -508,7 +550,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     kind = "with real provider media" if media else "synthetic"
     rec.artifacts += [f"artifacts/media/{f['file']}" for f in files]
     rec.evidence = {"renderer": "creative_engine", "full_render": True, "design": design, "pending": [],
-                    "checks": {"sha256_verified": ok}, "issues": holds,
+                    "checks": {"sha256_verified": ok}, "issues": holds, "notes": notes,
                     "bundles": [{"kind": item["format_key"], "workflow_id": ctx.spec.workflow_id,
                                  "status": "RENDERED" if not holds else "RENDERED_WITH_ISSUES",
                                  "reason": f"designed and rendered by the creative engine ({kind}; publish BLOCKED)",
@@ -516,12 +558,12 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
                                  "real_media_verified": ok}],
                     "note": "words from the run's own script; layout, motion and captions by the creative engine"}
     ctx.runner._art(ctx.st, rec, "render.json", rec.evidence)
-    rec.reason = (f"designed and rendered: {', '.join(f['file'] for f in main)}; quality {design['score']}/100"
+    rec.reason = (f"designed and rendered: {', '.join(f['file'] for f in main)}; quality for publication: {design['score_text']}"
                   + ("" if not design["placeholders"] else
                      "; the sandbox's placeholder voice or presenter must be replaced before release")
                   + f" ({kind}, publish BLOCKED)")
     return design
 
 
-__all__ = ["Declined", "FORMAT", "chapters", "enabled", "order", "orders_real_media", "points",
+__all__ = ["Declined", "FORMAT", "chapters", "enabled", "findings", "media_origin", "order", "orders_real_media", "points",
            "render", "sentences", "with_chapters"]

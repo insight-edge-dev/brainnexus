@@ -28,7 +28,7 @@ import { QuickView } from "./QuickView";
 
 const LIMIT = 12;
 /** Who may pause or activate an automation (workflows/automation/store.py AUTHOR_ROLES); the backend checks it again. */
-const AUTHORS = ["tenant_admin", "brand_editor", "publisher"];
+const AUTHORS = ["tenant_admin", "brand_editor", "publisher", "platform_admin"];
 type QueueKey = "review" | "quality" | "failed" | "production" | "schedule" | "published";
 const QUEUES: { key: QueueKey; label: string; statuses: readonly ContentStatus[]; empty: string }[] = [
   { key: "review", label: "Awaiting review", statuses: ["awaiting_approval"], empty: "Nothing waits for a review." },

@@ -558,8 +558,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                                       kind="png")["asset_sha256"] for name, data in layers.items()}
         role = "thumbnail" if thumbnail else ("slide" if brief.format_kind == "carousel" else "static")
         bare = final  # what the measurements look at; the mark of a test fixture stands above the design
-        if media is not None and media.fixture:
-            final = stamp.burn(final)
+        if media is not None and media.mark:
+            final = stamp.burn(final, media.mark)
         rec = out.put(role, final, label=f"{brief.format_key} {pid} {fr[0]}x{fr[1]} " + ("(SYNTHETIC sandbox "
                       "render)" if out.synthetic else "(includes AI-generated media; rights not cleared by code)"),
                       derived=tuple(layer_assets.values()), kind="png",
@@ -1152,9 +1152,9 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
         p_asset = out.put("presenter_mock_clip", clip, label="mock provider presenter placeholder (SYNTHETIC: no "
                           "avatar, no AI video)", kind="mp4")
     mark = None
-    if media.fixture:
+    if media.mark:
         mark = work / "mark.png"
-        mark.write_bytes(stamp.strip(*fr))
+        mark.write_bytes(stamp.strip(*fr, media.mark))
     clips, units_out = [], []
     for sc, nf in zip(sb.scenes, counts, strict=True):
         unit = brief.units[sc.section_index]
@@ -1567,7 +1567,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     if not asp:
         raise CreativeProductionError("ASPECT_NOT_SUPPORTED", f"{brief.format_key} renders {brief.visual.aspects}")
     refs = tuple(dict.fromkeys([brief.brief_id, *(e.ref_id for e in brief.evidence)]))[:40]
-    synthetic = placeholders(brief, media)
+    synthetic = media.stand_ins = placeholders(brief, media)
     out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs)),
                marks=(DRAFT_WORDING_MARK,) if unapproved else ())
     for i in media.inputs:
