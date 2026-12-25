@@ -60,6 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
+      { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/settings/content", label: "Content Settings", icon: "settings" },

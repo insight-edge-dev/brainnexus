@@ -1,0 +1,73 @@
+/* Avatar & Voice Studio (Mission 44): only what the design system does not have yet. */
+.as-tabs { margin-bottom: 1rem; }
+dialog.modal.as-wide { width: min(920px, calc(100vw - 1rem)); max-height: calc(100dvh - 1rem); overflow: hidden; }
+dialog.modal.as-wide[open] { display: flex; flex-direction: column; }
+.as-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--border); }
+.as-dialog-head h2 { margin: 0; overflow-wrap: anywhere; }
+.as-dialog-body { overflow-y: auto; padding-top: 1rem; min-height: 0; }
+.as-wide .modal-foot { flex-wrap: wrap; align-items: center; }
+.as-h3 { margin: 0; font-size: 0.86rem; color: var(--text); }
+.as-grow { flex: 1 1 220px; min-width: 0; }
+.as-search { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+.as-search .field { min-width: min(170px, 100%); }
+.as-filters > summary { cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-2); padding: 0.25rem 0; }
+.as-filters > summary + * { margin-top: 0.6rem; }
+.as-line { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; align-items: center; justify-content: space-between; }
+.as-age { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0; }
+.as-age .badge { margin-left: 0.4rem; }
+.as-picked { position: sticky; top: 0.5rem; z-index: 2; padding: 0.5rem 0.75rem; background: var(--surface-3); border: 1px solid var(--primary); border-radius: var(--radius-sm); }
+.as-reasons { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.2rem; font-size: 0.82rem; color: var(--text-2); overflow-wrap: anywhere; }
+.as-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.as-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.as-plain > .as-row:first-child { border-top: 0; }
+.as-row p { margin: 0.2rem 0 0; }
+.as-row .as-grow { display: grid; gap: 0.25rem; justify-items: start; }
+.as-row .as-grow > strong { display: inline; }
+.as-right, .as-candidate { display: grid; gap: 0.5rem; padding: 0.85rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; font-size: 0.86rem; }
+.as-candidate.is-picked { border-color: var(--primary); }
+.as-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1rem; align-items: start; }
+.as-two > section { display: grid; gap: 0.6rem; min-width: 0; }
+.as-total { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin: 0; }
+.as-total > div { padding: 0.7rem 0.85rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.as-total dt { font-size: 0.76rem; color: var(--text-3); }
+.as-total dd { margin: 0.2rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.as-face { position: relative; display: grid; aspect-ratio: 4 / 3; background: var(--bg-deep); overflow: hidden; }
+.as-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; min-height: 0; }
+.as-face.is-large { aspect-ratio: auto; align-content: start; background: transparent; gap: 0.4rem; }
+.as-face.is-large img, .as-face.is-large .as-noface { border-radius: var(--radius); height: auto; max-height: 60dvh; object-fit: contain; background: var(--bg-deep); }
+.as-face.is-large .as-noface { min-height: 200px; }
+.as-noface { display: grid; place-content: center; justify-items: center; gap: 0.35rem; color: var(--text-3); padding: 0.5rem; text-align: center; }
+.as-card { display: flex; flex-direction: column; }
+.as-card-body { display: grid; gap: 0.45rem; padding: 0.7rem; align-content: start; flex: 1; }
+.as-card-body > .btn-row { align-self: end; }
+.as-name { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.as-name strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.voice-row .as-name { justify-content: start; } .voice-row .as-name strong { flex: 0 1 auto; }
+.voice-row .as-grow { display: grid; gap: 0.3rem; }
+.voice-row p { margin: 0; }
+.as-star { font-size: 1.05rem; line-height: 1; padding: 0.2rem 0.4rem; } .as-star.is-on { color: var(--warning); }
+.as-play { display: grid; gap: 0.3rem; min-width: 0; max-width: 100%; }
+.as-play audio { width: min(260px, 100%); } .as-play video { width: 100%; max-height: 60dvh; border-radius: var(--radius); background: #000; }
+.as-person { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.1rem; align-items: start; }
+.as-person > :only-child { grid-column: 1 / -1; }
+
+.as-path { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 0.45rem; padding: 0; font-size: 0.76rem; color: var(--text-3); }
+.as-path li + li::before { content: "›"; margin-right: 0.25rem; }
+.as-path li[aria-current] { color: var(--text); font-weight: 700; }
+.as-settings { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.as-setting { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 5fr); gap: 0.4rem 1.1rem; align-items: start; padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.as-setting > div { display: grid; gap: 0.25rem; min-width: 0; justify-items: start; }
+.as-setting .select { width: 100%; }
+.as-setting.is-changed { box-shadow: inset 3px 0 0 var(--primary); padding-left: 0.75rem; }
+.as-setting-name { font-weight: 600; font-size: 0.86rem; }
+.as-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.7rem 0.85rem; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.as-may { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0.8rem; }
+.as-may fieldset, .as-ticks { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.6rem 0.85rem; display: grid; gap: 0.35rem; margin: 0; min-width: 0; }
+.as-may legend, .as-ticks legend { font-size: 0.8rem; font-weight: 600; color: var(--text-2); padding: 0 0.3rem; }
+
+@media (max-width: 720px) {
+  .as-person, .as-setting { grid-template-columns: minmax(0, 1fr); }
+  .as-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; } .as-tabs .tab { white-space: nowrap; flex: none; }
+  .as-search .field { flex: 1 1 100%; }
+}
